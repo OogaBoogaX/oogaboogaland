@@ -421,21 +421,41 @@
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->
     <nav class="presets studio-side" aria-label="Character Studio" data-scene="studio" hidden>
-      <button type="button" data-action="studio-stand">Stand</button>
-      <button type="button" data-action="studio-chair">Chair</button>
-      <button type="button" data-action="studio-bed">Bed</button>
-      <button type="button" data-action="studio-hammock">Hammock</button>
-      <button type="button" data-action="studio-fire">Fire</button>
-      <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
-      <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
-      <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
-      <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
-      <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
-      <button type="button" data-action="studio-combat">Carry</button>
-      <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
-      <button type="button" data-action="studio-night">Day</button>
-      <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
-      <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+      <details open>
+        <summary>Pose</summary>
+        <div>
+          <button type="button" data-action="studio-stand">Stand</button>
+          <button type="button" data-action="studio-chair">Chair</button>
+          <button type="button" data-action="studio-bed">Bed</button>
+          <button type="button" data-action="studio-hammock">Hammock</button>
+          <button type="button" data-action="studio-fire">Fire</button>
+        </div>
+      </details>
+      <details>
+        <summary>Test scene</summary>
+        <div>
+          <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
+          <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
+          <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
+        </div>
+      </details>
+      <details>
+        <summary>Camera &amp; play</summary>
+        <div>
+          <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
+          <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
+          <button type="button" data-action="studio-combat">Carry</button>
+          <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
+        </div>
+      </details>
+      <details>
+        <summary>Appearance</summary>
+        <div>
+          <button type="button" data-action="studio-night">Day</button>
+          <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
+          <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+        </div>
+      </details>
     </nav>
     <!-- The studio's This Ooga panel (scene-studio.js), down the right side: what the character's file gives its Ooga,
          and how much of the intake's 32,768 bytes it takes. It stands against the right edge, its left edge a grip
@@ -2305,7 +2325,7 @@
       <p id="controls-help-note"></p>
       <div class="controls-list" id="controls-help-list" role="region" aria-label="Actions" tabindex="0"></div>
       <div class="controls-help-buttons">
-        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button>
+        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap</button>
         <button type="button" class="controls-help-pad" id="controls-help-pad" aria-haspopup="dialog" aria-controls="pad-settings">Controller settings</button>
       </div>
     </dialog>
@@ -2368,8 +2388,8 @@
         <section class="minimap-settings" aria-label="Map display">
           <div class="minimap-icons" role="group" aria-label="Show map icons">
             <b>Map icons</b>
-            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
-            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-players" checked>Players</label>
           </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
@@ -2411,7 +2431,7 @@
             <h3 class="section-head">Set up this controller</h3>
             <div class="pad-setup-step" id="pad-setup-step" role="status"></div>
             <div class="pad-setup-bar"><i id="pad-setup-bar"></i></div>
-            <p class="pad-note">Press the highlighted input. Hold nothing else. Skip anything your controller doesn't have.</p>
+            <p class="pad-note">Use only the highlighted input. Skip it if your controller doesn’t have one.</p>
             <div class="pad-buttons"><button type="button" id="pad-setup-skip">Skip this one</button><button type="button" id="pad-setup-cancel">Cancel setup</button></div>
           </div>
           <div class="pad-pages" role="group" aria-label="Controller settings">
@@ -2428,9 +2448,9 @@
             <div class="pad-field"><span class="pad-label">Run</span><div class="pad-seg" role="group" aria-label="Run"><button type="button" data-feel="runHold" data-value="true">Hold</button><button type="button" data-feel="runHold" data-value="false">Press once</button></div></div>
             <div class="pad-field"><span class="pad-label">Aim down sights</span><div class="pad-seg" role="group" aria-label="Aim down sights"><button type="button" data-feel="aimToggle" data-value="false">Hold</button><button type="button" data-feel="aimToggle" data-value="true">Toggle</button></div></div>
             <div class="pad-field">
-              <label class="pad-check"><input type="checkbox" id="pad-invertY"> Invert look up and down (Y)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-invertX"> Invert look left and right (X)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-swap"> Swap sticks (left-handed)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertY"> Invert look up and down (Y)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertX"> Invert look left and right (X)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-swap"> Swap sticks (left-handed)</label>
             </div>
             <div class="pad-field"><label for="pad-rumble">Vibration <output id="pad-rumble-out"></output></label><input type="range" id="pad-rumble" min="0" max="100" step="5"><button type="button" class="pad-small" id="pad-rumble-test">Test vibration</button></div>
           </div>
@@ -2910,7 +2930,7 @@
     <section class="sound-mixer menu-panel" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
       <div class="sound-mixer-head">
         <h2 id="sound-mixer-title">Sound</h2>
-        <button type="button" class="sound-mixer-toggle" id="sound-mixer-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="sound-mixer-toggle ui-switch" id="sound-mixer-toggle" aria-label="Game sound" aria-pressed="true"></button>
         <button type="button" class="sound-mixer-close" id="sound-mixer-close" aria-label="Close sound levels">&times;</button>
       </div>
       <div class="slab sound-mixer-slab">
@@ -2937,7 +2957,7 @@
       </div>
       <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
       <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
-      <div class="game-menu-list">
+      <div class="game-menu-list game-menu-shortcuts">
         <button type="button" data-menu="map" id="destination-hud" data-action="mode-preset" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" aria-labelledby="detached-destination-name destination-hud-label" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
           <span>Map</span><small>Go anywhere</small>

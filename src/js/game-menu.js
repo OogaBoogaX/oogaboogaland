@@ -36,7 +36,7 @@
       about.textContent = ABOUT[name];
       count.className = "tab-count"; count.hidden = true;
       node.append(title, about, count);
-      rows.set(name, { node, count });
+      rows.set(name, { node, count, about });
     }
     // The × on every panel's title, once.
     const addButtons = () => {
@@ -60,9 +60,9 @@
       const names = signedIn ? open : BL.sheet.names(true).filter((name) => open.includes(name) || LOCKED.includes(name));
       const place = [], island = [];
       for (const name of names) {
-        const { node } = rows.get(name), shut = !open.includes(name);
+        const { node, about } = rows.get(name), shut = !open.includes(name);
         node.disabled = shut;
-        if (shut) node.title = "Sign in to open"; else node.removeAttribute("title");
+        about.textContent = shut ? "Sign in to open" : ABOUT[name];
         const up = String(BL.sheet.visible(panelOf(name)));
         if (node.dataset.open !== up) node.dataset.open = up;
         (PLACE.includes(name) ? place : island).push(node);

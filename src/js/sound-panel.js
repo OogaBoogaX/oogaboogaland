@@ -51,7 +51,6 @@
       players.el.hidden = !(BL.net && BL.net.state.me);
       paint(players, voice.stats.playersLevel);
       for (const channel of active) paint(rows.get(channel.id), channel.level);
-      toggle.textContent = sound.muted ? "Sound off" : "Sound on";
       toggle.setAttribute("aria-pressed", String(!sound.muted));
       panel.dataset.muted = String(sound.muted);
     };

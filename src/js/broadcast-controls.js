@@ -16,9 +16,10 @@
     };
     const dialog = node("dialog","bc-editor"), frame = node("div","bc-frame"), picture = node("canvas","bc-picture");
     dialog.setAttribute("aria-label","Broadcast camera");
-    const guide = node("div","bc-guide"), line = node("div","bc-line"), tools = node("div","bc-tools slab");
+    const stage = node("div","bc-stage"), guide = node("div","bc-guide"), line = node("div","bc-line"), tools = node("div","bc-tools");
     const badge = node("strong","bc-badge"), info = node("span","bc-info");
-    const done = button("Done",leave), reset = button("Return to My View",home);
+    const done = button("Done",leave), reset = button("My View",home);
+    reset.setAttribute("aria-label","Return to My View");
     done.classList.add("foot-primary");
     const device = node("select","bc-select"), fit = button("Preview fit",() => { fitting = !fitting; layout(); });
     device.setAttribute("aria-label","Crop guide or preview device");
@@ -35,14 +36,10 @@
       guide.style.height = Math.min(100,100*ratio/sample)+"%";
       fit.textContent = fitting ? "Show guides" : "Preview fit";
       fit.setAttribute("aria-pressed",String(fitting));
-      hint.textContent = fitting ? "Viewer fit · full outgoing frame" : i ? "Crop guide only · sends full frame" :
+      hint.textContent = fitting ? "Viewer fit · full outgoing frame" : i ? "Crop guide only · viewers see the full frame" :
         (matchMedia("(pointer: coarse)").matches ? "Drag to aim" : "WASD fly · Q/E height · drag or arrows aim · +/− zoom") + " · it stays where you leave it";
-      // Fit the whole viewer frame between the bars, including safe-area insets.
-      const top = fitting ? hint.getBoundingClientRect().bottom + 8 : 0;
-      const bottom = fitting ? tools.getBoundingClientRect().top - 8 : innerHeight;
-      const h = Math.max(1,Math.min(bottom-top,innerWidth/box));
-      frame.style.width = h*box+"px"; frame.style.height = h+"px";
-      frame.style.top = (top+bottom-h)/2+"px";
+      // The stage keeps the source aspect as the status and controls wrap around it.
+      frame.style.setProperty("--bc-ratio",String(box));
     };
     device.onchange = layout;
     const pad = node("div","bc-pad"), held = new Map(), keys = new Set(), blocked = new Set(), axes = new Float32Array(6);
@@ -110,7 +107,8 @@
     line.append(badge,info);
     tools.append(device,fit,reset,done);
     frame.append(picture,guide);
-    dialog.append(frame,line,hint,pad,tools);
+    stage.append(frame);
+    dialog.append(line,stage,hint,pad,tools);
     document.body.append(dialog);
     dialog.oncancel = e => { e.preventDefault(); leave(); };
     window.addEventListener("keydown",key,true);

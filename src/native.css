@@ -59,6 +59,21 @@
   --tablet-shadow: none;
 }
 
+/* Keep the native checkbox, label activation and focus. The thumb shows the setting even without colour. */
+@media (forced-colors: none) {
+  input[type="checkbox"].ui-setting {
+    appearance: none; box-sizing: border-box; flex: none; width: 36px; height: 20px; margin: 0;
+    padding: 3px; border: 0; border-radius: var(--ui-r-pill); background: #ffffff47; cursor: pointer;
+  }
+  input[type="checkbox"].ui-setting::before {
+    display: block; content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--ui-text);
+  }
+  input[type="checkbox"].ui-setting:checked { background: var(--ui-on); }
+  input[type="checkbox"].ui-setting:checked::before { margin-left: auto; background: var(--wood-dk); }
+  input[type="checkbox"].ui-setting:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent)); outline-offset: 3px; }
+  input[type="checkbox"].ui-setting:disabled { opacity: .5; cursor: default; }
+}
+
 /* The island, studio and Ooga Chat share one ×. Keep positioning with the panel. Transparent padding
    extends the touch target around the same face. Removal actions and the board filter are separate. */
 @media (pointer: coarse) {
@@ -83,6 +98,24 @@ button:is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-cl
   border-radius: var(--ui-r-close, var(--ui-r-in, 7px)); background: var(--close-face, var(--ui-face, #ffffff0f)) content-box;
   box-shadow: none; color: var(--ui-text, var(--paper)); text-align: center; letter-spacing: normal;
   font: 400 var(--ui-close-font, 18px)/1 var(--ui-font, system-ui, sans-serif); cursor: pointer;
+}
+
+/* A setting gets one full-size target. Keep the label stable as the thumb moves. */
+button.ui-switch[aria-pressed] {
+  position: relative; flex: none; box-sizing: border-box; width: 44px; min-width: 44px; height: 44px;
+  padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer;
+}
+button.ui-switch::before, button.ui-switch::after {
+  content: ""; position: absolute; border-radius: var(--ui-r-pill);
+}
+button.ui-switch::before { inset: 12px 4px; background: #ffffff47; }
+button.ui-switch::after { top: 15px; left: 7px; width: 14px; height: 14px; background: var(--ui-text); }
+button.ui-switch[aria-pressed="true"]::before { background: var(--ui-on); }
+button.ui-switch[aria-pressed="true"]::after { left: 23px; background: var(--wood-dk); }
+button.ui-switch:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent)); outline-offset: -2px; }
+@media (forced-colors: active) {
+  button.ui-switch::before { outline: 1px solid ButtonText; }
+  button.ui-switch[aria-pressed]::after { background: ButtonText; forced-color-adjust: none; }
 }
 
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
@@ -914,4 +947,5 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 .bedroom-panel .profile-voice-mute[aria-pressed="true"] { color: var(--pf-gold-bright); border-color: var(--pf-face-edge); }
 .notification-row.bedroom-request { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; }
 .bedroom-request span { flex-basis: 100%; overflow-wrap: anywhere; }
-.bedroom-request button { min-height: 40px; border: 1px solid var(--ui-muted); border-radius: 8px; background: #ffffff12; color: inherit; }
+.bedroom-request button { flex: 1 1 110px; min-height: 44px; border: 0; border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); }
+.bedroom-request button:first-of-type { background: var(--ui-on-face); color: var(--ui-on-text); }

@@ -15575,7 +15575,20 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
   flex-direction: column;
   justify-content: flex-start;
   align-items: stretch;
-  gap: 5px;
+  width: 208px; gap: 0; padding: 5px 8px; border-radius: var(--ui-r);
+  background: var(--ui-surface, var(--wood-dk)); scrollbar-width: thin; overscroll-behavior: contain;
+}
+.studio-side details { flex: none; }
+.studio-side details + details { border-top: 1px solid var(--ui-edge); }
+.studio-side summary {
+  display: flex; align-items: center; min-height: 32px; padding-left: 6px;
+  color: var(--ui-muted); font: 700 11px/1.25 var(--ui-font);
+}
+.studio-side details > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding-bottom: 4px; }
+@media (max-width: 720px) {
+  .studio-side { left: calc(6px + var(--safe-left)); width: 114px; padding: 4px; }
+  .studio-side details > div { grid-template-columns: minmax(0, 1fr); }
+  .studio-side summary { min-height: 44px; color: var(--ui-gold-bright); }
 }
 @media (pointer: coarse) {
   .studio-side {
@@ -15588,7 +15601,7 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
     max-height: calc(100dvh - var(--banner-controls-bottom, 80px) - 250px);
   }
 }
-.studio-side button { flex: 0 0 auto; padding: 0 10px; }
+
 .studio-wardrobe { display: grid; gap: 7px; margin: 12px 0; }
 /* The wardrobe follows the pop-ups' text standard (AGENTS.md, A pop-up or menu): its words stand on stone, never on the
    planks. The tiles and the open editor share one slab; a tile reads as its slot's name alone (12px, paper at 0.88), in
@@ -15599,16 +15612,18 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
 .studio-outfits input { box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 8px; margin: 4px 0 8px; background: #0005; color: var(--paper); border: 1px solid #fff4; border-radius: 5px; font: inherit; }
 .studio-outfits .foot-button { width: 100%; }
 .studio-outfits .studio-note:empty { display: none; }
-.studio-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 5px; background: var(--slab-dark);
-  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
-.studio-wardrobe .studio-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 7px; border: 1px solid rgba(243, 239, 228, 0.07);
-  border-radius: 5px; background: rgba(0, 0, 0, 0.16); color: var(--paper); font: inherit; text-align: left; cursor: pointer; }
-.studio-tile:hover { background: rgba(243, 239, 228, 0.06); }
-.studio-tile[aria-pressed="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); box-shadow: inset 0 0 0 1px var(--accent); }
+.studio-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.studio-wardrobe .studio-tile {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px;
+  border: 0; border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--paper);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.studio-wardrobe .studio-tile:hover { background: var(--ui-face-hover); }
+.studio-wardrobe .studio-tile[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); }
 .studio-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .studio-tile-icon { flex: 0 0 18px; width: 18px; height: 18px; color: rgba(243, 239, 228, 0.62); shape-rendering: crispEdges; }
 .studio-tile[data-worn] .studio-tile-icon { color: var(--accent-text); }
-.studio-tile-name { min-width: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.studio-tile-name { min-width: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.2; overflow-wrap: anywhere; }
 .studio-tile[data-worn] .studio-tile-name { color: var(--accent-text); }
 .studio-tile { position: relative; }
 .studio-tile[data-changed]::after { content: ""; position: absolute; top: 5px; left: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -15616,7 +15631,7 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
 /* The chosen tile's editor, across the slab under that tile's row: its name, its list, who made the piece and, for the
    hat and the mask, a size whose value reads as the pop-ups' values do. */
 .studio-editors[hidden] { display: none; }
-.studio-editors { grid-column: 1 / -1; padding: 8px; border: 1px solid rgba(216, 137, 43, 0.6); border-radius: 5px; background: rgba(0, 0, 0, 0.22); }
+.studio-editors { grid-column: 1 / -1; padding: 8px 0; }
 .studio-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .studio-editor[hidden] { display: none; }
 .studio-editor-name { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; font-weight: 700; }
@@ -15671,8 +15686,14 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
 }
 /* The foot pinned under the slots is a stone slab of its own: a copy of the planks could never line its seams up with
    the panel's behind it as the slots scroll, so it would read as a broken board. Its text stands on the stone. */
-.studio-wardrobe-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 6px; margin-top: 2px; padding: 8px; background: var(--slab-dark);
-  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
+.studio-wardrobe-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 6px; padding: 8px 0; background: var(--wood-dk); }
+.studio-save-row #studio-hat-save {
+  flex-basis: 100%; min-height: 44px; border: 0; box-shadow: none; text-transform: none; letter-spacing: normal;
+  font: 700 13px var(--ui-font); background: var(--ui-gold-bright); color: var(--ui-gold-ink);
+}
+.studio-save-row #studio-hat-save:enabled:hover { background: var(--ui-gold); }
+.studio-save-row #studio-hat-save:focus-visible { outline: 2px solid var(--ui-text); outline-offset: -3px; }
+@media (max-height: 540px) { .studio-wardrobe-foot { position: static; } }
 .studio-wardrobe .studio-wardrobe-foot .studio-note { padding: 0; background: none; color: rgba(243, 239, 228, 0.62); font-size: 11px; }
 .studio-wardrobe .studio-wardrobe-foot .studio-note:empty { display: none; }
 .studio-wardrobe :is(input[type="range"], summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -15702,23 +15723,26 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
   right: 0;
   display: flex;
   flex-direction: column;
-  width: min(270px, calc(100vw - 140px - var(--safe-left)));
-  min-width: min(200px, calc(100vw - 140px - var(--safe-left)));
-  max-width: calc(100vw - 140px - var(--safe-left));
+  --studio-clear: 232px;
+  width: min(334px, calc(100vw - var(--studio-clear) - var(--safe-left)));
+  min-width: min(200px, calc(100vw - var(--studio-clear) - var(--safe-left)));
+  max-width: calc(100vw - var(--studio-clear) - var(--safe-left));
   max-height: calc(100% - var(--banner-controls-bottom, calc(68px + var(--safe-top))) - 24px - var(--safe-bottom));
   padding: 8px calc(12px + var(--safe-right)) 12px 16px;
-  border: 3px solid var(--wood-edge);
+  border: 1px solid var(--wood-edge);
   border-right: 0;
   border-radius: var(--radius) 0 0 var(--radius);
-  background: var(--planks);
+  background: var(--wood-dk);
   box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
   color: var(--paper);
 }
+@media (max-width: 720px) { .studio-features { --studio-clear: 140px; } }
 .studio-features[hidden] { display: none; }
 .studio-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scroll-padding-bottom: 100px;
   scrollbar-width: thin;
   scrollbar-color: var(--wood-edge) rgba(0, 0, 0, 0.25);
 }
@@ -16503,13 +16527,13 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
 #destination-map-list section { min-width: 0; }
 #destination-map-list section[data-group="Play"] { grid-column: 1 / -1; }
 #destination-map-list h3 { color: rgba(243, 239, 228, 0.5); margin: 4px 0 6px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; }
-#destination-map-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-height: 52px; padding: 9px 12px; margin-bottom: 5px; text-align: left; white-space: normal; color: var(--paper); background: var(--stone-dk); border: 1px solid var(--stone-lt); border-radius: 6px; cursor: pointer; }
+#destination-map-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-height: 52px; padding: 9px 12px; margin-bottom: 5px; text-align: left; white-space: normal; color: var(--paper); background: none; border: 1px solid transparent; border-bottom-color: var(--ui-edge); border-radius: var(--ui-r-in); cursor: pointer; }
 #destination-map-list button:hover, #destination-map-list button:focus-visible { background: var(--stone); }
 #destination-map-list button strong { font-size: 13px; }
 #destination-map-list button span { color: rgba(243, 239, 228, 0.7); font-size: 11px; line-height: 1.4; font-weight: normal; }
 #destination-map-list button[aria-current] { border-color: rgba(243, 239, 228, 0.5); }
-#destination-map-list button[aria-pressed="true"] { background: var(--stone); border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
-.destination-map-preview { position: sticky; bottom: -8px; z-index: 3; display: flex; align-items: center; gap: 18px; justify-content: space-between; margin: 12px 0 0; padding: 10px 14px; background: var(--slab-dark); border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
+#destination-map-list button[aria-pressed="true"] { background: var(--ui-on-face); border-color: transparent; color: var(--ui-on-text); }
+.destination-map-preview { position: sticky; bottom: -8px; z-index: 3; display: flex; align-items: center; gap: 18px; justify-content: space-between; margin: 12px 0 0; padding: 10px 0; background: var(--plank); border-top: 1px solid var(--ui-edge); }
 .destination-map-tools, #destination-map-layers, .destination-map-tabs, .destination-map-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .destination-map-tools { justify-content: space-between; margin-bottom: 10px; }
 .destination-map-tools button, #destination-map-guide, #destination-map-source { min-height: 44px; min-width: 44px; margin: 0; padding: 8px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge); border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -18422,7 +18446,7 @@ dialog.poker-chips > p:empty { display:none; }
   padding: 0; border: 0; background: none; text-shadow: none; font: 500 13px/1.45 var(--ui-font);
 }
 :root body[data-active-scene="hub"] #recipe-text {
-  background: var(--ui-face); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
+  background: var(--ui-face); border: 0; border-radius: var(--ui-r-in);
   color: var(--ui-text); font: 400 14px/1.5 var(--ui-font);
 }
 :root body[data-active-scene="hub"] .microphone-dialog :is(label, [role="status"]) { font-size: 13px; }
@@ -18504,7 +18528,7 @@ dialog.poker-chips > p:empty { display:none; }
 }
 :root body[data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
   button:is([aria-pressed="true"], [aria-selected="true"]),
-:root body :is(.menu-panel button, .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
+:root body :is(.menu-panel button:not(:where(.ui-switch)), .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
 :root body[data-active-scene="hub"] :is(.pm-switch-button, .reaction-hand)[aria-pressed="true"],
 :root body[data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
 :root body[data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
@@ -18614,6 +18638,74 @@ dialog.poker-chips > p:empty { display:none; }
   }
 }
 
+/* Shared map and input choices. Selection is a fill, with a separate ring for keyboard focus. */
+:is(#pad-settings, #controls-help, #destination-map, #minimap-full)
+  :is(.pad-pages, .pad-seg, .pad-tabs, .pad-family, .controls-modes, .destination-map-tools, .minimap-layers, .minimap-tabs) button {
+  min-height: 44px; border: 0; background: var(--ui-face); color: var(--ui-text); box-shadow: none;
+}
+:is(#pad-settings, #controls-help, #destination-map, #minimap-full)
+  :is(.pad-pages, .pad-seg, .pad-tabs, .pad-family, .controls-modes, .destination-map-tools, .minimap-layers, .minimap-tabs) button:enabled:hover {
+  background: var(--ui-face-hover);
+}
+:is(#pad-settings, #controls-help, #destination-map, #minimap-full)
+  :is(.pad-pages, .pad-seg, .pad-tabs, .pad-family, .controls-modes, .destination-map-tools, .minimap-layers, .minimap-tabs)
+  button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--ui-on-face); color: var(--ui-on-text);
+}
+#controls-help .controls-modes, #pad-settings :is(.pad-hint, .pad-editor, .pad-picture),
+#destination-map .destination-map-legend { background: none; border: 0; box-shadow: none; }
+#controls-help .controls-help-buttons button { min-height: 44px; border: 0; }
+#controls-help #minimap-toggle {
+  display: flex; align-items: center; justify-content: space-between; text-align: left; gap: 8px;
+  background: none; color: var(--ui-text); box-shadow: none;
+}
+#controls-help #minimap-toggle[hidden] { display: none; }
+#minimap-toggle::after {
+  content: ""; flex: none; width: 36px; height: 20px; border-radius: var(--ui-r-pill);
+  background: radial-gradient(circle at 10px 50%, var(--ui-text) 7px, transparent 7.5px) #ffffff47;
+}
+#minimap-toggle[aria-pressed="true"]::after { background: radial-gradient(circle at 26px 50%, var(--wood-dk) 7px, transparent 7.5px) var(--ui-on); }
+@media (forced-colors: active) {
+  #minimap-toggle::after { content: "Off"; }
+  #minimap-toggle[aria-pressed="true"]::after { content: "On"; }
+}
+#pad-settings :is(.pad-field:has(.pad-seg), .pad-check) {
+  display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 8px;
+}
+#pad-settings .pad-field:has(.pad-seg) { flex-wrap: wrap; }
+#pad-settings .pad-check { cursor: pointer; }
+#pad-settings .pad-check input { order: 1; }
+#pad-settings .pad-seg {
+  margin-left: auto; display: grid; width: min(100%, 208px); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0;
+}
+#pad-settings .pad-seg button { white-space: nowrap; padding: 0 4px; height: 44px; font-size: 13px; border-radius: 0; }
+#pad-settings .pad-seg button:first-child { border-radius: var(--ui-r-in) 0 0 var(--ui-r-in); }
+#pad-settings .pad-seg button:last-child { border-radius: 0 var(--ui-r-in) var(--ui-r-in) 0; }
+#pad-settings :is(.pad-setup, .pad-prompt, .pad-foot, .pad-row) button { min-height: 44px; }
+#pad-settings .pad-prompt span { flex: 1 0 100%; overflow-wrap: anywhere; }
+#pad-settings .pad-prompt button, #pad-settings .pad-setup button { flex: 1 1 0; }
+#pad-settings .pad-row.capture { box-shadow: none; }
+#pad-settings .pad-setup h3 { font: 650 14px var(--ui-font); letter-spacing: normal; text-transform: none; }
+#pad-settings .pad-setup-step { color: var(--ui-gold-bright); font-size: 16px; }
+#minimap-full .minimap-icons label {
+  gap: 5px; padding-inline: 2px; min-height: 44px; background: none; border: 0; color: var(--ui-text);
+}
+#minimap-full .minimap-icons input { order: 1; }
+#minimap-full .minimap-layers { gap: 2px; }
+#minimap-full .minimap-layers button { flex: 1 1 auto; padding: 0 4px; }
+@media (max-width: 760px) and (orientation: portrait) {
+  /* Keep the live stick dots, their dead-zone rings and the hint beside the adjustment. */
+  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) .pad-family { display: none; }
+  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) #pad-diagram { height: clamp(145px, 21dvh, 200px); }
+  #pad-settings .pad-field:has(.pad-seg) { display: grid; }
+  #pad-settings .pad-seg { width: 100%; }
+  #controls-help .controls-help-buttons { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (max-width: 370px) {
+  #minimap-full .minimap-icons b { position: absolute; clip-path: inset(50%); }
+  #minimap-full .minimap-icons label { flex: 1; }
+}
+
 /* On short phones only the controller diagram and editor scroll. The close and Done buttons stay put. */
 @media (max-height: 560px), (max-width: 760px) {
   :root body[data-active-scene="hub"] .pad-main {
@@ -18717,7 +18809,13 @@ dialog.poker-chips > p:empty { display:none; }
 :root body .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
 body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #rail-mic) { display: none; }
 :root body .rail > .studio-pick { width: min(190px, 42vw); padding-left: 10px; font: 600 14px var(--ui-font); }
-:root body .studio-side [aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
+:root body .presets.studio-side button {
+  min-height: 44px; min-width: 0; padding: 0 5px; border: 0; background: none; text-align: left; white-space: normal;
+}
+:root body .studio-side button:hover { background: var(--ui-face-hover); }
+:root body .studio-side button:is([data-action="studio-props"], [data-action="studio-speak"]) { color: var(--ui-gold-bright); }
+:root body .presets.studio-side button[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); }
+:root body .studio-side :is(button, summary):focus-visible { outline: 2px solid var(--ui-highlight); outline-offset: -2px; }
 /* The driven Ooga's face, first in the equipment row: a square as tall as the row, the face centred in it, with no name
    or health beside it. */
 :root body #mode-hud { width: 52px; }
@@ -18965,7 +19063,38 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 :root body .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
 :root body :is(.notifications, .menu-panel) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
-/* The menu: under its button, one column of rows, the account and the way out at its foot. */
+/* The title and sliders already explain Sound. Keep the list and footer on one surface. */
+:is(#sound-mixer, #notifications, #still-there) .slab { background: none; border: 0; box-shadow: none; }
+:is(#sound-mixer, #notifications) :is(.sound-mixer-reset, .notifications-clear) {
+  min-height: 44px; padding-inline: 10px; border: 0; background: none; box-shadow: none;
+  color: var(--ui-on-text); font: 650 13px var(--ui-font); text-transform: none;
+}
+:is(#sound-mixer, #notifications) :is(.sound-mixer-reset, .notifications-clear):enabled:hover { background: var(--ui-face-hover); }
+:is(#sound-mixer, #notifications) :is(.sound-mixer-foot, .notifications-foot) p {
+  font: 12px/1.4 var(--ui-font); color: var(--ui-muted); white-space: normal; filter: none;
+}
+#sound-mixer .sound-mixer-row { min-height: 44px; }
+#sound-mixer .sound-mixer-row label { font-size: 13px; white-space: normal; }
+#notifications .notification-island .notification-link, .notification-pop.notification-island .notification-link {
+  min-height: 44px; box-sizing: border-box; align-items: center; font: 600 13px/1.4 var(--ui-font);
+}
+#notification-pops .notification-island .notification-pop-close { inset: 50% 4px auto auto; transform: translateY(-50%); width: 44px; height: 44px; }
+#notification-pops .notification-island .notification-link { margin-right: 44px; padding-right: 6px; }
+#notifications .notification-mark, .notification-pop .notification-mark { width: 18px; }
+#notifications .notification-when { font: 12px/1.3 var(--ui-font); font-variant-numeric: tabular-nums; }
+#notifications .notifications-here { font-size: 11px; }
+#recipe .recipe-actions button { min-height: 44px; }
+#equipment-update div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#equipment-update button { min-width: 0; overflow-wrap: anywhere; }
+#still-there p { font-size: 14px; }
+#game-menu, #sound-mixer, #notifications {
+  --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-border: 0px;
+}
+:is(#game-menu, #sound-mixer, #notifications) :is(.game-menu-close, .sound-mixer-close, .notifications-close):not(:hover, :focus-visible, .virtual-hover) {
+  --close-face: transparent;
+}
+
+/* The menu: shortcuts above the panel list, the account and the way out at its foot. */
 .game-menu { display: none; }
 :root body .game-menu {
   position: fixed;
@@ -19010,6 +19139,13 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .game-menu-list { display: grid; gap: 4px; padding: 4px; border-radius: var(--ui-r-btn); background: #ffffff08; }
 .game-menu-list > button { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); text-align: left; font: inherit; cursor: pointer; }
 .game-menu-list > button[hidden] { display: none; }
+.game-menu-shortcuts, .game-menu-panels { flex: none; padding: 0; gap: 0; border-radius: 0; background: none; }
+.game-menu-shortcuts { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--ui-edge); padding-bottom: 8px; }
+.game-menu-shortcuts > button { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 6px 2px; }
+.game-menu-shortcuts > button > small { display: none; }
+.game-menu-list.game-menu-shortcuts > button > svg { grid-row: 1; color: var(--ui-gold-bright); width: 18px; height: 18px; }
+.game-menu-list.game-menu-shortcuts > button > span { font-size: 12px; }
+.game-menu-panels > button + button { border-top: 1px solid var(--ui-edge); border-radius: 0; }
 .game-menu-list > button > svg { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--ui-muted); }
 .game-menu-list > button > span { font-weight: 700; font-size: 14px; }
 .game-menu-list > button > small { font-size: 11.5px; color: var(--ui-muted); }
@@ -19028,18 +19164,19 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .game-menu-panel > .tab-count { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0 5px; min-width: 18px; border-radius: var(--ui-r-pill); background: #e5484d; color: #fff; font: 700 11px/18px var(--ui-font); text-align: center; }
 .game-menu-panel > .tab-count[hidden] { display: none; }
 .game-menu-list > button.game-menu-panel[data-open="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
-.game-menu-list > button.game-menu-panel:disabled { opacity: 0.4; cursor: default; background: none; }
+.game-menu-list > button.game-menu-panel:disabled { color: var(--ui-muted); cursor: default; background: none; }
 .game-menu-here > button { grid-template-columns: minmax(0, 1fr); min-height: 44px; font-weight: 700; font-size: 14px; }
 .game-menu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .game-menu-pair > button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); font: 700 14px var(--ui-font); text-align: center; cursor: pointer; }
 .game-menu-pair > button:hover { background: var(--ui-face-hover); }
 .game-menu-here button[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
-.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); }
+.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 2px 0; border-top: 1px solid var(--ui-edge); }
 .game-menu-account[hidden] { display: none; }
 .game-menu-account p { flex: 1; min-width: 0; margin: 0; display: grid; }
 .game-menu-account small { font-size: 11px; color: var(--ui-muted); }
 .game-menu-account b { font-size: 13px; overflow-wrap: anywhere; }
-.game-menu-account button, .game-menu-leave { min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button, .game-menu-leave { min-height: 44px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button[data-primary="false"]:enabled:not(:hover) { color: #ffb4a6; background: none; border-color: transparent; }
 .game-menu-account button:hover, .game-menu-leave:hover { background: var(--ui-face-hover); border-color: #ffffff4d; }
 .game-menu-account button:disabled { opacity: 0.45; cursor: default; background: var(--ui-face); border-color: var(--ui-face-edge); }
 .game-menu-account button[data-primary="true"] { color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }

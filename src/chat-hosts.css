@@ -641,46 +641,58 @@
 /* Island broadcast camera. Only the centre canvas contains game pixels. */
 .bc-editor {
   inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
-  background: #080d10; color: var(--paper); border: 0; font: inherit; overflow: hidden;
+  background: #080d10; color: var(--paper); border: 0; font: 500 13px var(--ui-font); overflow: auto;
+  box-sizing: border-box; padding: max(6px, var(--safe-top)) max(8px, var(--safe-right)) max(6px, var(--safe-bottom)) max(8px, var(--safe-left));
 }
-.bc-editor[open], .bc-frame { display: grid; place-items: center; }
-.bc-frame { position: absolute; background: #000; outline: 2px solid #d5d9ce88; overflow: hidden; }
+.bc-editor[open] {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(76px, 1fr) auto auto auto;
+  justify-items: center; gap: 6px;
+}
+.bc-stage { container-type: size; display: grid; place-items: center; width: 100%; }
+.bc-frame {
+  position: relative; display: grid; place-items: center; width: min(100cqw, calc(100cqh * var(--bc-ratio)));
+  aspect-ratio: var(--bc-ratio); background: #000; outline: 1px solid #d5d9ce88; overflow: hidden;
+}
 .bc-picture { width: 100%; height: 100%; position: absolute; object-fit: contain; touch-action: none; cursor: crosshair; }
 .bc-guide { position: absolute; border: 2px dashed #fff9dc; box-shadow: 0 0 0 100vmax #0006; pointer-events: none; }
-.bc-line, .bc-hint, .bc-pad, .bc-tools {
-  position: absolute; display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap;
-  max-width: calc(100% - 16px); padding: 7px; background: #101518eb; border: 1px solid #ffffff30;
-  font-size: 12px; font-weight: 700; border-radius: 10px; text-align: center;
-}
-.bc-line { top: max(8px,env(safe-area-inset-top)); }
+.bc-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; font-weight: 700; }
 .bc-badge { color: #87e5db; }
 .bc-air { color: #ff8e80; }
 .bc-warn { color: #ffd384; }
-.bc-hint { top: max(54px,calc(env(safe-area-inset-top) + 48px)); pointer-events: none; font-weight: 400; }
-.bc-tools { bottom: max(8px,env(safe-area-inset-bottom)); background: var(--planks); }
-.bc-pad { bottom: max(74px,calc(env(safe-area-inset-bottom) + 66px)); touch-action: none; user-select: none; }
-.bc-select { background: var(--stone); color: var(--paper); font: inherit; border: 1px solid var(--stone-dk); border-radius: 6px; padding: 6px; }
-.bc-editor :is(button,select) { min-height: 40px; min-width: 42px; font-size: 12px; }
+.bc-hint { text-align: center; line-height: 1.4; }
+.bc-tools, .bc-pad {
+  display: grid; gap: 5px; width: min(100%, 510px); padding: 6px; border-radius: var(--ui-r-btn); background: var(--wood-dk);
+}
+.bc-tools { grid-template-columns: 1.55fr 1.1fr 1fr 1fr; }
+.bc-pad { grid-template-columns: repeat(8, 1fr); touch-action: none; user-select: none; }
+.bc-editor :is(button, select) {
+  min-height: 44px; min-width: 0; padding: 0 4px; border: 0; border-radius: var(--ui-r-in);
+  background: var(--ui-face); color: var(--ui-text); box-shadow: none; text-shadow: none;
+  font: 650 13px/1.2 var(--ui-font); text-transform: none; letter-spacing: normal; white-space: normal;
+}
+.bc-editor select { width: 100%; }
+.bc-editor select option { background: var(--wood-dk); }
+.bc-editor .foot-primary { background: var(--ui-gold-bright); color: var(--ui-gold-ink); }
+.bc-editor button:not(.foot-primary):hover { background: var(--ui-face-hover); }
+.bc-editor :is(button,select):focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 1px; }
 .bc-fit .bc-pad, :is(.bc-editor, .bc-menu) button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
-.bc-pad button:active, .bc-editor button[aria-pressed=true] { color: #142320; background: #87e5db; }
+.bc-editor .bc-pad button:active, .bc-editor button[aria-pressed=true] { color: var(--ui-on-text); background: var(--ui-on-face); }
 :is(.hc-start, #cloud-panel) .bc-menu .foot-button[aria-pressed=true] {
   background: #87e5db; color: #142320; border-color: transparent; text-shadow: none;
 }
 .bc-menu { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .bc-menu .foot-button { flex: none; min-height: 40px; margin: 0; }
 .bc-menu .bc-label { flex: 1 1 auto; font: 500 13px var(--ui-font); color: rgba(243, 239, 228, 0.78); }
-@media (max-width: 720px) {
-  .bc-pad { bottom: calc(121px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4,1fr); }
-  .bc-editor :is(button,select) { padding: 5px; min-height: 42px; font-size: 11px; }
-  .bc-tools { width: min(370px,calc(100% - 12px)); gap: 4px; }
-  .bc-tools :is(button,select) { flex: 1 1 auto; }
-  .bc-hint { max-width: 90%; }
+@media (max-width: 510px) {
+  .bc-pad { grid-template-columns: repeat(4, 1fr); }
+  .bc-tools { grid-template-columns: 1.6fr 1fr 1fr; }
+  .bc-tools .foot-primary { grid-column: 1 / -1; }
+  .bc-editor :is(button, select) { font-size: 12px; }
 }
 @media (max-height: 480px) {
+  .bc-editor[open] { gap: 3px; }
+  .bc-tools, .bc-pad { padding-block: 0; }
   .bc-editor:not(.bc-framing) .bc-hint { display: none; }
-  .bc-tools { width: calc(100% - 12px); gap: 3px; }
-  .bc-editor :is(button,select) { padding: 4px; font-size: 11px; }
-  .bc-pad { bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; }
 }
 .bc-live {
   position: fixed; z-index: 71; top: max(10px,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
