@@ -1,6 +1,7 @@
 // Staging duel authority. Every run describes identical x/z columns of
-// solid terrain. Expand the offsets lazily on first contact, not Room boot.
-import { grid, runs, masonry, segmentBoxClear, planes, pieces } from "./duel-terrain.gen.js";
+// solid terrain. Expand the offsets of one row of columns on first contact
+// with it, not Room boot, so no single call pays for the whole island.
+import { grid, runs, masonry, segmentBoxClear, planes, pieces, rows } from "./duel-terrain.gen.js";
 const { sx, sz, unit, origin } = grid;
 let spans, columns, refs, bank, fragments;
 function decode(data) {
@@ -9,28 +10,32 @@ function decode(data) {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes.buffer;
 }
-function index() {
+function unpack() {
   spans = atob(runs);
-  columns = new Uint32Array(sx * sz);
-  let cell = 0;
-  for (let i = 0; i < spans.length;) {
-    const end = cell + spans.charCodeAt(i);
-    columns.fill(i + 1, cell, end);
-    cell = end;
-    i += 2 + spans.charCodeAt(i + 1);
-  }
-  if (cell !== columns.length) throw new Error("Invalid duel terrain");
   // The Worker runtime and the bake both use little-endian typed arrays.
   refs = new Uint16Array(decode(pieces));
   bank = new Float32Array(decode(planes));
-  fragments = new Uint32Array(columns.length);
-  for (let i = 0, column = 0; i < refs.length;) {
-    column += refs[i];
-    fragments[column] = i + 1;
-    const end = refs[i + 1];
+  fragments = new Uint32Array(sx * sz);
+  columns = new Uint32Array(sx * sz);
+}
+function index(gx) {
+  if (!columns) unpack();
+  let cell = gx * sz;
+  if (columns[cell]) return;
+  const end = cell + sz;
+  for (let i = rows[gx * 2 + 1]; i < rows[gx * 2 + 3];) {
+    fragments[cell + refs[i]] = i + 1;
+    const count = refs[i + 1];
     i += 2;
-    for (let j = 0; j < end; j++) i += refs[i] + 1;
+    for (let j = 0; j < count; j++) i += refs[i] + 1;
   }
+  for (let i = rows[gx * 2]; cell < end;) {
+    const next = cell + spans.charCodeAt(i);
+    columns.fill(i + 1, cell, next);
+    cell = next;
+    i += 2 + spans.charCodeAt(i + 1);
+  }
+  if (cell !== end) throw new Error("Invalid duel terrain");
 }
 
 // Clip the segment against every half-space. Expanding each plane by the
@@ -77,9 +82,9 @@ function fragmentSupport(start, x, z, limit, floor) {
 // Like terrain.js supportAt, a point embedded in a column receives the
 // top of that run so the caller can reject a cliff instead of tunnelling.
 export function rockSupport(x, z, limit) {
-  if (!columns) index();
   const gx = Math.floor((x - origin.x) / unit), gz = Math.floor((z - origin.z) / unit);
   if (gx < 0 || gx >= sx || gz < 0 || gz >= sz) return -Infinity;
+  index(gx);
   const column = gx * sz + gz, at = columns[column], length = spans.charCodeAt(at);
   let floor = -Infinity;
   for (let i = length; i > 0; i -= 2) {
@@ -122,12 +127,12 @@ export function masonryClear(x, y, z, tx, ty, tz, radius, height, escape) {
 // that a single height sample or centre-line check would miss.
 export function sweep(x, y, z, tx, ty, tz, radius, height) {
   if (!masonryClear(x, y, z, tx, ty, tz, radius, height, false)) return false;
-  if (!columns) index();
   const left = Math.max(0, Math.floor((Math.min(x, tx) - radius - origin.x) / unit));
   const right = Math.min(sx - 1, Math.floor((Math.max(x, tx) + radius - origin.x) / unit));
   const back = Math.max(0, Math.floor((Math.min(z, tz) - radius - origin.z) / unit));
   const front = Math.min(sz - 1, Math.floor((Math.max(z, tz) + radius - origin.z) / unit));
   const bottom = Math.min(y, ty), top = Math.max(y, ty) + height;
+  for (let gx = left; gx <= right; gx++) index(gx);
   for (let gx = left; gx <= right; gx++) for (let gz = back; gz <= front; gz++) {
     const part = fragments[gx * sz + gz];
     if (part && !piecesClear(part, x, y, z, tx - x, ty - y, tz - z, radius, height, 0, 1)) return false;
@@ -149,7 +154,6 @@ export function sweep(x, y, z, tx, ty, tz, radius, height) {
 // interval with the shot's height during its stay in that column.
 export function rockClear(x, y, z, tx, ty, tz) {
   if (!masonryClear(x, y, z, tx, ty, tz, 1e-6, 2e-6, false)) return false;
-  if (!columns) index();
   const dx = (tx - x) / unit, dy = (ty - y) / unit, dz = (tz - z) / unit;
   x = (x - origin.x) / unit;
   y = (y - origin.y) / unit;
@@ -173,6 +177,7 @@ export function rockClear(x, y, z, tx, ty, tz) {
     const b = dz ? (gz + (dz > 0 ? 1 : 0) - z) / dz : Infinity;
     const next = Math.min(a, b, end);
     if (next > t + 1e-10) {
+      index(gx);
       const part = fragments[gx * sz + gz];
       if (part && !piecesClear(part, origin.x + x * unit, origin.y + y * unit, origin.z + z * unit,
           dx * unit, dy * unit, dz * unit, 0, 0, t, next)) return false;
