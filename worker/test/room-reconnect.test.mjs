@@ -185,6 +185,37 @@ test("regression: a public line that finds a home asleep is shown there once, wi
   await settle();
   assert.deepEqual(heard(owner), ["one", "two", "three", "four", "five"]);
   assert.deepEqual(heard(guest), ["five"]);
+  // A line misses the home that has woken and filled its ring. The next one brings it along, and nothing older.
+  names.island.publicHistory = publicHistory;
+  await home.wake();
+  await settle();
+  const { commonsLines } = names["island:1"];
+  names["island:1"].commonsLines = () => { throw new Error("simulated outage"); };
+  say("six");
+  await settle();
+  names["island:1"].commonsLines = commonsLines;
+  say("seven");
+  await settle();
+  assert.deepEqual(heard(guest), ["five", "six", "seven"]);
+  // The writer restarts after such a wake. Its first line names no line before it.
+  await home.wake();
+  await settle();
+  island.state.now += 1000;
+  await island.wake();
+  say("eight");
+  await settle();
+  assert.deepEqual(heard(guest), ["five", "six", "seven", "eight"]);
+  // The home is empty, and whoever comes back cannot be given the history.
+  owner.close(1000);
+  guest.close(1000);
+  await home.wake();
+  await settle();
+  names.island.publicHistory = () => { names.island.publicHistory = publicHistory; throw new Error("simulated outage"); };
+  const back = await join(1, "owner");
+  assert.deepEqual(history(back), []);
+  say("nine");
+  await settle();
+  assert.deepEqual(heard(back), ["nine"]);
 });
 
 test("contract: two riders and both Ember Den rooms follow the same lifts across simultaneous calls and sleep", async () => {

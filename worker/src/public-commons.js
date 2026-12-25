@@ -75,16 +75,13 @@ export function publicCommons(room) {
     },
     seed(wake = false) {
       if (central || !wake && !reading && room.players.size) return;
-      return reading ||= read().catch(() => {}).finally(() => {
-        reading = null;
-        // Whoever comes into an empty home gets the whole ring as history.
-        if (!room.players.size) sent = last;
-      });
+      return reading ||= read().catch(() => {}).finally(() => { reading = null; });
     },
     async receive(prior, lines) {
       if (central || !room.players.size || !lines.length || lines.length > CHAT_KEEP) return;
-      // After a wake: the batches before this one reached these players.
-      sent ??= prior;
+      // After a wake these players have what the ring held before this batch or, with nothing in it, the batches before
+      // this one. A writer that has restarted since then names none.
+      sent ??= room.chat.list().findLast(line => line.id < lines[0].id)?.id ?? prior;
       if (last < prior) await read();
       accept(lines);
       for (const line of room.chat.list()) if (line.id > sent) {
