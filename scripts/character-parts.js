@@ -1,6 +1,43 @@
 // Reviewed OBL declarations inserted into cast builders at build time only.
 // Whitespace inside each block is part of its source hash.
 
+  const dress = {
+      gear(k) {
+        const C = colors(k), u = k.u, glow = glowOf(C);
+        k.parts.legR.geometry = k.vg(legVox(C, -1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
+        k.parts.legL.geometry = k.vg(legVox(C, 1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
+        const torso = torsoVox(C);
+        k.loin = [C.loin, C.loinSpot];
+        k.loinFlaps(torso);
+        k.parts.torso.geometry = k.vg(torso, { x: -4.5 * u, y: 0, z: -3 * u }, glow);
+        const arm = k.vg(armVox(C), { x: -1.5 * u, y: -11 * u, z: -1.5 * u }, glow);
+        k.parts.armR.geometry = k.parts.armL.geometry = arm;
+        const fingers = k.vg(fingerVox(C), { x: -1.5 * u, y: -u, z: -1.5 * u });
+        k.parts.fingersR.geometry = k.parts.fingersL.geometry = fingers;
+      },
+      club: (k) => BL.models.STYLE === "R" ? { default: BL.heroBody.nunchaku(k.u).handle, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } }
+        : { voxels: handleVox(), palette: CHUK_PALETTE, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } },
+      tint: (k, palette) => palette.map((rgb, i) => twins.has(i) ? hexToRgb(twins.get(i)) : rgb),
+      extras(k) {
+        const u = k.u, origin = { x: -u, y: 0, z: -u }, turned = BL.models.STYLE === "R" ? BL.heroBody.nunchaku(u) : null;
+        const geometry = turned ? turned.free : voxelGeometry(freeVox(), { unit: u, palette: CHUK_PALETTE, origin });
+        k.parts.chuk = createNode({ position: { x: 0, y: turned ? turned.pivot : CHAIN_Y * u, z: 0 }, geometry, skins: { default: geometry } });
+        if (turned) { k.parts.chuk.swing = turned.swing; k.parts.chuk.rotation.x = Math.PI - 0.38; }
+        addChild(k.parts.club, k.parts.chuk);
+        const trail = turned ? turned.pair : voxelGeometry(pairVox(), { unit: u, palette: CHUK_PALETTE, origin: { x: -u, y: -u, z: -u } });
+        k.parts.chukTrail = [];
+        for (let i = 0; i < CHUK_TRAIL; i++) {
+          const ghost = createNode({ geometry: trail, visible: false });
+          k.parts.chukTrail.push(ghost);
+          addChild(k.parts.armR, ghost);
+        }
+        k.parts.jetpack = createNode({ position: { x: 0, y: -k.legH, z: 0 }, visible: false });
+        k.parts.jetFlame = createNode({ geometry: voxelGeometry(flameVox(), { unit: u, palette: FLAME_PALETTE, origin: { x: -4.5 * u, y: 0, z: -u }, emissive: FLAME_GLOW }), visible: false });
+        addChild(k.parts.jetpack, k.parts.jetFlame);
+        addChild(k.root, k.parts.jetpack);
+      }
+  };
+
   const legVox = (C, side) => {
     const v = makeVox();
     v.fill(0, 3, 4, 4, 0, 3, C.plate);

@@ -72,6 +72,10 @@ const destination = key => {
 };
 
 const args = process.argv.slice(2);
+// A local camera option, independent of the full destination check and mode.
+const cutaway = args[0] === "--cutaway-height" ? Number(args.splice(0, 2)[1]) : undefined;
+if (cutaway !== undefined && (!Number.isFinite(cutaway) || cutaway < 0.75 || cutaway > 4.25))
+  throw new Error("Expected --cutaway-height <metres, 0.75–4.25>");
 const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion", animate = args[0] === "--animate";
 const review = args[0] === "--review" || pilot;
 if (review || reduced || animate) args.shift();
@@ -108,7 +112,8 @@ await withRoomPage(async page => {
     const video = frame.name === "actions";
     const light = frame.name === "night" ? "night" : "day";
     const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
-    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${hook}, ${video ? record : "null"})`);
+    const installFrame = cutaway === undefined ? hook : `Object.assign((${hook}), {viewHeight: ${cutaway}})`;
+    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${installFrame}, ${video ? record : "null"})`);
     if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
     writeFileSync(join(out, frame.name + (video ? ".webm" : ".png")), Buffer.from(image.split(",")[1], "base64"), { flag: "wx" });
   }

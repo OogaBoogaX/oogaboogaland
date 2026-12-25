@@ -10,7 +10,7 @@ import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
-import { expandCast, expandHelpers, personalSource, sharedHelpers } from "../../scripts/character-helpers.mjs";
+import { expandCast, expandHelpers, helperKeys, personalSource, rebuildCast, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
 const scratch = t => {
@@ -38,6 +38,19 @@ test("contract: shared helpers stay in OBL and restore the exact authoring sourc
   assert.throws(() => expandHelpers(ref, first), /changed OBL helper/);
   assert.throws(() => expandCast(ref.slice(0, -1) + "0"), /changed OBL helper/);
   assert.throws(() => expandCast(ref + "\n" + ref), /changed OBL helper/);
+
+  const library = text(new URL("../../scripts/character-parts.js", import.meta.url));
+  const dress = library.split("  const dress = {\n")[1].split("\n  };")[0];
+  const cast = "  BL.characters.add({\n    dress: {\n" + dress.replace("      tint:", "      skull(k) { return k.face; },\n      tint:") + "\n    }\n  });\n";
+  const peer = cast.replace("k.face", "k.eyes");
+  const compact = personalSource(cast, sharedHelpers([cast, peer]));
+  const keys = helperKeys(compact);
+  assert.deepEqual(keys.map(key => key.split(" ")[0]), ["gear", "club", "tint", "extras"]);
+  assert.equal(expandCast(compact), cast);
+  assert.equal(expandHelpers(compact.replace("k.face", "k.eyes"), peer), peer);
+  assert.throws(() => expandHelpers(compact, peer.replace("k.loin =", "k.belt =")), /changed OBL helper/);
+  assert.equal(rebuildCast(compact, keys, []), compact);
+  assert.equal(rebuildCast(compact, [], []), cast);
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {

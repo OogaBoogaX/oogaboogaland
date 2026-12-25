@@ -263,9 +263,11 @@
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
       return rec;
     };
-    // Six cave planes, height limits, eight five-plane cut prisms and the
-    // near plane can add at most 49 vertices to an original 16-vertex face.
-    const CLIP_VERTICES = 72, CUTAWAY_REGIONS = 8;
+    // Native convex faces need space for the cave planes, cut prisms and near plane.
+    // A validated personal-room face can have 64 nonconvex vertices. A height
+    // plane can retain 32 and add 64 crossings (96); the near plane can then
+    // add up to another 48. Reserve both clips without allocating per face.
+    const CLIP_VERTICES = 144, CUTAWAY_REGIONS = 8;
     // Corners are 64-bit: a land can stand kilometres from its origin, where 32-bit ones each round on their own and the
     // thin layers of a face sort through one another (gl-renderer.js FROM_EYE_GLSL is the WebGL half).
     const V = Array.from({ length: CLIP_VERTICES }, () => new Float64Array(3));
