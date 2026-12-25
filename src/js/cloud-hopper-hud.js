@@ -218,7 +218,7 @@
         card.classList.toggle("selected", level.id === selected);
         card.classList.toggle("locked", closed);
         card.setAttribute("aria-pressed", level.id === selected ? "true" : "false");
-        note.textContent = closed ? `Complete Level ${level.id - 1} to unlock`
+        note.textContent = closed ? `Finish level ${level.id - 1} to unlock`
           : `${Math.round(level.route)} m · ${best ? `Best ${formatTime(Math.floor(best / 10))}` : "New"}`;
         if (!levels.hidden && !picture.src) picture.src = BL.cloudHopperArt.levels[level.id - 1];
       }
@@ -227,12 +227,11 @@
       if (phase === "intro" || picking) {
         play.disabled = locked();
         play.textContent = phase === "intro" ? "Play" : `Play level ${selected}`;
-        if (locked()) panelHelp.textContent = `Complete Level ${selected - 1} to unlock ${LEVELS[selected - 1].name}.`;
+        if (locked()) panelHelp.textContent = `Finish level ${selected - 1} to unlock ${LEVELS[selected - 1].name}.`;
         else panelHelp.textContent = phase === "intro" ? COPY.intro[1] : `${LEVELS[selected - 1].name} · ${Math.round(LEVELS[selected - 1].route)} m`;
       }
     };
-    // The row of cards scrolls (the stylesheet shows four at a time): the selected card is scrolled into it, and a
-    // card that had focus hands it to the selected one, so the ring is always on a card in view.
+    // Narrow rows scroll. Hand focus to the selected card and keep its ring in view.
     const showSelected = () => {
       if (levels.hidden) return;
       const card = cards[selected - 1].card, had = levels.contains(document.activeElement) && document.activeElement !== card;
@@ -392,11 +391,6 @@
     const showScores = (scores, latest) => {
       localScores = scores; localLatest = latest;
       scoresTitle.textContent = `Level ${selected} · ${LEVELS[selected - 1].name} · shared top 10`;
-      scoresStatus.textContent = sharedStatus === "loading" ? "Loading shared times…"
-        : sharedStatus === "refreshing" ? "Updating · showing last shared times"
-        : sharedStatus === "stale" ? "Shared times may be out of date · refresh unavailable"
-        : sharedStatus === "unavailable" ? "Shared leaderboard unavailable"
-        : "All players · fastest times";
       const leader = sharedScores?.[0];
       recordText.textContent = leader ? `Global best · ${leader.username}`
         : sharedStatus === "ready" ? "No times yet" : sharedStatus === "unavailable" ? "Global best unavailable" : "Loading global best…";
@@ -418,6 +412,11 @@
       uploads.textContent = submissions.map(run => `${formatTime(Math.floor(run.score / 10))} · ${run.status === "saving"
         ? "saving... · provisional position" : "couldn’t be uploaded · kept on this browser"}`).join(" · ");
       const count = Math.min(scoreRows.length, scores.length);
+      scoresStatus.textContent = sharedStatus === "loading" ? "Loading shared times…"
+        : sharedStatus === "refreshing" ? "Updating · showing last shared times"
+        : sharedStatus === "stale" ? "Shared times may be out of date · refresh unavailable"
+        : sharedStatus === "unavailable" ? "Shared leaderboard unavailable"
+        : count ? "All players · fastest times" : "No times yet";
       for (let i = 0; i < scoreRows.length; i++) {
         const { row, run, time } = scoreRows[i];
         row.classList.toggle("empty", i >= count);

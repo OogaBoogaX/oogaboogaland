@@ -1359,7 +1359,7 @@
       <div class="raid-call" id="raid-call" hidden aria-live="polite">&nbsp;</div>
       <section class="race-pause raid-pause" id="raid-pause" hidden aria-label="Paused">
         <h2><span data-sign>Paused</span></h2>
-        <p class="help raid-pause-help" data-coarse="Resume plays on. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
+        <p class="help raid-pause-help" data-coarse="Tap Resume to keep playing. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
         <div class="actions">
           <button type="button" data-action="raid-resume">Resume</button>
           <button type="button" data-action="leave">Exit Game</button>
@@ -1411,7 +1411,7 @@
           <li><button type="button" class="raid-secret" data-action="raid-secret:stages" data-secret="stages" aria-pressed="false" data-name="Stage select" data-note="Pick the stage on the title card." data-locked-note="Clear stage 4 to learn it."><b>Stage select</b><small>Pick the stage on the title card.</small><i>Off</i></button></li>
           <li><button type="button" class="raid-secret" data-action="raid-secret:mirror" data-secret="mirror" aria-pressed="false" data-name="Mirror mode" data-note="The raid flipped left to right." data-locked-note="Finish the loop to learn it."><b>Mirror mode</b><small>The raid flipped left to right.</small><i>Off</i></button></li>
         </ul>
-        <p class="help raid-secrets-help" data-coarse="Tap a secret to turn it on or off.&#10;Secrets that ease the raid cost the best and tickets." data-pad="D-pad picks, A turns on or off, B closes.&#10;Secrets that ease the raid cost the best and tickets.">Up and down pick, Enter turns on or off, Escape closes.&#10;Secrets that ease the raid cost the best and tickets.</p>
+        <p class="help raid-secrets-help" data-coarse="Tap to switch.&#10;Assists and later starts disable best scores and tickets." data-pad="D-pad to choose, A to switch, B to close.&#10;Assists and later starts disable best scores and tickets.">↑ and ↓ to choose, Enter to switch, Escape to close.&#10;Assists and later starts disable best scores and tickets.</p>
         <div class="actions">
           <button type="button" data-action="raid-secrets-close">Done</button>
         </div>
@@ -1734,21 +1734,21 @@
         <div class="orbit-head">
           <button type="button" class="panel-fold" data-fold="orbit-build" aria-label="Hide the parts">&lsaquo;</button>
           <h2><span data-sign>Ooga Orbit</span> <span class="garage-medal garage-cup" id="orbit-medal" hidden></span></h2>
-          <p class="help">Stack from the engine up, pod on top.</p>
+          <p class="help">Engine first, pod on top.</p>
         </div>
         <nav class="orbit-tabs" id="orbit-tabs" aria-label="Part kinds"></nav>
         <div class="orbit-parts" id="orbit-parts"></div>
-        <p class="orbit-keys" id="orbit-help">Tap a part to add it</p>
+        <p class="orbit-keys" id="orbit-help"></p>
       </section>
       <button type="button" class="panel-edge panel-edge-left" data-fold="orbit-build">Parts</button>
       <section class="garage orbit-panel orbit-rocket fold-panel fold-right" id="orbit-rocket" aria-label="Your rocket">
         <div class="orbit-rocket-head">
-          <h3>Your rocket <small id="orbit-bill"></small></h3>
+          <h3><span class="wide">Your </span>rocket <small id="orbit-bill"></small></h3>
           <button type="button" class="panel-fold panel-fold-inline" data-fold="orbit-rocket" aria-label="Hide the rocket">&rsaquo;</button>
           <button type="button" class="orbit-pilot" id="orbit-pilot">Pilot <b id="orbit-pilot-name"></b></button>
         </div>
         <div class="orbit-ready-rockets">
-          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear">clear<span class="wide"> the pad</span></button></h4>
+          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear" aria-label="Clear the pad">Clear<span class="wide"> the pad</span></button></h4>
           <div class="orbit-presets" id="orbit-presets"></div>
         </div>
         <div class="orbit-ready">
@@ -1895,8 +1895,8 @@
           <p class="mine-hint">Load above heat. Tap a breaker or cooler.</p>
         </div>
         <div class="mine-actions">
-          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack">Crack rocks<small id="mine-crack-note"></small></button>
-          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 12-12M8 4c5-2 10 0 12 4l1 5-6-5z"/></svg>Crack rocks<small id="mine-crack-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v11c0 4 16 4 16 0V6M4 11c0 4 16 4 16 0"/></svg><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
           <button type="button" class="mine-act mine-urgent" data-action="mine-on" id="mine-on" hidden>Everything back on</button>
           <button type="button" class="mine-act mine-quiet" data-action="mine-abandon" id="mine-abandon">Abandon shift<small>keep the score, end the run</small></button>
         </div>
