@@ -974,6 +974,23 @@ a home's view was over three seconds old, and for no other reason.
 A copied inspection of a crossing hides how long the first one waited.
 Treat it as a wait of over one second.
 
+A call can also spend seconds between the operations service and an object
+while a later one gets through at once. During the timed hold `status`,
+`alerts`, `inspect`, `observe`, `heartbeat` and the grouped tick therefore
+carry the operator's deadline, the same in both sends. The service asks a
+silent object again on a fresh stub every half second, a machine every
+second, and sends nothing in the last half second. The first answer decides,
+and an error ends the whole request.
+
+The service adds at most ten calls to one request. The operator charges all
+ten before the request leaves and takes back what its answer did without.
+A lost answer gives nothing back. Prepay ten for each hold minute and sixty
+more. With fewer than ten left a request carries no deadline and asks each
+object once. `callRepeats` lists every request that needed a repeat or got no
+answer, with its lane, send time, latency and the repeats for each kind of
+object. In the media lane `home` is the registry. The timing receipt of an
+inspection carries the same counts.
+
 The private services repeat their own calls in the same way, once, after one
 second and inside the first deadline. Each home in `used` counts its second
 sends since it started: `hedges` for inputs, `viewHedges` for views,

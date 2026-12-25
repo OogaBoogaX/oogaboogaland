@@ -29,7 +29,8 @@ export function generatorStatus(row, run, machine, draining = false) {
   throw new Error("Generator lost machine=" + machine + " code=" + code);
 }
 
-// Each hold tick gets one deadline across both routes. Send the same group
+// Each hold tick gets one deadline across both routes, and the private service
+// may ask a silent machine again before it. Send the same group
 // once more only while the first call is unanswered. Every machine deduplicates
 // by ordinal. Keep watching the other route for an explicit failure until the
 // original deadline. A null latency means no receipt by that deadline.
@@ -59,11 +60,11 @@ export function groupedTicks(run, machines, minutes, send, abort) {
         if (answered) finish();
         else fail(new Error("Generator tick deadline ordinal=" + id));
       }
-      const limit = setTimeout(expire, 3500);
+      const limit = setTimeout(expire, 3500), until = holding() ? sent + 3500 : undefined;
       async function dispatch(copy) {
         const start = Date.now();
         try {
-          const rows = await send(run, machines, id, controller.signal);
+          const rows = await send(run, machines, id, controller.signal, until);
           if (ended) return;
           if (Date.now() - sent >= 3500) return expire();
           requireProof(Array.isArray(rows) && rows.length === machines, "Generator lost code=batch");
@@ -535,7 +536,8 @@ export async function runCase(id, file, host) {
     requireProof(clear(final.protocol, run) && clear(final.media, media), "Missing cleanup");
     const micros = job.settle(budget.prepaid ? budget.maximum : final.usage, final.protocol);
     settled = true;
-    return { id, samples, heard, quiet, micros, cut, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [] };
+    return { id, samples, heard, quiet, micros, cut, tickCopies: ticks?.copies || [], callCopies: host.asks?.copies || [],
+      callRepeats: host.asks?.repeats || [] };
   } finally {
     stopping = true;
     host.asks?.close();

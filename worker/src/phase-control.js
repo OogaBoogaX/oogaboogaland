@@ -1,6 +1,7 @@
 // Private staging service binding only. Observation has a different capability
 // from control. Neither can create a grant, redeem a ticket or talk to an island.
 import { sameString, sha256Hex } from "./crypto.js";
+import { freshCalls, PARTS } from "./fresh-call.js";
 
 const origin = "https://private.invalid";
 const id = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
@@ -34,6 +35,9 @@ const refusals = new Map([["Incomplete directory", "directory"], ["Missing direc
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "join", "renew", "rotate", "quiet", "prime", "sample", "drain"]);
 const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission", "finalTimings"]);
+// What the operator may let this service ask again. The controller answers a repeated cost reading and heartbeat
+// as it did the first time, a machine runs each numbered tick once, and the rest only read.
+const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat", "tick"]);
 // The operator checks a read's reply against the time it asked. Its clock can
 // run just ahead of this one. Wait once until this clock has reached that
 // time, as the cost path does, and change no timestamp and no check.
@@ -84,12 +88,12 @@ async function finished(trace, key, reply) {
 
 function timing(headers, trace, status) {
   if (trace) headers["x-inspection-timing"] = JSON.stringify([trace.start, Date.now(), status, trace.rows,
-    [trace.controller, trace.guard, trace.placement]]);
+    [trace.controller, trace.guard, trace.placement], trace.again && Object.values(trace.again)]);
   return headers;
 }
 
-async function placement(env, run, trace) {
-  const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => env.MOVE.command({ op })));
+async function placement(env, run, trace, ask) {
+  const [routing, movement] = await Promise.all(["socketCounts", "counts"].map(op => ask("directory", () => env.MOVE.command({ op }))));
   const health = movement?.health;
   if (!routing?.ok || !movement?.ok || !count(movement.balancing?.repairs) ||
       ![health?.since, health?.slowest, health?.schedule, health?.effects, health?.alarms, health?.copies].every(count) ||
@@ -105,7 +109,7 @@ async function placement(env, run, trace) {
     const sent = Date.now();
     let view;
     try {
-      view = await env.ROOMS.getByName("island:" + home).fixtureView(run);
+      view = await ask("home", () => env.ROOMS.getByName("island:" + home).fixtureView(run));
       return view;
     } finally {
       if (count(home) && home >= 1 && home <= 32) {
@@ -217,29 +221,29 @@ async function placement(env, run, trace) {
     renewal, directoryCopies: health.copies, directoryCaught: count(health.caught) ? health.caught : null, directoryFaults: health.schedule + health.effects + health.alarms };
 }
 
-async function operate(env, side, run, op, data, trace) {
-  const controller = env[side + "_CONTROL"].getByName("campaign");
+async function operate(env, side, run, op, data, ask, trace) {
+  // Every call gets a stub of its own.
+  const controller = () => env[side + "_CONTROL"].getByName("campaign"), guard = () => env[side + "_GUARD"].getByName("guard");
   if (op === "admission") {
     if (!count(data?.machines) || !data.machines || data.machines > 7) throw new Error("Wrong inventory");
-    const guard = env[side + "_GUARD"].getByName("guard");
     const [campaign, watch, idle] = await Promise.all([
-      controller.admission(run, data.challenge), guard.admission(run, data.challenge),
+      controller().admission(run, data.challenge), guard().admission(run, data.challenge),
       side === "M" ? env.HOSTS.getByName(run).unused(run) :
         Promise.all(Array.from({ length: data.machines }, (_, i) =>
           env.MACHINES.getByName("generator:" + i).unused(run, data.machines))).then(rows => rows.every(v => v === true))
     ]);
     return { campaign, watch, idle };
   }
-  if (op === "status" || commands.has(op)) return controller.command(run, op, data?.at);
-  if (op === "alerts") return env[side + "_GUARD"].getByName("guard").alerts(run);
-  if (op === "result") return controller.result(run);
+  if (op === "status" || commands.has(op)) return ask("controller", () => controller().command(run, op, data?.at));
+  if (op === "alerts") return ask("guard", () => guard().alerts(run));
+  if (op === "result") return controller().result(run);
   if (op === "verify") return env[side + "_CLEANUP"].verify(run, data.challenge);
-  if (op === "observe" && data.run === run) return controller.observe(data);
+  if (op === "observe" && data.run === run) return ask("controller", () => controller().observe(data));
   if (op === "generator" && side === "P" && data.plan?.run === run && data.plan.players <= 100)
     return env.GENERATORS.start(data);
   if (op === "tick" && side === "P" && count(data.machines) && data.machines > 0 && data.machines <= 7 &&
       count(data.ordinal) && data.ordinal > 0)
-    return Promise.all(Array.from({ length: data.machines }, (_, i) => env.GENERATORS.pulse(run, i, data.ordinal)));
+    return Promise.all(Array.from({ length: data.machines }, (_, i) => ask("machine", () => env.GENERATORS.pulse(run, i, data.ordinal))));
   if (op === "pulse" && side === "P" && count(data.machine) && data.machine < 7)
     return env.GENERATORS.pulse(run, data.machine);
   if (op === "audio" && side === "M" && steps.has(data.action) && count(data.ordinal) && data.ordinal > 0)
@@ -257,11 +261,11 @@ async function operate(env, side, run, op, data, trace) {
     }));
   }
   if (op === "inspect") {
-    const [state, guard, counters] = await Promise.all([
-      finished(trace, "controller", controller.command(run, "status")),
-      finished(trace, "guard", env[side + "_GUARD"].getByName("guard").alerts(run)),
-      side === "P" ? finished(trace, "placement", placement(env, run, trace)) : env.REGISTRY.getByName(run).counts(run)]);
-    return { run, at: Date.now(), state, guard, counters };
+    const [state, watch, counters] = await Promise.all([
+      finished(trace, "controller", ask("controller", () => controller().command(run, "status"))),
+      finished(trace, "guard", ask("guard", () => guard().alerts(run))),
+      side === "P" ? finished(trace, "placement", placement(env, run, trace, ask)) : ask("home", () => env.REGISTRY.getByName(run).counts(run))]);
+    return { run, at: Date.now(), state, guard: watch, counters };
   }
   throw new Error("Unknown action");
 }
@@ -283,13 +287,15 @@ export default {
     try {
       const raw = await request.text();
       if (raw.length > 8192) return deny();
-      const { run, op, data, sent } = JSON.parse(raw);
+      const { run, op, data, sent, until } = JSON.parse(raw);
       if (run !== (side === "P" ? protocol : media) ||
           !sameString(hash, reads.has(op) ? reader : operator)) return deny();
       if (reads.has(op)) await operatorClock(sent);
-      if (side === "P" && op === "inspect") trace = { start: Date.now(), rows: [] };
-      const result = await operate(env, side, run, op, data, trace);
-      return Response.json({ run, op, result }, { headers: timing({ "cache-control": "no-store" }, trace, 200) });
+      const again = repeatable.has(op) && count(until) ? Object.fromEntries(PARTS.map(part => [part, 0])) : null;
+      const ask = again ? freshCalls(Math.min(until, Date.now() + 3500), again) : (part, send) => send();
+      if (side === "P" && op === "inspect") trace = { start: Date.now(), rows: [], again };
+      const result = await operate(env, side, run, op, data, ask, trace);
+      return Response.json({ run, op, result, ...(again && { again }) }, { headers: timing({ "cache-control": "no-store" }, trace, 200) });
     } catch (error) {
       const label = refusals.get(error?.message);
       return new Response(null, { status: 503, headers: timing(label ? { "x-refusal": label } : {}, trace, 503) });

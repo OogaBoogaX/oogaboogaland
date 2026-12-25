@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { browsersReady, leased, localMachineClient, runMachine } from "./campaign-browser.mjs";
+import { MOST, PARTS } from "../worker/src/fresh-call.js";
 
 const valid = x => Number.isSafeInteger(x) && x >= 0;
 const gaugeKeys = ["since", "confirm", "confirmSlow", "confirmLast", "confirmAt", "confirmPending", "gap", "gapSlow", "gapLast", "gapAt",
@@ -22,6 +23,9 @@ const pause = kind => kind === "renew" ? 2000 : 1000;
 // heartbeat for that reading, as it did the first time. The voice supervisor runs each numbered step once.
 const repeatable = new Set(["status", "alerts", "inspect", "observe", "heartbeat", "watch",
   "renew", "sample", "rotate", "quiet"]);
+// Of these, what the private service may also ask again itself, inside the same limit. A voice step has time
+// enough without, and a keep-alive never reaches it.
+const fresh = new Set(["status", "alerts", "inspect", "observe", "heartbeat"]);
 // What a run in its hold answers. The case's own gates judge the first answer, this only the slower one.
 function sound(run, op, reply, data) {
   if (op === "watch") return leased(reply?.until, data.deadline);
@@ -52,12 +56,20 @@ async function observationEnd(target, start) {
 // Count attempted ingress before dispatch, including failures. Keep
 // capacity for two stops, browser exits and both cleanup challenges.
 export function requestBudget() {
-  let calls = 0, limit = 0, remaining = 0;
+  let calls = 0, limit = 0, remaining = 0, spare = 0;
   return {
-    set(n, pulses = 0) {
-      check(!limit && valid(n) && valid(pulses) && n > calls + 256, "Bad request ceiling");
+    set(n, pulses = 0, repeats = 0) {
+      check(!limit && valid(n) && valid(pulses) && valid(repeats) && n > calls + 256, "Bad request ceiling");
       limit = n;
       remaining = pulses;
+      spare = repeats;
+    },
+    // Charge the most calls a request may add before it leaves. Its answer gives
+    // back what it did without, a lost one nothing. With too few left it adds none.
+    repeat(n) {
+      if (n > spare) return false;
+      spare -= n;
+      return true;
     },
     // Charge every machine before a grouped call, including lost replies.
     pulse(n) {
@@ -114,7 +126,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       break;
     }
     if (!response?.ok) return null;
-    const [start, end, status, rows, parts] = await response.json();
+    const [start, end, status, rows, parts, again] = await response.json();
     check(valid(start) && valid(end) && end >= start && (status === 200 || status === 503) &&
       Array.isArray(rows) && rows.length <= 32, "Invalid inspection receipt");
     const homes = rows.map(row => {
@@ -134,9 +146,30 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       const [controller, guard, placement] = parts;
       receipt.finished = { controller, guard, placement };
     }
+    if (again) {
+      check(Array.isArray(again) && again.length === PARTS.length && again.every(valid), "Invalid inspection timing");
+      receipt.again = Object.fromEntries(PARTS.map((part, i) => [part, again[i]]));
+    }
     return receipt;
   }
-  async function invoke(run, op, data, nonce, signal, sent = Date.now()) {
+  // With a deadline the private service asks a silent object again itself. Record each request that needed
+  // it, and each whose answer never came.
+  const repeats = [];
+  async function invoke(run, op, data, nonce, signal, sent = Date.now(), until) {
+    if (until === undefined || !requests.repeat(MOST)) return dispatch(run, op, data, nonce, signal, sent);
+    const at = Date.now(), row = { op, lane: run === protocol ? "protocol" : "media", at, ms: null, again: null };
+    let used = MOST;
+    try {
+      return await dispatch(run, op, data, nonce, signal, sent, until, again => {
+        const counts = PARTS.map(part => again?.[part]), sum = counts.reduce((a, b) => a + b, 0);
+        check(counts.every(valid) && sum <= MOST, "Unexpected repeat count");
+        Object.assign(row, { ms: Date.now() - at, again });
+        used = sum;
+        requests.repeat(used - MOST);
+      });
+    } finally { if (used) repeats.push(row); }
+  }
+  async function dispatch(run, op, data, nonce, signal, sent, until, onRepeats) {
     const token = read.has(op) ? reader : operator;
     check((run === protocol || run === media) && token, "Wrong operation scope");
     const url = "http://127.0.0.1:" + port + (run === protocol ? "/protocol" : "/media");
@@ -146,7 +179,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         ...(nonce ? { "x-inspection-key": nonce } : {}) },
       // A read carries the time it was sent. The private service waits for its own
       // clock to reach it, so a reply is never stamped before the question.
-      body: JSON.stringify(read.has(op) ? { run, op, data, sent } : { run, op, data }),
+      body: JSON.stringify({ run, op, data, sent: read.has(op) ? sent : undefined, until }),
       signal: signal ?? AbortSignal.timeout(bound(op)) });
     // Print only a label from the private service's fixed table.
     const refusal = response.headers.get("x-refusal") || "";
@@ -160,6 +193,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     }
     const reply = await response.json();
     check(reply.run === run && reply.op === op && Object.hasOwn(reply, "result"), "Unexpected operation receipt");
+    onRepeats?.(reply.again);
     return reply.result;
   }
   // During the timed hold only, send a repeatable call still unanswered after its pause once more, unchanged
@@ -170,7 +204,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
   const copies = [], followed = [], newest = {};
   let minutes = 0, steps = 0, broken;
   const asks = {
-    copies,
+    copies, repeats,
     // The hold's length in minutes is also the most copies of one operation, over both lanes.
     open(length) { minutes = length; },
     close() { minutes = 0; },
@@ -179,12 +213,12 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       if (broken) throw broken;
     }
   };
-  function ask(run, op, data, call = (signal, sent) => invoke(run, op, data, undefined, signal, sent)) {
+  function ask(run, op, data, call = (signal, sent, until) => invoke(run, op, data, undefined, signal, sent, until)) {
     const { ordinal, machine } = data || {}, kind = op === "audio" ? data.action : op, span = bound(op), wait = pause(kind);
     if (op === "observe") newest[run] = data.at;
     if (!minutes || !repeatable.has(kind)) return call();
     if (broken) return Promise.reject(broken);
-    const sent = Date.now(), stop = new AbortController();
+    const sent = Date.now(), stop = new AbortController(), until = fresh.has(op) ? sent + span : undefined;
     const row = { op: kind, lane: run === protocol ? "protocol" : "media", ...(op === "audio" ? { ordinal } : {}),
       ...(op === "watch" ? { machine } : {}), sent, copyAfter: null, originalMs: null, copyMs: null, winner: null };
     return new Promise((resolve, reject) => {
@@ -199,7 +233,7 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
         const at = Date.now();
         let reply, error;
         waiting++;
-        try { reply = await call(stop.signal, sent); }
+        try { reply = await call(stop.signal, sent, until); }
         catch (e) { error = e; }
         // A late timer cannot admit a late answer.
         if (Date.now() - sent >= span) expire();
@@ -248,9 +282,9 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       async inspect() {
         if (run !== protocol) return command(run, "inspect");
         const nonces = [];
-        const call = (signal, sent) => {
+        const call = (signal, sent, until) => {
           nonces.push(randomUUID());
-          return invoke(run, "inspect", undefined, nonces.at(-1), signal, sent);
+          return invoke(run, "inspect", undefined, nonces.at(-1), signal, sent, until);
         };
         try { return await ask(run, "inspect", undefined, call); }
         catch (error) { if (!failed.length) failed = nonces; throw error; }
@@ -281,10 +315,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     requests.pulse(1);
     return invoke(run, "pulse", { machine });
   } };
-  p.generator.tick = (run, machines, ordinal, signal) => {
+  p.generator.tick = (run, machines, ordinal, signal, until) => {
     check(run === protocol && valid(machines) && machines > 0 && machines <= 7, "Generator scope");
     requests.pulse(machines);
-    return invoke(run, "tick", { machines, ordinal }, undefined, signal);
+    return invoke(run, "tick", { machines, ordinal }, undefined, signal, undefined, until);
   };
   m.browser = { step: (run, action, config) => {
     check(run === media, "Media scope");
@@ -528,7 +562,7 @@ export function liveHost(link, input, review, warn, browsers) {
         !!review?.reviewer && !!profile.operator && review.reviewer !== profile.operator &&
         !!evidence.priorReceipt && !!evidence.reviewedReserve &&
         review.digest === reviewDigest(target, profile, file), "Unreviewed job or ledger");
-      link.setLimit(budget.maximum.workerRequests, budget.pulses);
+      link.setLimit(budget.maximum.workerRequests, budget.pulses, budget.repeats);
       const seat = await link.probe();
       check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
       await awaitAdmission(link, profile);

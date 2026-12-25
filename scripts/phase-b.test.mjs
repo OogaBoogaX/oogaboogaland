@@ -213,11 +213,13 @@ test("rule: tick copies cannot mask failures, bypass the ceiling, copy startup o
   const { groupedTicks } = await import("./phase-b.mjs");
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10000 });
   let calls = 0, problem;
-  const send = () => { calls++; return new Promise(() => {}); };
+  let until;
+  const send = (run, machines, ordinal, signal, end) => { calls++; until = end; return new Promise(() => {}); };
   const drive = (fn = send, cap = 1) => groupedTicks(protocol, 1, cap, fn, e => { problem = e; });
   for (const active of [false, true]) {
     calls = 0;
     const ticks = drive(), task = ticks.next(() => active);
+    assert.equal(until, active ? Date.now() + 3500 : undefined);
     t.mock.timers.tick(3499);
     assert.equal(calls, active ? 2 : 1);
     t.mock.timers.tick(1);
@@ -487,11 +489,11 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
     guard: { run, until: now + 1000, attempts: 0, cleanupPending: false, lastCostMs: start } });
   const p = side(protocol, observed), m = side(media, inventory);
   let walking = true;
-  const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8,
+  const link = { protocol, media, setLimit: (...ceilings) => assert.deepEqual(ceilings, [1000, 20, 210]), requests: () => 8,
     p: { inspect() { if (walking) observed.poses += 16; return p; } },
     m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" || action === "prime" ||
       { ...inventory, rtpBytes: 654, concealed: 0, lost: 0, buffered: 990 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
-  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
+  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 }, pulses: 20, repeats: 210 }, protocol: { plan: { run: protocol, machines: 1,
     startBefore: now + 10000 }, config: { x: 0, z: 0, arrivalMs: 0 } },
     media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
     evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
@@ -878,7 +880,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   // The first local lookup can beat the late response. Keep the key alive.
   assert.equal(await link.inspectionReceipt(), null);
   finish(new Response(null, { status: 503, headers: { "x-refusal": "aged",
-    "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]],[122,null,6100]]" } }));
+    "x-inspection-timing": "[100,6100,503,[[2,110,120,6090,5900,42,1500,5100,6000]],[122,null,6100],[0,5,0,1,0]]" } }));
   await Promise.all([delivery, observer]);
   const read = (nonce, token) => bridge.fetch(new Request("http://127.0.0.1:1024/inspection", {
     method: "POST", headers: { authorization: "Bearer " + token, "x-inspection-key": nonce }
@@ -886,7 +888,7 @@ test("regression: a timed out protocol read keeps one timing receipt without sup
   assert.equal((await read("a".repeat(36), reader)).status, 404);
   assert.equal((await read(key, "wrong")).status, 404);
   assert.deepEqual(await link.inspectionReceipt(), { start: 100, end: 6100, status: 503, refusal: "aged",
-    finished: { controller: 122, guard: null, placement: 6100 },
+    finished: { controller: 122, guard: null, placement: 6100 }, again: { controller: 0, guard: 5, directory: 0, home: 1, machine: 0 },
     homes: [{ home: 2, sent: 110, at: 120, received: 6090, confirm: 5900, gap: 42, confirmPending: 1500, confirmLast: 5100, confirmAt: 6000 }] });
   assert.equal(await link.inspectionReceipt(), null);
   assert.equal((await read(key, reader)).status, 404);
@@ -1023,14 +1025,15 @@ test("rule: a copied operator call keeps its deadline, its ceiling and any refus
     assert.equal((await receipt).status, 503);
   }
   assert.equal(await link.inspectionReceipt(), null);
-  for (const parts of [[1, 1, null], [0, 1, 2], [1, 1, 3], [1, 1], [1, 1, "detail"]]) {
+  for (const [parts, again] of [[[1, 1, null]], [[0, 1, 2]], [[1, 1, 3]], [[1, 1]], [[1, 1, "detail"]],
+    [[1, 1, 1], [1]], [[1, 1, 1], [0, 0, 0, 0, -1]]]) {
     const bad = open();
     answer = bad.calls.inspect();
     tick(3500);
     await assert.rejects(answer, /No reply inspect/);
     sends.splice(0);
     const receipt = bad.link.inspectionReceipt();
-    sends.pop().reply([1, 2, 200, [], parts]);
+    sends.pop().reply([1, 2, 200, [], parts, again]);
     await assert.rejects(receipt, /Invalid inspection timing/);
   }
   // The timers can run early or late. The clock decides when to copy and when an answer is too late.
@@ -1161,6 +1164,229 @@ test("rule: the slower of two operator answers stops the hold unless lateness al
     sends.pop().reply({ until });
     if (until === deadline) await asks.finish();
     else await assert.rejects(asks.finish(), /Unsound late reply watch/);
+  }
+});
+
+// The operator's own client and the private service. `stub` makes a stub of the protocol controller.
+async function route(t, stub, more = {}) {
+  const { connect } = await import("./phase-live.mjs");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 50000 });
+  const reader = "r".repeat(43), operator = "o".repeat(43), timings = [];
+  const hash = key => createHash("sha256").update(key).digest("hex");
+  const guard = { run: protocol, attempts: 0, cleanupPending: false };
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: 0 }));
+  const env = { ...phaseBindings(protocol, media, hash(reader)).vars, OPERATOR_HASH: hash(operator),
+    P_CONTROL: { getByName: stub }, P_GUARD: { getByName: () => ({ alerts: () => guard }) },
+    MOVE: { command: ({ op }) => op === "socketCounts" ? { ok: true, homes, total: 0 } : { ok: true, owners: [{ active: 0 }],
+      balancing: { repairs: 0 }, health: { since: 5, commands: 3, slowest: 7, schedule: 0, effects: 0, alarms: 0, copies: 0 } } }, ...more };
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    const reply = controls.fetch(new Request("https://private.invalid" + new URL(url).pathname, { ...init, signal: undefined }), env);
+    reply.then(r => { timings.push(JSON.parse(r.headers.get("x-inspection-timing"))); });
+    return new Promise((resolve, reject) => {
+      reply.then(resolve, reject);
+      init.signal.addEventListener("abort", () => reject(init.signal.reason));
+    });
+  });
+  const link = connect({ port: 1024, protocol, media, reader, operator, machines: ["m".repeat(43)] });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+  return { link, env, timings, settle, async pass(ms) {
+    for (let left = ms; left > 0; left -= 100) {
+      await settle();
+      t.mock.timers.tick(Math.min(left, 100));
+    }
+    await settle();
+  } };
+}
+
+test("regression: series 60's status calls, seconds on their way to the controller, are overtaken by a fresh one inside the same limit", async t => {
+  // Test 14's inspection and its copy both waited for `status` alone, 6.2 and 2.7 seconds, while later calls
+  // passed them. How soon a fresh one would have got through is not known. Here a stub made after `clear` does,
+  // and one made before stays stuck.
+  const state = { plan: { run: protocol }, reason: null, phase: "hold" };
+  let clear = 1500, late = [6200, 2700], asked, calls;
+  const { link, pass, timings } = await route(t, () => {
+    const made = Date.now() - asked;
+    return { command(run, op) {
+      assert.deepEqual([run, op], [protocol, "status"]);
+      calls.push(Date.now() - asked);
+      return made >= clear ? state : new Promise(resolve => setTimeout(resolve, made ? late[1] : late[0], state));
+    } };
+  });
+  link.setLimit(1000, 0, 100);
+  link.asks.open(2);
+  const ask = () => {
+    const answer = {};
+    calls = [];
+    asked = Date.now();
+    link.p.inspect().then(reply => { answer.reply = reply; }, error => { answer.error = error; });
+    return answer;
+  };
+  let answer = ask();
+  await pass(1400);
+  assert.deepEqual([answer, calls], [{}, [0, 500, 1000, 1000]]);
+  await pass(100);
+  assert.deepEqual(answer.reply.state, state);
+  assert.deepEqual(calls, [0, 500, 1000, 1000, 1500, 1500]);
+  await pass(5000);
+  await link.asks.finish();
+  assert.equal(calls.length, 6);
+  const again = controller => ({ controller, guard: 0, directory: 0, home: 0, machine: 0 });
+  const row = (after, ms, n) => ({ op: "inspect", lane: "protocol", at: asked + after, ms, again: n === null ? null : again(n) });
+  assert.deepEqual(link.asks.repeats.splice(0), [row(0, 1500, 3), row(1000, 500, 1)]);
+  const { winner, originalMs, copyMs } = link.asks.copies[0];
+  assert.deepEqual([winner, originalMs, copyMs], ["original", 1500, 500]);
+  // The receipt says which part waited and how often each was asked again.
+  assert.deepEqual(timings.splice(0).map(([start, end, status, rows, parts, again]) =>
+    [start - asked, end - asked, status, rows, parts.map(at => at - asked), again]),
+  [[0, 1500, 200, [], [1500, 0, 0], [3, 0, 0, 0, 0]], [1000, 1500, 200, [], [1500, 1000, 1000], [1, 0, 0, 0, 0]]]);
+  // A way that stays blocked still ends the run at 3.5 seconds. The copy gets no time of its own, and nothing
+  // leaves in the last half second.
+  clear = Infinity;
+  late = [6200, 6200];
+  answer = ask();
+  await pass(3400);
+  assert.deepEqual(answer, {});
+  await pass(100);
+  assert.match(answer.error.message, /No reply inspect/);
+  await pass(6000);
+  assert.deepEqual(calls, [0, 500, 1000, 1000, 1500, 1500, 2000, 2000, 2500, 2500, 3000, 3000]);
+  assert.deepEqual(link.asks.repeats, [row(0, null, null), row(1000, null, null)]);
+});
+
+test("rule: the private service asks again only what acts once, only when allowed, and at most ten times a request", async t => {
+  let calls = 0, answer = () => new Promise(() => {});
+  const silent = () => { calls++; return answer(calls); };
+  const { link, env, pass } = await route(t, () => ({ command: silent, observe: silent, result: silent }), { GENERATORS: { pulse: silent } });
+  const post = (op, data, until = Date.now() + 3500) => {
+    calls = 0;
+    const out = {};
+    controls.fetch(new Request("https://private.invalid/protocol", { method: "POST",
+      headers: { authorization: "Bearer " + (["status", "result"].includes(op) ? "r" : "o").repeat(43), "content-type": "application/json" },
+      body: JSON.stringify({ run: protocol, op, data, until }) }), env).then(async r => { out.status = r.status; out.body = r.ok && await r.json(); });
+    return out;
+  };
+  // What starts, ends or settles a run is asked once, whatever the request says.
+  for (const op of ["start", "hold", "cross", "drain", "stop", "result"]) {
+    post(op);
+    await pass(3500);
+    assert.equal(calls, 1, op);
+  }
+  // Startup and cleanup allow nothing, and neither does a request without a usable deadline.
+  link.setLimit(1000, 0, 100);
+  calls = 0;
+  link.p.controller.command(protocol, "status").catch(() => {});
+  await pass(3500);
+  assert.equal(calls, 1);
+  for (const until of [null, -1, 1.5, "soon"]) {
+    post("status", undefined, until);
+    await pass(3500);
+    assert.equal(calls, 1);
+  }
+  // A deadline too far ahead is cut to the call's own limit.
+  post("status", undefined, Date.now() + 60000);
+  await pass(8000);
+  assert.equal(calls, 7);
+  // Seven silent machines share the ten. A renewing tick may take most of a second.
+  post("tick", { machines: 7, ordinal: 1 });
+  await pass(900);
+  assert.equal(calls, 7);
+  await pass(100);
+  assert.equal(calls, 14);
+  await pass(5000);
+  assert.equal(calls, 17);
+  // The first refusal or error decides, and a slower answer changes nothing.
+  for (const [reply, status, result] of [[() => null, 200, null], [() => Promise.reject(new Error("refused")), 503]]) {
+    let late;
+    answer = n => n === 1 ? new Promise(resolve => { late = resolve; }) : reply();
+    const out = post("heartbeat", { at: 7 });
+    await pass(500);
+    assert.deepEqual([out.status, out.body?.result, calls], [status, result, 2]);
+    late({ run: protocol });
+    await pass(4000);
+    assert.equal(calls, 2);
+  }
+  // It ends the whole request: a machine still silent is not asked again.
+  answer = n => n === 2 ? new Promise((_, reject) => setTimeout(reject, 1200)) : new Promise(() => {});
+  const out = post("tick", { machines: 3, ordinal: 1 });
+  await pass(1200);
+  assert.deepEqual([out.status, calls], [503, 6]);
+  await pass(4000);
+  assert.equal(calls, 6);
+  // An error that comes after its own answer ends nothing.
+  answer = n => n === 1 ? new Promise((_, reject) => setTimeout(reject, 1200)) : n === 4 ? {} : new Promise(() => {});
+  post("tick", { machines: 3, ordinal: 1 });
+  await pass(1900);
+  assert.equal(calls, 6);
+  await pass(100);
+  assert.equal(calls, 8);
+});
+
+test("rule: a request is charged for every call it may add before it leaves, and only a counted answer gives any back", async t => {
+  const { open, sends, good, tick, settle } = await operator(t), { link, asks, calls } = open(9);
+  const again = (controller, guard = 0) => ({ controller, guard, directory: 0, home: 0, machine: 0 });
+  const answer = (send, op, counts) => send.reply({ run: op === "alerts" ? media : protocol, op, result: good[op], again: counts });
+  link.setLimit(1000, 100, 25);
+  // Both sends carry the first one's deadline.
+  let reply = calls.heartbeat();
+  tick(1000);
+  const [first, copy] = sends.splice(0);
+  assert.equal(JSON.parse(first.body).until, 13500);
+  assert.equal(copy.body, first.body);
+  answer(first, "heartbeat", again(2));
+  await reply;
+  answer(copy, "heartbeat", again(0));
+  await settle();
+  tick(2500);
+  await asks.finish();
+  assert.deepEqual(asks.repeats, [{ op: "heartbeat", lane: "protocol", at: 10000, ms: 1000, again: again(2) }]);
+  // 23 are left. A clean answer costs nothing, so two requests can always be out with it. A third gets none.
+  for (let i = 0; i < 5; i++) {
+    const three = [calls.status(), calls.alerts(), calls.observe()];
+    const [a, b, c] = sends.splice(0);
+    assert.deepEqual([a, b, c].map(send => JSON.parse(send.body).until), [Date.now() + 3500, Date.now() + 3500, undefined]);
+    answer(a, "status", again(0));
+    answer(b, "alerts", again(0));
+    answer(c, "observe");
+    await Promise.all(three);
+  }
+  assert.equal(asks.repeats.length, 1);
+  // A lost answer gives nothing back, and neither does one without a valid count.
+  reply = calls.status();
+  tick(1000);
+  tick(2500);
+  await assert.rejects(reply, /No reply status/);
+  assert.equal(sends.splice(0).length, 2);
+  const last = calls.observe();
+  assert.equal(JSON.parse(sends[0].body).until, undefined);
+  answer(sends.pop(), "observe");
+  await last;
+  assert.deepEqual(asks.repeats.slice(1).map(r => [r.at, r.ms, r.again]), [[13500, null, null], [14500, null, null]]);
+  for (const counts of [undefined, {}, again(-1), again(1.5), again(6, 5)]) {
+    const { link, asks, calls } = open();
+    link.setLimit(1000, 0, 10);
+    reply = calls.status();
+    answer(sends.pop(), "status", counts);
+    await assert.rejects(reply, /Unexpected repeat count/);
+    calls.status();
+    assert.equal(JSON.parse(sends.pop().body).until, undefined);
+    assert.equal(asks.repeats[0].again, null);
+  }
+  // A voice step and a keep-alive have no deadline to carry. Nothing would count their repeats.
+  for (const op of [...voiced, "watch"]) {
+    const { link, calls } = open();
+    link.setLimit(1000, 0, 100);
+    calls[op]();
+    assert.equal(JSON.parse(sends.pop().body || "{}").until, undefined);
+  }
+  // A tick is charged the same way, and only the hold gives it a deadline.
+  const ticking = open();
+  ticking.link.setLimit(1000, 100, 10);
+  for (const until of [undefined, Date.now() + 3500]) {
+    reply = ticking.link.p.generator.tick(protocol, 1, 1, new AbortController().signal, until);
+    const send = sends.pop();
+    assert.equal(JSON.parse(send.body).until, until);
+    send.reply({ run: protocol, op: "tick", result: [], ...(until && { again: again(0) }) });
+    assert.deepEqual(await reply, []);
   }
 });
 
