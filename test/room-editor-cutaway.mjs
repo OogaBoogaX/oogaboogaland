@@ -106,16 +106,71 @@ const check = async (screen, rendererKind) => {
         const select=document.querySelector(".room-editor select[aria-label=Layout]");select.selectedIndex=1;select.dispatchEvent(new Event("change",{bubbles:true}));await nextDraw();
         const arrangeButtons=buttonsVisible();
         const confirmationsVisible=previewButtons&&confirmButtons&&arrangeButtons&&writes===0;
+        // Exercise the actual controls with a private in-memory writer.
+        editor.dispose();
+        const base = { format:1, room:room.roomKey, palette:"cedar", furniture:"writing-desk", lighting:"amber",
+          rug:"diamond", art:"none", shelf:["none","none","none"], welcome:"Home" };
+        const library = { ...state, slots:[{ name:"Home", base, placements:{} }] };
+        const requests = [];
+        let occupied = "";
+        editor = BL.roomEditor.open({ room, rendererKind:engine === BL.glRenderer ? "webgl2" : "canvas2d",
+          label:"Arrange", owner:"fixture", state:library, occupied:key => key === occupied, write:async data => {
+            requests.push(data);
+            if (requests.length === 1) throw Error("Simulate a failed write");
+            const placements = Object.fromEntries(Object.entries(data.changes).map(([key, change]) => [key, change.position]));
+            return { ...library, version:2, slots:[{ name:"Home", base, placements }] };
+          } });
+        await nextDraw();
+        const dialog = document.querySelector(".room-editor"), furniture = dialog.querySelector("select[aria-label=Furniture]");
+        const [across,depth,turn] = dialog.querySelectorAll(".room-axes input");
+        const button = title => [...dialog.querySelectorAll("button")].find(b => b.textContent === title);
+        const pick = key => {
+          if (furniture.disabled) throw Error("Furniture locked during a draft");
+          furniture.value = key;
+          furniture.dispatchEvent(new Event("change"));
+        };
+        const set = (field,value) => {
+          field.value = value;
+          field.dispatchEvent(new Event("input"));
+          field.dispatchEvent(new Event("change"));
+        };
+        pick("rug"); set(turn, 15);
+        pick("bed"); set(across, 2.3);
+        button("Undo").click(); button("Undo").click();
+        const undone = furniture.value === "rug" && turn.valueAsNumber === 0 && button("Save layout").disabled;
+        button("Redo").click(); button("Redo").click();
+        pick("rug");
+        const replayed = turn.valueAsNumber === 15 && !button("Save layout").disabled && requests.length === 0;
+        occupied = "bed"; editor.step();
+        const busy = button("Save layout").disabled;
+        occupied = ""; editor.step();
+        button("Save layout").click(); await nextDraw();
+        pick("bed");
+        const retried = across.valueAsNumber === 2.3 && requests.length === 1 && !button("Save layout").disabled;
+        button("Save layout").click(); await nextDraw();
+        const saved = requests.length === 2 && requests.every(r => r.operation === "arrange" &&
+          r.changes.bed.position.x === 2.3 && r.changes.rug.position.yaw === 15) && button("Save layout").disabled;
+        set(across, 2.4); pick("rug"); set(depth, 0);
+        dialog.dispatchEvent(new Event("cancel", {cancelable:true}));
+        const warned = document.activeElement === button("Keep editing");
+        button("Keep editing").click(); button("Cancel").click();
+        const reverted = depth.valueAsNumber === -1.38 && turn.valueAsNumber === 15;
+        pick("bed");
+        const cancelled = reverted && across.valueAsNumber === 2.3 && button("Save layout").disabled;
+        button("Undo").click(); dialog.querySelector("button[aria-label='Close editor']").click();
+        button("Discard changes").click();
+        const draft = { undone, replayed, busy, retried, saved, warned, cancelled, discarded: !dialog.open && requests.length === 2 };
         return { shown, label, fullLabel, sliced: sliced.cut, full: full.cut, lower: lower.cut, reset: reset.cut,
           changed: sliced.image !== full.image && lower.image !== full.image, restored: sliced.image === reset.image,
           sameGeometry: sliced.faces === full.faces && lower.faces === full.faces, rejectsOversize,
           ceilingRemoved: full.red > sliced.red + 100, insideRevealed: sliced.green > full.green + 50,
           switched: sameDialogHome.cut === 1e6 && hiddenAfterSwitch && sameDialogGallery.cut === 3.25 && visibleAfterSwitch,
-          home: home.cut, homeHidden, confirmationsVisible };
+          home: home.cut, homeHidden, confirmationsVisible, draft };
       } finally { editor?.dispose(); engine.createRenderer = original; }
     })()`);
     assert.deepEqual(proof, { shown:true,label:"3.25 m",fullLabel:"Full room",sliced:3.25,full:1e6,lower:1.75,reset:3.25,
-      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,switched:true,home:1e6,homeHidden:true,confirmationsVisible:true });
+      changed:true,restored:true,sameGeometry:true,rejectsOversize:true,ceilingRemoved:true,insideRevealed:true,switched:true,home:1e6,homeHidden:true,confirmationsVisible:true,
+      draft:{undone:true,replayed:true,busy:true,retried:true,saved:true,warned:true,cancelled:true,discarded:true} });
     assert.deepEqual(page.logs, []);
     console.log(rendererKind, screen, proof);
   } finally { page.close(); await dispose(); }

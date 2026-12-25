@@ -417,7 +417,8 @@
       if (!dirty && wasDirty) window.removeEventListener("beforeunload", warn);
       taken = occupiedChange();
       selectedTaken = editing && !!occupied(id);
-      const reason = !discarding && dirty && problem();
+      const reason = !discarding && (dirty ? problem() :
+        reviewing && obstruction(id, draft, row.layout, row.placements, room.roomKey));
       items.hidden = !editing;
       details.hidden = !managing || !!state.retained;
       close.disabled = locked;
@@ -429,7 +430,8 @@
       furniture.disabled = locked || discarding || reviewing;
       for (const key in fields) {
         fields[key].disabled = locked || discarding;
-        if (!typing && id) fields[key].value = key === "yaw" ? Math.round(draft[key] * 100) / 100 : draft[key];
+        if (!typing && id) fields[key].value = !Number.isFinite(draft[key]) ? "" :
+          key === "yaw" ? Math.round(draft[key] * 100) / 100 : draft[key];
       }
       undo.disabled = locked || discarding || reviewing || !past.length;
       redo.disabled = locked || discarding || reviewing || !future.length;
@@ -553,14 +555,16 @@
     redo.onclick = () => previewStep(future, past);
     reset.onclick = () => { draft = initial(id); record(); refresh(); };
     cancel.onclick = () => {
-      if (action === "discard") { action = ""; refresh(); furniture.disabled ? close.focus() : furniture.focus(); }
-      else if (action === "restore") show(index);
+      if (action === "discard") {
+        action = "";
+        refresh();
+        (furniture.disabled ? close : furniture).focus();
+      } else if (action === "restore") show(index);
       else if (action) { action = ""; refresh(); }
       else if (!active() && !changed.length) {
         if (state.retained) dispose();
         else show(state.active);
-      }
-      else {
+      } else {
         plan = { ...baseline };
         draft = plan[id].position;
         past.splice(0, past.length, ...savedPast);
