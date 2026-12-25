@@ -19,8 +19,9 @@ timeout or, with `VOICE_VERIFY_ROOM=1`, any change retires that receiver through
 or a pull or close without a usable reply gets a fresh receiver on retry, even if the Room has since
 sent an empty peer list. An explicit capacity refusal, too many requests or a cleanup backlog keeps
 the working tracks and retries the rest on the same session when the list changes or the slow timer fires.
-The edge limits an account's voice requests (`VOICE_LIMITER`). After `PASS_FREE` of them in a minute the
-page leaves `PASS_GAP_MS` after its last request before it takes up the next changes, all of them at once.
+The edge limits an account's voice requests (`VOICE_LIMITER`). Past `PASS_FREE` of them in a minute the
+page leaves a gap after its last request before it takes up the next changes, all of them at once. Each
+further request adds `PASS_STEP_MS` to the gap, up to `PASS_GAP_MS`.
 A receiver just rebuilt takes its voices without that gap, and a publication that changed during its pull rebuilds nothing.
 A pass that waited leaves a lost receiver to its rebuild and asks nothing while the socket is down.
 A replacement with an empty list keeps the slower retry delay until a nonempty plan

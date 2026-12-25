@@ -171,7 +171,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const part = (start, end) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
   const subs = new Map(), calls = [], timers = [], refused = {};
-  let now = 0, opened = 0, status = 0, missing = 0, onPull = null;
+  let now = 0, opened = 0, status = 0, missing = 0, asks = 0, onPull = null;
   const pc = { connectionState: "connected", getTransceivers: () => [], setRemoteDescription() {}, createAnswer: () => ({ sdp: "answer" }),
     setLocalDescription(a) { this.localDescription = a; } };
   const context = {
@@ -186,6 +186,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
     async fetch(url, { body }) {
       const op = url.split("/").pop(), sent = JSON.parse(body);
       calls.push(op + " " + (sent.ids || sent.mids || ""));
+      asks++;
       const no = refused[op];
       if (op === "pull" && onPull) { onPull(); onPull = null; }
       return { ok: !no, status: no || 200, json: async () => { if (no === 429) throw new Error("plain text");
@@ -227,25 +228,32 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   assert.equal(subs.get(1), first);
   assert.equal(opened, 0);
 
-  // Forty requests within a minute are free. After that a pass waits two seconds and takes up everything since.
-  let id = 4;
+  // Thirty requests within a minute are free. Each one after that adds a twentieth of a second to the gap before the next pass, up to two and a half seconds.
+  // Each time someone leaves and someone comes, which is two requests.
+  const gaps = [];
+  let id = 4, free = 0, gap = null;
   for (let tries = 0; tries < 60; tries++) {
     const before = calls.length;
-    context.desired.push(++id);
-    context.wantedGen.set(id, id);
+    list([1, 3, ++id]);
     context.request();
     for (let i = 0; i < 40; i++) await null;
-    if (calls.length === before) break;
-    now += 100;
+    if (calls.length > before) { free = asks; continue; }
+    gap = timers.findLast(Boolean);
+    if (gaps.push(gap.ms) === 27) break;
+    now += gap.ms;
+    gap.fn();
+    await context.queue;
   }
-  const sent = calls.length, gap = timers.findLast(Boolean);
-  assert.equal(gap.ms, 1900);
-  assert.ok(sent > 20 && sent < 40);
+  assert.equal(free, 31);
+  assert.deepEqual(gaps, [...Array.from({ length: 25 }, (_, i) => 50 + i * 100), 2500, 2500]);
+
+  // The pass that waits takes up everything since.
+  const sent = calls.length;
   for (const more of [100, 101, 102]) { context.desired.push(more); context.wantedGen.set(more, more); context.request(); }
   now += gap.ms;
   gap.fn();
   await context.queue;
-  assert.equal(calls.length, sent + 1);
+  assert.equal(calls.length, sent + 2);
   assert.equal(calls.at(-1), "pull " + [id, 100, 101, 102]);
 
   // The socket drops during the gap. The Room would refuse a request without its token, and lists everyone after its welcome.
@@ -260,14 +268,14 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   now += woken.ms;
   woken.fn();
   await context.queue;
-  assert.equal(calls.length, sent + 1);
+  assert.equal(calls.length, sent + 2);
   context.BL.net.state.room = "live";
   await pass();
   assert.equal(calls.at(-1), "pull 110");
   assert.equal(opened, 0);
 
   // Someone publishes again while the pull for them is out, so the Room delivers nothing. The next pass takes the new one, and nothing is rebuilt.
-  now += 2000;
+  now += gap.ms;
   const playing = [...subs.values()], due = timers.length;
   missing = 105;
   onPull = () => { context.wantedGen.set(105, 1105); context.request(); };
@@ -276,7 +284,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   for (let i = 0; i < 80; i++) await null;
   assert.ok(!timers.slice(due).some(t => t?.ms === 200));
   missing = 0;
-  now += 2000;
+  now += gap.ms;
   timers.findLast(Boolean).fn();
   await context.queue;
   assert.equal(calls.at(-1), "pull 105");
@@ -285,7 +293,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   assert.equal(opened, 0);
 
   // The receiver is lost, and its rebuild falls due while a pass still waits. Only the new receiver is asked, once, for everyone and without a gap.
-  now += 2000;
+  now += gap.ms;
   refused.pull = 409;
   list([...context.desired, 111]);
   await pass();
@@ -302,7 +310,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   assert.deepEqual(calls, ["session ", "pull " + context.desired]);
 
   // A voice that stays away though nothing changed costs the receiver. If the new one is refused as well, the next try keeps the gap.
-  now += 2000;
+  now += gap.ms;
   missing = 113;
   list([...context.desired, missing]);
   await pass();
@@ -315,7 +323,7 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   assert.deepEqual(calls, ["session "]);
   missing = 0;
   delete refused.session;
-  now += 2000;
+  now += gap.ms;
   timers.findLast(Boolean).fn();
   await context.queue;
   assert.deepEqual(calls, ["session ", "session ", "pull " + context.desired]);

@@ -1561,11 +1561,13 @@
   const receiverFull = new Error("voice receiver full"), receiverBusy = new Error("voice service busy");
   // The edge takes 120 voice requests a minute from an account, and each change around a listener costs up
   // to three. Past PASS_FREE of them in a minute, passes keep a gap and the next one takes every change since.
+  // The gap grows with each further request, so a place that is only a little busy hardly waits.
   // A receiver just rebuilt takes its voices at once, since nobody is heard until then.
-  const PASS_FREE = 40, PASS_GAP_MS = 2000, asked = [];
+  const PASS_FREE = 30, PASS_STEP_MS = 50, PASS_GAP_MS = 2500, asked = [];
   let openedAt = null;
   const paced = run => {
-    const last = asked.at(-1), wait = asked.length < PASS_FREE || last === openedAt ? 0 : last + PASS_GAP_MS - performance.now();
+    const last = asked.at(-1), wait = asked.length < PASS_FREE || last === openedAt ? 0 :
+      last + Math.min(PASS_GAP_MS, (asked.length - PASS_FREE) * PASS_STEP_MS) - performance.now();
     return wait > 0 ? new Promise(resolve => { window.setTimeout(resolve, wait); }).then(run) : run();
   };
   const schedule = (reset = false) => {
