@@ -1561,9 +1561,11 @@
   const receiverFull = new Error("voice receiver full"), receiverBusy = new Error("voice service busy");
   // The edge takes 120 voice requests a minute from an account, and each change around a listener costs up
   // to three. Past PASS_FREE of them in a minute, passes keep a gap and the next one takes every change since.
+  // A receiver just rebuilt takes its voices at once, since nobody is heard until then.
   const PASS_FREE = 40, PASS_GAP_MS = 2000, asked = [];
+  let openedAt = null;
   const paced = run => {
-    const wait = asked.length < PASS_FREE ? 0 : asked.at(-1) + PASS_GAP_MS - performance.now();
+    const last = asked.at(-1), wait = asked.length < PASS_FREE || last === openedAt ? 0 : last + PASS_GAP_MS - performance.now();
     return wait > 0 ? new Promise(resolve => { window.setTimeout(resolve, wait); }).then(run) : run();
   };
   const schedule = (reset = false) => {
@@ -1605,7 +1607,7 @@
           if (token !== lifecycle || !up()) return;
           pendingSync = null;
           // A pass may still wait for its gap ahead of this step, and has to leave the lost receiver alone.
-          queue = queue.then(() => { rebuilding = false; return openReceiver(token, passive); }).catch(() => {});
+          queue = queue.then(() => { rebuilding = false; return openReceiver(token, passive); }).then(() => { openedAt = asked.at(-1); }, () => {});
           schedule();
         }, delay);
         return;
@@ -1751,8 +1753,9 @@
         if (!res && turnedAway(error)) throw receiverBusy;
         throw lostReceiver;
       }
-      // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
-      for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");
+      // Against the list as it stands now: someone who left or published again while this pull was out is no failure, and must not cost
+      // the listener every other voice. The list that said so has queued the next pass.
+      for (const id of add) if (!subs.has(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size || mids.length) {

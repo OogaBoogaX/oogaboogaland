@@ -171,7 +171,9 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   const page = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const part = (start, end) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
   const subs = new Map(), calls = [], timers = [], refused = {};
-  let now = 0, opened = 0, status = 0;
+  let now = 0, opened = 0, status = 0, missing = 0, onPull = null;
+  const pc = { connectionState: "connected", getTransceivers: () => [], setRemoteDescription() {}, createAnswer: () => ({ sdp: "answer" }),
+    setLocalDescription(a) { this.localDescription = a; } };
   const context = {
     desired: [1, 2], wantedGen: new Map([[1, 1], [2, 2]]), subs, subsByMid: new Map(), blockedSubs: new Set(), stats: {},
     suppress: false, passive: false, preferences: new Map(), relayConfig: null, ICE: null, lifecycle: 1, queue: Promise.resolve(),
@@ -179,20 +181,21 @@ test("regression: a busy service costs no voice that plays, and passes slow down
     window: { setTimeout(fn, ms) { return timers.push({ fn, ms }); }, clearTimeout(id) { if (id) timers[id - 1] = null; } },
     BL: { net: { state: { room: "live" } } }, up: () => true, current() {}, emit() {}, reflectBlocked() {}, syncPreferences() {}, unplug() {},
     Audio: class { pause() {} }, setLevel() {}, nearness() {}, withinRange() {}, heard() {}, hear() {}, gathered() {},
-    subPc: { connectionState: "connected", getTransceivers: () => [], setRemoteDescription() {}, createAnswer: () => ({ sdp: "answer" }),
-      setLocalDescription(a) { this.localDescription = a; } },
-    openReceiver() { opened++; subs.clear(); context.subsByMid.clear(); },
+    subPc: pc,
+    async openReceiver() { opened++; subs.clear(); context.subsByMid.clear(); context.subPc = null; await context.open(); context.subPc = pc; },
     async fetch(url, { body }) {
       const op = url.split("/").pop(), sent = JSON.parse(body);
       calls.push(op + " " + (sent.ids || sent.mids || ""));
       const no = refused[op];
+      if (op === "pull" && onPull) { onPull(); onPull = null; }
       return { ok: !no, status: no || 200, json: async () => { if (no === 429) throw new Error("plain text");
-        return no ? { error: no === 503 ? "media cleanup backlog; try later" : "answer pending" } : { tracks: (sent.ids || []).map(id => ({ id, mid: "m" + id + "-" + calls.length })) }; } };
+        return no ? { error: no === 503 ? "media cleanup backlog; try later" : "answer pending" } :
+          { tracks: (sent.ids || []).filter(id => id !== missing).map(id => ({ id, mid: "m" + id + "-" + calls.length })) }; } };
     }
   };
   runInNewContext(part("  const silence =", "  // Whether this page plays a remote") + part("  const api = async", "  // Keep the direct candidates") +
     part("  let retried = false", "  // Close whom the room") + part("  const requested = id", "  // Whether a voice this page receives") +
-    "\nglobalThis.request = schedule;", context);
+    "\nglobalThis.request = schedule; globalThis.open = () => api('session');", context);
   const pass = async () => { context.request(); await context.queue; };
   const list = ids => { context.desired = ids; context.wantedGen.clear(); for (const id of ids) context.wantedGen.set(id, id); };
   await pass();
@@ -263,7 +266,25 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   assert.equal(calls.at(-1), "pull 110");
   assert.equal(opened, 0);
 
-  // The receiver is lost, and its rebuild falls due while a pass still waits. Only the new receiver is asked, once, for everyone.
+  // Someone publishes again while the pull for them is out, so the Room delivers nothing. The next pass takes the new one, and nothing is rebuilt.
+  now += 2000;
+  const playing = [...subs.values()], due = timers.length;
+  missing = 105;
+  onPull = () => { context.wantedGen.set(105, 1105); context.request(); };
+  list([...context.desired, 105]);
+  context.request();
+  for (let i = 0; i < 80; i++) await null;
+  assert.ok(!timers.slice(due).some(t => t?.ms === 200));
+  missing = 0;
+  now += 2000;
+  timers.findLast(Boolean).fn();
+  await context.queue;
+  assert.equal(calls.at(-1), "pull 105");
+  assert.equal(subs.get(105).gen, 1105);
+  assert.ok(playing.every(s => subs.get(s.id) === s));
+  assert.equal(opened, 0);
+
+  // The receiver is lost, and its rebuild falls due while a pass still waits. Only the new receiver is asked, once, for everyone and without a gap.
   now += 2000;
   refused.pull = 409;
   list([...context.desired, 111]);
@@ -276,9 +297,28 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   calls.length = 0;
   now += woken.ms;
   woken.fn();
-  await context.queue;
+  for (let i = 0; i < 80; i++) await null;
   assert.equal(opened, 1);
-  assert.deepEqual(calls, ["pull " + context.desired]);
+  assert.deepEqual(calls, ["session ", "pull " + context.desired]);
+
+  // A voice that stays away though nothing changed costs the receiver. If the new one is refused as well, the next try keeps the gap.
+  now += 2000;
+  missing = 113;
+  list([...context.desired, missing]);
+  await pass();
+  const again = timers.findLast(Boolean);
+  assert.equal(again.ms, 200);
+  refused.session = 429;
+  calls.length = 0;
+  again.fn();
+  for (let i = 0; i < 80; i++) await null;
+  assert.deepEqual(calls, ["session "]);
+  missing = 0;
+  delete refused.session;
+  now += 2000;
+  timers.findLast(Boolean).fn();
+  await context.queue;
+  assert.deepEqual(calls, ["session ", "session ", "pull " + context.desired]);
 
   // A quiet minute gives the free requests back.
   now += 60001;
@@ -289,8 +329,8 @@ test("regression: a busy service costs no voice that plays, and passes slow down
   context.desired.push(104);
   context.wantedGen.set(104, 104);
   await pass();
-  assert.equal(calls.length, 3);
-  assert.equal(opened, 1);
+  assert.equal(calls.length, 5);
+  assert.equal(opened, 3);
 });
 
 test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {
