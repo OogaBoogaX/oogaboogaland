@@ -494,11 +494,12 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   const capacity = validCapacity(limit) ? limit : undefined;
   require(capacity !== undefined, path + "destinationCapacity");
   if (capacity > 32) require(names.some(name => r.cases?.[name]?.venue != null), path + "venue");
+  const caseFor = id => typeof id === "string" && id ? names.find(k => r.cases?.[k]?.runId === id) : undefined;
   let total = 0, previous = started;
   for (const [i, row] of rows.entries()) {
     // Keep the order check below. For incomplete reports associate failures with
     // the recorded run when possible, and never print an untrusted identifier.
-    const name = names.find(k => row?.runId && r.cases?.[k]?.runId === row.runId) ?? names[i] ?? "extra";
+    const name = caseFor(row?.runId) ?? caseFor(row?.venue?.runId) ?? caseFor(row?.islandDrain?.runId) ?? names[i] ?? "extra";
     const c = r.cases?.[name];
     if (row && a.source !== "offline") {
       checkOperations(row, r, path + name + ".", require, breach);

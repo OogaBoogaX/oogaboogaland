@@ -465,6 +465,14 @@ test("rule: elevated venue capacity needs measured movement, gameplay and exclus
     ticks: 500, receivers: 6000, rows: 30000, bytes: 1200000, deferred: 30, failures: 0, peakDoors: 0, peakLocks: 0,
     wire: { sends: 7000, sentBytes: 2000000, failed: 0, welcome: 150, welcomeBytes: 100000, legacy: 0, legacyBytes: 0,
       roster: 300, rosterBytes: 500000, site: 0, siteBytes: 0, voice: 150, voiceBytes: 100000 } };
+  const misplaced = structuredClone(r);
+  const receipt = misplaced.accounting.rows[0];
+  delete receipt.runId;
+  assert.equal(assess([misplaced]).decision, "hold");
+  receipt.venue.deferred++;
+  const over = assess([misplaced]);
+  assert.equal(over.decision, "revert");
+  assert.ok(over.breaches.includes("gate0.accounting.distributed.venue.limits"));
   const incomplete = structuredClone(chain);
   incomplete[4].destinationCapacity = null;
   assert.equal(assess(incomplete).decision, "hold", "missing capacity does not imply a zero limit");
