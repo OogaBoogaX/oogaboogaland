@@ -258,6 +258,18 @@ test("rule: missing grants, oversize batches and a withdrawal while checking nev
   assert.deepEqual([...f.calls, ...g.calls], []);
 });
 
+test("regression: an equivalent movement lease may renew while the provider allocates a track", async () => {
+  const f = fixture(), send = f.room.sfu.newTracks;
+  f.room.sfu.newTracks = async (...args) => {
+    for (const p of [f.p, f.q])
+      p.roomVoice = { ...p.roomVoice, key: { ...p.roomVoice.key }, serial: 2, expiresAt: Date.now() + 10000 };
+    return send(...args);
+  };
+  assert.equal((await f.pull()).status, 200);
+  assert.equal(f.checks.length, 2);
+  assert.deepEqual(f.closed, []);
+});
+
 test("rule: a transfer or a lost confirmation after allocation retires the new MID", async () => {
   for (const outage of [false, true]) {
     const f = fixture(), send = f.room.sfu.newTracks;

@@ -152,7 +152,8 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
         const expected = [...active].filter(n => n !== slot &&
           (scenario !== "linked" || Math.floor(slot % 100 / 5) === Math.floor(n / 5)));
         const c = calls.get(slot);
-        const [s, bytes] = pilot && c.observe ? await c.observe(expected) ?? [] :
+        if (pilot && typeof c.observe !== "function") return failure();
+        const [s, bytes] = pilot ? await c.observe(expected) ?? [] :
           await Promise.all([c.sample(expected), c.rtpBytes()]);
         const tracks = (scenario === "linked" ? 5 : publishers) - Number(slot < publishers);
         if (!whole(bytes) || bytes < totals[slot] || !whole(row.rtpBytes + bytes)) {
@@ -166,7 +167,7 @@ export function voiceRun({ run, scenario, players = 200, machines, deadline, env
           const band = s.wrongBand === "near" || s.wrongBand === "publisher" ? s.wrongBand : "other";
           wrongBand = wrongBand && wrongBand !== band ? "mixed" : band;
         }
-        if (pilot && c.observe) {
+        if (pilot) {
           if (!whole(s.concealed) || !whole(s.lost) || !whole(s.buffered)) return failure();
           row.concealed = Math.max(row.concealed, s.concealed);
           row.lost = Math.max(row.lost, s.lost);

@@ -68,13 +68,13 @@ test("rule: Phase B rotates two sources and stops on a missing subscribed signal
   const active = new Set();
   assert.ok(await s.begin((machine, slot) => {
     assert.ok(slot >= Math.floor(machine * 16 / 3) && slot < Math.floor((machine + 1) * 16 / 3));
-    return { close() {}, subscribe: defer => defer, prime: () => true, rtpBytes: () => now, speak(on) {
+    return { close() {}, subscribe: defer => defer, prime: () => true, speak(on) {
       if (on) active.add(slot); else active.delete(slot);
       return true;
-    }, sample(ids) {
+    }, observe(ids) {
       assert.deepEqual(ids, [...active].filter(n => n !== slot));
-      return { expected: ids.length, matching: missing ? 0 : ids.length, missing: missing ? ids.length : 0,
-        received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
+      return [{ expected: ids.length, matching: missing ? 0 : ids.length, missing: missing ? ids.length : 0,
+        received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0, concealed: 0, lost: 0, buffered: 1000 }, now];
     } };
   }));
   await joinAll(s, 16);
@@ -101,10 +101,10 @@ test("regression: a wrong Phase B signal fences the run and retains only an aggr
       controller: { command: () => ({ plan, monitor: { samples: 1 }, mediaScenario: "phase-b" }) },
       inventory: { fence() { fences++; } } });
     assert.ok(await s.begin((machine, slot) => ({ close() {}, subscribe: () => true, prime: () => true,
-      rtpBytes: () => 1, speak: () => true, sample(ids) {
+      speak: () => true, observe(ids) {
         const wrong = slot >= 2 ? 1 : 0;
-        return { expected: ids.length, matching: ids.length - wrong, missing: 0, received: slot < 2 ? 1 : 2,
-          wrong, wrongBand: labels[slot - 2], unexpected: 0, mutedOrAbsent: 0 };
+        return [{ expected: ids.length, matching: ids.length - wrong, missing: 0, received: slot < 2 ? 1 : 2,
+          wrong, wrongBand: labels[slot - 2], unexpected: 0, mutedOrAbsent: 0, concealed: 0, lost: 0, buffered: 1000 }, 1];
       } })));
     await joinAll(s, 4);
     await s.change();
@@ -202,8 +202,10 @@ test("regression: Phase B cannot sample before every receiver has its first pack
   admit(true);
   await ready;
   assert.equal(complete, true);
-  assert.equal((await delayed.sample()).matching, 1);
-  assert.equal(samples, 2);
+  // A legacy pair of sample/rtpBytes methods cannot prove Phase B quality.
+  await assert.rejects(delayed.sample());
+  assert.equal(samples, 0);
+  assert.equal(fences, 3);
   delayed.stop();
 });
 

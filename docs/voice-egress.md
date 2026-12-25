@@ -8,17 +8,20 @@ Run `node scripts/voice-egress-demo.mjs` for the deterministic comparison and `n
 
 ## Answer validation
 
-When staging enables any of `VOICE_WIDE`, `VOICE_VERIFY_ROOM`, `VOICE_SUPPRESS` or `SITE_VOICE`,
+When a multiplayer release enables any of `VOICE_WIDE`, `VOICE_VERIFY_ROOM`, `VOICE_SUPPRESS` or `SITE_VOICE`,
 the Room adds a one-use offer token to each pull requiring an answer. The existing page answers
 through its serialized renegotiation request and echoes that token. Deploy the compatible page first.
 The receiver keeps one pending offer in memory for 15 seconds. It checks the socket, receiver,
 publication generations, live MIDs and current hearing plan before and after the provider accepts
-the answer. Failure or timeout retires that receiver through normal cleanup. No audio is sampled.
+the answer. Failure or timeout retires that receiver through normal cleanup. If closing a
+retired track also fails, the page keeps its scheduled receiver rebuild. No audio is sampled.
 
 In verification mode both local and remote outside sources require a live movement grant. The
 publishing Room in #1497 supplies the remote proof with its authorized publication and the receiving
 Room independently confirms it with the private authority. The browser sees neither grant nor
-provider session. Linked partners on different floors still require reciprocal consent.
+provider session. A renewal can complete during allocation only with the same movement
+key, epoch, listener role, publication version and voice revision. Linked partners on
+different floors still require reciprocal consent. A pause silences links in both directions.
 
 ## Explicit listener silence on staging
 
@@ -53,7 +56,7 @@ The page accepts audience totals through 2,304 for that connection and through 1
 otherwise. Each welcome replaces this choice. The audience count controls whether a
 lone microphone stays silent and grants no right to subscribe.
 
-With `VOICE_WIDE=1` on staging, the island can admit up to 1,200 subscriptions on an existing
+With `VOICE_WIDE=1` on staging or an opted-in production release, the island can admit up to 1,200 subscriptions on an existing
 receiver. The page negotiates each batch of at most 64 before requesting the next, rechecks
 withdrawals between batches and closes in batches too. A refused publication remains an error
 and uses the existing retry path. The default Room and the isolated service still admit 64.
@@ -191,7 +194,8 @@ too. A track whose decoder made up at least 8,192 samples in that time stops the
 run with `concealed`, even if its tone is back. It makes up sound that came too
 late and sound that never came.
 
-Each receipt gives the highest count of concealed samples (`concealed`),
+Each Phase B browser must supply the combined observation. Separate tone and byte
+readings cannot certify playback quality. Each receipt gives the highest count of concealed samples (`concealed`),
 the highest increase in packets lost (`lost`) and the lowest average wait
 for playout in milliseconds (`buffered`) across all tracks. The first read
 sets the baseline for the two counts. A repeated or missing track, missing

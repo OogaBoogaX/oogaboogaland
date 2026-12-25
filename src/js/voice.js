@@ -753,7 +753,7 @@
     crossingTimer = 0;
     clearRelay();
     window.clearTimeout(retryTimer);
-    retried = false;
+    retried = rebuilding = false;
     for (const timer of dropTimers.values()) window.clearTimeout(timer);
     dropTimers.clear();
     window.clearInterval(speakTimer);
@@ -1553,7 +1553,7 @@
 
   // A failed change is tried once more after RETRY_MS on a fresh receive session (the SFU can call a new
   // one disconnected) before the button says voice is unavailable; the room's next change tries again.
-  let retried = false, retryTimer = 0, pendingSync = null;
+  let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
   const schedule = () => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
@@ -1571,11 +1571,15 @@
       stats.error = ""; emit();
     }, () => {
       if (token !== lifecycle || !up()) return;
+      // A failed answer retires the receive session. Its empty plan can
+      // fail to close an old MID before this timer fires. Keep the rebuild.
+      if (rebuilding) return;
       if (!retried) {
-        retried = true;
+        retried = rebuilding = true;
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(() => {
           if (token !== lifecycle || !up()) return;
+          rebuilding = false;
           pendingSync = null;
           queue = queue.then(() => openReceiver(token, passive)).catch(() => {});
           schedule();

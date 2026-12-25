@@ -30,10 +30,12 @@ A player who connects X to their profile signs in with X: the X account's id and
 
 The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog, its current pose and its jetpack fuel percentage or unequipped state under a session identifier. The private body label includes a hash of the host epoch, session generation and lowercase login. Peers can match it to a player on the room roster to display the same fuel level. The label, poses and fuel readings live only in memory.
 
-The disabled staging large-receiver pilot keeps an opaque key in the socket attachment. Its Room
-checkpoints that receiver's existing provider session, track identifiers and corresponding numeric
-speaker IDs in private storage to recover after sleep. The record is removed on receiver retirement.
-The next wake cleans abandoned records. It contains no recording, SDP or device preferences.
+Large receivers are off by default on staging and production. When enabled, the socket
+attachment holds an opaque key. Its Room checkpoints the provider session, track
+identifiers, numeric speaker IDs and per-speaker reopen counts in private storage
+to recover after sleep. Receiver retirement removes the record. Wake cleanup of
+abandoned records requires `VOICE_WIDE` set to `1` or `drain`. The records
+contain no recording, SDP or device preferences.
 An enlarged staging venue writes outstanding provider cleanup jobs under separate opaque keys.
 Each contains only the existing cleanup data and disappears when the job leaves the retry queue.
 

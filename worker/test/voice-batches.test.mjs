@@ -75,6 +75,24 @@ test("rule: publication bursts queue one successor behind an outstanding negotia
   release();
   await context.queue;
   assert.equal(passes, 2);
+
+  // Rejection retires the receiver. The empty plan that follows tries
+  // closing a MID on that retired session before the rebuild fires.
+  const timers = new Map();
+  let rebuilt = 0;
+  Object.assign(context, {
+    window: { setTimeout(fn, ms) { timers.set(ms, fn); return ms; }, clearTimeout(ms) { timers.delete(ms); } },
+    RETRY_MS: 200, SLOW_RETRY_MS: 5000, passive: false, up: () => true, emit() {},
+    openReceiver() { rebuilt++; }, apply() { if (!rebuilt) throw new Error("retired"); }
+  });
+  context.request();
+  await context.queue;
+  context.request();
+  await context.queue;
+  assert.deepEqual([...timers.keys()], [200]);
+  timers.get(200)();
+  await context.queue;
+  assert.equal(rebuilt, 1);
 });
 
 test("contract: explicit silence changes delivery only, a positive gain restores demand and rollback refills every slot", async () => {

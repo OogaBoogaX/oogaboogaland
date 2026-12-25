@@ -16,9 +16,16 @@ export function roomVoiceReceiver(room, p, requested) {
   if (!pairs.length) return null;
 
   const listener = p.roomVoice;
-  const live = (player, lease) => lease && player.roomVoice === lease &&
-    room.players.get(player.id) === player && outside(player) &&
-    lease.key.id === player.id && lease.epoch === listener.epoch && lease.expiresAt > Date.now();
+  // A refresh replaces the lease object during a provider call. Only an
+  // unchanged grant on the same movement assignment can carry over.
+  const live = (player, lease) => {
+    const next = player.roomVoice;
+    return lease && next && room.players.get(player.id) === player && outside(player) &&
+      lease.key.id === player.id && next.key.id === player.id && next.key.session === lease.key.session &&
+      next.key.owner === lease.key.owner && next.key.generation === lease.key.generation && next.key.zone === lease.key.zone &&
+      next.epoch === lease.epoch && next.epoch === listener.epoch && next.listener === lease.listener &&
+      next.version === lease.version && next.revision === lease.revision && next.expiresAt > Date.now();
+  };
   function current() {
     if (!listener?.listener || !live(p, listener)) return false;
     const allowed = new Set(room.voicePlan(p, batch).get(p.id) || []);
@@ -45,8 +52,8 @@ export function roomVoiceReceiver(room, p, requested) {
       // A hung grant or confirmation must release the per-player queue and let the Room
       // close any MIDs already allocated. A late read cannot authorize a later request.
       const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); });
-      const waiting = [listener.pending];
-      for (const pair of pairs) waiting.push(pair.lease?.pending);
+      const waiting = [listener.pending, p.roomVoice?.pending];
+      for (const pair of pairs) waiting.push(pair.lease?.pending, pair.source?.roomVoice?.pending);
       if (!await Promise.race([Promise.all(waiting), timeout]) || !current()) return false;
       const query = Promise.resolve(room.env.VOICE_RECEIVER.command({ op: "verify", epoch: listener.epoch,
         key: listener.key, sources: pairs.map(({ lease }) => ({ key: lease.key, version: lease.version })) }))
@@ -106,7 +113,7 @@ export async function answerReceiver(room, p, body, current) {
     for (const item of offer.sources.values()) if (item.remote) remote.add(item.id);
     const confirmed = remote.size && await room.siteBridge?.()?.resolve(p, remote);
     if (!live()) return false;
-    if (room.env.VOICE_VERIFY_ROOM === "1") {
+    if (room.env.ENVIRONMENT === "staging" && room.env.VOICE_VERIFY_ROOM === "1") {
       const verify = roomVoiceReceiver(room, p, offer.sources);
       if (verify && !await verify()) return false;
     }
