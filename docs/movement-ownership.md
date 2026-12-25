@@ -311,7 +311,11 @@ Use a new random transfer ID for each attempt. Keep all grant fields between tru
 ## Coordination and limits
 
 With the private `MOVEMENT_OWNERS` binding, use `MovementControl.command` for admission and lifecycle requests.
-The directory serializes these changes while `input(owner, moves)` goes directly to the assigned object. Its
+The directory serializes these changes. While one waits for its owner, the directory still answers `revision` and
+every seat call that cannot end a membership, so a crowd that arrives at once does not join at the pace of its own
+admissions. A `socketRevoke`, a `socketMove` to a venue and any seat call that finds a lapsed seat take their turn
+instead, and later seat calls stay behind them. A change without an end resets the directory after 30 seconds.
+`input(owner, moves)` goes directly to the assigned object. Its
 batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
 Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
 poses by generation. A nonempty input batch writes that row once. Stale batches write

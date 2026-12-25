@@ -1139,17 +1139,22 @@ test("regression: a seat that lapses, unanswered or while its home was held up, 
   assert.equal(kept.seat.until, now + 45000);
 });
 
-// The cases above build a new directory for every command and run its exclusive block inline, so they cannot
-// see an error leaving that block or anything the object keeps between commands.
-// One long-lived directory whose block reports any error that leaves it.
+// The cases above build a new directory for every command, so they cannot see anything the object keeps
+// between commands, or one call that waits for another.
+// One long-lived directory. `send` delivers as the runtime does: in order, and nothing while a callback of
+// blockConcurrencyWhile runs. An error that leaves such a callback resets the object, and so does an abort.
 function guarded(effects) {
-  let escaped = 0, refuseAlarm = false;
-  const contexts = new Map();
+  let refuseAlarm = false, block = null, last = Promise.resolve();
+  const contexts = new Map(), resets = [];
   const ctx = name => {
     if (!contexts.has(name)) contexts.set(name, { id: { name }, storage: storage(),
+      abort(reason) { resets.push(reason); },
       async blockConcurrencyWhile(fn) {
+        let open;
+        block = new Promise(resolve => { open = resolve; });
         try { return await fn(); }
-        catch (error) { escaped++; throw error; }
+        catch (error) { resets.push(error.message); throw error; }
+        finally { block = null; open(); }
       } });
     return contexts.get(name);
   };
@@ -1161,9 +1166,142 @@ function guarded(effects) {
     return set(at);
   };
   class Directory extends MovementDirectory { static interactions = effects; }
-  const open = () => new Directory(c, env);
-  return { directory: open(), open, escaped: () => escaped, refuseAlarm(on) { refuseAlarm = on; } };
+  const open = () => new Directory(c, env), directory = open();
+  function send(q) {
+    const delivered = last.then(async () => {
+      while (block) await block;
+      return { answer: q === "alarm" ? directory.alarm() : directory.command(q) };
+    });
+    last = delivered;
+    return delivered.then(({ answer }) => answer);
+  }
+  return { directory, open, send, resets, refuseAlarm(on) { refuseAlarm = on; } };
 }
+// What a call has come to once everything that needs no owner is done.
+const soon = answer => Promise.race([answer, new Promise(resolve => setImmediate(resolve, "waiting"))]);
+// Every installation waits until the test lets it through, as behind a slow or a lost reply.
+function holdOwners(t) {
+  const held = [], install = MovementOwner.prototype.install;
+  t.mock.method(MovementOwner.prototype, "install", async function (q) {
+    await new Promise(resolve => held.push(resolve));
+    return install.call(this, q);
+  });
+  return held;
+}
+
+test("regression: a crowd that arrives together joins while one admission waits for its owner", async t => {
+  const h = guarded(), held = holdOwners(t);
+  const first = h.send(admit(1));
+  assert.equal(await soon(first), "waiting");
+  const { home, key } = await soon(h.send({ op: "socketRoute", id: 2, login: "two", display: "Two" }));
+  assert.equal(home, 1);
+  const seat = { id: 2, home, key }, own = "island:" + home;
+  const joined = await soon(h.send({ op: "socketVerify", ...seat, connecting: true }));
+  assert.deepEqual([joined.source, joined.revision, joined.connection], [own, 0, 1]);
+  // A home that serves venues too also claims each arrival for itself.
+  const claimed = await soon(h.send({ op: "socketMove", ...seat, source: own, revision: 0, destination: own }));
+  assert.equal(claimed.revision, 1);
+  // The others keep moving: every view they get asks for the revision first.
+  assert.ok((await soon(h.send({ op: "revision" }))).ok);
+  // The admissions themselves still run one at a time and in order.
+  const second = h.send({ ...admit(2), seat: { ...seat, revision: 1, connection: 1 } }), roster = h.send({ op: "snapshot" });
+  assert.deepEqual([await soon(second), await soon(roster), held.length], ["waiting", "waiting", 1]);
+  held.shift()();
+  assert.ok((await first).ok);
+  assert.deepEqual([await soon(second), await soon(roster), held.length], ["waiting", "waiting", 1]);
+  held.shift()();
+  assert.ok((await second).ok);
+  assert.deepEqual((await roster).members.map(m => m.id), [1, 2]);
+  assert.deepEqual(h.resets, []);
+});
+
+test("rule: a call that ends a membership waits for the admission before it, and no seat call overtakes it", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const h = guarded(), route = { op: "socketRoute", id: 1, login: "one", display: "One" };
+  const { home, key } = await h.send(route), seat = { id: 1, home, key }, own = "island:" + home;
+  assert.ok((await h.send({ op: "socketVerify", ...seat })).ok);
+  let member = await h.send({ ...admit(1), seat: { ...seat, connection: 0 } });
+  assert.ok(member.ok);
+  const held = holdOwners(t);
+  async function pass(waiting) {
+    for (const call of waiting) assert.equal(await soon(call), "waiting");
+    held.shift()();
+  }
+  // Off to a venue: the check behind it reads the seat as the departure leaves it.
+  const other = h.send(admit(2));
+  const left = h.send({ op: "socketMove", ...seat, source: own, revision: 0, destination: "arcade" });
+  const check = h.send({ op: "socketVerify", ...seat });
+  await pass([other, left, check]);
+  assert.deepEqual([(await left).ok, (await check).source, (await check).revision], [true, "arcade", 1]);
+  // Revoked: the account's next connection cannot come back in on the old seat.
+  const third = h.send(admit(3)), revoked = h.send({ op: "socketRevoke", id: 1 }), again = h.send(route);
+  await pass([third, revoked, again]);
+  assert.ok((await revoked).ok);
+  assert.notEqual((await again).key, key);
+  // Lapsed: the sweep takes the membership along, so whichever call comes first takes its turn.
+  now += 15001;
+  const fourth = h.send(admit(4)), counts = h.send({ op: "socketCounts" });
+  await pass([fourth, counts]);
+  assert.equal((await counts).total, 0);
+  // With all of them done, a seat call answers at once again.
+  const fifth = h.send(admit(5));
+  assert.ok((await soon(h.send(route))).ok);
+  await pass([fifth]);
+  assert.deepEqual((await h.send({ op: "snapshot" })).members.map(m => m.id), [2, 3, 4, 5]);
+});
+
+test("rule: a second connection that joins during an admission takes the player over afterwards", async t => {
+  const h = guarded(), { home, key } = await h.send({ op: "socketRoute", id: 1, login: "one", display: "One" });
+  const seat = { id: 1, home, key }, join = async () => {
+    const r = await soon(h.send({ op: "socketVerify", ...seat, connecting: true }));
+    return { ...seat, revision: r.revision, connection: r.connection };
+  };
+  const older = await join(), held = holdOwners(t);
+  const first = h.send({ ...admit(1), seat: older });
+  assert.equal(await soon(first), "waiting");
+  const newer = await join(), back = { ...admit(1), session: "test-connection-back", seat: newer };
+  assert.equal(newer.connection, older.connection + 1);
+  const refused = h.send(back);
+  held.shift()();
+  assert.deepEqual([(await first).ok, (await refused).generation], [true, (await first).generation]);
+  const replaced = h.send({ ...back, replace: (await first).generation });
+  assert.equal(await soon(replaced), "waiting");
+  held.shift()();
+  assert.ok((await replaced).generation > (await first).generation);
+  // The older connection has lost the player for good.
+  assert.equal((await h.send({ ...admit(1), seat: older, replace: (await replaced).generation })).code, "stale");
+});
+
+test("rule: a transition without an end resets the directory after thirty seconds, and a failed call holds up nobody", async t => {
+  const h = guarded(), route = id => ({ op: "socketRoute", id, login: "test-" + id, display: "Test " + id });
+  // A departure that fails in its turn, and an alarm that fails in its own, leave the queue running.
+  h.refuseAlarm(true);
+  await assert.rejects(h.send(route(1)), /simulated/);
+  t.mock.method(MovementBook.prototype, "sweep", () => { throw new Error("simulated sweep failure"); }, { times: 1 });
+  await assert.rejects(h.send("alarm"), /simulated/);
+  h.refuseAlarm(false);
+  const revoke = t.mock.method(h.directory.ctx.storage, "transactionSync", () => { throw new Error("simulated write failure"); }, { times: 1 });
+  await assert.rejects(h.send({ op: "socketRevoke", id: 1 }), /simulated/);
+  revoke.mock.restore();
+  assert.ok((await h.send(admit(2))).ok);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const held = holdOwners(t), stuck = h.send(admit(3));
+  assert.equal(await soon(stuck), "waiting");
+  assert.ok((await soon(h.send(route(4)))).ok);
+  // The alarm repairs members too. It cannot begin in the middle of one's admission.
+  const alarm = h.send("alarm");
+  assert.equal(await soon(alarm), "waiting");
+  t.mock.timers.tick(29999);
+  assert.deepEqual(h.resets, []);
+  t.mock.timers.tick(1);
+  assert.match(h.resets.join(), /^A movement .* was reset$/);
+  held.shift()();
+  await Promise.all([stuck, alarm]);
+  assert.ok((await h.send({ op: "counts" })).ok);
+  t.mock.timers.tick(30000);
+  assert.equal(h.resets.length, 1);
+});
 
 test("regression: a failed alarm write after a command never leaves the directory's block", async t => {
   let now = 100000;
@@ -1173,11 +1311,11 @@ test("regression: a failed alarm write after a command never leaves the director
   // The command may answer `recover`. It must answer, and the object must survive.
   const answer = await h.directory.command(admit(1));
   assert.equal(typeof answer.ok, "boolean");
-  assert.equal(h.escaped(), 0);
+  assert.deepEqual(h.resets, []);
   h.refuseAlarm(false);
   const counts = await h.directory.command({ op: "counts" });
   assert.ok(counts.health.schedule >= 1, "and the failure is counted for the operator");
-  assert.equal(h.escaped(), 0);
+  assert.deepEqual(h.resets, []);
 });
 
 test("regression: a throwing encounter sweep cannot stop lease expiry or reset the directory", async t => {
@@ -1189,7 +1327,7 @@ test("regression: a throwing encounter sweep cannot stop lease expiry or reset t
   assert.equal(a.state, "active");
   now += 46000;
   await h.directory.alarm();
-  assert.equal(h.escaped(), 0);
+  assert.deepEqual(h.resets, []);
   assert.equal((await h.directory.command({ ...a, session: admit(1).session, op: "read" })).code, "stale");
   const counts = await h.directory.command({ op: "counts" });
   assert.deepEqual([counts.health.effects, counts.health.alarms], [1, 0]);
@@ -1214,7 +1352,7 @@ test("regression: a lost owner extension stays uncertain and leaves a bounded re
   mock.mock.restore();
   assert.deepEqual((await h.directory.command(request)).accepted, [a.id]);
   assert.deepEqual((await counts()).health.renewal, fault);
-  assert.equal(h.escaped(), 0);
+  assert.deepEqual(h.resets, []);
 });
 
 test("regression: a directory rejection retains its fixed reason and never borrows the previous renewal step", async t => {
@@ -1239,7 +1377,7 @@ test("regression: a directory rejection retains its fixed reason and never borro
     const { renewal } = (await directory.command({ op: "counts" })).health;
     assert.deepEqual([renewal.step, renewal.reason], ["book", reason]);
   }
-  assert.equal(h.escaped(), 0);
+  assert.deepEqual(h.resets, []);
 });
 
 test("contract: counts tells a restarted directory from a clean one", async t => {

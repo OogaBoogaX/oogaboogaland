@@ -37,6 +37,13 @@ export class SocketSeats {
     sql.exec("delete from hub_home where until<=?", now);
   }
 
+  // Whether a call can end a membership: by leaving for a venue, by a revocation, or by the
+  // sweep of a lapsed seat that every call starts with.
+  ends(q, now) {
+    return q.op === "socketRevoke" || q.op === "socketMove" && q.destination !== homeName(q.home) ||
+      this.storage.sql.exec("select id from socket_home where until<=? limit 1", now).toArray().length > 0;
+  }
+
   // One candidate per active socket home. Only the reporting home can
   // obtain or extend the host lease. Peers cannot renew an absent host.
   hub(q, now) {

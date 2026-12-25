@@ -63,6 +63,9 @@ export class MovementDirectory extends DurableObject {
   #renewStep;
   #receipts = new MovementReceipts();
   #until = 0;
+  #turn = Promise.resolve();
+  // Seat calls that can end a membership and still wait for their turn.
+  #leaving = 0;
   // Bounded counters for the private operator. `since` changes when the object
   // restarts. No account, session or owner name is recorded.
   #health = { since: Date.now(), commands: 0, copies: 0, caught: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
@@ -104,6 +107,19 @@ export class MovementDirectory extends DurableObject {
 
   #done(id) { this.ctx.storage.sql.exec("delete from repair where id=?", id); }
 
+  // One at a time, in order of arrival. blockConcurrencyWhile would also hold every other call
+  // back while a transition waits for an owner, and a crowd that arrives at once would join at
+  // the pace of its own admissions. As there, one that never ends costs the object its memory.
+  #exclusive(run) {
+    const turn = this.#turn.then(async () => {
+      const timer = setTimeout(() => this.ctx.abort("A movement transition waited too long and the directory was reset"), 30000);
+      try { return await run(); }
+      finally { clearTimeout(timer); }
+    });
+    this.#turn = turn.catch(() => {});
+    return turn;
+  }
+
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();
     this.#init();
@@ -111,14 +127,22 @@ export class MovementDirectory extends DurableObject {
     // earliest expiry. A revision fence needs no sweep, owner RPC or alarm.
     if (request?.op === "revision") return { ok: true, revision: this.#book.revision() };
     if (typeof request?.op === "string" && request.op.startsWith("socket")) {
-      const result = this.#seats.command(request, this.#book, Date.now());
-      await this.#schedule();
-      return result;
+      const run = async now => {
+        const result = this.#seats.command(request, this.#book, now);
+        await this.#schedule();
+        return result;
+      };
+      // A seat call answers between the steps of a transition, unless it can end a membership.
+      // That one takes its turn, and no later seat call overtakes it.
+      const now = Date.now();
+      if (!this.#leaving && !this.#seats.ends(request, now)) return run(now);
+      this.#leaving++;
+      return this.#exclusive(() => run(Date.now())).finally(() => { this.#leaving--; });
     }
     if (!this.env.MOVEMENT_OWNERS) return this.#local(request);
     // Serialize low-frequency control transitions, never the pose stream. Owner RPCs do
     // not call back into the directory. On an uncertain reply recover from SQLite.
-    return this.ctx.blockConcurrencyWhile(async () => {
+    return this.#exclusive(async () => {
       const began = Date.now();
       this.#renewStep = "route";
       try {
@@ -140,7 +164,7 @@ export class MovementDirectory extends DurableObject {
       }
       finally {
         this.#until = 0;
-        // A throw from this callback would reset the object under every home.
+        // A failure here must not cost the caller an answer it already has.
         // The next command or alarm schedules again.
         try { await this.#schedule(); }
         catch { this.#health.schedule++; }
@@ -340,8 +364,8 @@ export class MovementDirectory extends DurableObject {
         await this.#schedule();
       } catch (error) { failed = error; }
     };
-    await (this.env.MOVEMENT_OWNERS ? this.ctx.blockConcurrencyWhile(run) : run());
-    // Raise after the block: the platform retries the alarm, and the object
+    await (this.env.MOVEMENT_OWNERS ? this.#exclusive(run) : run());
+    // Raise after its turn: the platform retries the alarm, and the object
     // keeps serving every home in the meantime.
     if (failed) {
       this.#health.alarms++;
