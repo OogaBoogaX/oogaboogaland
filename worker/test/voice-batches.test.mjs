@@ -124,6 +124,47 @@ test("contract: the page finishes each answer before another batch, skips withdr
   timer.fn();
   await context.queue;
   assert.equal(opened, 5);
+
+  // After replacing an empty plan we still owe the slow retry, until
+  // the new receiver has actually taken the Room's latest speakers.
+  desired.push(1);
+  wantedGen.set(1, 1);
+  context.api = () => { throw new Error("lost reply"); };
+  context.request();
+  await context.queue;
+  assert.equal(timer.ms, 5000);
+  context.api = call;
+  timer.fn();
+  await context.queue;
+  assert.equal(opened, 6);
+  assert.equal(subs.size, 1);
+
+  // The smaller receiver during a drain keeps the first 64 voices.
+  // Both explicit capacity errors come before any provider allocation.
+  for (let id = 2; id <= 64; id++) { desired.push(id); wantedGen.set(id, id); }
+  context.request();
+  await context.queue;
+  const active = [...subs.values()];
+  assert.equal(active.length, 64);
+  desired.push(65);
+  wantedGen.set(65, 65);
+  for (const message of ["close old subscriptions first", "too many subscriptions"]) {
+    context.api = () => { throw new Error(message); };
+    context.request();
+    await context.queue;
+    assert.equal(timer.ms, 5000);
+    timer.fn();
+    await context.queue;
+    assert.equal(opened, 6);
+    assert.deepEqual([...subs.values()], active);
+  }
+  // A departure makes room for the missing publication on the same session.
+  context.api = call;
+  wantedGen.delete(desired.shift());
+  context.request();
+  await context.queue;
+  assert.deepEqual([...subs.keys()], desired);
+  assert.equal(opened, 6);
 });
 
 test("rule: publication bursts queue one successor behind an outstanding negotiation", async () => {

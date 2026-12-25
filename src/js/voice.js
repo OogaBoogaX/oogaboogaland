@@ -1556,6 +1556,7 @@
   // the Room must not cancel the rebuild when that offer expires.
   let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
   const lostReceiver = new Error("voice receiver out of sync");
+  const receiverFull = new Error("voice receiver full");
   const schedule = (reset = false) => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
@@ -1571,15 +1572,22 @@
       if (rebuilding) return;
       if (pass.reset && up()) throw lostReceiver;
       return apply(token);
-    }).then(() => {
+    }).then(receiving => {
       if (token !== lifecycle || rebuilding) return;
-      retried = false;
+      // An empty update can predate the new receiver's first real plan.
+      if (receiving) retried = false;
       if (!stats.error || stats.blocked) return;
       stats.error = ""; emit();
     }, error => {
       if (token !== lifecycle || !up() || rebuilding) return;
-      if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
-      if (!retried || error === lostReceiver) {
+      if (error === receiverFull) {
+        // The Room refused this batch before allocation. The tracks already
+        // playing stay valid, even if this is the first failure.
+        stats.peers = subs.size;
+        if (!passive) stats.error = receiverFull.message;
+        emit();
+      } else if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
+      if (error !== receiverFull && (!retried || error === lostReceiver)) {
         const delay = retried ? SLOW_RETRY_MS : RETRY_MS;
         retried = rebuilding = true;
         window.clearTimeout(retryTimer);
@@ -1700,8 +1708,9 @@
       if (!add.length) continue;
       stats.receiveState = pc.connectionState === "connected" ? "connected" : "connecting"; emit();
       const generations = new Map(add.map(id => [id, wantedGen.get(id)]));
+      let res;
       try {
-        const res = await api("pull", { ids: add }, token); valid();
+        res = await api("pull", { ids: add }, token); valid();
         for (const t of res.tracks) {
           if (t.errorCode || t.id === null) continue;
           if (typeof t.mid !== "string" || subsByMid.has(t.mid) || subs.has(t.id) || !generations.has(t.id)) throw lostReceiver;
@@ -1721,8 +1730,9 @@
           await gathered(pc, relayConfig !== ICE); valid();
           await api("renegotiate", { sdp: pc.localDescription.sdp, ...(res.offer ? { offer: res.offer } : {}) }, token); valid();
         }
-      } catch {
+      } catch (error) {
         valid();
+        if (!res && (error?.message === "close old subscriptions first" || error?.message === "too many subscriptions")) throw receiverFull;
         throw lostReceiver;
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
@@ -1733,6 +1743,7 @@
       stats.peers = subs.size;
       emit();
     }
+    return subs.size > 0;
   };
 
   // Whether a voice this page receives is speaking now; false for anyone not received.

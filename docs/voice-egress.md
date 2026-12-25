@@ -15,8 +15,10 @@ The receiver keeps one pending offer in memory for 15 seconds. It checks the soc
 publication generations, live MIDs and current hearing plan before and after the provider accepts
 the answer. Failure or timeout retires that receiver through normal cleanup. A failed answer
 or a pull or close without a usable reply gets a fresh receiver on retry, even if the Room has since
-sent an empty peer list. A valid partial reply can keep its live tracks. Further failures use
-the slower timer. No audio is sampled.
+sent an empty peer list. An explicit capacity refusal keeps the working tracks and retries
+the missing speakers on the same session when the list changes or the slow timer fires.
+A replacement with an empty list keeps the slower retry delay until a nonempty plan
+succeeds. No audio is sampled.
 
 A pause by itself changes only the private Room routes. It sends no public roster update.
 
