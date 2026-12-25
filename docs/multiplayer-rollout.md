@@ -35,7 +35,7 @@ run from that source directory. Extra drills use the same tree.
 | `node scripts/partition-flow.mjs --combined` | Two owners, contested interaction, hit acknowledgement loss, migration, replay and drain. |
 | `node scripts/island-campaign.mjs` | Isolated generator, dynamic assignment, terrain-checked poses and simulated expiry. |
 | `node scripts/partition-journey.mjs` | Local workerd with ephemeral storage. Checks session handles through four transfers and rejects wrong or replayed match tickets. Requires the existing Worker dependencies in the export. |
-| `node scripts/partition-journey.mjs 200` | Actual local WebSockets, first density moves, complete observer sets, rejected teleport, lost final pose and cleanup. Optional 500 and 1000 sizes grow from 200. |
+| `node scripts/partition-journey.mjs 200` | Actual local WebSockets, a transfer under sustained simulated CPU pressure, complete observer sets, rejected teleport, lost final pose and cleanup. Optional 500 and 1000 sizes grow from 200. |
 | `node scripts/island-supervision.mjs .` | Local budget trip, automatic drain and cleanup. The release decision stays on hold. |
 
 The combined profile defaults to 48 movement owners and accepts 32 through

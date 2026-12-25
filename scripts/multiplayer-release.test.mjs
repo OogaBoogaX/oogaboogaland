@@ -92,7 +92,7 @@ test("rule: rollback preserves the roster migration and current routes while ref
       assert.match(deploy, /^    needs: \[build, check\]\n    if: .*!cancelled\(\) && needs\.build\.result == 'success' && needs\.check\.result == 'success'/,
         "an ordinary run skips preview-guard and still deploys");
       for (const job of [build, check, deploy]) {
-        assert.match(job, /node scripts\/multiplayer-stage\.mjs "\$TREE"/);
+        assert.match(job, /node scripts\/multiplayer-tree\.mjs "\$TREE"/);
         assert.match(job, /test "\$\(git rev-parse HEAD\^\{tree\}\)" = "\$TREE"/);
       }
     }

@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
-          revision=$(node scripts/multiplayer-stage.mjs "$TREE")
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
           git switch --detach "$revision"
           test "$(git rev-parse HEAD^{tree})" = "$TREE"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
@@ -101,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
-          revision=$(node scripts/multiplayer-stage.mjs "$TREE")
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
           git switch --detach "$revision"
           test "$(git rev-parse HEAD^{tree})" = "$TREE"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
@@ -139,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
-          revision=$(node scripts/multiplayer-stage.mjs "$TREE")
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
           git switch --detach "$revision"
           test "$(git rev-parse HEAD^{tree})" = "$TREE"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
