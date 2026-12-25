@@ -8,14 +8,14 @@
   // These three authored pieces sit on taller donor hair or a pumpkin. Seat their archived geometry on the
   // regular seven-cell crown; recipient fittings below then account for the actual head underneath them.
   const SEAT = Object.freeze({ straw: -2, "ruby-crown": -1, "top-hat": -0.5 });
-  const APPLE_CAPS = new Set(["closed-cap", "open-cap"]);
+  const CAPS = new Set(["closed-cap", "open-cap"]);
   const OPEN_CROWNS = new Set(["open-cap", "ruby-crown"]);
-  // A new hat creator does not implicitly approve their replacement head for every other hat.
-  const REVIEWED_HEADS = new Set(["bitclank-bill", "global-dsb", "ottoz0r", "hotpixelgroup", "lirancohen",
-    "johnstackton21m", "midy-machete", "rules-without-rulers", "timechainb", "w-s-bitcoin"]);
-  // Those fittings were reviewed on each owner's own code: a baked revision made from other code (character-baked.js
+  // Head fittings were reviewed on each owner's own code: a baked revision made from other code (character-baked.js
   // `reproducible`) may have another head, so its hats are measured like anyone's.
-  const reviewed = (cave) => REVIEWED_HEADS.has(BL.characters.ownerOf(cave.traits.name)) && !(cave.template?.baked && !BL.characterBaked.reproducible(cave.traits));
+  const reviewed = (cave) => {
+    const fit = BL.characterFits.get(BL.characters.ownerOf(cave.traits.name));
+    return !!(fit?.reviewedHead || fit?.crown) && !(cave.template?.baked && !BL.characterBaked.reproducible(cave.traits));
+  };
   const freeze = (value) => {
     if (value && typeof value === "object" && !Object.isFrozen(value)) {
       for (const child of Object.values(value)) freeze(child);
@@ -132,7 +132,7 @@
           p[i] = m[0] * x + m[4] * y + m[8] * z + m[12]; p[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
           p[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
         }
-        out.push({ geometry: g, v: p });
+        out.push({ node, geometry: g, v: p });
       }
       for (const child of node.children) walk(child, m);
     };
@@ -229,11 +229,10 @@
     if (reviewed(cave) || stockHead(dress, look)) return true;
     return (!look.gasMask || !!cave.parts.nativeHat?.length) && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
-  // A cap on the apple stretches its rim, the band just over the apple's crown short of a bill, to the apple's 9 x 8 shell
-  // with a little clearance round it: measured once a hat, in its own cells.
-  const appleRims = new Map(), APPLE_RIM = [9.46, 8.4];
-  const appleRim = (content) => {
-    let found = appleRims.get(content);
+  // Measure a cap's band once per content, independent of the wearer's crown.
+  const rims = new Map();
+  const rim = (content) => {
+    let found = rims.get(content);
     if (found) return found;
     const source = contents.get(content).nodes[0], node = createNode({
       position: { x: source.position[0], y: source.position[1], z: source.position[2] }, rotation: { x: source.rotation[0], y: source.rotation[1], z: source.rotation[2] },
@@ -247,8 +246,8 @@
       if (y < 6 || y > 7.5 || z >= 5) continue;
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
     }
-    found = x1 > x0 && z1 > z0 ? [APPLE_RIM[0] / (x1 - x0), APPLE_RIM[1] / (z1 - z0)] : [1.05, 1.05];
-    appleRims.set(content, found);
+    found = [x1 - x0, z1 - z0];
+    rims.set(content, found);
     return found;
   };
   const meshes = (content) => {
@@ -321,32 +320,35 @@
     const own = old || { open: cave.headOpen, closed: cave.headClosed, portrait: cave.portraitHead, visible: native.map((node) => node.visible), selection: null, node: null };
     const closed = head.geometry === cave.headClosed;
     // Prepare the complete replacement before changing any live node.
-    const apple = cave.traits.name.toLowerCase() === "w-s-bitcoin" && BL.models.STYLE === "R" && reviewed(cave);
+    const fittedHead = BL.models.STYLE === "R" && reviewed(cave) ? BL.characterFits.get(BL.characters.ownerOf(cave.traits.name)) : null;
+    const shell = fittedHead?.crown, hat = fittedHead?.fit?.hat;
     const profile = selected && selected.item !== "none" ? hats.get(selected.item, selected.version).profile : null;
-    const covered = apple && selected && selected.item !== "none" && !OPEN_CROWNS.has(profile);
+    const covered = shell && selected && selected.item !== "none" && !OPEN_CROWNS.has(profile);
     const measured = !reviewed(cave) && !stockHead(cave.traits.dress || {}, cave.traits);
     const bare = selected && (cave.traits.dress?.hat || covered) ? cave.bareHead() : own;
     let node = null, fit = null;
     if (selected && selected.item !== "none") {
       const content = recipes.get(selected.version).content, archive = contents.get(content), shared = meshes(content), h = cave.traits.height;
       node = createNode({ scale: { x: h, y: h, z: h } });
-      // The crown author's own model has a reviewed 0.85-width head and a raised neck.
-      if (cave.traits.name.toLowerCase() === "midy-machete" && BL.models.STYLE === "R" && reviewed(cave)) {
-        node.scale.x *= 0.85; node.scale.y *= 0.85; node.scale.z *= 0.85; node.position.y = -(0.85 - 0.7) * h / 16;
+      const nativeFit = fittedHead && BL.characterFits.get(cave.traits.name.toLowerCase())?.fit?.hat;
+      if (nativeFit?.scale) {
+        node.scale.x *= nativeFit.scale; node.scale.y *= nativeFit.scale; node.scale.z *= nativeFit.scale;
+        node.position.y = -(nativeFit.scale - nativeFit.neck) * h / 16;
       }
-      if (apple) {
-        // Caps are stretched to span the apple's 9 x 8 shell, leaving only a little clearance around its sides.
-        // The straw crown, hollow ruby crown and top-hat brim fit at their authored width and depth.
-        if (APPLE_CAPS.has(profile)) { const [sx, sz] = appleRim(content); node.scale.x *= sx; node.scale.z *= sz; }
-        node.position.y = h / 16; node.position.z = -0.5 * h / 16;
-        if (profile === "ruby-crown") { node.position.y = 0.5 * h / 16; node.position.z = -0.25 * h / 16; }
+      if (shell) {
+        if (CAPS.has(profile)) {
+          const [width, depth] = rim(content), measured = width > 0 && depth > 0;
+          node.scale.x *= measured ? shell.width / width : shell.capScale;
+          node.scale.z *= measured ? shell.depth / depth : shell.capScale;
+        }
+        const lift = profile === "ruby-crown" ? shell.rubyLift : shell.lift;
+        node.position.y = lift * h / 16; node.position.z = shell.z * lift * h / 16;
         if (profile === "space-helmet") {
-          // Undo the donor's backward tilt and center the dome around the apple, rather than behind it.
-          node.rotation.x = 0.55; node.position.y = -0.7 * h / 16; node.position.z = 0.45 * h / 16;
+          node.rotation.x = shell.helmet[0]; node.position.y = shell.helmet[1] * h / 16; node.position.z = shell.helmet[2] * h / 16;
         }
       }
-      // Bill's lift sets the hats drawn for other heads on his; his mail helm was drawn on his own head, as his own is.
-      if (BL.characters.ownerOf(cave.traits.name) === "bitclank-bill" && BL.models.STYLE === "R" && reviewed(cave) && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
+      // A hat drawn on this head can be exempt from its shared lift.
+      if (hat?.lift && selected.item !== hat.except) node.position.y = hat.lift * h / 16;
       const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
@@ -357,14 +359,13 @@
       node.position.y += (SEAT[profile] || 0) * node.scale.y / 16;
       for (let i = 0; i < archive.nodes.length; i++) {
         const source = archive.nodes[i], vector = (v) => ({ x: v[0], y: v[1], z: v[2] });
-        // The space helmet's third piece closes its donor's muzzle gap; on the upright apple it crosses the face.
-        const visible = !(apple && profile === "space-helmet" && i === 2);
+        // A reviewed fit may omit the piece closing a muzzle gap.
+        const visible = !(shell && profile === "space-helmet" && i === shell.helmetHidden);
         addChild(node, createNode({ position: vector(source.position), rotation: vector(source.rotation), scale: vector(source.scale), geometry: shared[i], visible }));
       }
-      const name = BL.characters.ownerOf(cave.traits.name), u = h / 16;
-      const crown = apple ? 8 : BL.models.STYLE !== "R" || !reviewed(cave) ? 7 : name === "bitclank-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
+      const u = h / 16, crown = shell?.height ?? hat?.height ?? 7;
       const fitted = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
-      const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
+      const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: shell ? shell.z * u : 0 };
       if (profile === "space-helmet") {
         // This helmet encloses the head. Scale around its fitted dome center, including the donor's tilt.
         BL.scene.updateWorld(node, null);
@@ -377,7 +378,7 @@
     }
     if (own.node) removeChild(head, own.node);
     for (let i = 0; i < native.length; i++) native[i].visible = selected ? false : own.visible[i];
-    const under = profile === "hood" && !apple ? (head) => tuck(head, fit) : (head) => head;
+    const under = profile === "hood" && (!shell || shell.tuckHood) ? (head) => tuck(head, fit) : (head) => head;
     cave.headOpen = under(bare.headOpen || bare.open); cave.headClosed = under(bare.headClosed || bare.closed);
     cave.portraitHead = under(bare.portraitHead || bare.portrait);
     head.geometry = closed ? cave.headClosed : cave.headOpen;
@@ -385,7 +386,10 @@
     own.node = cave.equipmentHatNode = node;
     own.selection = selected ? Object.freeze({ item: selected.item, version: selected.version }) : null;
     own.fit = fit; own.size = percent;
-    worn.set(cave, own);
+    // A crew member can keep its identity across a complete body replacement.
+    // Once restored, the old head and portrait must not follow it to the next rig.
+    if (selected) worn.set(cave, own);
+    else worn.delete(cave);
     BL.crew?.refreshHatRide(cave);
     return true;
   };
@@ -399,6 +403,6 @@
     worn.delete(cave);
     return kept;
   };
-  BL.characterEquipment = { apply, clear: (cave) => apply(cave, null), detach, supports: supported, selection, size, minimumSize, seed,
+  BL.characterEquipment = { headMeshes, apply, clear: (cave) => apply(cave, null), detach, supports: supported, selection, size, minimumSize, seed,
     get seeded() { return seeded; }, get loaded() { return recipes.size; } };
 })();

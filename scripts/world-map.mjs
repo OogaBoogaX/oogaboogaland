@@ -55,7 +55,7 @@ export const PREFIXES = Object.freeze([["scene-", "arcade-hall"], ["cave-", "isl
 export const load = () => {
   const plain = { window: { BL: {} }, URL };
   plain.globalThis = plain.window;
-  for (const name of ["zone-map", "routes", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets", "cleanroom-lessons"]) runInNewContext(source(name), plain);
+  for (const name of ["zone-map", "routes", "math", "terrain", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets", "cleanroom-lessons"]) runInNewContext(source(name), plain);
   const BL = plain.window.BL;
   if (!BL.arcadeCabinets) BL.arcadeCabinets = plain.BL ? plain.BL.arcadeCabinets : null;
   const stub = () => {
@@ -90,7 +90,7 @@ export const buildTree = (BL = load()) => {
     return s;
   };
   const clock = (hours) => {
-    const h = Math.floor(hours), m = Math.round((hours - h) * 60);
+    const minutes = Math.round(hours * 60), h = Math.floor(minutes / 60) % 12 || 12, m = minutes % 60;
     return m ? `${h}:${String(m).padStart(2, "0")} o'clock` : `${h} o'clock`;
   };
 
@@ -173,7 +173,10 @@ export const buildTree = (BL = load()) => {
         blurb: "A rainforest round a lake as deep as the transaction backlog.",
         children: [node("rainforest-under", route("mempool").title, { land: "rainforest", via: "tunnel", zones: ["rainforest-under"], ...at("mempool") })] }),
       node("hq", hq.name, { land: "hq", via: "ramps", where: `${clock(hq.clock)} and ${clock(slot("c5").clock)}`, zones: ["hq"], ...href("hq"), blurb: "Under the island, where the Oogas sleep.",
-        children: [node("hq-basement", zoneMap.landOf("hq-basement"), { land: "hq", via: "stairs", zones: ["hq-basement"], ...href("basement"), blurb: "The rooms beneath headquarters." })] }),
+        children: [
+          node("hq-basement", zoneMap.landOf("hq-basement"), { land: "hq", via: "ramps", zones: ["hq-basement"], ...href("basement"), blurb: "The rooms beneath headquarters." }),
+          node("disc", zoneMap.landOf("disc"), { land: "hq", via: "Map", zones: ["disc"], ...href("disc"), blurb: "An open stone ring below B1." })
+        ] }),
       node("repos", zoneMap.landOf("repos"), { land: "repos", via: "stone bridge", where: "off the south stairs", zones: ["repos"], ...at("repos") }),
       node("sphere", route("sphere").title, { land: "sphere", via: "bridge", where: "off the southwest rim", zones: ["sphere"], ...at("sphere"), children: rooms }),
       node("bca", bca.name, { land: "bca", via: "veil", where: clock(bca.clock), zones: ["bca"], ...at("bca") }),
@@ -181,7 +184,6 @@ export const buildTree = (BL = load()) => {
         children: [node("lab-hall", "The Lab", { land: "lab", via: "sliding doors", zones: ["lab.cleanroom"], ...at("entropylab-lab"),
           children: LAB_PARTS.map(([name, via, blurb], i) => node(`lab-part-${i}`, name, { kind: "room", land: "lab", via, blurb,
             items: i < 2 ? [] : Object.values(cleanroomLessons.LESSONS).filter((l) => /^(0[1-9]|1[0-2])$/.test(l.number)).map((l) => ({ name: `${l.number} ${l.name}`, href: null, note: null })) })) })] }),
-      node("library", "Library nook", { land: "island", via: "stair terrace", blurb: "Shelves of books beside the Timechain stairs: Learn Me A Bitcoin, Bitcoin.org and the whitepaper." })
     ]
   });
 };

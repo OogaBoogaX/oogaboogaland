@@ -928,7 +928,9 @@
         const chairs=BL.pokerSuiteArt.seats.map(seat=>place(art.chair,x+seat.x,y,seat.z,seat.yaw));
         root.suiteDoors.push({portal,iceWall,room,leaves,signs,travel:0,table,halo,chairs,chair:art.chair});
       }
+      yield* BL.buildTasks.pause(slice);
       add(framework(M.merge(...frames)));
+      yield* BL.buildTasks.pause(slice);
       add(BL.pokerMarble.staticMesh(M.merge(...parts)));
       const embers=airCurrent(root,false,lite),iceDust=airCurrent(root,true,lite);
       root.air=(camera,elapsed,calm,lights,offset)=>{
@@ -958,67 +960,110 @@
       }
     }
     // Separate the vault's sight line from the lift route. Each iterator belongs
-    // to this visit and advances only on approach. The normal draw uploads any
-    // remaining meshes on a direct arrival or a skipped ride.
+    // to this visit and advances on approach or while its view is open.
+    const waiting=root.waiting=new Set();
     const queue=(node,pending)=>{
       if(lite)return;
-      const meshes=new Set();
       const collect=n=>{
-        if(n.geometry)meshes.add(n.geometry);
+        if(n.geometry && !waiting.has(n.geometry) && !renderer.geometryReady(n.geometry)){
+          waiting.add(n.geometry);
+          pending.push(n.geometry);
+        }
         for(const child of n.children)collect(child);
       };
       collect(node);
-      for(const geometry of meshes)pending.push(geometry);
     };
     const uploads=function* (pending){
       const slice={budget:2,until:performance.now()+2,work:0};
       while(pending.length){
-        yield* renderer.prepareGeometrySteps(pending.pop(),slice);
+        const geometry=pending.pop();
+        yield* renderer.prepareGeometrySteps(geometry,slice);
+        waiting.delete(geometry);
         yield* BL.buildTasks.pause(slice);
       }
     };
     let water=waterSteps(),rooms=roomSteps();
-    let seaUpload=null,roomUpload=null;
+    let seaUpload=null,roomUpload=null,core=null;
+    let firstNew=0;
     const seaMeshes=[];
     root.pendingUploads=[];
-    queue(root,root.pendingUploads);
+    root.queueCore=glacier=>{
+      queue(root,root.pendingUploads);
+      queue(glacier.underside,root.pendingUploads);
+      queue(glacier.vista,root.pendingUploads);
+      root.pendingUploads.reverse();
+      core=uploads(root.pendingUploads);
+      firstNew=root.children.length;
+    };
     const advance=steps=>steps.next().done;
-    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
-      if(!water && !rooms && !seaUpload && !roomUpload)return;
-      if(lowerView){
-        while(water && !M.withScope("poker",advance,water)){}
-        while(rooms && !M.withScope("poker",advance,rooms)){}
-        water=rooms=seaUpload=roomUpload=root.pendingUploads=null;
-        seaMeshes.length=0;
-        return;
+    // The ground floor has no view of the B2 displays. Paint one per frame at the lift
+    // and continue downstairs on a skip. Direct entry paints them before play.
+    let nextScreen=0,started=false;
+    const paintNext=()=>{
+      const display=root.slots[nextScreen++].display;
+      if(!display.surface.version)display.paint(null,0,false,false);
+    };
+    // A direct gallery arrival has no lift ride to build during. Drain the same
+    // builders in entry slices, before the renderer walks the visible meshes.
+    root.prepareArrival=function* (slice){
+      while(nextScreen<root.slots.length){
+        paintNext();
+        if(slice)yield* BL.buildTasks.pause(slice);
       }
-      if(vaultView && (water || seaUpload)){
-        while(water && !M.withScope("poker",advance,water)){}
-        water=seaUpload=null;
-        seaMeshes.length=0;
-      }
-      if(!nearLift && !nearVault)return;
-      // Finish the room itself before spending spare time on uploads. A rider can
-      // skip the trip, while the renderer can already draw an unprepared mesh.
-      if(water){
+      while(water && !M.withScope("poker",advance,water))if(slice)yield* BL.buildTasks.pause(slice);
+      while(rooms && !M.withScope("poker",advance,rooms))if(slice)yield* BL.buildTasks.pause(slice);
+      water=rooms=core=seaUpload=roomUpload=root.pendingUploads=null;
+      waiting.clear();
+      seaMeshes.length=0;
+      root.waterReady=true;
+    };
+    // A skipped ride still has a live frame to draw. Keep the glass covered
+    // until the sea is resident and continue the dry rooms independently.
+    const step=nearLift=>{
+      if(nearLift && core){
+        if(M.withScope("poker",advance,core))core=null;
+      }else if(water){
         if(M.withScope("poker",advance,water)){
           water=null;
           queue(root.exterior,seaMeshes);
           seaUpload=uploads(seaMeshes);
         }
+      }else if(seaUpload){
+        if(M.withScope("poker",advance,seaUpload))seaUpload=null;
       }else if(nearLift && rooms){
-        if(M.withScope("poker",advance,rooms)){
-          rooms=null;
-          root.pendingUploads.length=0;
-          queue(root,root.pendingUploads);
+        if(M.withScope("poker",advance,rooms))rooms=null;
+        // Suite fixtures join the live graph during construction. Enrol
+        // each addition before the renderer gets a chance to draw it.
+        while(firstNew<root.children.length)queue(root.children[firstNew++],root.pendingUploads);
+        if(!rooms){
           queue(root.iceDeck,root.pendingUploads);
           roomUpload=uploads(root.pendingUploads);
         }
-      }else if(seaUpload){
-        if(M.withScope("poker",advance,seaUpload))seaUpload=null;
       }else if(nearLift && roomUpload && M.withScope("poker",advance,roomUpload)){
         roomUpload=root.pendingUploads=null;
       }
+    };
+    root.waterReady=false;
+    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
+      if(!lowerView && !vaultView && !nearLift && !nearVault)return;
+      const lift=lowerView || nearLift;
+      if(root.waterReady && (!lift || !root.pendingUploads && nextScreen===root.slots.length))return;
+      const until=performance.now()+(lowerView || vaultView?5:3);
+      // Give the landing and its visibility queries the first frame. The
+      // machines are a floor below and still queued behind the landing.
+      if(lift && !started){
+        started=true;
+        step(true);
+        return;
+      }
+      if(lift && nextScreen<root.slots.length){
+        paintNext();
+        if(performance.now()>=until)return;
+      }
+      do{
+        step(lift);
+        root.waterReady=!water && !seaUpload;
+      }while((!root.waterReady || lift && root.pendingUploads) && performance.now()<until);
     };
     return root;
   };

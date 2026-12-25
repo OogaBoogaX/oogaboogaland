@@ -60,10 +60,39 @@
       const ph = Math.floor(rmix(h, 5) * RN + d * (RN / nd + rmix(h, 9 + d) * RN / (3 * nd))), step = Math.floor((((f + ph) % RN) + RN) % RN / s), head = e[1] + 1 - step;
       for (let a = 0; a < T; a++) { const k = head + a; if (k >= e[0] && k <= e[1]) out(k, a, T); } } };
   const rainHex = (A, B, t) => "#" + [1, 3, 5].map((n) => Math.round(parseInt(A.slice(n, n + 2), 16) * (1 - t) + parseInt(B.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  // Every still of the rain uses the same short trails. Only position
+  // changes with the lane. Share the read-only ink and quad indices across
+  // the loop; painted outfits create their own colours.
+  const rainInks = [], rainQuads = [];
   const rainFrame = (src, f) => { if (src.frames[f]) return src.frames[f]; const g = BL.models.geometry();
-    for (const [key, L] of src.lanes) rainLit(key, f, (k, a, T) => { const c = L.get(k); if (!c) return;
-      const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "#e4ffe0" : rainHex("#7dff66", "#3fb83a", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
-      for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
+    let lane;
+    const light = (k, a, T) => {
+      const c = lane.get(k);
+      if (!c) return;
+      const trail = rainInks[T] || (rainInks[T] = []);
+      if (!trail[a]) {
+        const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "#e4ffe0" : rainHex("#7dff66", "#3fb83a", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
+        trail[a] = { color: BL.math.hexToRgb(col), emissive: e, faces: [] };
+      }
+      const { color, emissive, faces } = trail[a];
+      for (const pts of c) {
+        const first = g.verts.length / 3;
+        for (const p of pts) g.verts.push(p[0], p[1], p[2]);
+        // All the ordinary dashes are four consecutive vertices. A clipped
+        // polygon may start between slots, so keep its own index list.
+        if (pts.length !== 4 || first % 4) {
+          g.faces.push({ i: pts.map((_, n) => first + n), color, emissive });
+          continue;
+        }
+        const slot = first / 4;
+        if (!faces[slot]) {
+          const i = rainQuads[slot] || (rainQuads[slot] = [first, first + 1, first + 2, first + 3]);
+          faces[slot] = { i, color, emissive };
+        }
+        g.faces.push(faces[slot]);
+      }
+    };
+    for (const [key, cells] of src.lanes) { lane = cells; rainLit(key, f, light); }
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
   // All 41 poses start from the same two cross sections per form. Trace and shade them once.
@@ -442,7 +471,29 @@
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
   // Weld zero owns the colours every later weld uses; keep them together for the page.
-  const MERGED = new Map();
+  const MERGED = new Map(), chestProfiles = new Map();
+  const lightBelly = (bellyG) => {
+    // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
+    // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
+    // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
+    // a face's own), eased in toward the top
+    // The completed poses keep double precision. Store each pair of
+    // positions and normals together once the topology stops changing.
+    if (true) {
+      const size = bellyG.verts.length, store = new Float64Array(size * 2);
+      const V = store.subarray(0, size), N = store.subarray(size);
+      V.set(bellyG.verts); bellyG.verts = V; let y0 = 1e9, y1 = -1e9, zc = 0;
+      for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
+      const span = (y1 - y0) * 0.45, K = 0.85;
+      for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
+          nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
+        cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
+        const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
+        const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
+      bellyG.normals = N; }
+    return bellyG;
+  };
+
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
@@ -469,7 +520,12 @@
     // b110: on the front the belly stops where it goes into the chest (searching up its column, in this pose), not at its
     // own top: standing, the all-fours belly's fuller top came out through the pecs. Every face is kept (keepAll), the
     // ones past a cut drawn flat on it, so each weld has the same faces and can take the first one's colours
-    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+    // For steady welds the chest cut is fixed in chest space. Keep its rows
+    // for the intersection search and its edge for the belly colour blend.
+    const chest = steady && tk !== 0 && chestProfiles.get(form);
+    let chestRows;
+    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = chest ? chest.rows : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+      chestRows = cr;
       const ob = OUT.abdomen.origin || [0, 0, 0], oc = OUT.chest.origin || [0, 0, 0], iC = M.invert(new Float32Array(16), Mc), C = CELL;
       const radAt = (rr, th) => { const u = (((th / (Math.PI * 2)) * TSIDES - 0.5) % TSIDES + TSIDES) % TSIDES, a = Math.floor(u), f = u - a; return rr.rad[a % TSIDES] * (1 - f) + rr.rad[(a + 1) % TSIDES] * f; };
       const inChest = (p) => { const q = tf(iC, tf(Mb, p)), y = q[1] / C - oc[1]; if (y < cr[0].y + 0.5 || y > cr[cr.length - 1].y + 0.5) return false;
@@ -485,9 +541,31 @@
       jc.cutHs = Array.from({ length: TSIDES }, (_, a) => { const w = wF(Math.sin(((a + 0.5) / TSIDES) * Math.PI * 2)); return G + (endC - G) * w; });
       jb.keepAll = jc.keepAll = true; }
     const split = false, bt = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", 0.7, "rows") : null;
-    const gc = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
-    jb.toward = jc.edge;
+    const gc = chest ? null : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
+    jb.toward = chest ? chest.edge : jc.edge;
     const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
+    // The rig takes the chest and the live sleeve from weld zero. Later
+    // poses need only the local belly and its cut edge. Only sleeve faces
+    // can change winding in the join below. Weld zero owns the mutable
+    // paint. Later welds share a face table while topology and pigments
+    // match. Widening the code form replaces the affected colour entries.
+    if (chest) {
+      const ref = MERGED.get(form + ":colors"), faces = chest.faces;
+      if (gb.faces.length !== chest.count) throw new Error("weld belly face count changed");
+      let reuse = !!faces;
+      for (let i = 0; i < gb.faces.length; i++) {
+        const f = gb.faces[i];
+        f.color = ref[i][0]; f.emissive = ref[i][1];
+        if (!reuse) continue;
+        const prev = faces[i];
+        if (prev.color !== f.color || prev.emissive !== f.emissive || prev.ang !== f.ang ||
+            prev.dash !== f.dash || prev.rain !== f.rain || prev.rainK !== f.rainK || prev.i.length !== f.i.length) reuse = false;
+        else for (let j = 0; j < f.i.length; j++) if (prev.i[j] !== f.i[j]) { reuse = false; break; }
+      }
+      if (reuse) gb.faces = faces;
+      else chest.faces = gb.faces;
+      return { belly: lightBelly(characterGeometry(gb)), live: { a: jb.edge.pts } };
+    }
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
     const fb = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, null) : null;
     const fc = split ? torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, true ? { belly: bt[bt.length - 1] } : null) : null;
@@ -539,9 +617,18 @@
       const nrm = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...nrm) || 1;
       const dist = Math.hypot(c[0] - mid[0], c[1] - mid[1], c[2] - mid[2]), facing = (nrm[0] * back[0] + nrm[1] * back[1] + nrm[2] * back[2]) / nl;
       const side = (c[0] - mid[0]) * back[0] + (c[1] - mid[1]) * back[1] + (c[2] - mid[2]) * back[2]; const sn = facetSn(f.ang ?? 0); return { c, on: !f.dash && dist < R && side > 0.5 * C && sn < FRONTSN, dist, k: backK(sn) }; });
-    const src = all.faces.map((f) => f.color.slice());
-    for (let i = 0; i < info.length; i++) { const I = info[i]; if (!I.on) continue; const sum = [0, 0, 0]; let n = 0;
-      for (let j = 0; j < info.length; j++) { const J = info[j]; if (!J.on) continue; if (Math.hypot(J.c[0] - I.c[0], J.c[1] - I.c[1], J.c[2] - I.c[2]) > R2) continue; for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++; }
+    // Only the first weld blurs, and only its back contributes. Preserve
+    // the exact summation order while slicing the quadratic neighbourhood scan.
+    const blur = [], src = new Array(info.length);
+    for (let i = 0; i < info.length; i++) if (info[i].on) { blur.push(i); src[i] = all.faces[i].color.slice(); }
+    for (let at = 0; at < blur.length; at++) {
+      if (slice && !(at & 31)) yield* posed(PAUSE(slice));
+      const i = blur[at], I = info[i], sum = [0, 0, 0]; let n = 0;
+      for (const j of blur) {
+        const J = info[j], dx = J.c[0] - I.c[0], dy = J.c[1] - I.c[1], dz = J.c[2] - I.c[2];
+        if (Math.abs(dx) > R2 || Math.abs(dy) > R2 || Math.abs(dz) > R2 || Math.hypot(dx, dy, dz) > R2) continue;
+        for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++;
+      }
       const w = 0.8 * (1 - I.dist / R) * I.k;
       // then the fur laid back over it (the smoothing evens out the bands but also the pattern): speckle, patches, light
       // hairs, dark strokes and the odd spot, by a hash of the face's place
@@ -584,20 +671,8 @@
         faces: sf.map((f) => { const P = f.i.map((i) => { const j = (i - vb - vc) * 3; return [wv[j], wv[j + 1], wv[j + 2]]; }); let nx = 0, ny = 0, nz = 0;
           for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length]; nx += (a[1] - c[1]) * (a[2] + c[2]); ny += (a[2] - c[2]) * (a[0] + c[0]); nz += (a[0] - c[0]) * (a[1] + c[1]); }
           return { color: f.color.slice(), emissive: f.emissive, n: [nx, ny, nz] }; }) };
-      // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
-      // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
-      // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
-      // a face's own), eased in toward the top
-      const bellyG = piece(gbL, 0, nb, 0);
-      if (true) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
-        for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
-        const span = (y1 - y0) * 0.45, K = 0.85;
-        for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
-            nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
-          cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
-          const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
-          const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
-        bellyG.normals = N; }
+      const bellyG = lightBelly(piece(gbL, 0, nb, 0));
+      if (tk === 0) chestProfiles.set(form, { rows: chestRows, edge: jc.edge, count: nb });
       return { belly: bellyG, chest: piece(gcL, nb, nb + nc, vb), sleeve: piece(weld.verts, nb + nc, all.faces.length, vb + vc), live }; }
     return characterGeometry(false ? merge(pick(all, (f) => f.sleeve || facetSn(f.ang ?? 0) < FRONTSN), pick(merge(fb, fc), (f) => facetSn(f.ang ?? 0) >= FRONTSN)) : all);
   };
@@ -632,9 +707,11 @@
       // foot or the back of the hand) and its angle round the limb. Each face's dash runs along that distance's slope in
       // the face, so a dash on the top of the foot points down the foot to the toes; the soles and palms underneath take
       // none)
-      const meshRain = (geom, U, rain, toLane, front = null, upTo = null) => { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
+      const meshRain = function* (geom, U, rain, toLane, front = null, upTo = null) { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
         let gx = 0, gy = 0, gz = 0; for (let i = 0; i < V.length; i += 3) { gx += V[i]; gy += V[i + 1]; gz += V[i + 2]; } const nv = V.length / 3; gx /= nv; gy /= nv; gz /= nv;
-        for (let fi = 0; fi < nF; fi++) { const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
+        for (let fi = 0; fi < nF; fi++) {
+          if (slice && !(fi & 31)) yield* PAUSE(slice);
+          const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
           let nx = 0, ny = 0, nz = 0; for (let a = 0; a < P.length; a++) { const p = P[a], q = P[(a + 1) % P.length]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
           const nl = Math.hypot(nx, ny, nz); if (!nl) continue; nx /= nl; ny /= nl; nz /= nl;
           const c = [0, 1, 2].map((m) => P.reduce((t, p) => t + p[m], 0) / P.length); if (nx * (c[0] - gx) + ny * (c[1] - gy) + nz * (c[2] - gz) < 0) { nx = -nx; ny = -ny; nz = -nz; }
@@ -704,7 +781,7 @@
         JOINS.set(key, ring); return ring; };
       // the chest's bottom edge takes the belly's top colours (b102)
       const bellyTop = () => { const A = torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", 0.7, "rows"); return A[A.length - 1]; };
-      let g = shellTorso ? torsoShell(P, form, pal, o, id, undefined, id === "chest" && true ? { belly: bellyTop() } : joinFor(0.7)) : voxelGeometry(v, { unit: CELL, origin, ...pal });
+      let g = shellTorso ? yield* torsoShellSteps(P, form, pal, o, id, undefined, id === "chest" && true ? { belly: bellyTop() } : joinFor(0.7), slice) : voxelGeometry(v, { unit: CELL, origin, ...pal });
       if (P.loft) {
         // The faceted shoulder (b31, b32): rings of SIDES points round a rounded square (a superellipse), three rings
         // to each span of the measured ones, so the facets are small; each facet's grey is the shoulder's fade at its
@@ -797,7 +874,9 @@
         // points it adds on the ring are on its straight edges, so the side's top band takes them too
         const capSub = SIDES % 4 === 0 && true && true ? 1 : 1;
         const capMid = (ring, j, k) => { const a = ring[j], b = ring[(j + 1) % SIDES]; return [a[0] + (b[0] - a[0]) * (k / capSub), a[1] + (b[1] - a[1]) * (k / capSub), a[2] + (b[2] - a[2]) * (k / capSub)]; };
+        // The glyph form builds during play. Yield between rings of the limb.
         for (let i = 0; i + 1 < pts.length; i++) {
+          if (slice && !(i & 3)) yield* PAUSE(slice);
           const ca = rings[i], cb = rings[i + 1], mx = (ca[4] + cb[4]) / 2, mz = (ca[5] + cb[5]) / 2;
           for (let j = 0; j < SIDES; j++) {
             const n = (j + 1) % SIDES, q = [pts[i][j], pts[i][n], pts[i + 1][n], pts[i + 1][j]];
@@ -1040,7 +1119,7 @@
         // (b176: in the glyph form the fist glows as the forearm's lowest facets do, from the same grey (GLOW eased
         // between greys), so the hand is as bright as the arm above it)
         if (form === "code") { const gv = Math.max(0, Math.min(11, base + 0.3)), ga = Math.floor(gv), gb = Math.min(11, ga + 1), e = Math.min(1, 2.4 * (GLOW[ga] + (GLOW[gb] - GLOW[ga]) * (gv - ga)) + 0.1); for (const f of h.faces) f.emissive = Math.max(f.emissive || 0, e); }
-        meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
+        yield* meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
         g = merge(g, h);
       }
       if (P.foot) {
@@ -1103,7 +1182,7 @@
         // the shin's lanes at the ankle)
         const ankY = qrot(qinv(F.rest), [F.ank[0] - F.joint[0], F.ank[1] - F.joint[1], F.ank[2] - F.joint[2]])[1] - o[1] - F.ank[1];
         { const V = gf.verts; for (let i = toeV; i < V.length; i += 3) V[i + 1] = y0 + (V[i + 1] - y0) * TT; }
-        meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
+        yield* meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
         const V = gf.verts, A = F.ank;
         for (let i = 0; i < V.length; i += 3) { V[i] = (V[i] - A[0]) * CELL; V[i + 1] = (V[i + 1] - A[1]) * CELL; V[i + 2] = (V[i + 2] - A[2]) * CELL; }
         if (form === "code") for (const f of gf.faces) f.emissive = Math.max(f.emissive || 0, 0.25);
@@ -1373,7 +1452,7 @@
   const BUILDERS = {};
   const weldAt = (r, k) => { let g = r.weldGeos[k]; if (g) return g; const key = r.form + ":" + k;
     if (!MERGED.has(key)) MERGED.set(key, buildMerged(BUILDERS[r.form] || (BUILDERS[r.form] = bare(sets.B, r.form)), r.form, k / (WELDS - 1)));
-    const W = MERGED.get(key); g = W.sleeve ? W.belly : W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.sleeve) r.weldEdges[k] = W.live.a; return g; };
+    const W = MERGED.get(key); g = W.belly || W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.belly) r.weldEdges[k] = W.live.a; return g; };
   // A pose asked for inside a frame (poseSoon: the bodies' sampled poses) never builds a weld there: a weld not made yet
   // is queued (once, in a queue of fixed size) and built a slice a task (BL.buildTasks) on the form's builder, and the
   // pose shows the nearest step made meanwhile; r.weldShort is the step it wanted (-1 when it shows it). The welds are

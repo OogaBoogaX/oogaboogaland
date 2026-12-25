@@ -8,7 +8,8 @@
 //                `emplaceWait`: shut until the screen brings it in, then open). PYLON_FIRST after it opens it starts
 //                charging (routine 2, the view's glow) for PYLON_CHARGE, then sends a SPARK along the surface it stands on
 //                from its feet toward the nearest Ooga's side (attr 0 right, 1 left; the field troops' SPARK runs it), and
-//                rests PYLON_GAP before it charges again.
+//                rests PYLON_GAP before it charges again. Attr 1 alternates a short rest and a full rest, so both
+//                sparks of its pair have their own charge and aim.
 //   CAPACITOR    an emplacement and a machine, a glass jar of lightning on the Warden's flank: a part (its `main` the
 //                GRID_WARDEN, `eLink` the Warden's slot) the sim stands on its mount (`mounts`, by `eAttr`: the upper jar
 //                CAP_UPPER, the lower CAP_LOWER) each step. It does nothing of its own: the Warden sets and clears its
@@ -37,10 +38,10 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { ENEMY } = BL.raidStages;
-  const { FLAG, register, mount, aimShotOff, shotAlong, bossBreak, dieStart, dieFade, release, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, tell, TELL_FOR, TELL_FOR_BIG } = BL.raidEnemies;
+  const { FLAG, register, mount, aimShotOff, shotAlong, bossBreak, dieStart, dieFade, release, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, canWarn, tell, TELL_FOR, TELL_FOR_BIG } = BL.raidEnemies;
 
   const TUNE = Object.freeze({
-    PYLON_FIRST: 1.2, PYLON_CHARGE: 0.6, PYLON_GAP: 2.4,
+    PYLON_FIRST: 0.1, PYLON_CHARGE: 0.55, PYLON_GAP: 1.7, PYLON_PAIR: 0.52, PYLON_CLEAR: 0.3,
     CAP_PAIR: 2, CAP_GAP: 0.15, CAP_UPPER: 0, CAP_LOWER: 1,
     WARDEN_GUARD: 3.2, WARDEN_CHARGE: 2, WARDEN_CHARGE_CAP: 1, WARDEN_SPARK: 1, WARDEN_SHOT: 1.6,
     WARDEN_SPARK_LATE: 0.8, WARDEN_SPREAD: 1.6, SPARK_MAX: 3,
@@ -65,17 +66,41 @@
   const pylonIdle = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
-    if (s.eTimer[i] <= 0) { s.eTimer[i] += TUNE.PYLON_CHARGE; s.eRoutine[i] = PYLON.charge; }
+    if (s.eTimer[i] <= 0) {
+      // Commit each spark separately. Crossing the coil during its glow dodges that spark.
+      const p = ctx.nearest(i);
+      // Nearby coils take turns charging so the player sees which spark comes next.
+      if (p < 0 || !s.attack || !canWarn(ctx, i)) s.eTimer[i] = 0;
+      else {
+        for (let j = 0; j < ctx.ENEMY_SLOTS; j++) {
+          if (s.eType[j] === ENEMY.ARC_PYLON && s.eRoutine[j] === PYLON.charge && Math.abs(s.ex[j] - s.ex[i]) < 6) {
+            s.eTimer[i] = s.eTimer[j] + TUNE.PYLON_CLEAR;
+            emplaceLeave(ctx, i);
+            return;
+          }
+        }
+        s.eAim[i] = s.px[p] < s.ex[i] ? LEFT : RIGHT;
+        s.eTimer[i] = TUNE.PYLON_CHARGE; s.eRoutine[i] = PYLON.charge;
+      }
+    }
     tell(s, i, s.eRoutine[i] === PYLON.charge, false);
     emplaceLeave(ctx, i);
   };
   const pylonCharge = (ctx, i, dt) => {
     const s = ctx.state;
+    // Interrupting a charge must not spend a spark or leave a live timer across a respawn.
+    if (!s.attack || !canWarn(ctx, i)) {
+      s.eRoutine[i] = PYLON.idle; s.eTimer[i] = 0;
+      tell(s, i, false, false);
+      emplaceLeave(ctx, i);
+      return;
+    }
     s.eTimer[i] -= dt;
     if (s.eTimer[i] <= 0) {
       const p = ctx.nearest(i);
-      if (p >= 0 && s.attack) ctx.spawn(ENEMY.SPARK, s.ex[i], s.ey[i], s.px[p] < s.ex[i] ? LEFT : RIGHT);
-      s.eTimer[i] += TUNE.PYLON_GAP; s.eRoutine[i] = PYLON.idle;
+      if (p >= 0 && s.attack) ctx.spawn(ENEMY.SPARK, s.ex[i], s.ey[i], s.eAim[i]);
+      if (s.eAttr[i] === 1) s.eBurst[i] ^= 1;
+      s.eTimer[i] += s.eBurst[i] ? TUNE.PYLON_PAIR : TUNE.PYLON_GAP; s.eRoutine[i] = PYLON.idle;
     }
     tell(s, i, s.eRoutine[i] === PYLON.charge, false);
     emplaceLeave(ctx, i);

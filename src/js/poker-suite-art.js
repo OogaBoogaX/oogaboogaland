@@ -640,13 +640,17 @@
     art.locks=[lock(t,false),lock(t,true)];
     art.wall=lining(t,8.9,false,lite);
     yield* BL.buildTasks.pause(slice);
-    if(t.dz)art.side=lining(t,12,false,lite);
+    if(t.dz){
+      art.side=lining(t,12,false,lite);
+      yield* BL.buildTasks.pause(slice);
+    }
     art.reveal=lining(t,t.dz?8.9:12,true,lite);
     yield* BL.buildTasks.pause(slice);
     if(t.dz!==1){
       art.inlay=inlay(t);
       art.crown=crown(t);
     }
+    yield* BL.buildTasks.pause(slice);
     art.table=table(t,lite);
     art.chair=chair(t);
     yield* BL.buildTasks.pause(slice);

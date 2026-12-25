@@ -7,7 +7,8 @@ grant permissions, change a deployment, publish a claim or verify the contents o
 
 ## Review the combined implementation
 
-All eleven drafts target `rock`. The combined checkout is needed to exercise
+Four changes (#1492, #1493, #1497 and #1501) have landed on `rock`.
+The remaining seven target the same branch. The combined checkout is needed to exercise
 the island, private placement and private motion Workers together. Start with
 [the master issue](https://github.com/OogaBoogaX/oogaboogaland/issues/1480).
 Read the drafts in groups so the caller and its authority can be checked together.
@@ -49,8 +50,7 @@ others still require N × (N − 1) delivered audio streams in this SFU model.
 
 The manual Cloudflare workflows consume a reviewed repository variable
 `MULTIPLAYER_STAGING_PROFILE` or `MULTIPLAYER_PRODUCTION_PROFILE`. An unset
-variable leaves the original workflow unchanged. The catalog workflow uses
-the approved baseline and its prepared bucket bindings. The profile changes
+variable leaves the original workflow unchanged. The profile changes
 only game switches, the roster migration and private service wiring. Keep
 the variable set on all later releases once the migration has landed.
 Do not run the single-Worker package deploy scripts on an active split site.
@@ -89,16 +89,16 @@ MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplaye
 
 For an unmerged rehearsal use the manual staging workflow at
 `codex/1491-rollout` with `multiplayer_tree` set to the exact `tree` from
-the reviewed `heads.json`. The runner combines the eleven remote refs
+the reviewed `heads.json`. The runner combines the seven remaining remote refs
 on the current `rock` and refuses a different tree or conflict before
 building. It changes only its ephemeral checkout. Leave `sha` out of the
-staging variable for this rehearsal. The preview is incompatible with an
-active character catalog handoff. For a catalog release use a reviewed
-combined Git commit through the existing catalog workflow instead.
+staging variable for this rehearsal. The build, check and deploy jobs each
+reconstruct and verify that tree in a fresh checkout. Only the site files
+and generated data cross from the build job into deployment.
 Production has no unmerged preview path.
 
 For every production profile include `sha` with the full approved commit
-of the release checkout (the baseline when using the catalog workflow).
+of the release checkout.
 Only the manual production workflow on `rock` may prepare it. Confirm
 the decision in #1480 before setting the profile. The renderer uses the
 target environment throughout and sets `MULTIPLAYER_RELEASE=partitioned-v1`

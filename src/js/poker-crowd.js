@@ -1643,7 +1643,7 @@
     setSpots(spots);
     setCap(cap);
     if (crossing) invitePair(true);
-    return { update, celebrate, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
+    return { update, celebrate, setCap, makeRoom, buildSteps, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
   };
 
   BL.pokerCrowd = { BIG_POT, GAME, router, create, dressStaff, barGuest, sipPose, smoke, smokeTargets: BL.bitcoinSmoke.targets, SMOKE: BL.bitcoinSmoke.constants };

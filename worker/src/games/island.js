@@ -1,25 +1,27 @@
-// The island's world as the server runs it, hosted by game-host.js as kind "island" at the venue "main": every Ooga
+// The island's world as the server runs it, hosted by game-host.js as kind "island" at the venue "crew": every Ooga
 // nobody drives, on its passive routine (src/js/island-sim.js, imported unchanged), so every signed-in page on the
 // island sees the same crew at the same moment. Pages only listen; they send nothing this reads.
 //
+// The world sleeps between updates, so its object is not billed while it does. Every `PERIOD_MS` while a page follows it
+// (the host's alarm, `wakeAt`), it reads who is active and how big the pile is, runs the routine on to `LEAD_MS` from now,
+// takes the readings in there and sends the whole world as it then stands (island-sim.js `save`). Every page runs the
+// same routine from that world on the server's clock (island-world.js), so between updates nobody needs to hear a thing,
+// and each update, there before the page reaches the moment it stands for, sets right whatever drifted. The world is
+// kept with the object's record, since sleeping loses its memory, and nothing but an update changes its course: run on
+// to any moment, it is the same world.
+//
 // The cast is the Worker's own (characters.gen.json, as the room's ownership rules are), in join order. Who works,
 // chills, sleeps or is away, and at which caves, comes from Oogatron's stats (contributor-policy.js's reader through
-// the OOGATRON binding), read when the world starts and every `REFRESH_MS` while it runs, as a page polls them. Until
-// the first reading, the world starts from the snapshot every deploy bakes into the page (jumbotron-data.js), as a
-// page does, so a world that cannot reach Oogatron shows what a page would. Each Ooga's state is the windows of
-// roster-panel.js (island-sim.js `stateAt`), its caves the ones it was active at within the hour (`sitesFor`).
+// the OOGATRON binding), read at every update, as a page polls them. Until the first reading, the world starts from the
+// snapshot every deploy bakes into the page (jumbotron-data.js), as a page does, so a world that cannot reach Oogatron
+// shows what a page would. Each Ooga's state is the windows of roster-panel.js (island-sim.js `stateAt`), its caves the
+// ones it was active at within the hour (`sitesFor`).
 //
 // The banana pile's size (its ring, reload fan and where workers turn up) comes from bananapayserver, read through the
-// DONATIONS binding every few minutes while the world runs (`readPile`).
+// DONATIONS binding every few minutes (`readPile`).
 //
-// The tick comes as the world finishes its second step since the last (`nextTickIn`), not every 100 ms from whenever
-// the last ran: the object's timer runs late, and a tick that came up to a step after the world's last step sent rows
-// that stood for an earlier moment than the tick's, by a different amount each time, which a page had to wait out.
-//
-// Out: every tick, the motion frame of game-wire.js, a row an Ooga (island-sim.js `motion`; nothing when no Ooga has
-// moved or changed since the last, but at least every `KEEP_MS`); the state, the cast's names in row order, at once to
-// a page joining and every `stateEvery` ticks. The world runs only while a page follows it, and keeps no record: a
-// restarted object starts the routine afresh.
+// Venue `main` was the world that sent its rows ten times a second. A page from before this one still asks for it, and is
+// told it is closed (index.js), so it runs its own world until it is loaded again.
 import "../../../src/js/math.js";
 import "../../../src/js/npc-paths.js";
 import "../../../src/js/island-layout.js";
@@ -31,11 +33,11 @@ import { oogatron, readContributorSnapshot } from "../contributor-policy.js";
 import CAST_ROWS from "../characters.gen.json" with { type: "json" };
 
 const SIM = globalThis.BL.islandSim, LAYOUT = globalThis.BL.islandLayout, IDENTITIES = globalThis.BL.contributorIdentities;
-// Ticks come `TICK_MS` apart, each `TICK_SLACK_MS` after the world finishes a step (`nextTickIn`).
-const TICK_MS = 100, TICK_SLACK_MS = 2;
-const REFRESH_MS = 60000, RETRY_MS = 15000, KEEP_MS = 2000, STEP_MAX_MS = 1000, ACTIVITY_MS = 1000, MAX_REPOS = 64;
+// An update every `PERIOD_MS`, for a moment `LEAD_MS` on; a step of the routine in whole ms; the most
+// of the time a world nobody followed makes up.
+const PERIOD_MS = 60000, LEAD_MS = 1000, STEP_MS = Math.round(SIM.STEP * 1000), CATCH_UP_MS = 10 * 60000, MAX_REPOS = 64;
 const ENTROPY = "oogaboogax/entropylab";
-const PILE_MS = 5 * 60000, PILE_RETRY_MS = 60000, PILE_WAIT_MS = 5000, HOUR_MS = 3600e3;
+const PILE_MS = 5 * 60000, PILE_WAIT_MS = 5000, HOUR_MS = 3600e3;
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 
 /** One reading of the banana pile from bananapayserver, through the DONATIONS binding: a short socket to its
@@ -124,72 +126,85 @@ export const applyActivity = (sim, cast, at) => {
 
 const parse = (m) => m && typeof m === "object" && !Array.isArray(m) && typeof m.t === "string" ? null : false;
 
+// Rows kept with the world: each Ooga's latest sighting and the repositories it was active at within the hour, which are
+// all `applyActivity` reads, so a world that wakes and cannot reach Oogatron still knows them.
+const keepSeen = (cast, at) => cast.map((c) => [c.name, Math.max(c.seen, ...c.activity.values()),
+  [...c.activity].filter(([, stamp]) => at - stamp < HOUR_MS)]);
+const takeSeen = (cast, rows) => {
+  const byName = new Map(cast.map((c) => [c.name, c]));
+  for (const [name, seen, activity] of rows) {
+    const c = byName.get(name);
+    if (c) { c.seen = seen; c.activity = new Map(activity); }
+  }
+};
+
 const create = (now, env) => {
   const sim = SIM.create({ seed: now >>> 0 });
   const cast = castFrom(CAST_ROWS);
   sim.setCast(cast);
-  const fetcher = oogatron(env);
   const readRepos = new Set();
   applyStats(cast, globalThis.BL.jumbotronData, now, readRepos);
-  let pages = 0, last = now, readAt = -Infinity, reading = null, sentAt = -Infinity, sentStir = -1, appliedAt = -Infinity;
-  // The pile, read every PILE_MS while the world runs (a minute after a failed read): between donations it only
-  // shrinks at its stated rate, so one reading gives its size until the next. Without the binding (donations
-  // simulated, the checks) the world keeps island-sim.js's own nominal pile.
-  const donations = env && env.DONATIONS && typeof env.DONATIONS.fetch === "function" ? env.DONATIONS : null;
-  const origin = env && env.SITE_ORIGIN || "https://oogaboogaland.invalid";
-  let pile = null, pileAt = -Infinity, pileReading = null;
-  const readPileSoon = (at) => {
-    if (!donations || pileReading || at < pileAt) return;
-    pileAt = at + PILE_RETRY_MS;
-    pileReading = readPile(donations, origin)
-      .then((reading) => { if (reading) { pile = reading; pileAt = at + PILE_MS; } })
-      .catch(() => {})
-      .finally(() => { pileReading = null; });
-  };
-  // Without the binding (a local Worker, the checks) the bundled stamps stand.
-  const read = (at) => {
-    if (!fetcher || reading || at < readAt) return;
-    readAt = at + RETRY_MS;
-    reading = readContributorSnapshot(fetcher)
-      .then((stats) => { if (applyStats(cast, stats, Date.now(), readRepos)) readAt = Date.now() + REFRESH_MS; })
-      .catch(() => {})
-      .finally(() => { reading = null; });
-  };
   applyActivity(sim, cast, now);
+  // `at` is the server's time the world stands at, `dueAt` its next update's, `asked` whether that one's readings are
+  // still to be handed to the host. Without the DONATIONS binding (donations simulated, the checks) there is no `pile`,
+  // and the world keeps island-sim.js's own nominal one.
+  let pages = 0, at = now, dueAt = now, asked = false, pile = null, pileAt = 0;
+  const runTo = (to) => {
+    if (to - at > CATCH_UP_MS) at = to - CATCH_UP_MS;
+    const steps = Math.max(0, Math.floor((to - at) / STEP_MS));
+    sim.advance(steps);
+    at += steps * STEP_MS;
+  };
+  const ask = (to) => { if (to >= dueAt) { dueAt = to + PERIOD_MS; asked = true; } };
   return {
-    join() { pages++; },
+    // (run on to now, so the page that joins has little to catch up)
+    join(p, to) { pages++; runTo(to); ask(to); },
     leave() { pages = Math.max(0, pages - 1); },
     message() { return false; },
-    running() { return pages > 0; },
-    step(at) {
-      read(at);
-      readPileSoon(at);
-      if (at - appliedAt >= ACTIVITY_MS) {
-        appliedAt = at;
-        applyActivity(sim, cast, at);
-        if (pile) sim.setBananas(bananasAt(pile, at));
-      }
-      sim.step(Math.min(STEP_MAX_MS, Math.max(0, at - last)) / 1000);
-      last = at;
-      return false;
+    // Never on the host's timer, which would keep the object awake: `wakeAt` alone.
+    running: () => false,
+    wakeAt: () => pages > 0 ? dueAt : 0,
+    step(to) { ask(to); return false; },
+    jobs() {
+      if (!asked) return [];
+      asked = false;
+      return [{ pile: dueAt - PERIOD_MS >= pileAt }];
     },
-    nextTickIn: () => TICK_MS - (sim.clock - sim.t) * 1000 + TICK_SLACK_MS,
-    state: () => ({ v: 1, cast: sim.oogas.map((o) => o.name) }),
-    motion(frame, at) {
-      if (sim.stir === sentStir && at - sentAt < KEEP_MS) return false;
-      sentStir = sim.stir; sentAt = at;
-      return sim.motion(frame, at);
+    ran(job, { stats, pile: reading }, to) {
+      if (stats) applyStats(cast, stats, to, readRepos);
+      if (reading) { pile = reading; pileAt = to + PILE_MS; }
+      runTo(to + LEAD_MS);
+      applyActivity(sim, cast, at);
+      if (pile) sim.setBananas(bananasAt(pile, at));
+      return true;
     },
-    save: () => null,
-    restore() {},
+    state: () => ({ v: 2, at, world: sim.save() }),
+    save: () => ({ at, dueAt, pile, pileAt, seen: keepSeen(cast, at), world: sim.save() }),
+    restore(saved) {
+      ({ at, dueAt, pile, pileAt } = saved);
+      takeSeen(cast, saved.seen);
+      sim.restore(saved.world);
+      // (a deploy since may have changed the cast: whoever stays keeps their place)
+      sim.setCast(cast);
+    },
     sim
   };
 };
 
+// An update's readings, each null when it cannot be had: the world goes on with what it last knew.
+const run = async (env, job) => {
+  const fetcher = oogatron(env), donations = job.pile && typeof env?.DONATIONS?.fetch === "function" ? env.DONATIONS : null;
+  const [stats, pile] = await Promise.all([
+    fetcher ? readContributorSnapshot(fetcher).catch(() => null) : null,
+    donations ? readPile(donations, env.SITE_ORIGIN || "https://oogaboogaland.invalid").catch(() => null) : null
+  ]);
+  return { stats, pile };
+};
+
 export const island = {
-  id: "island", code: SIM.KIND, version: 1, venues: ["main"], tickMs: TICK_MS, stateEvery: 50,
+  id: "island", code: SIM.KIND, version: 1, venues: ["crew"], closedVenues: ["main"], tickMs: PERIOD_MS, stateEvery: 1,
   limits: { sockets: 160, chars: 64 },
   buckets: { any: { rate: 1, burst: 4 } },
   bucketOf: () => "any",
-  parse, create
+  parse, create, run
 };

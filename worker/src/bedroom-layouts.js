@@ -1,0 +1,295 @@
+// The signed-in owner reads the library. Only the selected design (without
+// slot names, conflicts or history) reaches the existing moderated room feed.
+import "../../src/js/bedroom-design.js";
+import "../../src/js/room-placement.js";
+import { parseMainRoom, MAIN_ROOM_BYTES } from "./main-room.js";
+import { revisionOf } from "./appearance-revisions.js";
+
+const { present, obstruction, defaults, same, conflict } = globalThis.BL.roomPlacement;
+export { editing } from "./bedroom-features.js";
+// The same permanent account as B1 6 in 0048. The Den is a design,
+// never a second claim. Only the island can author this built-in marker.
+export const DEN_OWNER = 185141343;
+const addDen = (library, id) => {
+  if (id !== DEN_OWNER || library.slots.some(slot => slot.base.builtIn === "den")) return;
+  if (library.slots.length === 3) return;
+  const name = ["The Den", "The Den · B1", "The Den · B1 6"].find(n => !library.slots.some(slot => slot.name === n));
+  library.slots.push({ name, base: { format: 1, room: null, builtIn: "den" }, placements: {} });
+};
+const split = layout => {
+  const { placements = {}, ...base } = layout;
+  // Keep the field's position for byte-identical republication of a copy.
+  // Only the current assignment may supply the value.
+  base.room = null;
+  return { base, placements };
+};
+const initial = layout => {
+  const slot = split(layout);
+  return { source: slot.base, active: 0, slots: [{ name: "Home", repository: "", ...slot }] };
+};
+// Parse extensions only with editing enabled. Validate every derived
+// preset with the normal room grammar. A preset never gets its own key.
+export const parseDesigns = text => {
+  const invalid = reason => {
+    throw Object.assign(new Error("main-room/room.json: invalid bedroom layouts. " + reason), { refusal: true });
+  };
+  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAIN_ROOM_BYTES) invalid("Keep all designs together within 2 KiB.");
+  let file;
+  try { file = JSON.parse(text); } catch { invalid("Check the JSON syntax."); }
+  if (!file || typeof file !== "object" || Array.isArray(file)) invalid("Use one room object.");
+  const { layouts = [], ...base } = file;
+  if (!Array.isArray(layouts) || layouts.length > 2) invalid("Use at most two named variations.");
+  const design = ({ architecture, study, ...settings }, where) => {
+    const parsed = parseMainRoom(JSON.stringify(settings));
+    if (architecture !== undefined) {
+      if (!globalThis.BL.bedroomDesign.valid(architecture)) invalid(where + " needs supported architecture.");
+      parsed.architecture = architecture;
+    }
+    if (study !== undefined) {
+      if (typeof study !== "boolean" || !parsed.palette) invalid(where + " needs a furnished preset and a boolean study setting.");
+      parsed.study = study;
+      if (study && !globalThis.BL.roomPlacement.simpleStudy(parsed))
+        invalid(where + " needs a writing desk, empty shelves, no partition or cover and no side or near lights or switches.");
+    }
+    return parsed;
+  };
+  const primary = design(base, "Home"), names = new Set(["Home"]);
+  const alternatives = layouts.map((entry, index) => {
+    const where = "Variation " + (index + 1);
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) invalid(where + " must be an object.");
+    const { name, ...settings } = entry;
+    if (!named(name) || names.has(name)) invalid(where + " needs a unique name of 1 to 32 characters.");
+    if ("room" in settings || "format" in settings) invalid(where + " must inherit room and format from Home.");
+    names.add(name);
+    const { base: preset } = split(design({ ...base, ...settings }, where));
+    return { name, repository: name, base: preset, placements: {} };
+  });
+  return { primary, alternatives };
+};
+
+// Provision private alternatives only when the same publication won the
+// permanent claim. Never write slot names or alternatives into the room feed.
+export const provision = (db, id, repo, layout, alternatives, generation) => {
+  const library = initial(layout);
+  addDen(library, id);
+  for (const slot of alternatives)
+    if (library.slots.length < 3 && !library.slots.some(other => other.name === slot.name)) library.slots.push(slot);
+  const winner = `SELECT m.player_id FROM main_room_claims m JOIN character_repos r USING(player_id)
+    WHERE m.player_id = ?1 AND m.room_key = ?2 AND m.layout = ?3 AND m.repo_id = ?4
+      AND r.repo_id = ?4 AND r.sync_id = ?5`;
+  const args = [id, layout.room, JSON.stringify(layout), repo, generation, crypto.randomUUID()];
+  const batch = [db.prepare(`INSERT OR IGNORE INTO bedroom_layouts(player_id, version, designs)
+    SELECT player_id, ?6, ?7 FROM (${winner})`).bind(...args, JSON.stringify(library))];
+  // A relink can retain the library earlier in this same transaction.
+  // Append only new names in free slots without replacing a saved design.
+  for (const slot of alternatives) batch.push(db.prepare(`UPDATE bedroom_layouts SET version = ?6,
+      designs = json_insert(designs, '$.slots[#]', json(?7))
+    WHERE player_id IN (${winner}) AND json_extract(designs, '$.retained')
+      AND json_array_length(designs, '$.slots') < 3
+      AND NOT EXISTS (SELECT 1 FROM json_each(designs, '$.slots')
+        WHERE json_extract(value, '$.name') = ?8 OR json_extract(value, '$.repository') = ?8)`)
+    .bind(...args, JSON.stringify(slot), slot.name));
+  return batch;
+};
+
+const displayed = (library, room) => {
+  const { base, placements } = library.slots[library.active];
+  return JSON.stringify({ ...base, room, ...(Object.keys(placements).length ? { placements } : {}) });
+};
+const read = async (db, id) => {
+  const row = await db.prepare(`SELECT m.player_id, m.room_key, m.layout, m.repo_id, o.token, l.version, l.designs, b.kind
+    FROM main_room_claims m JOIN appearance_owners o USING(player_id)
+    JOIN players p ON p.id = m.player_id LEFT JOIN bedroom_layouts l USING(player_id)
+    LEFT JOIN bedroom_builds b USING(player_id)
+    WHERE m.player_id = ? AND p.banned_at IS NULL AND m.repo_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = m.player_id)`).bind(id).first();
+  if (!row) return null;
+  row.revision = row.layout && await revisionOf({ ...row, kind: "room", subject: row.room_key });
+  row.library = row.designs ? JSON.parse(row.designs) : row.layout && initial(JSON.parse(row.layout));
+  if (row.library) addDen(row.library, id);
+  return row;
+};
+// Only the active design has to fit before a move. Derive any repairs to
+// private copies from the current door, so moving back clears the warning.
+const adjustment = ({ library, room_key }) => {
+  if (!library.retained && library.conflict) return library.conflict;
+  for (const [index, slot] of library.slots.entries()) {
+    if (!library.retained && index === library.active) continue;
+    const item = conflict(slot.base, slot.placements, room_key);
+    if (item) return { item, index, relocation: true, base: slot.base, placements: slot.placements };
+  }
+};
+const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision,
+  ...(row.player_id === DEN_OWNER ? { denOwner: true } : {}),
+  ...(row.kind ? { builtIn: row.kind } : {}) });
+const quarantined = (db, revision) => db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(revision).first();
+export const ownerLayouts = async (db, id) => {
+  const row = await read(db, id);
+  if (!row?.layout || await quarantined(db, row.revision)) return null;
+  return privateView(row);
+};
+
+// Guard both writes with the same receipt, including the first edit from a
+// newly opened tab. The second statement runs only for this batch's winner.
+const writes = async (db, id, row, generation = null, edit = null) => {
+  const version = crypto.randomUUID();
+  let layout = !row.library.retained ? displayed(row.library, row.room_key) :
+    edit ? row.layout : JSON.stringify({ ...row.library.source, room: row.room_key });
+  // The original room file can put the door key anywhere. Moving that
+  // field to the end alone must not mint a new moderation revision.
+  if (row.layout && JSON.stringify({ room: null, ...JSON.parse(row.layout) }) === JSON.stringify({ room: null, ...JSON.parse(layout) }))
+    layout = row.layout;
+  const next = await revisionOf({ kind: "room", subject: row.room_key, token: row.token, layout });
+  const batch = [db.prepare(`INSERT INTO bedroom_layouts(player_id, version, designs)
+    SELECT ?1, ?2, ?3 FROM main_room_claims m JOIN players p ON p.id = m.player_id
+    JOIN character_repos r ON r.player_id = m.player_id AND r.repo_id = m.repo_id
+    WHERE m.player_id = ?1 AND m.room_key = ?4 AND m.layout IS ?5 AND m.repo_id = ?6
+      AND p.banned_at IS NULL AND (?7 IS NULL OR r.sync_id = ?7)
+      AND (SELECT version FROM bedroom_layouts WHERE player_id = ?1) IS ?8
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)
+      AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')
+      AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?4)
+      AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision IN (?9, ?10))
+    ON CONFLICT(player_id) DO UPDATE SET version = excluded.version, designs = excluded.designs`)
+    // An owner edit needs a visible starting point. A new repository
+    // revision can correct a quarantined one, but must itself be allowed.
+    .bind(id, version, JSON.stringify(row.library), row.room_key, row.layout, row.repo_id, generation, row.version, edit ? row.revision : null, next),
+    db.prepare(`UPDATE main_room_claims SET layout = ?3 WHERE player_id = ?1
+      AND EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)`).bind(id, version, layout)];
+  // Switches and mechanisms use the slot index, not the layout name.
+  // Keep their rows in the same winning transaction as the library.
+  if (edit && ["duplicate", "delete", "restore"].includes(edit.action)) {
+    const tables = ["bedroom_lighting", "bedroom_interiors"];
+    const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)").bind(...tables).all();
+    for (const table of tables) if (results.some(row => row.name === table)) {
+      const guard = "EXISTS (SELECT 1 FROM bedroom_layouts WHERE player_id = ?1 AND version = ?2)";
+      const last = row.library.slots.length - 1;
+      const index = edit.action === "duplicate" ? last : edit.index;
+      batch.push(db.prepare(`DELETE FROM ${table} WHERE owner = ?1 AND slot = ?3 AND ${guard}`).bind(id, version, index));
+      if (edit.action === "duplicate")
+        batch.push(db.prepare(`INSERT INTO ${table}(owner, slot, bits, version)
+          SELECT owner, ?3, bits, version + 1 FROM ${table} WHERE owner = ?1 AND slot = ?4 AND ${guard}`)
+          .bind(id, version, last, edit.index));
+      if (edit.action === "delete") for (let i = index; i <= last; i++)
+        batch.push(db.prepare(`UPDATE ${table} SET slot = ?3, version = version + 1
+          WHERE owner = ?1 AND slot = ?4 AND ${guard}`).bind(id, version, i, i + 1));
+    }
+  }
+  return batch;
+};
+
+// Reconcile the repository-linked design by stable item ID. Duplicates are
+// snapshots. A changed footprint never evicts an existing valid design.
+export const publication = async (db, id, repo, key, layout, generation, alternatives = []) => {
+  const row = await read(db, id);
+  if (!row || row.room_key !== key || row.repo_id !== repo) return null;
+  const source = split(layout).base;
+  const library = row.library ||= initial(layout);
+  addDen(library, id);
+  library.source = source;
+  const { slots } = library;
+  const update = (slot, base) => {
+    const placements = {};
+    for (const [item, p] of Object.entries(slot.placements)) if (present(base, item)) placements[item] = p;
+    const item = conflict(base, placements, row.room_key);
+    if (item) slot.pending = { item, base, placements };
+    else {
+      Object.assign(slot, { base, placements });
+      delete slot.pending;
+    }
+  };
+  // Keep snapshots and renamed slots attached to their source. Never
+  // evict a locally saved layout to make room for an imported alternative.
+  const home = slots.find(slot => slot.repository === "");
+  if (home && !library.retained) update(home, source);
+  for (const candidate of alternatives) {
+    const existing = slots.find(slot => slot.repository === candidate.repository);
+    if (existing) {
+      if (!library.retained) update(existing, candidate.base);
+    } else if (slots.length < 3 && !slots.some(slot => slot.name === candidate.name)) slots.push(candidate);
+  }
+  // An owner cannot switch away from a quarantined copy in the editor.
+  // Publish the corrected primary, keeping the copy private. If Home was
+  // deleted or needs repair, retain all slots and use the raw preset.
+  if (!library.retained && row.revision && await quarantined(db, row.revision)) {
+    if (home && !home.pending) library.active = slots.indexOf(home);
+    else library.retained = true;
+  }
+  review(library);
+  return writes(db, id, row, generation);
+};
+
+const review = library => {
+  const index = library.slots.findIndex(slot => slot.pending);
+  if (index < 0) delete library.conflict;
+  else library.conflict = { ...library.slots[index].pending, index };
+};
+
+const named = name => typeof name === "string" && name.trim() === name && name.length > 0 &&
+  name.length <= 32 && !/[\u0000-\u001f\u007f]/.test(name);
+export const editLayout = async (db, id, body, laptop = false) => {
+  const row = await read(db, id);
+  if (!row?.layout || row.room_key !== body.room || (row.version || row.revision) !== body.version) return null;
+  const library = row.library, { slots } = library, { action, index, name, item, position } = body;
+  if (!Number.isInteger(index) || !slots[index]) return null;
+  if (library.retained && action !== "select" && action !== "resolve") return null;
+  const slot = slots[index];
+  if (slot.base.builtIn === "den" && action !== "select" && action !== "rename") return null;
+  if (id === DEN_OWNER && slot.repository === "" && action === "delete") return null;
+  if (action === "duplicate" || action === "rename") {
+    if (!named(name) || slots.some(entry => entry.name === name)) return null;
+    if (action === "rename") slot.name = name;
+    else {
+      if (slots.length >= 3) return null;
+      slots.push({ name, base: slot.base, placements: slot.placements });
+    }
+  } else if (action === "delete") {
+    if (index === library.active || slots.length === 1) return null;
+    slots.splice(index, 1);
+    if (index < library.active) library.active--;
+    review(library);
+  } else if (action === "select") {
+    if (conflict(slot.base, slot.placements, row.room_key)) return null;
+    if (library.retained) {
+      library.source = split(JSON.parse(row.layout)).base;
+      delete library.retained;
+      review(library);
+    }
+    library.active = index;
+  } else if (action === "restore") {
+    if (index !== library.active) return null;
+    const base = slot.repository ? slot.pending?.base || slot.base : library.source;
+    Object.assign(slot, { base, placements: {} });
+    delete slot.pending;
+    review(library);
+  } else if (action === "place" || action === "resolve") {
+    const resolving = action === "resolve", target = resolving ? adjustment(row) : slot;
+    if (resolving ? index !== (target?.index ?? 0) || target?.item !== item : index !== library.active) return null;
+    if (!resolving && (slot.pending || library.conflict && (library.conflict.index ?? 0) === index)) return null;
+    if (!target) return null;
+    // Publication and relocation conflicts name ordinary furnishings,
+    // including items hidden by the study. Match the editor's repair view.
+    const simple = !resolving && globalThis.BL.roomPlacement.simpleStudy(target.base, laptop);
+    const stored = simple && body.stored;
+    if (!present(target.base, item, simple) || obstruction(item, position, target.base, target.placements, row.room_key, simple, stored)) return null;
+    const { x, z, yaw } = stored || position;
+    if (!stored && same(defaults(target.base, row.room_key, simple)[item], position)) delete target.placements[item];
+    else target.placements[item] = { x, z, yaw };
+    // For relocations target.placements is the private slot itself. Keep
+    // the current public design and any pending repository update intact.
+    if (resolving && !target.relocation) {
+      const next = conflict(target.base, target.placements, row.room_key);
+      if (next) slot.pending = { item: next, base: target.base, placements: target.placements };
+      else {
+        Object.assign(slot, { base: target.base, placements: target.placements });
+        delete slot.pending;
+      }
+      review(library);
+    }
+  } else return null;
+  const statements = await writes(db, id, row, null, body);
+  const [result] = await db.batch(statements);
+  if (!result.meta.changes) return null;
+  return ownerLayouts(db, id);
+};

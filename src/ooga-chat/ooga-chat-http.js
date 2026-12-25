@@ -288,9 +288,7 @@
     const contributors = async () => {
       try {
         const { response, data } = await ask(PUBLIC_PATH, { headers: { accept: "application/json" } }, TIMEOUT_MS, json);
-        const body = response.ok ? data : null;
-        BL.oogaChatPortraits?.apply(body);
-        return body;
+        return response.ok ? data : null;
       } catch {
         return null;
       }

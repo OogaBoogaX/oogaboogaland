@@ -44,13 +44,14 @@
     const stage=document.getElementById("stage"),dialog=document.createElement("div");
     dialog.hidden=true;dialog.tabIndex=-1;dialog.setAttribute("role","dialog");
     dialog.id="den-news";
+    // Only focus Spin on sitting down (focusSeat). Inserting the hidden cabinet must leave Menu focus alone.
     dialog.innerHTML='<section hidden aria-label="Paytable"><header><h2></h2><button>Close</button></header><article></article></section>'+
       '<footer><div class="news-ledger"><span><b></b><small></small></span><output aria-live="polite"></output>'+
       '<button class="news-watch" hidden>Watch</button>'+
       '<button class="news-recent" aria-label="Recent plays"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l4 2"/></svg>Recent</button>'+
       '<button class="news-fast" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-14 7 7-7 7"/></svg>Turbo</button></div>'+
       '<div class="news-paths" role="group" aria-label="Board choices" hidden></div>'+
-      '<div class="news-keys"><button>Paytable</button><div role="group" aria-label="Bet in chips"><button></button><button></button><button></button></div><button autofocus>Spin</button><button>Leave</button></div>'+
+      '<div class="news-keys"><button>Paytable</button><div role="group" aria-label="Bet in chips"><button></button><button></button><button></button></div><button class="news-spin primary">Spin</button><button>Leave</button></div>'+
       '<button class="news-action primary" aria-keyshortcuts="Space" hidden></button></footer>';
     const [rules,spin,leave]=dialog.querySelectorAll(".news-keys > button");
     const options=dialog.querySelector(".news-paths"),routes=options.children;
@@ -682,6 +683,9 @@
               audio.slot(place,play.symbol===8?-2:-1,own,!!demo,play.seals===7);
           }
         }
+        // A skipped lift can reach the floor before the idle screens are
+        // painted. Leave those to the lift queue, but show live play at once.
+        if(!m.display.surface.version && !own && !running)continue;
         m.display.paint(play,ms,calm,dist<100,own?path:-1,own?stake+1:0,pool,play?.offer?Math.max(0,play.offer-t):0,skill);
       }
       if(locked && !player?.active && game && t>=state.until && !busy(state.rounds[game.id],t)){

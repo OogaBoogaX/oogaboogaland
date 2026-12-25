@@ -1,7 +1,7 @@
 // Render reviewed multiplayer profiles onto the target's own island config.
 // No network, account credentials, generated source, or change to checked-in defaults.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
@@ -41,12 +41,12 @@ export function validateProfile(environment, profile, sha) {
   return { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues };
 }
 
-export function releaseConfigs(environment, profile, { root = here, sha, catalog = false } = {}) {
+export function releaseConfigs(environment, profile, { root = here, sha } = {}) {
   const { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues } =
     validateProfile(environment, profile, sha);
   const production = environment === "production";
   const base = readJsonc(pathToFileURL(join(root, "wrangler." + environment + ".jsonc")));
-  const island = catalog ? JSON.parse(readFileSync(join(root, ".catalog-wrangler.json"), "utf8")) : base;
+  const island = base;
   requireCondition(island.name === "oogaboogaland-" + environment && island.main === "worker/src/index.js" &&
     island.vars.ENVIRONMENT === environment && island.vars.SITE_ORIGIN === base.vars.SITE_ORIGIN &&
     island.vars.REALTIME_APP_ID === base.vars.REALTIME_APP_ID && island.account_id === base.account_id &&
@@ -117,11 +117,11 @@ export function releaseConfigs(environment, profile, { root = here, sha, catalog
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [environment, action, extra, ...other] = process.argv.slice(2);
+  const [environment, action, ...other] = process.argv.slice(2);
   requireCondition(["island", "motion", "movement", "prepare"].includes(action) &&
-    (!extra || extra === "--catalog") && !other.length, "Expected environment, role or prepare and optional --catalog");
+    !other.length, "Expected environment and role or prepare");
   const profile = JSON.parse(process.env.MULTIPLAYER_PROFILE || "null");
-  const configs = releaseConfigs(environment, profile, { sha: process.env.RELEASE_SHA, catalog: !!extra });
+  const configs = releaseConfigs(environment, profile, { sha: process.env.RELEASE_SHA });
   if (action === "prepare") {
     if (environment === "production") requireCondition(process.env.GITHUB_REF === "refs/heads/rock",
       "Production requires rock");

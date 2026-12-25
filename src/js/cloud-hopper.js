@@ -554,7 +554,7 @@
       n.rotation.y = Math.atan2(dx, dz); n.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz));
     };
     const trail = () => {
-      const p = actor.root.position, mid = actor.bodyHeight * 0.4;
+      const p = actor.root.position, mid = (actor.visualHeight ?? actor.bodyHeight) * 0.4;
       const gone = Math.hypot(p.x - warpFrom.x, p.y - warpFrom.y, p.z - warpFrom.z), span = Math.hypot(warpAt.x - warpFrom.x, warpAt.y - warpFrom.y, warpAt.z - warpFrom.z) || 1;
       for (let i = 0; i < SPARKS; i++) {
         const spark = sparks[i], tail = i / SPARKS, back = Math.min(gone, WARP_TRAIL * tail) / span, loose = 0.35 + 0.45 * tail;
@@ -567,7 +567,7 @@
     };
     const puff = (dt) => {
       puffing += dt;
-      const t = puffing / PUFF_SECONDS, out = 0.3 + 1.9 * t, size = Math.max(0, 0.5 * (1 - t)), mid = actor.bodyHeight * 0.4;
+      const t = puffing / PUFF_SECONDS, out = 0.3 + 1.9 * t, size = Math.max(0, 0.5 * (1 - t)), mid = (actor.visualHeight ?? actor.bodyHeight) * 0.4;
       for (let i = 0; i < SPARKS; i++) {
         const spark = sparks[i];
         spark.visible = t < 1;
@@ -675,7 +675,7 @@
       if (!falling) return false;
       const p = actor.root.position;
       Object.assign(camera.position, fallEye);
-      let dx = p.x - fallEye.x, dy = p.y - actor.baseY + actor.bodyHeight * 0.5 - fallEye.y, dz = p.z - fallEye.z;
+      let dx = p.x - fallEye.x, dy = p.y - actor.baseY + (actor.visualHeight ?? actor.bodyHeight) * 0.5 - fallEye.y, dz = p.z - fallEye.z;
       let length = Math.hypot(dx, dy, dz);
       if (length < 1e-7) {
         dx = fallTarget.x - fallEye.x; dy = fallTarget.y - fallEye.y; dz = fallTarget.z - fallEye.z;
@@ -1136,7 +1136,7 @@
         fallVelocity.x = stepTime > 0 ? (p.x - beforeStep.x) / stepTime : 0;
         fallVelocity.z = stepTime > 0 ? (p.z - beforeStep.z) / stepTime : 0;
         fallVelocity.y = Math.min(0, actor.hopV);
-        const depth = p.y - actor.baseY - (ctx.seaY - actor.bodyHeight - 8);
+        const depth = p.y - actor.baseY - (ctx.seaY - (actor.visualHeight ?? actor.bodyHeight) - 8);
         fallDuration = (fallVelocity.y + Math.sqrt(fallVelocity.y ** 2 + 2 * gravity * Math.max(0, depth))) / gravity;
         fallTime = 0; falling = true;
         // Crew simulation is held on the result screen, so clear its last
@@ -1621,9 +1621,9 @@
     // feather or a hook only with none held.
     const wants = (kind) => kind === "updraft" ? !feather : kind === "hook" ? !hookHeld : true;
     // The Ooga's chest, where the rope starts.
-    const chest = () => {
+    const chest = (height = actor.bodyHeight) => {
       const p = actor.root.position;
-      hookChest.x = p.x; hookChest.y = p.y - actor.baseY + actor.bodyHeight * 0.6; hookChest.z = p.z;
+      hookChest.x = p.x; hookChest.y = p.y - actor.baseY + height * 0.6; hookChest.z = p.z;
       return hookChest;
     };
     // Where the crosshair points, from the Ooga's chest on (so nothing behind it is aimed at): the cloud in the hook's
@@ -1708,7 +1708,7 @@
       const out = hookHeld && hookAt !== HAND;
       rope.visible = hookNode.visible = out;
       if (!out) return;
-      const c = chest(), dx = hookTip.x - c.x, dy = hookTip.y - c.y, dz = hookTip.z - c.z;
+      const c = chest(actor.visualHeight ?? actor.bodyHeight), dx = hookTip.x - c.x, dy = hookTip.y - c.y, dz = hookTip.z - c.z;
       const length = Math.hypot(dx, dy, dz), yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
       rope.position.x = c.x; rope.position.y = c.y; rope.position.z = c.z;
       rope.rotation.x = hookNode.rotation.x = pitch; rope.rotation.y = hookNode.rotation.y = yaw;
@@ -1786,7 +1786,7 @@
       const tilt = Math.atan(0.5 * Math.tan(camera.fov * 0.5)), mix = sweptTilt / tilt;
       sweptTilt += ((phase === "running" ? 0 : tilt) - sweptTilt) * Math.min(1, dt * 3);
       const ax = p.x + (whirlAxis.x - p.x) * ring, az = p.z + (whirlAxis.z - p.z) * ring, reach = Math.hypot(ax - sweptEye.x, az - sweptEye.z);
-      const ay = (p.y + 3) * (1 - mix) + (feet + actor.bodyHeight * 0.5) * mix;
+      const ay = (p.y + 3) * (1 - mix) + (feet + (actor.visualHeight ?? actor.bodyHeight) * 0.5) * mix;
       // Never so high that the frame's top edge looks over the funnel's near rim: the view sees tornado, not past it.
       tornado.axisAt(top, sweptAxis);
       const rim = Math.max(1, Math.hypot(sweptAxis.x - sweptEye.x, sweptAxis.z - sweptEye.z) - tornado.radiusAt(top) * 1.15);
@@ -1799,7 +1799,7 @@
     // through it: points from the Ooga's middle back along the sight line, short of the eye, tested against the funnel.
     const hiddenByTornado = () => {
       if (!actor || !level.sky?.tornado || !tornado.active) return false;
-      const p = actor.root.position, e = eye(), mid = p.y - actor.baseY + actor.bodyHeight * 0.5;
+      const p = actor.root.position, e = eye(), mid = p.y - actor.baseY + (actor.visualHeight ?? actor.bodyHeight) * 0.5;
       for (let i = 0; i <= 12; i++) {
         const t = i / 12 * 0.9, x = p.x + (e.x - p.x) * t, y = mid + (e.y - mid) * t, z = p.z + (e.z - p.z) * t;
         tornado.axisAt(y, insideAxis);

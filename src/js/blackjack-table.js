@@ -14,7 +14,7 @@
     }
     return found;
   };
-  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
+  const create = ({ ghostOf, takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
     const PM = BL.pokerModels, rules = places.map(p => R.create(!!p.y));
     const views = [], summaries = [], lobby = [], masks = new Uint8Array(places.length), revisions = new Int32Array(places.length).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
@@ -420,19 +420,24 @@
     slider.addEventListener("input", slideAmount); typed.addEventListener("focus", focusAmount); typed.addEventListener("blur", blurAmount);
     let locked = false;
     const text = (el, words) => { if (el.textContent !== words) el.textContent = words; };
+    const offFaces = BL.characterLive.subscribe(handle => {
+      const key = handle.toLowerCase();
+      for (const name of faces.keys()) if (name.toLowerCase() === key) faces.delete(name);
+      for (const row of playerRows) if (row.key.toLowerCase() === key) row.key = "";
+    });
     const paintRows = (s, dealer) => {
       s.seats.forEach((seat, j) => {
         const row = playerRows[j];
         if (row.li.hidden !== !seat) row.li.hidden = !seat;
         if (!seat) { row.key = ""; return; }
         const own = j === mine, name = own ? avatar.traits.name : seat.login || seat.name;
-        if (row.key !== name) { row.key = name; BL.hud.renderFaceIcon(row.face, own ? avatar : face(name), null, 96); }
+        if (row.key !== name || own && row.head !== avatar.portraitHead) { row.key = name; row.head = own ? avatar.portraitHead : null; BL.hud.renderFaceIcon(row.face, own ? avatar : face(name), null, 96); }
         const over = !dealer.busy && s.phase === "result", active = !dealer.busy && s.turn === j;
         // (a surrendered bet has already left the felt: half raked, half back in the stack)
         const net = R.paid(seat) - R.staked(seat), bet = R.staked(seat) - [...seat.hands, ...seat.extras || []].reduce((n, h) => n + (h.settled ? h.bet : 0), 0);
         text(row.name, own ? "You" : seat.name);
         // (each hand's cards, total and outcome are on its own line under the row)
-        text(row.note, !own && active && s.phase === "players" ? "Thinking…" : "");
+        text(row.note, seat.held ? "Seat held" : !own && active && s.phase === "players" ? "Thinking…" : "");
         text(row.stack, short(seat.stack));
         const pill = over && net > 0 ? "+" + short(net) : bet ? short(bet) : "";
         text(row.bet, pill); row.bet.hidden = !pill;
@@ -705,7 +710,8 @@
       if (i === table && !link && !checkpoint) changes(i, views[i], before);
       if (i === table) { if (mine >= 0 && !link) save(practiceRest + views[i].seats[mine].stack); paint(); }
     };
-    const open = (i, chair=-1, check=null) => {
+    // (`back`: to the chair the table kept for the visitor since their last page went, or not at all)
+    const open = (i, chair=-1, check=null, back=false) => {
       if (table >= 0) { if (i !== table) hud.toast("Leave your blackjack table first."); return false; }
       if (!places[i] || !allowed(false,i)) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
@@ -714,7 +720,7 @@
       stopRail(); notifiedRound = notifiedPart = -1; table = i; request = chair; seatCheck = check; checkingSeat = false; glance = glanceYaw = glancePitch = 0; account = presence(); mode = BL.pokerSeated.savedView(); yaw = pitch = 0;
       const token = ++epoch;
       prompt.hidden = true; nearby = -1; panel.hidden = false; showSeatTab(true); hud.tooltip.hide();
-      pilot.endLook(); pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
+      pilot.endLook(); pilot.controls.reset(); pilot.setActive(false);
       if (account || offered() && summaries[i] && chair < 0) {
         link = BL.gameNet.open("blackjack", places[i].name || "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;
@@ -725,7 +731,9 @@
             else if (m.s.seat >= 0 && !m.s.leaving) old.send({ t: "leave" });
             return;
           }
-          const previous = live; live = m.s; busy = false; mine = live.seat; pose();
+          const previous = live; live = m.s; busy = false; mine = live.seat;
+          if (back && mine < 0) { close(); hud.toast("Your held seat was let go. Your chips are back with you."); return; }
+          back = false; pose();
           models[i].sync(live.game, document.hidden || !previous || previous.game.version > live.game.version || (calm() ? "calm" : false));
           directoryAt(i);
           if (checkingSeat) {
@@ -784,7 +792,7 @@
       }
       const wasLive = !!link; pendingWin = null; glance = glanceYaw = glancePitch = 0; checkingSeat = false;
       link = live = null; busy = false; table = mine = request = -1; faces.clear(); for (const row of playerRows) row.key = ""; closing = false; lastLink = "";
-      panel.hidden = true; showSeatTab(false); seatedAudio(false);
+      panel.hidden = true; showSeatTab(false);
       pilot.controls.reset(); pilot.setActive(true); if (!wasLive && j >= 0) resetDemo(i); else sync(i, wasLive); balanceChanged();
     };
     const command = a => {
@@ -958,17 +966,25 @@
         if (due && secs !== shownSeconds) { shownSeconds = secs; timerNum.textContent = secs + "s"; timerBar.style.transform = "scaleX(" + (left/span).toFixed(2) + ")"; }
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
-      if (!document.hidden && Date.now() >= lastPoll && offered() && !polling) {
+      if (!document.hidden && !BL.net.idle && Date.now() >= lastPoll && offered() && !polling) {
         lastPoll = Date.now() + 60000; poll();
       }
     };
     const poll = async () => {
       polling = true;
       const who = presence(), roof=roofDirectory && !!who, start=roof ? R.TABLES : 0, end=roof ? places.length : R.TABLES;
+      const stale = () => dead || who !== presence() || roof !== (roofDirectory && !!who) || !offered();
       try {
-        const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
-        if (!res.ok) throw new Error("directory unavailable");
-        const data = await res.json(); if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
+        // (the island's room reads the hall's for everyone in it, room-feeds.js)
+        let data = roof ? null : await BL.roomFeeds?.read("blackjack", 45000);
+        // The room can take seconds to answer: ask the Worker only for whoever is still here.
+        if (stale()) return;
+        if (!data) {
+          const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
+          if (!res.ok) throw new Error("directory unavailable");
+          data = await res.json();
+        }
+        if (stale() || !data.venues) return;
         for (let i = start; i < end; i++) {
           const state = data.venues[places[i].name || "blackjack-"+(i+1)];
           const wasHosted = !!summaries[i]; lobby[i] = state || null;
@@ -993,11 +1009,15 @@
       remoteHead[k] += ((v ? v[0]/100 : 0)-remoteHead[k])*e; remoteHead[k+1] += ((v ? v[2]/100 : 0)-remoteHead[k+1])*e;
       turnHead(cave,remoteHead[k],remoteHead[k+1]); return true;
     };
-    // At most one new seated figure built a frame across the tables (a build is a whole caveman), the rest on later frames.
+    // Gallery starts cannot see the casino chairs. Assemble the same cast
+    // one seat per frame on the way up. If the camera jumps straight to
+    // the hall, fill all remaining chairs before that first visible draw.
     const build = { left: 0 };
-    const figures = () => {
-      build.left = 1;
-      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
+    let galleryStart = false;
+    const figures = (below = false, ascending = false) => {
+      build.left = !galleryStart ? 1 : !below ? Infinity : ascending ? 1 : 0;
+      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build, ghostOf);
+      if (galleryStart && (!below || build.left > 0)) galleryStart = false;
       for (let k=0;k<remoteLift.length;k++) {
         const b = models[(k / R.SEATS) | 0].chairs[k % R.SEATS].booster;
         if (b === pad) continue;
@@ -1015,7 +1035,10 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, startBelow() { galleryStart = true; }, view, approach, inPlay, key,
+      back: i => allowed(true, i) && open(i, -1, null, true),
+      /** Until when (ms on the server's clock) the chair `j` at table `i` is held for a player whose page went, 0 for none. */
+      heldUntil: (i, j) => (i === table && link ? live?.game : i === railAt && railView || summaries[i])?.seats[j]?.held || 0,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
@@ -1026,7 +1049,7 @@
         yaw -= dx*.004;
         pitch = BL.math.clamp(pitch + (mine >= 0 && mode === "first" ? -dy : dy)*.004, -.65, .65);
       },
-      dispose() { unsubInviteRoster(); stopRail(); close(); marks.dispose(); dead = true;
+      dispose() { offFaces(); unsubInviteRoster(); stopRail(); close(); marks.dispose(); dead = true;
         rowsResized.disconnect(); for (const kind of ["wheel", "touchstart", "keydown"]) rowList.removeEventListener(kind, letGo); for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
         typed.removeEventListener("focus",focusAmount); typed.removeEventListener("blur",blurAmount); prompt.hidden = panel.hidden = true; showSeatTab(false); for (const el of [panel,prompt,rulesDialog,seatOptions,leaveDialog]) el.removeEventListener("click", click); rulesDialog.removeEventListener("cancel", cancelRules); measure?.disconnect(); } };
   };

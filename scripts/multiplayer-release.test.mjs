@@ -75,10 +75,26 @@ test("rule: rollback preserves the roster migration and current routes while ref
   assert.deepEqual(rollback.island.services, active.island.services);
   assert.deepEqual(retired.island.migrations, active.island.migrations);
   assert.equal(retired.island.migrations.filter(m => m.tag === "v7").length, 1);
-  for (const name of ["staging", "production", "catalog-release"]) {
+  for (const name of ["staging", "production"]) {
     const source = readFileSync(new URL("../.github/workflows/cloudflare-" + name + ".yml", import.meta.url), "utf8");
     assert.match(source, /id: multiplayer/);
     assert.match(source, /steps\.multiplayer\.outputs\.config/);
-    if (name === "production") assert.match(source, /refs\/heads\/rock/);
+    const [build, check, deploy] = source.split(/^  (?:check|deploy):\n/m);
+    assert.match(check, /node --test .*scripts\/multiplayer-release\.test\.mjs/);
+    assert.doesNotMatch(build + check, /secrets\./);
+    assert.doesNotMatch(deploy, /node --test/);
+    assert.match(deploy, /steps\.multiplayer\.outcome == 'success'/);
+    if (name === "production") {
+      assert.match(build, /if: github\.ref == 'refs\/heads\/rock'/);
+      assert.match(check, /if: github\.ref == 'refs\/heads\/rock'/);
+      assert.doesNotMatch(source, /multiplayer_tree/);
+    } else {
+      assert.match(deploy, /^    needs: \[build, check\]\n    if: .*!cancelled\(\) && needs\.build\.result == 'success' && needs\.check\.result == 'success'/,
+        "an ordinary run skips preview-guard and still deploys");
+      for (const job of [build, check, deploy]) {
+        assert.match(job, /node scripts\/multiplayer-stage\.mjs "\$TREE"/);
+        assert.match(job, /test "\$\(git rev-parse HEAD\^\{tree\}\)" = "\$TREE"/);
+      }
+    }
   }
 });

@@ -296,7 +296,9 @@
       for (let i = 0; i < observer.length && !changed; i++) if (Math.abs(observer[i] - previous[i]) > 1e-5 || !Number.isFinite(previous[i])) changed = true;
       // Perception and edge clipping are the frame's dearest work, and the lines are world-anchored, so a
       // move alone recomputes them at most RECOMPUTE_HZ times a second of game time; anything else at once.
-      sinceCompute += Math.max(0, dt);
+      // A slow frame counts as one at 30 a second: by its own length it would spend the whole interval, and outlines
+      // recomputed on every frame would keep the page that slow.
+      sinceCompute += Math.min(1 / 30, Math.max(0, dt));
       if (changed && !versionChanged && recomputeHz > 0 && sinceCompute < 1 / recomputeHz) changed = false;
       if (!rockOnly || !cap?.height || !cap.width) cap = null;
       if (!changed && needsContours(objects, cap)) changed = true;

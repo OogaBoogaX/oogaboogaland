@@ -1,7 +1,8 @@
 // Fixed walking routes between the meadow, headquarters and rainforest beds.
 //
 // A validated waypoint graph from the meadow down to the HQ and basement beds, memoised per island and
-// remapped onto each visit's beds. `create` returns `route`, `plan` (the same route a leg at a time, for a
+// remapped onto each visit's beds. The first `plan` or `route` links it, so boot never waits for it.
+// `create` returns `route`, `plan` (the same route a leg at a time, for a
 // caller that spreads planning over frames), `clearSegment` (continuous floor plus architectural clearance,
 // the shortcut test the crew reuses), `points`, `radius`, `height`, and the node and edge counts.
 // `outdoorNavigation` joins the existing bridge, ridge, nest and chamber corridors to outdoor anchors.
@@ -273,10 +274,10 @@
       return true;
     };
     const requireLink = (a, b) => { if (!link(a, b)) throw new Error(`Headquarters sleep route crosses rock: ${a} to ${b}`); };
-    const ring = (radius, y, count) => {
+    const ring = function* (radius, y, count) {
       const ids = [];
       for (let i = 0; i < count; i++) { const angle = i * Math.PI * 2 / count; ids.push(node(Math.sin(angle) * radius, y, -Math.cos(angle) * radius)); }
-      for (let i = 0; i < count; i++) requireLink(ids[i], ids[(i + 1) % count]);
+      for (let i = 0; i < count; i++) { requireLink(ids[i], ids[(i + 1) % count]); yield; }
       return ids;
     };
     const joinRing = (id, ids) => {
@@ -284,46 +285,79 @@
       for (let i = 0; i < ids.length; i++) { const q = points[ids[i]], d = (p.x - q.x) ** 2 + (p.z - q.z) ** 2; if (d < distance) { distance = d; closest = i; } }
       requireLink(id, ids[closest]);
     };
-    const chain = (samples) => {
+    const chain = function* (samples) {
       let first = -1, previous = -1;
       for (const p of samples) {
         const id = node(p.x, p.y, p.z);
         if (previous >= 0) requireLink(previous, id); else first = id;
         previous = id;
+        yield;
       }
       return { first, last: previous };
     };
-    if (reuse) {
-      beds.forEach((bed, i) => bedNodes.set(bed, cached.bedIds[i]));
-    } else {
-      surface.push(...ring(17, 0, 72));
-      const upper = ring(11, H.floor, 48), lower = ring(7, H.basement.floor, 48);
+    // Every link is walked both ways, so the graph waits for the first route that needs it, a link to a pause.
+    const linkSteps = function* () {
+      surface.push(...yield* ring(island.meadowRadius - 5, 0, 72));
+      // A sleeping crew member can cross the open edge in either direction.
+      // Keep the vertical leg a full metre inside the lip, clear of the slab.
+      const hallRings = function* (hall) {
+        const radius = (hall.innerRadius + hall.room.radius) / 2;
+        const floor = yield* ring(radius, hall.floor, 64), balcony = yield* ring(radius, hall.balconyFloor, 64);
+        for (let i = 0; i < 64; i += 16) {
+          const a = i * Math.PI / 32, x = (hall.innerRadius - 1) * Math.sin(a), z = -(hall.innerRadius - 1) * Math.cos(a);
+          const foot = node(x, hall.floor, z), air = points.length;
+          points.push({ x, y: hall.balconyFloor, z, flight: true }); edges.push([]);
+          requireLink(floor[i], foot);
+          for (const id of [foot, balcony[i]]) {
+            const p = points[id], cost = Math.hypot(p.x - x, p.y - hall.balconyFloor, p.z - z);
+            if (!island.voxelSegmentClearAt(x, hall.balconyFloor + 0.01, z, p.x, p.y + 0.01, p.z, RADIUS, HEIGHT)) throw new Error("Blocked HQ flight");
+            edges[id].push({ to: air, cost }); edges[air].push({ to: id, cost });
+          }
+        }
+        return { floor, balcony };
+      };
+      const upper = yield* hallRings(H), lower = yield* hallRings(H.basement);
       for (const ramp of H.ramps) {
-        const m = island.mouths.find((mouth) => mouth.id === ramp.id), apron = node(m.apron.x, 0, m.apron.z), route = chain(ramp.samples);
+        const m = island.mouths.find((mouth) => mouth.id === ramp.id), apron = node(m.apron.x, 0, m.apron.z), route = yield* chain(ramp.samples);
         exits.push(apron);
-        joinRing(apron, surface); requireLink(apron, route.first); joinRing(route.last, upper);
+        joinRing(apron, surface); requireLink(apron, route.first); joinRing(route.last, upper.balcony);
       }
       for (const ramp of H.basement.ramps) {
-        const route = chain(ramp.samples);
-        joinRing(route.first, upper); joinRing(route.last, lower);
+        const route = yield* chain(ramp.samples);
+        joinRing(route.first, upper.floor); joinRing(route.last, lower.balcony);
       }
       for (const bed of beds) {
-        const room = bed.room, approach = node(room.approach.x, room.floor, room.approach.z), entrance = node(room.entrance.x, room.floor, room.entrance.z), center = node(room.x, room.floor, room.z), at = bed.walkAt;
+        const room = bed.room, approach = node(room.approach.x, room.floor, room.approach.z), entrance = node(room.entrance.x, room.floor, room.entrance.z), center = node(room.x, room.floor, room.z), at = bed.originalWalk || bed.walkAt;
         const end = node(at.x, room.floor, at.z);
-        joinRing(approach, room.basement ? lower : upper);
+        joinRing(approach, (room.basement ? lower : upper)[room.balcony ? "balcony" : "floor"]);
         requireLink(approach, entrance); requireLink(entrance, center); requireLink(center, end);
         bedNodes.set(bed, end);
+        yield;
       }
       graphs.set(island, { points, edges, exits, bedIds: beds.map((bed) => bedNodes.get(bed)) });
-    }
+    };
+    let linking = null, linked = reuse;
+    if (reuse) beds.forEach((bed, i) => bedNodes.set(bed, cached.bedIds[i]));
+    // Plans may overlap: each takes the one build a step further.
+    const linkGraph = function* () {
+      linking = linking || linkSteps();
+      while (!linked) {
+        if (linking.next().done) {
+          linked = true;
+          size = points.length; distance = new Float64Array(size); previous = new Int32Array(size); visited = new Uint8Array(size);
+        }
+        yield;
+      }
+    };
     // Search storage belongs to this visit and is reused for each state change.
-    const size = points.length, distance = new Float64Array(size), previous = new Int32Array(size), visited = new Uint8Array(size);
+    let size = points.length, distance = new Float64Array(size), previous = new Int32Array(size), visited = new Uint8Array(size);
     // Planning pauses (`yield`) after each leg it tests, so a caller can spread a route over frames (`plan`); `route`
     // runs one straight through. Only the graph search runs unbroken, so it keeps the shared search storage.
     const rounded = function* (route) {
       const result = [route[0]];
       for (let i = 1; i < route.length - 1; i++) {
         const before = route[i - 1], corner = route[i], after = route[i + 1];
+        if (before.flight || corner.flight || after.flight) { result.push(corner); continue; }
         const ax = corner.x - before.x, az = corner.z - before.z, bx = after.x - corner.x, bz = after.z - corner.z;
         const incoming = Math.hypot(ax, az), outgoing = Math.hypot(bx, bz);
         if (incoming < 1e-6 || outgoing < 1e-6 || (ax * bx + az * bz) / (incoming * outgoing) > 0.999) { result.push(corner); continue; }
@@ -358,6 +392,7 @@
       const count = size;
       for (let j = 0; j < count; j++) {
         const id = j, p = points[id];
+        if (p.flight) continue;
         if (onlySurface && p.y < -1e-7) continue;
         if (!onlySurface && Math.abs(p.y - from.y) > STEP + 1e-6) continue;
         const d = Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z);
@@ -372,13 +407,19 @@
       }
     };
     const plan = function* (x, y, z, bed, toBed, homeX = 0, homeZ = -16, exitAtApron = false) {
+      yield* linkGraph();
       const from = { x, y, z }, starts = [], ends = [];
       yield* attach(from, y >= -0.1, starts);
       let target = null;
       if (toBed) {
         const id = bedNodes.get(bed);
         if (id === undefined) return null;
-        ends.push({ id, cost: 0 });
+        // The cached graph belongs to the shell. A personal bed can move
+        // without changing the route for the next occupant of this room.
+        if (bed.originalWalk) {
+          target = { ...bed.walkAt };
+          yield* attach(target, false, ends);
+        } else ends.push({ id, cost: 0 });
       } else if (exitAtApron) {
         // Chilling Oogas leave the HQ ramp at its apron, then head directly to a rest spot.
         for (const id of exits) ends.push({ id, cost: 0 });
@@ -411,6 +452,7 @@
         simplified.push(p);
         while (simplified.length >= 3) {
           const n = simplified.length, a = simplified[n - 3], b = simplified[n - 2];
+          if (a.flight || b.flight || p.flight) break;
           const ax = b.x - a.x, az = b.z - a.z, bx = p.x - b.x, bz = p.z - b.z;
           const almostFlat = Math.max(a.y, b.y, p.y) - Math.min(a.y, b.y, p.y) < 0.04;
           const straight = ax * bx + az * bz > Math.hypot(ax, az) * Math.hypot(bx, bz) * 0.99;
@@ -445,7 +487,7 @@
       const planning = plan(...args);
       for (;;) { const step = planning.next(); if (step.done) return step.value; }
     };
-    return { route, plan, clearSegment: segment, points, radius: RADIUS, height: HEIGHT, nodeCount: size, edgeCount: edges.reduce((sum, list) => sum + list.length, 0) / 2 };
+    return { route, plan, clearSegment: segment, points, radius: RADIUS, height: HEIGHT, get nodeCount() { return size; }, get edgeCount() { return edges.reduce((sum, list) => sum + list.length, 0) / 2; } };
   };
   BL.headquartersSleep = { create, outdoor, outdoorBeds, outdoorNavigation };
 })();

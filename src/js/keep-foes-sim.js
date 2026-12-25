@@ -1,13 +1,13 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
-// ones: Cold Storj's red trolls and wolves (spread over its land, `storjPosts`) and frost skeletons
-// (patrolling its mountains' paths, `patrolPosts`), Shards' skeletons, trolls, blue and green skeletons and its two
-// roaming goblin sorcerers, and the ember and ice wraiths of Outpost Island's courtyard, in `posts()`'s order, each one's
+// ones: Shards' skeletons, trolls, blue and green skeletons and its two
+// roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard and the blue Oogas on patrol
+// inside Cold Storj's wall of dice, in `posts()`'s order, each one's
 // index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Cold Storj's land near it, Shards' near it, Outpost's courtyard near it), walking or running, turns to them,
+// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it, Outpost's outside its courtyard near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -37,11 +37,13 @@
   const STEP = 0.1, EVENTS = 64;
   // How far a player may be from an enemy for it to be worked (beyond, it stands as it is) and to be sent.
   const AWAKE = 160;
-  // As scene-keep.js has them: Cold Storj's and Shards' chase, the knock-back's reel, the walk's step.
-  const STORJ_CHASE = { aggro: 16, leash: 45 }, SHARDS_CHASE = { aggro: 12, leash: 26 }, REEL = 0.4, STEP_UP = L.STEP;
+  // As scene-keep.js has them: Shards' chase, the knock-back's reel, the walk's step.
+  const SHARDS_CHASE = { aggro: 12, leash: 26 }, REEL = 0.4, STEP_UP = L.STEP;
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
   const at = (level, spec) => ({ ...spec, level, ...LEVELS[level] });
-  const SKEL = at(1, { respawn: 20, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
+  // A skeleton (`ready`) keeps its wait between swings counting down as it runs after someone, so one that runs them
+  // down swings as it reaches them; the rest count it down only within reach.
+  const SKEL = at(1, { respawn: 20, ready: true, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
   const OGRE = at(4, { respawn: 60, walk: 2.2, run: 5.2, near: 3.1, far: 10, accel: 6, turn: 3.6, r: 1.1, swing: 1.3, every: [0.9, 1.7], reach: 4.6, arc: 0.8, at: 0.5, grace: 6, tall: 4,
     leap: { from: 10, least: 4, tall: 9, wind: 0.3, time: 0.8, rise: 4.2, hit: 3, stun: 1, every: [4.5, 7] } });
   // The green skeleton is the white one half again as large (keep-models.js `GREEN_SCALE`).
@@ -51,7 +53,7 @@
     skeleton: SKEL,
     blue: at(2, { ...SKEL }),
     green: at(3, { ...SKEL, near: SKEL.near * G, far: SKEL.far * G, r: SKEL.r * G, reach: SKEL.reach * G, tall: SKEL.tall * G, run: SKEL.run * 1.1 }),
-    // The frost skeleton: the green one's size and pace at level 6, patrolling Cold Storj's mountain paths.
+    // The frost skeleton: the green one's size and pace at level 6 (no island has one now; kept for its kind).
     frost: at(6, { ...SKEL, near: SKEL.near * G, far: SKEL.far * G, r: SKEL.r * G, reach: SKEL.reach * G, tall: SKEL.tall * G, run: SKEL.run * 1.1 }),
     ogre: OGRE,
     // pilot.js `WALK.speed`, a player's walk.
@@ -66,89 +68,31 @@
   };
   // The ice wraith: the ember wraith in light blue and white at level 3, with a level 3 sword, its own level's blow.
   AI.icewraith = at(3, { ...AI.wraith });
+  // The blue Ooga: the island's default Ooga in blue, white haired and bearded, with our own level 2 sword, at level 3
+  // with a level 2 enemy's blow (as the ember wraith's sword is). It runs as fast as a player walks (pilot.js `WALK.speed`) and swings our
+  // sword's three cuts as a level 2 sword swings them: each as long as its strike and recovery (crew.js `COMBO`'s
+  // `strike` with `MELEE_RECOVER`), landing when ours lands (scene-keep.js `CUTS`' `after`) over our arc, the spin
+  // all round. scene-keep.js checks these against crew.js as it loads.
+  const OUR_CUTS = [[0.2, 0.15, 1.05], [0.22, 0.16, 1.75], [0.85, 0.4, 0]].map(([strike, after, arc]) => {
+    const swing = strike + 0.112;
+    return arc ? { swing, at: after / swing, arc } : { swing, at: after / swing, all: true };
+  });
+  AI.blueooga = { ...at(3, { ...AI.wraith, walk: 2.6, run: 7.75, near: 2.6, accel: 20, r: 0.45, tall: 2.2, combo: { cuts: OUR_CUTS } }), blow: LEVELS[2].blow };
   // FUD Island's (src/js/keep-fud.js gives each its level's hit points and blow, `tough` times and `hard` more): the
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
   // after someone, then every `every`, standing `wind` s to throw).
-  AI.banker = { ...SKEL, grace: 1.5, reach: 2.4 };
-  AI.chairman = { ...SKEL, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
+  // Outpost Island's skeletons, outside its courtyard: the white skeleton under a kind of its own, for the page to
+  // dress (scene-keep.js `OUTWARD_SKEL`, heard struck as the other enemies are).
+  AI.outskeleton = SKEL;
+  AI.banker = { ...SKEL, ready: false, grace: 1.5, reach: 2.4 };
+  AI.chairman = { ...SKEL, ready: false, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
   AI.gravedigger = { ...SKEL, grace: 1.5, reach: 2.6, toss: { from: 4, to: 12, first: 0.4, every: [3, 5], wind: 0.6 } };
-  // Places spread over each of Cold Storj's two strips (either side of its channel), `perStrip` a strip, each
-  // `[ x, z, y, yaw, strip ]`: over its open ground on a grid `STORJ_STEP` apart (kept `STORJ_EDGE` in from its cliffs,
-  // off its mountains, its docks' terraces, the ways up from them, its houses, towers and stone knights, and `clear`
-  // from each of `avoid`), the first the one farthest from its dock, then each next the one farthest from those
-  // chosen, so they stand spread over the whole strip, each facing toward its dock. Its enemies' posts
-  // (`storjPosts`), and the page's orange crystals (scene-keep.js `STORJ_GEMS`).
-  const STORJ_STEP = 5, STORJ_EDGE = 10;
-  const storjSpread = (perStrip, avoid = [], clear = 0) => {
-    const S = L.STORJ, out = [];
-    S.docks.forEach((d, strip) => {
-      const free = [];
-      for (let x = S.west + STORJ_EDGE; x < S.east - STORJ_EDGE; x += STORJ_STEP) for (let z = S.z - S.b; z < S.z + S.b; z += STORJ_STEP) {
-        if ((z - d.bank) * d.face > 0 || !L.storjLand(x, z) || Math.min(L.storjCoast(x, z), L.storjInlet(x, z)) < STORJ_EDGE) continue;
-        if (L.onTerrace(x, z) > 0.02 || L.onSpur(x, z).k > 0.02 || L.storjHouse(x, z, 4)) continue;
-        if (S.mountains.some((m) => Math.hypot(x - m.x, z - m.z) < m.foot + 3)) continue;
-        if (S.turrets.some((q) => Math.hypot(x - q.x, z - q.z) < 9) || S.statues.some((q) => Math.hypot(x - q.x, z - q.z) < 14)) continue;
-        if (avoid.some((q) => Math.hypot(x - q.x, z - q.z) < clear)) continue;
-        const h = L.storjHeight(x, z);
-        if (h > 24 || h < L.SEA + 3) continue;
-        free.push({ x, z, d: Infinity });
-      }
-      for (const q of free) q.d = 1e9 - Math.hypot(q.x - S.x, q.z - d.bank);
-      for (let n = 0; n < perStrip && free.length; n++) {
-        let best = 0;
-        for (let j = 1; j < free.length; j++) if (free[j].d > free[best].d) best = j;
-        const q = free[best], toward = d.bank - d.face * S.terrace.depth;
-        out.push({ x: q.x, z: q.z, y: L.supportAt(q.x, q.z, 40, true, true), yaw: Math.atan2(S.x - q.x, toward - q.z), strip });
-        free.splice(best, 1);
-        for (const f of free) f.d = Math.min(f.d >= 1e8 ? Infinity : f.d, Math.hypot(f.x - q.x, f.z - q.z));
-      }
-    });
-    return out;
-  };
-  // Cold Storj's enemies: `STORJ_KINDS` a strip, dealt round in turn (red troll, wolf) until each kind's count is
-  // out, over `storjSpread`'s places. Its red trolls come after whoever comes within `STORJ_BIG.aggro` (a wolf's
-  // own), until they are `leash` from their post, strike at once when they first do (`eager`), and fire on whoever
-  // they may wherever they are over the land, in the air too (`air`). Each of these rides its post, so the server and
-  // the page read the same.
-  const STORJ_KINDS = { troll: 15, wolf: 15 }, STORJ_BIG = { aggro: 24, leash: 60 };
-  const storjPosts = () => {
-    const order = [], left = { ...STORJ_KINDS };
-    while (Object.values(left).some((n) => n > 0)) for (const kind of Object.keys(left)) if (left[kind] > 0) { order.push(kind); left[kind]--; }
-    const per = order.length, places = storjSpread(per);
-    return places.map((q, i) => {
-      const kind = order[i % per], big = kind === "troll";
-      const post = { x: q.x, z: q.z, y: q.y, yaw: q.yaw };
-      if (big) Object.assign(post, STORJ_BIG, { eager: true, air: kind === "troll" });
-      return { kind, post };
-    });
-  };
-  // Cold Storj's frost skeletons, `PATROLS` up each mountain's path: the path cut into that many stretches, one a
-  // skeleton, each walked back and forth (its post's `patrol`: points along the path's line `PATROL_STEP` apart, its
-  // post the stretch's middle).
-  const PATROLS = 6, PATROL_STEP = 3;
-  const patrolPosts = () => {
-    const S = L.STORJ, P = S.path, out = [], at = {};
-    for (const m of S.mountains) {
-      const length = P.turns * Math.PI * 2 * (L.pathPoint(m, 0).d + L.pathPoint(m, 1).d) / 2, n = Math.max(2, Math.round(length / PATROLS / PATROL_STEP));
-      for (let j = 0; j < PATROLS; j++) {
-        const patrol = [];
-        for (let k = 0; k <= n; k++) { L.pathPoint(m, (j + k / n) / PATROLS, at); patrol.push([at.x, at.z, at.y]); }
-        const [x, z, y] = patrol[n >> 1], [nx, nz] = patrol[(n >> 1) + 1];
-        out.push({ x, z, y, yaw: Math.atan2(nx - x, nz - z), patrol });
-      }
-    }
-    return out;
-  };
   let postList = null;
   /** The shared enemies, in order: `{ kind, chase, lazy, post }`, each `kind` a key of `AI`. Built once. */
   const posts = () => {
     if (postList) return postList;
     const out = [], put = (kind, chase, lazy, post) => { if (post) out.push({ kind, chase, lazy, post }); };
-    // Cold Storj's: spread over both strips (`storjPosts`), each standing idle at its post while nobody is near.
-    for (const q of storjPosts()) put(q.kind, "storj", true, q.post);
-    // And its frost skeletons on its mountains' paths.
-    for (const post of patrolPosts()) put("frost", "storj", false, post);
     // Shards': its skeletons, then its trolls, blue and green skeletons.
     L.SHARDS.skeletons.forEach((post) => put("skeleton", "shards", true, post));
     const F = L.SHARDS.foes;
@@ -158,6 +102,11 @@
     // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
     L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
     L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
+    // Cold Storj's blue Oogas, each on patrol round its own stretch inside the wall (its post's `patrol`), added last,
+    // so every enemy before them keeps its index.
+    L.STORJ.foes.oogas.forEach((post) => put("blueooga", "storj", false, post));
+    // Outpost Island's skeletons outside its courtyard, each standing at its spot, after them.
+    L.OUTPOST.foes.skeletons.forEach((post) => put("outskeleton", "outward", true, post));
     postList = out;
     return out;
   };
@@ -203,17 +152,22 @@
       const S = k.S, mine = k.hunting && k.target === p.id;
       // A run's enemies (src/js/keep-fud.js) come after whoever they are stepped with: their own party's members.
       if (S.chase === "all") return true;
-      // Cold Storj's own reach rides its post (`STORJ_BIG`), else `STORJ_CHASE`; one whose post says `air` follows
-      // whoever is over the land, however high.
-      if (S.chase === "storj") {
-        const W = S.post;
-        if (!L.storjLand(p.x, p.z) || (!W.air && Math.abs(p.y - k.y) > 5) || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || STORJ_CHASE.leash)) return false;
-        return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || (S.prowl ? S.prowl.aggro : STORJ_CHASE.aggro));
-      }
       if (S.chase === "shards") {
         const W = S.post;
         if (L.shardsDist(p.x, p.z) < 0.5 || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || SHARDS_CHASE.leash)) return false;
         return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || SHARDS_CHASE.aggro);
+      }
+      // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the post
+      // or leave it.
+      // Outpost's outside its courtyard: whoever walks there within the post's `aggro`, until they are its `leash` from
+      // the post or go into the courtyard or off the island.
+      if (S.chase === "outward") {
+        const W = S.post;
+        return L.outsideCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
+      }
+      if (S.chase === "storj") {
+        const W = S.post;
+        return L.inStorjWall(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
       }
       // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
       return L.inCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && (mine || Math.hypot(p.x - k.x, p.z - k.z) < S.post.aggro);
@@ -337,7 +291,8 @@
           } else if (!S.shot) { k.swing = 0; k.cut = 0; }
           else if (Math.abs(off) < S.arc) { k.blind = !sighted(k, p); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
-      } else if (S.shot) k.blind = false;
+      } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+      else if (S.shot) k.blind = false;
     };
     const step = (dt, players) => {
       carry = Math.min(carry + dt, 1);
@@ -404,5 +359,5 @@
     };
     return { foes, events, step, hurt, rows, busy, wake, get seq() { return seq; }, since: (after) => events.filter((e) => e[0] > after) };
   };
-  BL.keepFoesSim = { create, posts, storjSpread, AI, STEP, AWAKE };
+  BL.keepFoesSim = { create, posts, AI, STEP, AWAKE };
 })();

@@ -7,7 +7,7 @@
   const STEP = 1.5, MIN = -99, N = 133, C = BL.dsbCoast;
   // Authored marine decks share their exact footprints/top with rendering and walking support.
   // heightAt remains the terrain/seabed query, including beneath these structures.
-  const HARBOR_DECKS=[{id:"quay",x:-39,z:41.5,w:22,d:3,top:1.35},{id:"west",x:-43,z:49,w:2.4,d:19,top:1.35},{id:"east",x:-34,z:49,w:2.4,d:19,top:1.35}];
+  const HARBOR_DECKS=BL.dsbHarbor.decks;
   const coast = [[-89,-70],[-72,-80],[-54,-88],[-31,-83],[-15,-73],[1,-69],[14,-55],[32,-53],[39,-40],[55,-45],[69,-30],[65,-12],[82,-5],[87,14],[77,25],[78,39],[69,49],[57,70],[42,74],[31,70],[20,76],[3,70],[-2,63],[-20,60],[-30,43],[-47,43],[-56,61],[-68,59],[-77,46],[-73,31],[-86,18],[-82,1],[-94,-19],[-88,-39]];
   // Start five metres in front of Portara; descend the inhabited face, then
   // round only its eastern shoulder. The trail stops at the side clearing.
@@ -32,9 +32,15 @@
     ["VACANT 20",26,60,4,4,4.5,true], ["VACANT 21",5,51,4,4,4,true]
   ];
   const closest = (line,x,z) => {
-    let d=Infinity, px=0,pz=0,y=0;
-    for(let i=1;i<line.length;i++) { const a=line[i-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz))),qx=a[0]+dx*t,qz=a[1]+dz*t,dist=Math.hypot(x-qx,z-qz); if(dist<d){d=dist;px=qx;pz=qz;y=(a[2]||0)+((b[2]||0)-(a[2]||0))*t;} }
-    return {d,x:px,z:pz,y};
+    // Terrain painting asks this for every triangle. Measure only the winning segment in metres.
+    let best=Infinity,px=0,pz=0,y=0;
+    for(let i=1;i<line.length;i++){
+      const a=line[i-1],b=line[i],dx=b[0]-a[0],dz=b[1]-a[1];
+      const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));
+      const qx=a[0]+dx*t,qz=a[1]+dz*t,ex=x-qx,ez=z-qz,d2=ex*ex+ez*ez;
+      if(d2<best){best=d2;px=qx;pz=qz;y=(a[2]||0)+((b[2]||0)-(a[2]||0))*t;}
+    }
+    return {d:Math.hypot(x-px,z-pz),x:px,z:pz,y};
   };
   const edge = [...coast,coast[0]];
   const inside = (x,z) => {let hit=false;for(let i=0,j=coast.length-1;i<coast.length;j=i++){const a=coast[i],b=coast[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
@@ -47,6 +53,11 @@
     ["VACANT 29",2.5,-6,4.5,4.5,4,1],["VACANT 30",-4.8,-9.4,4.5,4.5,4,1],["VACANT 31",-10.1,-11.7,4.5,4,4,1],["VACANT 32",13,-12,4.5,4.5,4,1],["VACANT 33",5,-22,4.5,4.5,4,1]
   ];
   lanes.push(...HILL_LANES);
+  // Even at the widest noise offset the lane paint reaches only 1.75 + .35 metres.
+  const laneBounds=lanes.map(line=>{
+    const xs=line.map(p=>p[0]),zs=line.map(p=>p[1]);
+    return {line,left:Math.min(...xs)-2.1,right:Math.max(...xs)+2.1,back:Math.min(...zs)-2.1,front:Math.max(...zs)+2.1};
+  });
   // Every lot's centre and half-size, for the stone courts the terrain paints around them.
   const PLOTS=[...properties,...hillside].map(q=>[q[1],q[2],Math.max(q[3],q[4])/2]).concat([[-61,27,5.5],[-48,25,3.5],[-35,26,4],[-68,38,3]]);
   let cached;
@@ -56,7 +67,7 @@
     if(!cached) {
       const heights=new Float32Array(N*N), geo={verts:[],faces:[],lines:[]}, shore={};
       for(let j=0;j<N;j++){ yield* pause(slice); for(let i=0;i<N;i++) {
-        const x=MIN+i*STEP,z=MIN+j*STEP, distance=closest(edge,x,z).d;
+        const x=MIN+i*STEP,z=MIN+j*STEP;
         let h=-5;
         if(inside(x,z)) {
           const radius=Math.hypot((x+47)/70,(z+45)/82);
@@ -72,15 +83,17 @@
           // Only inhabited shores soften into sand; Olympus ends as a rock cliff.
           // Let the mountain rise inland: the beach ramp must not clip a graded
           // switchback when it crosses the front/rear coastal treatment boundary.
-          if(!(x<0&&z<-28)) h=Math.min(h,0.4+distance*.46+Math.max(0,distance-12)**2*.12);
-        }
-        // Grade the seabed beside eligible coastline sectors; preserve every dry-land vertex.
-        if(h===-5&&!inside(x,z)){
+          if(!(x<0&&z<-28)){
+            const distance=closest(edge,x,z).d;
+            h=Math.min(h,0.4+distance*.46+Math.max(0,distance-12)**2*.12);
+          }
+        }else{
+          // Grade the seabed beside eligible coastline sectors; preserve every dry-land vertex.
           C.nearest(coast,x,z,shore);
           const access=C.wade(coast,x,z,shore);
           if(access>0&&shore.distance<26)h=Math.max(-5,h+(Math.max(-5,C.shelfHeight(shore.distance))-h)*access);
         }
-        heights[j*N+i]=h;geo.verts.push(x,h,z);
+        heights[j*N+i]=h;
       } }
       // Round the grading joins at switchbacks in the same land mesh. This
       // smooths tight turns without adding treads or separate support geometry.
@@ -89,7 +102,7 @@
         scratch.set(heights);
         for(let j=1;j<N-1;j++){ yield* pause(slice); for(let i=1;i<N-1;i++) {
           const x=MIN+i*STEP,z=MIN+j*STEP;
-          if(closest(trail,x,z).d>4.5||z<trail[0][1])continue;
+          if(z<trail[0][1]||closest(trail,x,z).d>4.5)continue;
           const at=j*N+i;let sum=0;
           for(let dz=-1;dz<=1;dz++){ for(let dx=-1;dx<=1;dx++){ sum+=scratch[at+dz*N+dx]; } }
           heights[at]=sum/9;
@@ -107,15 +120,15 @@
         // Odd/odd points sit on the shared diagonal of the approved quad, so the fine mesh is the same surface.
         fine[j*F+i]=i&1&&j&1?(heights[at+1]+heights[at+N])/2:i&1?(heights[at]+heights[at+1])/2:j&1?(heights[at]+heights[at+N])/2:heights[at];
       } }
-      geo.verts.length=0;geo.smooth=true;
+      geo.smooth=true;
       for(let j=0;j<F;j++){ yield* pause(slice); for(let i=0;i<F;i++){ geo.verts.push(MIN+i*STEP/2,fine[j*F+i],MIN+j*STEP/2); } }
       const SAND=[232,208,160],WET=[196,172,126],BED=[160,152,122],STRAW=[188,174,120],MEADOW=[148,152,100],GREEN=[112,132,84],GARRIGUE=[160,150,110];
       const ROCK=[[176,158,134],[154,138,118],[192,176,150],[164,144,122]],OCHRE=[184,146,112],EARTH=[204,178,134],FLAG=[212,196,166],PROM=[220,204,172],MARBLE=[214,204,182];
-      const paint=(p,q,r,o)=>{
-        const x=(geo.verts[p*3]+geo.verts[o*3])/2,z=(geo.verts[p*3+2]+geo.verts[o*3+2])/2,h=(geo.verts[p*3+1]+geo.verts[o*3+1])/2;
+      const paint=(p,q,r,o,x,z,n1,n2,speck)=>{
+        const h=(geo.verts[p*3+1]+geo.verts[o*3+1])/2;
         const ux=geo.verts[q*3]-geo.verts[p*3],uy=geo.verts[q*3+1]-geo.verts[p*3+1],uz=geo.verts[q*3+2]-geo.verts[p*3+2],vx=geo.verts[r*3]-geo.verts[p*3],vy=geo.verts[r*3+1]-geo.verts[p*3+1],vz=geo.verts[r*3+2]-geo.verts[p*3+2];
         const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,steep=1-Math.abs(ny)/(Math.hypot(nx,ny,nz)||1);
-        const n1=fbm(x/11,z/11),n2=fbm(x/3.1+40,z/3.1+17),speck=hash(Math.floor(x/.75),Math.floor(z/.75))-.5,rear=x<0&&z<-28;
+        const rear=x<0&&z<-28;
         let c,soil=false;
         if(h<-.3)c=mix(WET,BED,(-.3-h)/2.5);
         else if(steep>.115+n2*.07&&h>1.2||h>23+n1*5){
@@ -140,7 +153,11 @@
         if(summit<11+n2*2)c=mix(c,MARBLE,.85);
         if(h>.7&&steep<.34){
           // Stone-paved courts round every lot, in place of lawn.
-          let near=Infinity;for(const q of PLOTS)near=Math.min(near,Math.hypot(x-q[0],z-q[1])-q[2]);
+          let near=15;
+          for(const q of PLOTS){
+            const dx=x-q[0],dz=z-q[1],reach=near+q[2];
+            if(Math.abs(dx)<reach&&Math.abs(dz)<reach)near=Math.min(near,Math.hypot(dx,dz)-q[2]);
+          }
           // A greener belt where the town's water runs off, then the courts themselves.
           if(near<15&&soil)c=mix(c,GREEN,(1-near/15)*.55+.05);
           if(near<4.6+(n2-.5)*3.2){const tile=hash(Math.floor(x/1.5)*7.1+3,Math.floor(z/1.5)*3.3+1);c=mix(c,tile>.55?[208,197,178]:tile>.2?[194,183,164]:[181,170,152],near<3.2?.92:.55);}
@@ -148,7 +165,8 @@
         if(h>0){
           const t=closest(trail,x,z).d+(n2-.5)*1.3;
           if(t<2.5)c=mix(c,EARTH,t<1.9?.92:.5);
-          let lane=Infinity;for(const l of lanes)lane=Math.min(lane,closest(l,x,z).d);
+          let lane=Infinity;
+          for(const b of laneBounds)if(x>=b.left&&x<=b.right&&z>=b.back&&z<=b.front)lane=Math.min(lane,closest(b.line,x,z).d);
           if(lane+(n2-.5)*.7<1.75)c=mix(c,FLAG,lane<1.25?.95:.55);
           const front=closest(waterfront,x,z).d+(n2-.5)*.9;
           if(front<3.3)c=mix(c,PROM,front<2.7?.95:.55);
@@ -156,10 +174,16 @@
         const k=1+speck*.055;
         geo.faces.push({i:[p,q,r],color:[Math.round(Math.min(255,c[0]*k)),Math.round(Math.min(255,c[1]*k)),Math.round(Math.min(255,c[2]*k))]});
       };
+      // Both triangles sample the same horizontal centre. Share the noise, but keep
+      // each diagonal's height and each face's slope, winding and paint order.
+      const square=(a,b,c,d)=>{
+        const x=(geo.verts[a*3]+geo.verts[d*3])/2,z=(geo.verts[a*3+2]+geo.verts[d*3+2])/2;
+        const n1=fbm(x/11,z/11),n2=fbm(x/3.1+40,z/3.1+17),speck=hash(Math.floor(x/.75),Math.floor(z/.75))-.5;
+        paint(a,c,b,d,x,z,n1,n2,speck);paint(b,c,d,c,x,z,n1,n2,speck);
+      };
       for(let j=0;j<N-1;j++){ yield* pause(slice); for(let i=0;i<N-1;i++){
         const o=(2*j)*F+2*i,A=o,AB=o+1,B=o+2,AC=o+F,CE=o+F+1,BD=o+F+2,C=o+2*F,CD=o+2*F+1,D=o+2*F+2;
-        // The fourth index is the square's opposite corner: both halves sample the same centre.
-        paint(A,AC,AB,CE);paint(AB,AC,CE,AC);paint(AB,CE,B,BD);paint(B,CE,BD,CE);paint(AC,C,CE,CD);paint(CE,C,CD,C);paint(CE,CD,BD,D);paint(BD,CD,D,CD);
+        square(A,AB,AC,CE);square(AB,B,CE,BD);square(AC,CE,C,CD);square(CE,BD,CD,D);
       } }
       // The query interpolates the exact rendered triangles, including trail grading.
       const heightAt=(x,z)=>{
@@ -178,6 +202,7 @@
     // changes. Chamfered plaster, a dressed-stone base on the voxel grid, and a roof form per lot.
     const WHITE="#fdfbf4",DOME="#2c6cb4",rgb=BL.math.hexToRgb,shells=new Map();
     const STYLE={32:"vault",34:"dome",35:"upper",36:"vault",37:"upper",38:"dome",40:"vault",41:"upper",43:"dome",8:"dome",12:"dome",19:"dome",23:"dome",3:"vault",7:"vault",11:"vault",14:"vault",16:"vault",22:"vault",24:"vault",26:"vault",27:"vault",2:"upper",6:"upper",18:"upper",29:"upper",31:"upper"};
+    const roofStyle=index=>STYLE[index]||"flat";
     const shell=(w,h,d,style)=>{
       const key=`${w}|${h}|${d}|${style}`;if(shells.has(key))return shells.get(key);
       const flat=[M.bevelBox({w,h,d,color:WHITE,bevel:.16,offset:{x:0,y:h/2,z:0}})],round=[];
@@ -216,11 +241,11 @@
       const yaw=Math.atan2(front.x-x,front.z-z),c=Math.cos(yaw),s=Math.sin(yaw);
       let floor=-Infinity;
       for(const dx of [-w/2,w/2])for(const dz of [-d/2,d/2])floor=Math.max(floor,heightAt(x+c*dx+s*dz,z-s*dx+c*dz));
-      const low=heightAt(x,z)-2,style=name==="Noderunner waterfront"?"flat":STYLE[buildings.length]||"flat";
+      const low=heightAt(x,z)-2,style=roofStyle(buildings.length);
       S.addChild(root,S.createNode({geometry:base(w+.5,Math.ceil((floor-low)/.25)*.25,d+.5),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       S.addChild(root,S.createNode({geometry:shell(w,h,d,style),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       put("#2f6aa0",x+s*(d/2+.035),floor+1.1,z+c*(d/2+.035),1.1,2.2,.08,yaw);
-      buildings.push({name,x,z,w,d,yaw,floor,front:{x:front.x,z:front.z},h});
+      buildings.push({name,x,z,w,d,yaw,cosYaw:c,sinYaw:s,floor,front:{x:front.x,z:front.z},h});
     };
     for(const row of properties){ yield* pause(slice); place(row,row[6]?[waterfront]:lanes); }
     place(["Noderunner waterfront",-61,27,11,8,5],[waterfront]);
@@ -228,16 +253,22 @@
     place(["Harbor workshop",-35,26,8,6,4.5],[waterfront]);
     place(["Harbor office",-68,38,6,6,4],[waterfront]);
     for(const row of hillside){ yield* pause(slice); place(row,[HILL_LANES[row[6]]]); }
-    // The existing quay and two piers: geometry is unchanged; support is separate from the seabed.
-    for(const d of HARBOR_DECKS){ put("#b7a98d",d.x,d.top-.35,d.z,d.w,.7,d.d); }
+    const harbor=yield* BL.dsbHarbor.createSteps(root,slice);
     const groundAt=(x,z)=>{
       let h=heightAt(x,z);
-      for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
+      if(z>=40&&x<0)for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
       return h;
     };
     const marks={summit:{x:-45,z:-48},clearing:{x:-13,z:5},chora:{x:32,z:40},harbor:{x:-39,z:51},berth:{x:-38,z:54},choraSign:{x:-10,z:7}};
     for(const p of Object.values(marks)){ p.y=heightAt(p.x,p.z); }
-    const clearAt=(x,z,r=.4)=>groundAt(x,z)>.2&&!buildings.some(b=>{const dx=x-b.x,dz=z-b.z,c=Math.cos(b.yaw),s=Math.sin(b.yaw);return Math.abs(c*dx-s*dz)<b.w/2+r&&Math.abs(s*dx+c*dz)<b.d/2+r;});
+    const clearAt=(x,z,r=.4)=>{
+      if(!(groundAt(x,z)>.2))return false;
+      for(let i=0;i<buildings.length;i++){
+        const b=buildings[i],dx=x-b.x,dz=z-b.z,c=b.cosYaw,s=b.sinYaw;
+        if(Math.abs(c*dx-s*dz)<b.w/2+r&&Math.abs(s*dx+c*dz)<b.d/2+r)return false;
+      }
+      return true;
+    };
     const wadeScratch={};
     const walkable=(ax,az,bx,bz,y,height,actor)=>{
       const n=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/.3)),r=actor?.bodyRadius||.4;let last=groundAt(ax,az);
@@ -264,7 +295,7 @@
         if(Math.abs(h-last)>.55)return false;last=h;
       }return true;
     };
-    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
+    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harbor,harborDecks:HARBOR_DECKS,buildings,roofStyle,marks,trail,waterfront,lanes,coast};
   };
   const build = () => {
     const steps = buildSteps();

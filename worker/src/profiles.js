@@ -2,7 +2,8 @@
 // written by the owner alone. The rules for every field are src/js/profile-policy.js, shared with the pages.
 //   GET /api/profile/<handle>   the profile of the Ooga with that handle: its display name (the island's own, `players`),
 //                               bio, sayings, links and tipping details, and the outfit its owner wears now (for the
-//                               preview). No account id. An Ooga whose owner saved nothing answers its name alone.
+//                               preview), and what the account has earned (`collection`, achievements.js). No account id.
+//                               An Ooga whose owner has no account here answers its name alone.
 //   PUT /api/profile            the signed-in owner's own Ooga: `{ revision, display?, bio?, sayings?, npub?, links?,
 //                               lnurl?, onchain?, silent? }`. `revision` is the one read (0 for none yet), so a save from
 //                               a stale editor is refused (409, with the current profile) rather than overwriting.
@@ -15,9 +16,10 @@
 // ownership and its contributions are never changed here.
 
 import "../../src/js/profile-policy.js";
+import { collectionOf, EARNED } from "./achievements.js";
 import { BridgeRefusal } from "./chat-bridge-protocol.js";
 import { decideCapability, githubAccount } from "./chat-capability.js";
-import { catalogFor } from "./character-catalog.js";
+import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { ensureChatPlayer, updateDisplay } from "./db.js";
 import { equipmentRecord } from "./equipment-model.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -35,11 +37,9 @@ const outfit = (row) => {
 
 // The Ooga's owner as the cast names it (its row's GitHub login), found by the Ooga's handle or its owner's login; null
 // for an unbundled contributor, whose Ooga is their login.
-const ownerLogin = async (env, handle) => {
-  let snapshot = null;
-  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
-  const key = handle.toLowerCase(), rows = snapshot ? snapshot.rows : [];
-  const row = rows.find((r) => r.handle.toLowerCase() === key) || rows.find((r) => (r.github_login || "").toLowerCase() === key);
+const ownerLogin = (handle) => {
+  const key = handle.toLowerCase();
+  const row = CAST_ROWS.find((r) => r.handle.toLowerCase() === key) || CAST_ROWS.find((r) => (r.github_login || "").toLowerCase() === key);
   return row ? { login: row.github_login || row.handle, handle: row.handle, display: row.display || row.handle } : null;
 };
 
@@ -59,14 +59,14 @@ const refreshLogin = async (env, principal) => {
   try { await env.DB.prepare("UPDATE players SET login = ?2 WHERE id = ?1 AND login <> ?2").bind(account.id, account.login).run(); } catch { /* identity collision */ }
 };
 
-const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision, x.username AS x_username
+const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision, x.username AS x_username, ${EARNED}
   FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id LEFT JOIN player_x_links x ON x.player_id = p.id
   WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL ORDER BY p.last_login_at DESC LIMIT 1`).bind(login).first();
 
 /** The public profile of the Ooga with `handle` (or whose owner's login it is), or null when there is no such Ooga. */
 export const readProfile = async (env, handle) => {
   if (typeof handle !== "string" || !HANDLE.test(handle)) return null;
-  const owner = await ownerLogin(env, handle);
+  const owner = ownerLogin(handle);
   // An unbundled contributor's Ooga is their login.
   const row = await accountOf(env, owner ? owner.login : handle);
   // An Ooga in the cast whose owner has not been here yet answers its name alone; an unbundled one with no account here
@@ -75,7 +75,7 @@ export const readProfile = async (env, handle) => {
   const profile = { handle: owner ? owner.handle : row.login, display: row.display || (owner && owner.display) || row.login, revision: row.profile_revision || 0 };
   if (row.body) { const body = parse(row.body); for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key]; }
   if (row.x_username) profile.x = row.x_username;
-  return { ...profile, equipment: outfit(row) };
+  return { ...profile, equipment: outfit(row), collection: collectionOf(row.achievements) };
 };
 
 /** Saves the owner's profile. `character` is the handle their account owns now (the caller decided it). */
@@ -106,9 +106,7 @@ export const saveProfile = async (env, { id, login, character }, value) => {
 /** Every saved list of sayings by the handle of the Ooga its account owns now. The cast's alone: those are the Oogas
  *  that speak by themselves, and the list must not grow with the players. */
 export const readSayings = async (env) => {
-  let snapshot = null;
-  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
-  const handles = new Map((snapshot ? snapshot.rows : []).map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
+  const handles = new Map(CAST_ROWS.map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
   if (!handles.size) return {};
   // One bound list, as the cast can outgrow the parameters a query may have.
   const { results } = await env.DB.prepare(`SELECT pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id

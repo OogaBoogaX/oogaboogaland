@@ -5,8 +5,10 @@ import { execFileSync } from "node:child_process";
 
 const [expected, ...extra] = process.argv.slice(2);
 if (!/^[0-9a-f]{40}$/.test(expected || "") || extra.length) throw new Error("Expected the reviewed Git tree");
-const branches = ["1483-roster", "1481-inspector", "1482-crowd", "1484-voice", "1485-ownership",
-  "1486-motion", "1487-interactions", "1488-destinations", "1489-voice-egress", "1490-costs", "1491-rollout"];
+const branches = [
+  "1482-crowd", "1485-ownership", "1486-motion", "1487-interactions",
+  "1488-destinations", "1489-voice-egress", "1491-rollout"
+];
 const env = { ...process.env, GIT_AUTHOR_NAME: "Staging preview", GIT_COMMITTER_NAME: "Staging preview",
   GIT_AUTHOR_EMAIL: "preview@localhost.invalid", GIT_COMMITTER_EMAIL: "preview@localhost.invalid" };
 const git = (...args) => execFileSync("git", args, { env, encoding: "utf8" }).trim();

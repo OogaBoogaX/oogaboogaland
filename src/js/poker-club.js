@@ -58,52 +58,143 @@
     stand.push(M.moved(lens,0,1.39,-.43));
     return node(court,M.merge(...stand),0,0,booth.z-booth.cameraZ);
   };
+  // One update per observed settlement. Every live hand contests the main pot. A share
+  // of any pot takes a hand out of contention for the toughest loss, even in a split.
+  const pokerNight=(previous,morning,table,s)=>{
+    const night=previous?{...previous}:{morning,hands:0,showdowns:0,splits:0,largest:0,best:null,beat:null};
+    let pot=0,split=false,main=null;
+    for(const p of s.result.pots)if(!p.refund){
+      if(!main)main=p;
+      pot+=p.amount;
+      if(p.winners.length>1)split=true;
+    }
+    night.hands++;
+    night.largest=Math.max(night.largest,pot);
+    if(!s.result.revealed)return night;
+    night.showdowns++;
+    if(split)night.splits++;
+    // A departed seat may have taken its cards with it. Never substitute a side-pot hand.
+    let winner=null,loser=null;
+    for(const i of main.winners){
+      winner=BL.pokerHud.showdownFive(s,i);
+      if(winner)break;
+    }
+    if(!winner)return night;
+    for(let i=0;i<s.seats.length;i++){
+      if(s.result.pots.some(p=>!p.refund && p.winners.includes(i)))continue;
+      const hand=BL.pokerHud.showdownFive(s,i);
+      if(hand && hand.score<winner.score && (!loser || hand.score>loser.score))loser=hand;
+    }
+    const beats=(hand,record)=>{
+      if(!record)return true;
+      const score=BL.pokerRules.evaluate(record.cards).score;
+      return hand.score>score || hand.score===score && pot>record.pot;
+    };
+    if(beats(winner,night.best))night.best={table,pot,cards:winner.cards,against:null};
+    if(loser && beats(loser,night.beat)){
+      // Compare the two featured hands on the turn. A tie then is no reversal.
+      const turn=s.board.slice(0,4),before=i=>BL.pokerRules.evaluate(s.seats[i].cards.concat(turn)).score;
+      night.beat={table,pot,cards:loser.cards,against:winner.cards,river:before(loser.seat)>before(winner.seat)};
+    }
+    return night;
+  };
   const displayFrame=M.cached(()=>{
     const p=[box(0,1.72,0,5.28,3.42,.32,dark),box(0,3.26,.19,5.46,.17,.13,brass),
       box(0,3.59,0,3.38,.42,.27,copper),word("WALL OF FAME",.052,0,3.59,.17),
-      word("TONIGHT'S WINS",.033,0,3.02,.21),box(0,.25,.04,5.48,.22,.51,copper)];
-    for(let i=0;i<3;i++){
-      const x=(i-1)*1.68;
-      p.push(box(x,1.59,.21,1.53,2.20,.16,brass),box(x,1.59,.30,1.44,2.11,.07,enamel),
-        box(x,1.61,.355,1.25,.021,.026,edge),box(x,.94,.355,1.25,.021,.026,brass),
-        M.moved(BL.factoryModels.smoothBitcoin(.32,.032,brass,.61),x,2.21,.38));
-      for(const side of [-1,1])for(let j=0;j<4;j++){
-        const dx=side*(.23+.033*j); p.push(beam(x+dx,2.02+j*.071,.36,x+dx+side*.079,2.08+j*.071,.36,.027,brass));
-      }
+      box(0,.25,.04,5.48,.22,.51,copper),box(0,1.77,.19,5.15,2.86,.10,brass)];
+    for(const side of [-1,1]){
+      p.push(box(side*2.58,1.77,.2,.09,2.87,.15,copper),
+        M.moved(BL.factoryModels.smoothBitcoin(.29,.032,brass,.61),side*1.94,3.57,.15));
+      for(let j=0;j<3;j++)p.push(beam(side*(2.15+j*.085),3.45,.13,side*(2.28+j*.085),3.67,.13,.035,edge));
     }
     return M.merge(...p);
   });
-  const chars=M.scopedMap();
-  const glyph=ch=>{
-    if(chars.has(ch))return chars.get(ch);
-    const rows=BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g=M.geometry();
-    if(rows) for(let y=0;y<rows.length;y++) for(let x=0;x<5;x++) if(rows[y]&(16>>x)){
-      const a=x/6,b=1-y/6,step=.154;
-      M.face(g,[[a,b],[a,b-step],[a+step,b-step],[a+step,b]].map(([u,v])=>M.pushVert(g,u,v,0)),[252,214,151],{emissive:.85});
-    }
-    chars.set(ch,g);return g;
+  // Set matched ranks together, with the made hand before its kickers. An ace in a
+  // five-high straight belongs at the low end. Sort a copy so a paint never alters a save.
+  const displayHand=cards=>{
+    const hand=BL.pokerRules.evaluate(cards),straight=hand.category===4 || hand.category===8;
+    const rank=c=>c%13+2, counts=new Uint8Array(15);
+    for(const c of cards)counts[rank(c)]++;
+    const value=c=>straight && counts[2] && counts[14] && rank(c)===14?1:rank(c);
+    const sorted=cards.slice().sort((a,b)=>counts[rank(b)]-counts[rank(a)] || value(b)-value(a));
+    const high=rank(sorted[0]), low=rank(sorted[3]);
+    const ranks=["","","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Jack","Queen","King","Ace"];
+    const plural=r=>r===6?"Sixes":ranks[r]+"s", top=ranks[high];
+    const names=[top+" high","Pair of "+plural(high),plural(high)+" and "+plural(low),"Three "+plural(high),
+      top+"-high straight",top+"-high flush",plural(high)+" full of "+plural(low),"Four "+plural(high),
+      high===14?"Royal flush":top+"-high straight flush"];
+    return {cards:sorted,name:names[hand.category]};
   };
-  const line=(parent,x,y,width,max,faceZ=.374)=>{
-    const cells=Array.from({length:max},()=>node(parent,null));
-    return value=>{
-      const str=String(value).toUpperCase().slice(0,max),step=Math.min(.133,width/Math.max(1,str.length));
-      cells.forEach((n,j)=>{
-        n.visible=j<str.length && str[j]!==" ";
-        if(!n.visible)return;
-        n.geometry=glyph(str[j]); Object.assign(n.scale,{x:step,y:step,z:1});
-        Object.assign(n.position,{x:x+(j-str.length/2)*step,y,z:faceZ});
-      });
+  // One enamel face for both renderers. Keep the paper below the glare of the lit lettering above.
+  const fameWall=root=>{
+    const n=node(root,displayFrame(),wall.x,0,wall.z);n.rotation.y=Math.PI/2;
+    const w=5.04,h=2.76,g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.52});
+    const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=700;
+    const c=canvas.getContext("2d"), surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
+    g.castShadow=false;
+    node(n,g,0,1.77,.265).depthBias=-.08;
+    const gold="#f6ca80",cream="#fff4d9",mint="#a5ded0",rose="#ffad94",ink="#0a2025";
+    const felt=c.createLinearGradient(0,110,0,478);
+    felt.addColorStop(0,enamel);felt.addColorStop(1,"#102f31");
+    const number=new Intl.NumberFormat("en-US");
+    const fill=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
+    const text=(str,x,y,size,max,color=cream,font="Georgia,serif")=>{
+      c.font="bold "+size+"px "+font;c.fillStyle=color;c.fillText(str,x,y,max);
     };
-  };
-  const fameWall=(root)=>{
-    const n=node(root,displayFrame(),wall.x,0,wall.z), rows=[]; n.rotation.y=Math.PI/2;
-    for(let i=0;i<3;i++){
-      const x=(i-1)*1.68;
-      rows.push([line(n,x,1.77,1.32,16),line(n,x,1.26,1.30,16),line(n,x,.71,1.30,12)]);
-    }
-    return wins=>rows.forEach(([name,amount,table],i)=>{
-      const row=wins[i]; name(row?row.name:"OPEN");amount(row?row.amount+" CHIPS":"");table(row?(row.game==="blackjack"?"BLACKJACK ":"TABLE ")+(row.table+1):"");
-    });
+    const label=(str,x,y,max,color=gold)=>text(str,x,y,26,max,color,"system-ui,sans-serif");
+    const cards=(hand,x,y,size,fan=false)=>{
+      for(let i=-2;i<=2;i++){
+        const card=hand?.cards[i+2],name=hand?BL.pokerRules.cardName(card):"";
+        c.save();c.translate(x+i*size*1.08,y+(fan?i*i*5:0));c.scale(size/100,size/100);
+        if(fan)c.rotate(i*.083);
+        c.beginPath();c.roundRect(-50,-70,100,140,8);
+        c.fillStyle=hand?"#e8deca":"#14383d";c.fill();c.lineWidth=3;c.strokeStyle=hand?"#c4a777":"#60857b";c.stroke();
+        if(hand){
+          const color=name[1]==="♥" || name[1]==="♦"?"#aa1928":"#111419";
+          text(name[0]==="T"?"10":name[0],0,-26,72,89,color);
+          text(name[1],0,35,64,76,color);
+        }else{
+          c.strokeRect(-41,-61,82,122);
+          text("♦",0,2,52,60,"#60857b");
+        }
+        c.restore();
+      }
+    };
+    const detail=hand=>BL.pokerTableHud.tables[hand.table][0]+"  ·  "+number.format(hand.pot)+" in the pot";
+    const stat=(x,title,value)=>{
+      label(title,x,33,290,mint);text(number.format(value || 0),x,78,47,284);
+    };
+    c.textAlign="center";c.textBaseline="middle";
+    return (wins,night)=>{
+      fill(0,0,1280,700,ink);
+      stat(160,"POKER HANDS",night?.hands);stat(480,"SHOWDOWNS",night?.showdowns);
+      stat(800,"SPLIT HANDS",night?.splits);stat(1120,"BIGGEST POT",night?.largest);
+      for(const x of [320,640,960])fill(x,22,2,70,"#53706a");
+      fill(0,114,1280,362,felt);fill(640,114,640,362,"#402630");
+      for(const y of [111,476])fill(0,y,1280,3,brass);
+      fill(639,114,3,362,brass);
+      const best=night?.best,beat=night?.beat,top=best && displayHand(best.cards);
+      label("HAND OF THE NIGHT",320,151,560);
+      cards(top,320,252,96,true);
+      text(top?top.name:"Waiting for a showdown",320,385,47,584);
+      label(best?detail(best):"Best five cards at the table",320,441,578,mint);
+      label(beat?.river?"TOUGHEST BEAT  ·  RIVER REVERSAL":"TOUGHEST BEAT",960,151,560,rose);
+      const lost=beat && displayHand(beat.cards),won=beat && displayHand(beat.against);
+      cards(lost,842,237,66);cards(won,842,359,66);
+      label("LOST",1148,214,198,rose);text(lost?lost.name:"—",1148,257,34,216);
+      label("WON",1148,336,198,gold);text(won?won.name:"—",1148,379,34,216);
+      label(beat?detail(beat):"Strongest hand to miss every pot",960,441,580,rose);
+      label("TONIGHT’S TOP PAYOUTS",640,514,550);
+      for(const x of [28,854])fill(x,513,398,2,brass);
+      for(let i=0;i<3;i++){
+        const row=wins[i],cx=214+426*i;
+        if(i)fill(cx-214,549,2,125,"#53706a");
+        text((i+1)+"  ·  "+(row?row.name:"Open"),cx,566,36,387);
+        text(row?number.format(row.amount)+" chips":"—",cx,615,42,389,gold);
+        label(row?(row.game==="blackjack"?"Blackjack ":"Poker ")+(row.table+1):"100+ chips",cx,662,382,mint);
+      }
+      surface.version++;
+    };
   };
   const weather=(root,lite)=>{
     // A few banks of snow beyond the terrace rail, all flakes in each bank share a single mesh.
@@ -138,5 +229,5 @@
   // `top` is the height a body in the air passes over.
   const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32,top:3.75},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47,top:1.7},
     {x:wall.x,z:wall.z,hx:.29,hz:2.74,top:3.82}];
-  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,weather});
+  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,pokerNight,weather});
 })();

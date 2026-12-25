@@ -186,36 +186,69 @@
   // Coordinates are in the bridge's frame (z = 0 at BRIDGE_Z).
   const BRIDGE_Z = SITE.radius - 2, DECK = innerReach(0.04) - 0.55 - BRIDGE_Z, DECK_END = SITE.span + 0.5, GATE = SITE.span - 1;
   const POSTS = Array.from({ length: 5 }, (_, i) => DECK + 0.9 + i * (GATE - DECK - 0.9) / 5);
+  // The optional high dive is built into the west rail; dry crossings use the original mesh unchanged.
+  const DIVE = { z: (DECK + DECK_END) / 2 + 2.75, half: 1.22, length: 4.15, railLength: 2.82 };
+  const diveSpans = [DIVE.z - DIVE.half, DIVE.z + DIVE.half];
+  const divePosts = POSTS.filter(z => z < diveSpans[0] - 0.28 || z > diveSpans[1] + 0.28).concat(diveSpans).sort((a, b) => a - b);
+  const railGap = (open, side, from, to) => open && side < 0 && from === diveSpans[0] && to === diveSpans[1];
   // Plain boxes as the walking shell: one deck slab, the rail and the posts, so the cartoon pieces never change it.
-  const bridgeShell = cached(() => {
+  const bridgeShell = (open) => {
     const length = DECK_END - DECK, middle = (DECK + DECK_END) / 2, geos = [box({ w: SITE.width, h: 0.16, d: length, color: WOOD, offset: { y: -0.01, z: middle } })];
     for (const side of [-1, 1]) {
       const x = side * (SITE.width / 2 + 0.1);
-      geos.push(box({ w: 0.12, h: 0.12, d: GATE - POSTS[0], color: WOOD, offset: { x, y: 0.95, z: (POSTS[0] + GATE) / 2 } }));
-      for (const z of POSTS) geos.push(box({ w: 0.26, h: 1.3, d: 0.26, color: WOOD, offset: { x, y: 0.5, z } }));
+      const sideOpen = open && side < 0, posts = sideOpen ? divePosts : POSTS;
+      if (!sideOpen) geos.push(box({ w: 0.12, h: 0.12, d: GATE - POSTS[0], color: WOOD, offset: { x, y: 0.95, z: (POSTS[0] + GATE) / 2 } }));
+      for (const z of posts) geos.push(box({ w: 0.26, h: 1.3, d: 0.26, color: WOOD, offset: { x, y: 0.5, z } }));
+      if (sideOpen) {
+        for (const [from, to] of [[posts[0], diveSpans[0]], [diveSpans[1], GATE]]) {
+          geos.push(box({ w: 0.12, h: 0.12, d: to - from, color: WOOD, offset: { x, y: 0.95, z: (from + to) / 2 } }));
+        }
+        geos.push(box({ w: DIVE.length + 0.12, h: 0.18, d: DIVE.half * 2, color: WOOD,
+          offset: { x: -SITE.width / 2 - DIVE.length / 2, y: -0.02, z: DIVE.z } }));
+        for (const z of diveSpans) geos.push(
+          box({ w: DIVE.railLength, h: 0.12, d: 0.12, color: WOOD, offset: { x: x - DIVE.railLength / 2, y: 0.95, z } }),
+          box({ w: 0.26, h: 1.3, d: 0.26, color: WOOD, offset: { x: x - DIVE.railLength, y: 0.5, z } }));
+      }
       geos.push(box({ w: 0.36, h: 3.95, d: 0.36, color: WOOD, offset: { x: side * (SITE.width / 2 + 0.18), y: 1.7, z: GATE } }));
     }
     geos.push(box({ w: SITE.width + 0.9, h: 0.3, d: 0.3, color: WOOD, offset: { y: 3.8, z: GATE } }));
     return merge(...geos);
-  });
+  };
   // Drawn as the island's cartoon crossings are: bevelled planks on two stringers, chunky posts with Bitcoin-orange
   // caps, thick sagging rope rails and a lantern gateway on the shore, as tall as the Mempool bridge's gateway.
-  const bridge = cached(() => {
+  const bridgeMesh = (open) => {
     const geo = { verts: [], faces: [], lines: [], smooth: true, normals: [] }, w = SITE.width, length = DECK_END - DECK;
     const count = Math.round(length / 0.46), pitch = length / count, rope = BL.math.hexToRgb("#d2ab62");
     for (let i = 0; i < count; i++) flatInto(geo, bevelBox({ w, h: 0.18, d: pitch + 0.02, color: i % 3 === 0 ? PLANK : WOOD, bevel: 0.04, offset: { y: -0.02, z: DECK + (i + 0.5) * pitch } }));
+    const yAt = (t) => 1.02 - 0.12 * 4 * t * (1 - t);
+    const ropeSpan = (ax, az, bx, bz) => {
+      for (let k = 1; k <= 6; k++) {
+        const a = (k - 1) / 6, b = k / 6;
+        limb(geo, ax + (bx - ax) * a, yAt(a), az + (bz - az) * a, ax + (bx - ax) * b, yAt(b), az + (bz - az) * b, 0.055, 0.055, 6, rope);
+      }
+    };
+    const postAt = (x, z) => flatInto(geo,
+      bevelBox({ w: 0.26, h: 1.3, d: 0.26, color: POST, offset: { x, y: 0.5, z } }),
+      bevelBox({ w: 0.34, h: 0.14, d: 0.34, color: ORANGE, offset: { x, y: 1.2, z } }));
     for (const side of [-1, 1]) {
-      const x = side * (w / 2 + 0.1), stops = [...POSTS, GATE];
+      const x = side * (w / 2 + 0.1), posts = open && side < 0 ? divePosts : POSTS, stops = [...posts, GATE];
       flatInto(geo, bevelBox({ w: 0.22, h: 0.22, d: length, color: POST, offset: { x: side * (w / 2 - 0.2), y: -0.25, z: DECK + length / 2 } }));
-      for (const z of POSTS) flatInto(geo,
-        bevelBox({ w: 0.26, h: 1.3, d: 0.26, color: POST, offset: { x, y: 0.5, z } }),
-        bevelBox({ w: 0.34, h: 0.14, d: 0.34, color: ORANGE, offset: { x, y: 1.2, z } }));
+      for (const z of posts) postAt(x, z);
       for (let i = 0; i + 1 < stops.length; i++) {
-        let from = stops[i];
-        for (let k = 1; k <= 6; k++) {
-          const t = k / 6, to = stops[i] + (stops[i + 1] - stops[i]) * t, y = (a) => 1.02 - 0.12 * 4 * a * (1 - a);
-          limb(geo, x, y((k - 1) / 6), from, x, y(t), to, 0.055, 0.055, 6, rope);
-          from = to;
+        if (!railGap(open, side, stops[i], stops[i + 1])) ropeSpan(x, stops[i], x, stops[i + 1]);
+      }
+      if (open && side < 0) {
+        const lip = -w / 2 - DIVE.length, railEnd = x - DIVE.railLength;
+        // Fixed non-slip deck and a contrasting takeoff edge, not a springboard. Nothing crosses the mouth.
+        flatInto(geo,
+          bevelBox({ w: DIVE.length, h: 0.18, d: DIVE.half * 2, bevel: 0.04, color: "#617e83", offset: { x: lip + DIVE.length / 2, y: -0.02, z: DIVE.z } }),
+          bevelBox({ w: 0.15, h: 0.04, d: DIVE.half * 2 - 0.08, bevel: 0.012, color: "#e7f3ed", offset: { x: lip + 0.1, y: 0.068, z: DIVE.z } }));
+        for (let i = 1; i <= 8; i++) flatInto(geo, bevelBox({ w: 0.033, h: 0.02, d: DIVE.half * 2 - 0.16, bevel: 0.006,
+          color: i % 2 ? "#759294" : "#859fa0", offset: { x: lip + i * 0.44, y: 0.068, z: DIVE.z } }));
+        for (const z of diveSpans) {
+          postAt(railEnd, z); ropeSpan(x, z, railEnd, z);
+          flatInto(geo, bevelBox({ w: DIVE.length - 0.16, h: 0.25, d: 0.16, bevel: 0.032, color: POST, offset: { x: lip + DIVE.length / 2, y: -0.21, z: z + Math.sign(DIVE.z - z) * 0.14 } }));
+          limb(geo, -w / 2 + 0.12, -1.62, z, railEnd - 0.56, -0.24, z, 0.10, 0.12, 4, BL.math.hexToRgb(POST));
         }
       }
       padNormals(geo);
@@ -229,9 +262,10 @@
       bevelBox({ w: 0.26, h: 0.3, d: 0.26, color: "#ffb347", emissive: 1, bevel: 0.05, offset: { y: 3.41, z: GATE } }),
       bevelBox({ w: 0.3, h: 0.06, d: 0.3, color: "#3b2a1c", offset: { y: 3.24, z: GATE } }));
     geo.normals = Float32Array.from(geo.normals);
-    geo.collisionGeometry = bridgeShell();
+    geo.collisionGeometry = bridgeShell(open);
     return geo;
-  });
+  };
+  const bridge = cached(() => bridgeMesh(false)), diveBridge = cached(() => bridgeMesh(true));
   // Behind the doors, in the ball's frame: a short dim passage from the doorway (MOUTH) to a curtain of hanging strips
   // (CURTAIN), and past it a closed pocket where a traveler stands hidden (PARK) while their room loads, and where one
   // coming back out appears. WAIT is where a traveler stands on the bridge before the doors part, square to them.
@@ -528,12 +562,9 @@
     board.lock = (room, on) => { if (locked[room] !== (on ? 1 : 0)) { locked[room] = on ? 1 : 0; paint(); } };
     return board;
   };
-  const build = (island) => {
-    let rim = 27.4;
-    while (rim < 36 && island.surfaceAt(DIR.x * (rim + 0.1), DIR.z * (rim + 0.1)) > 0.5) rim += 0.1;
-    // Overlap both shores, so the bridge meets solid ground rather than a voxel corner.
-    const start = rim - 1, bridgeZ = BRIDGE_Z, radius = start + SITE.span + bridgeZ;
-    const place = { x: DIR.x * radius, y: island.surfaceAt(DIR.x * start, DIR.z * start) + 0.02, z: DIR.z * radius, ry: -SITE.bearing, rim: start, bridgeZ, approachFrom: BL.terrain.TIMECHAIN.from };
+  const build = (island, highDive = false) => {
+    const start = BL.terrain.TIMECHAIN.to, bridgeZ = BRIDGE_Z, radius = start + SITE.span + bridgeZ;
+    const place = { x: DIR.x * radius, y: island.surfaceAt(DIR.x * start, DIR.z * start) + 0.02, z: DIR.z * radius, ry: -SITE.bearing, rim: start, bridgeZ, bridgeMidZ: bridgeZ + (DECK + DECK_END) / 2, diveZ: bridgeZ + DIVE.z, approachFrom: BL.terrain.TIMECHAIN.from };
     const node = createNode({ position: { x: place.x, y: place.y, z: place.z }, rotation: { x: 0, y: place.ry, z: 0 } });
     const { caps, bandRows, symbolRows } = shell();
     const shellNode = createNode({ geometry: passage() });
@@ -577,7 +608,7 @@
     turn(0);
     const entrance = createNode({ geometry: portal(), position: { x: 0, y: 0, z: 12.65 } });
     addChild(entrance, createNode({ position: { x: 0, y: 5.6, z: 0 }, geometry: BL.hubModels.caveSign("TIMECHAIN SPHERE") }));
-    const bridgeNode = createNode({ position: { x: 0, y: 0, z: bridgeZ }, geometry: bridge() });
+    const bridgeNode = createNode({ position: { x: 0, y: 0, z: bridgeZ }, geometry: highDive ? diveBridge() : bridge() });
     const plugNode = createNode({ geometry: plug(), sightHidden: true });
     const K = SPOTS.KEYPAD, rig = padRig(BL.timechainRooms.ROOMS.filter((room) => room.empty).map((room) => room.id)), pad = rig.pad;
     pad.position.x = K.x; pad.position.y = K.y; pad.position.z = K.z;
@@ -685,5 +716,5 @@
     };
     return step;
   };
-  BL.timechainModels = { SITE, DIR, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
+  BL.timechainModels = { SITE, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
 })();

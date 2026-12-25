@@ -581,11 +581,11 @@
             // Seated, it rests on the Ooga's lap and the arms keep the seated pose.
             const p = cave.root.position, h = cave.root.rotation.y;
             px[i] = p.x + Math.sin(h) * 0.28; pz[i] = p.z + Math.cos(h) * 0.28;
-            py[i] = p.y - cave.baseY + cave.bodyHeight * 0.42; yaw[i] = h + Math.PI / 2; roll[i] = 0;
+            py[i] = p.y - cave.baseY + (cave.visualHeight ?? cave.bodyHeight) * 0.42; yaw[i] = h + Math.PI / 2; roll[i] = 0;
           } else {
             // Fit both hands to the casing above the head; the grip changes with the device's width.
             const p = cave.root.position, h = cave.root.rotation.y, sh = Math.sin(h), ch = Math.cos(h);
-            const grip=GRIPS[lookOf[i]],x=-(grip[0]+grip[1])*SCALE/2,y=cave.bodyHeight-cave.baseY+.08,z=.15*cave.traits.height;
+            const grip=GRIPS[lookOf[i]],x=-(grip[0]+grip[1])*SCALE/2,y=(cave.visualHeight ?? cave.bodyHeight)-cave.baseY+.08,z=.15*cave.traits.height;
             px[i] = p.x + ch*x + sh*z; pz[i] = p.z - sh*x + ch*z;
             py[i] = p.y + y; yaw[i] = h; roll[i] = 0;
             poseGrip(cave,lookOf[i],y,z);

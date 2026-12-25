@@ -1,6 +1,5 @@
 // The zones signed-in players report (docs/auth-and-presence.md, Zones), as the panels read them: the land each
-// stands in (the Ooga Boogas roster's drop-down), the heading its group goes under in the live players tab, the banner's
-// line under its title, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
+// stands in (the Ooga Boogas roster's drop-down), its heading in Online Oogas, its name in Menu, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
 // parent, so the first step from one zone toward another is down toward it when it lies beneath, else up toward the
 // island. `next` names that step as a zone; the scene the visitor is in knows where its door stands.
 // Plain data and pure functions, loaded in Node by the suite.
@@ -8,7 +7,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const ROOT = "outside";
-  const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "Basement", emberden: "Ember Den", "emberden-aquarium": "Ember Den Aquarium", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
+  const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "B1", disc: "Disc", emberden: "Ember Den", "emberden-aquarium": "Ember Den Aquarium", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
   const landOf = (zone) => {
     if (zone === "factory.hangar") return "Lightning Jet Hangar";
     if (zone === "bifrost.chamber") return "₿IFRÖST chamber";
@@ -38,7 +37,7 @@
     "dsb-farmer.shop": "DSB · Farmer Bill’s", "dsb-farmer.ranch": "DSB · Florida Ranch"
   };
   const heading = (group) => Object.hasOwn(HEADINGS, group) ? HEADINGS[group] : landOf(group);
-  // The banner's line under its title: where a player is, named as the tab's headings are, the main island's own line
+  // The name in Menu follows the headings in Online Oogas, the main island's own line
   // at home and while nowhere has been reported yet.
   const line = (zone) => zone === "none" || groupOf(zone) === ROOT ? "The Island of Caves" : heading(groupOf(zone));
   // Each zone's way back toward the island. A bridge is the land between (`zoneOf` in scene-hub.js), so a bridged land
@@ -47,7 +46,7 @@
   // hallway, half by half. Nowhere, and anything unknown, has no way.
   const PARENTS = {
     between: ROOT, lab: ROOT, bca: ROOT, mirror: ROOT, hq: ROOT, factory: ROOT, arcade: ROOT, sphere: ROOT, rainforest: ROOT, bifrost: ROOT, repos: ROOT,
-    "hq-basement": "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
+    "hq-basement": "hq", disc: "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
     "arcade.haunt": "arcade.hall", "ghost-arena.haunt": "arcade.haunt", "ghost-arena": "ghost-arena.haunt", "arcade-hunt": "ghost-arena", "arcade.arena": "ghost-arena",
     "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "emberden-aquarium": "emberden", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber", "dsb-farmer.ranch": "dsb-farmer.shop"
   };
@@ -70,7 +69,7 @@
     return depth;
   };
   // Where a zone's routes start: the land between's as the island's do, a level's as the land over it, whose doors it shares.
-  const START = { between: ROOT, "hq-basement": "hq", "rainforest-under": "rainforest" };
+  const START = { between: ROOT, "hq-basement": "hq", disc: "hq", "rainforest-under": "rainforest" };
   const routeFrom = (zone) => Object.hasOwn(START, zone) ? START[zone] : zone;
   // The zone the route from `from` to `to` enters first, or null when they are the same or either has no way.
   const next = (from, to) => {
@@ -113,8 +112,8 @@
     halls.push(Object.freeze({ zone: "byzantine-keep.hshards", x: 1356, z: 0 }));
     // Outpost Island's eight towers' insides, past the caves (keep-halls-layout.js `OUTPOST_X`).
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
-    // Cold Storj's four ice caves, past them (keep-halls-layout.js `ICE_CAVES`), each from its middle.
-    for (let i = 0; i < 4; i++) halls.push(Object.freeze({ zone: `byzantine-keep.hstorj${i}`, x: 2904 + i * 160, z: 0 }));
+    // Cold Storj's great cave, past them (keep-halls-layout.js `STORJ_CAVE`), from its middle.
+    halls.push(Object.freeze({ zone: "byzantine-keep.hstorj", x: 2944, z: 0 }));
     // FUD Island's inside, past those (keep-fud-stages.js `FUD_X`, `SPAN`, `SLOTS`, `STAGE_MAX`): its lobby, then for
     // each of its six slots the rooms of a party's run, one a stage (`FUD_STAGES` built so far).
     halls.push(Object.freeze({ zone: "byzantine-keep.hfudlobby", x: FUD_X, z: 0 }));
@@ -130,6 +129,14 @@
   const NO_OFFSET = Object.freeze({ x: 0, z: 0 });
   /** What to add to a position reported in `zone` for the scene's own coordinates (nothing for most zones). */
   const offsetOf = (zone) => ORIGINS.get(zone) || NO_OFFSET;
+  // A seat can report from a fixed Room anchor across layouts. Undo that shift
+  // for both ends, just as the scene does for a remote body.
+  const distance = (me, rec, localOffset) => {
+    const a = offsetOf(rec.zone), b = offsetOf(me.zone);
+    const from = localOffset && localOffset(me), to = localOffset && localOffset(rec);
+    return Math.hypot(rec.x + a.x - me.x - b.x + (from?.x ?? 0) - (to?.x ?? 0),
+      rec.y - me.y + (from?.y ?? 0) - (to?.y ?? 0), rec.z + a.z - me.z - b.z + (from?.z ?? 0) - (to?.z ?? 0));
+  };
   /** Whether two zones are areas of one scene (one set of `FRAME_SETS`), so positions in them, each with its area's
    *  middle added back (`offsetOf`), are in one set of coordinates. */
   const sharedFrame = (a, b) => {
@@ -152,5 +159,5 @@
   };
   // Every zone the tables name, for the World Map (scripts/world-map.mjs), which places each one or drops it by name.
   const zones = Object.freeze([...new Set([ROOT, ...Object.keys(LANDS), ...Object.keys(PARENTS), ...Object.keys(HEADINGS), ...ORIGINS.keys()])]);
-  BL.zoneMap = { ROOT, zones, landOf, groupOf, heading, line, parentOf, routeFrom, next, arrange, FRAME_SETS, originOf, offsetOf, sharedFrame, frameZone, keepPlace };
+  BL.zoneMap = { ROOT, zones, landOf, groupOf, heading, line, parentOf, routeFrom, next, arrange, FRAME_SETS, originOf, offsetOf, distance, sharedFrame, frameZone, keepPlace };
 })();
