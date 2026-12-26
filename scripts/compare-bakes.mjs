@@ -9,6 +9,22 @@ import { digest, read } from "./character-archive.mjs";
 import { compareBakes } from "./character-migration.mjs";
 import { ownerCast } from "./personal-ooga.mjs";
 
+// Compare the actual meshes and local transforms. An exporter can renumber
+// every node and geometry while leaving a hand and its pointing twin intact.
+const grip = body => {
+  const result = {};
+  for (const key of ["armR", "armL", "forearmR", "forearmL", "fingersR", "fingersL", "club", "snack"]) {
+    const node = body.nodes[body.parts[key]];
+    const { position, rotation, quaternion, scale } = node;
+    const { pointing, tinted, ...mesh } = body.geometries[node.geometry];
+    result[key] = { position, rotation, quaternion, scale, mesh };
+    if (key.startsWith("fingers")) result[key + ".pointing"] = body.geometries[pointing] ?? null;
+  }
+  return result;
+};
+
+const stance = body => ({ rootY: body.nodes[0].position[1], hip: body.build.hip, headOffset: body.build.headOffset });
+
 export const comparisonInputs = async (login, original, fresh) => {
   const { handle } = ownerCast(login);
   const load = async file => {
@@ -26,7 +42,8 @@ export const comparisonInputs = async (login, original, fresh) => {
     .filter(key => !isDeepStrictEqual(left[key], right[key]));
   const report = {
     handle, sameFile: reference.file === candidate.file, reference: reference.digest, candidate: candidate.digest,
-    sections: changed(a, b), rig: changed(a.build, b.build)
+    sections: changed(a, b), rig: changed(a.build, b.build), grip: changed(grip(a), grip(b)),
+    stance: { reference: stance(a), candidate: stance(b) }
   };
   return { handle, reference, candidate, report };
 };
