@@ -65,7 +65,7 @@ Shared with the island, one copy each:
 | `src/js/audience-tiles.js` | The Ooga Chat roster's circles (`BL.audienceTiles`), the island's Ooga Chat panel's and the app's alike: everyone in the zone as many to a row as fit at 76 px or more a column (six in a 600 px panel), scrolling in its slab, each tile kept by id and only its changed fields written |
 | `src/js/emoji-data.js`, `src/js/reaction-bar.js` | The island's own emoji panel (#655), in the Ooga Chat panel's footer: the ten reactions, the raised hand and the picker over every emoji, its skin tones and heart colours, from this browser's own choices (`ooga-reactions*`). `ooga-chat-app.js` hands it the audience socket as its connection: a tap is a `reaction` request, the hand a `hand` request an active speaker alone may make, and every reaction the server sends the zone pops over that participant's circle |
 | `src/js/voice-handoff.js` | The voice switch prompt's card, the island's and Ooga Chat's alike (Voice on another device, below): Switch here inside its click, Not now, and no focus taken by itself |
-| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`), with the island's name field at the Commons' top, saved as the island's display name (`commonsName`, `POST /api/chat/commons/name`). Their look is placed by `ooga-chat.css` |
+| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`). Their look is placed by `ooga-chat.css` |
 | `src/js/qr.js`, `src/js/banana-icon.js`, `src/js/jumbotron-font.js`, `src/js/factory-kiosk-core.js`, `src/js/factory-kiosk.js`, `src/js/donation-popup.js` | Feed the Oogas: the island's donation dialog and its kiosk screen, with the QR codes, the banana and the 5x7 letters they draw. The app opens it from its menu's Feed the Oogas while the feed is live (the fixture entry's demo aside), real over its own `/donations` relay, with `ooga-chat-donor.js` as its `game`; its frame is placed by `ooga-chat.css` |
 | `src/js/native-icons.js` | `BL.nativeIcons`: the menu's pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the menu icon on the island, and the app's favicons and icons), DSB Land's destination mark `dsb` and `voice()`, the roster's voice mark. `hud.js` fills the island's menu icons (`data-native-icon`) from it and draws its roster's voice mark with it |
 
@@ -129,8 +129,15 @@ The Commons for island-wide messages. Both views show portraits and use the same
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
 the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
-keeps its own draft. Edit name opens the island
-display name field. Cancel or Escape restores the last saved name. New messages jumps to the latest line when a message arrives while reading back.
+keeps its own draft. New messages jumps to the latest line when a message arrives while reading back.
+
+**Online Oogas.** In The Commons, press the online count to see players grouped by location. People in hosted chats
+through the app appear under **Ooga Chat** as speakers or listeners. Anyone also on the island appears once, in
+their island location. Press the count again, choose **Back to messages** or press Escape to return to your draft.
+
+To change your display name, select your face in the top bar and edit **Display name** in **Your Ooga**.
+Saving the profile updates the name on both the island and Ooga Chat. Earlier messages keep their original names.
+
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.

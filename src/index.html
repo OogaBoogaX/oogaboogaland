@@ -586,7 +586,7 @@
       <section class="panel" data-panel="players" id="players-panel" role="region" aria-label="Online Oogas" hidden>
         <header class="panel-title">
           <h2><span data-sign>Online Oogas</span></h2>
-          <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
+          <button type="button" class="panel-chip online-count" id="players-count" aria-controls="players-list" data-tone="idle" disabled>Offline</button>
         </header>
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
@@ -615,7 +615,7 @@
             </div>
           </div>
         </details>
-        <div class="players slab" id="players-list">
+        <div class="players slab" id="players-list" role="region" aria-label="Online players by location" tabindex="-1">
           <button type="button" class="foot-button" id="players-pause-links" hidden></button>
         </div>
         <p class="help players-status" id="players-status" hidden></p>
@@ -628,8 +628,7 @@
             <summary aria-label="About The Commons" title="About The Commons">?</summary>
             <p class="chat-retention">Shared while the room is awake. Your page keeps up to 100 lines until reload or sign-out. No chat database.</p>
           </details>
-          <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
-          <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
+          <button type="button" class="panel-chip online-count" id="chat-room" aria-controls="players-panel" title="Show Online Oogas" data-tone="idle" disabled>Offline</button>
           <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
@@ -686,15 +685,6 @@
             <button type="submit" class="chat-send" id="pm-send" disabled>Send</button>
           </form>
         </section>
-        <div class="chat-identity" id="chat-identity" hidden>
-          <form class="chat-display-form" id="chat-display-form" autocomplete="off">
-            <label for="chat-display">Name</label>
-            <input id="chat-display" type="text" minlength="3" maxlength="24" aria-describedby="chat-display-status">
-            <button type="submit" class="chat-display-save" id="chat-display-save">Save</button>
-            <button type="button" class="link" id="chat-display-cancel">Cancel</button>
-          </form>
-          <p class="chat-display-status" id="chat-display-status" role="status" aria-live="polite"></p>
-        </div>
         <ol class="chat-log slab" id="chat-log" role="log" aria-live="off" aria-label="Island chat" tabindex="0"></ol>
         <p class="help chat-status" id="chat-status"><span id="chat-status-text"></span></p>
         <span class="chat-announcement" id="chat-announcement" role="status" aria-live="polite" aria-atomic="true"></span>

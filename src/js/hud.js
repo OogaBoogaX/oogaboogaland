@@ -2060,7 +2060,7 @@
       if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Chat owns IME state and returns focus from its editor to Menu or the full-screen control.
-      if (e.target.id === "chat-input" || e.target.id === "chat-display") return;
+      if (e.target.id === "chat-input") return;
       // A field marked `data-own-escape` (the seated HUD's typed bet) takes Escape itself, to put back what was typed.
       if (e.target.closest && e.target.closest("[data-own-escape]")) return;
       if (document.querySelector("dialog:modal") || e.target.closest && e.target.closest('dialog[open], [role="dialog"][aria-modal="true"]')) return;

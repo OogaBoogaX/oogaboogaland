@@ -324,7 +324,22 @@ body {
 .oc-chat[data-space="foot"] > :is(.cloud-status, .cloud-roster) { display: none; }
 .oc-pending p { margin: 0; color: rgba(243, 239, 228, 0.7); }
 
-.oc-players { padding: 12px 14px; }
+.oc-online:not([hidden]) { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 10px; }
+.oc-online:not([hidden]) ~ :not(.account) { display: none; }
+.oc-online-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.oc-online-head h3 { margin: 0; font-size: 14px; }
+.oc-online-back { padding: 6px 0; border: 0; background: none; color: var(--ui-on-text); font: 500 12px var(--ui-font); cursor: pointer; }
+.oc-online-back:hover { text-decoration: underline; }
+@media (pointer: coarse) { .oc-online-back { min-height: 44px; } }
+.oc-online-list {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 10px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); background: var(--slab-dark);
+}
+.oc-online-list .players-group + .players-group { margin-top: 12px; }
+.oc-online-list .players-rows { grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 9px; }
+.oc-online-list .players-rows li { font-size: 14px; }
+.oc-online-list .players-role { grid-column: 3; }
+.oc-online-list:focus-visible, .oc-online-back:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent)); outline-offset: 1px; }
 .oc-roster-note { margin: 0; }
 
 /* The grid's names open the island's Volume row below it, wide enough to adjust on a phone. */
@@ -720,23 +735,15 @@ body {
 .oc-docked .oc-commons > .account { display: none; }
 .oc .oc-commons .panel-title h2 { font-size: 16px; }
 .oc .oc-scope {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px 0 0;
+  margin: -8px 0 0;
   padding-bottom: 10px; border-bottom: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px;
 }
-.oc-edit-name, .oc-latest {
-  flex: none; min-height: 30px; border: 0; background: none; color: var(--ui-gold); font: 600 12px var(--ui-font); cursor: pointer;
+.oc-latest {
+  flex: none; min-height: 30px; border: 0; border-radius: var(--ui-r-in); background: #dfbe771a;
+  color: var(--ui-gold); font: 600 12px var(--ui-font); cursor: pointer;
 }
-.oc-edit-name { margin-block: -5px; padding: 0 0 0 8px; }
-.oc-edit-name:hover { text-decoration: underline; }
-.oc-latest { background: #dfbe771a; border-radius: var(--ui-r-in); }
 .oc-latest:hover { background: #dfbe772b; }
-.oc .oc-scope:has([aria-expanded=false]) + .chat-identity:not(:focus-within) { display: none; }
-.oc .chat-display-form label { font: 600 12px var(--ui-font); letter-spacing: 0; text-transform: none; }
-.oc .chat-display-form input { font: 13px var(--ui-font); min-height: 34px; }
-.oc .chat-display-form :is(input,.chat-display-save) { min-height: 44px; }
-.oc .chat-display-form input { border: 1px solid var(--ui-face-edge); box-shadow: none; background: var(--ui-face); }
-.oc .chat-display-form input:focus { border-color: var(--ui-gold-bright); }
-.oc .chat-display-save, .oc .chat-send {
+.oc .chat-send {
   border-radius: var(--ui-r-in); font: 650 13px var(--ui-font); letter-spacing: 0; text-transform: none; min-height: 34px;
 }
 .oc .chat-log { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; scrollbar-width: thin; }
@@ -771,7 +778,7 @@ body {
   color: var(--accent-ink, #23180b); text-shadow: none; box-shadow: none;
 }
 .oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled:hover, .microphone-dialog .foot-primary:hover { --action-top: #f0b05a; --action-bottom: #e2a04a; }
-.oc .chat-send:focus-visible, .oc-edit-name:focus-visible, .oc-latest:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
+.oc .chat-send:focus-visible, .oc-latest:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 
 /* The shared picker lives under body, outside the app's hidden rule. Reset belongs to slot editing only. */
 .reaction-picker [hidden] { display: none !important; }
@@ -805,8 +812,8 @@ body {
 /* Single-column messages keep the composer at the bottom. Speakers can still mute while typing. */
 .oc:not(.oc-docked) .oc-commons { padding: 12px 14px; }
 .oc:not(.oc-docked) .oc-destinations button { min-height: 44px; }
-.oc:not(.oc-docked) .oc-commons :is(.chat-form, .chat-display-form) input { font-size: 16px; min-height: 44px; }
-.oc:not(.oc-docked) .oc-commons :is(.chat-send, .chat-display-save) { min-height: 44px; min-width: 64px; }
+.oc:not(.oc-docked) .oc-commons .chat-form input { font-size: 16px; min-height: 44px; }
+.oc:not(.oc-docked) .oc-commons .chat-send { min-height: 44px; min-width: 64px; }
 .oc:not(.oc-docked) .oc-commons .chat-text { font-size: 15px; }
 .oc:not(.oc-docked) .oc-commons .chat-name { font-size: 14px; }
 .oc-commons .account-who, .oc-commons .account:not(:has(:is(.account-mute, .account-voice, .oc-account-signin):not([hidden]))) { display: none; }
