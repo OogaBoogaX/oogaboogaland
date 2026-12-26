@@ -290,6 +290,19 @@ npm run build
 node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-check
 ```
 
+To check a second door using the same file, give its key after `--also`.
+Keep the current door in the usual position.
+
+```sh
+node scripts/interior-preview.mjs --review --also "$previous" "$door" "$art" untracked/both
+```
+
+In `review.json`, `comparison` separates flags at both doors (`shared`)
+from `primaryOnly` and `otherOnly`. Each door has its own `examples` and
+`reserved` flag. Only the primary door controls preview images and exit
+status. Swap the two keys and use a new directory to see the other door.
+The same option works with `--pilot` for draft 0 diagnostics.
+
 Read `review.json` even when the command reports a clearance failure.
 It identifies the input by SHA-256, lists affected parts and shows how
 far the design exceeds each publication limit. For polygon conflicts,
@@ -297,7 +310,10 @@ far the design exceeds each publication limit. For polygon conflicts,
 zero. Bounds are room coordinates in metres, minimum x, y, z followed by
 maximum x, y, z across the full motion. The boxes are conservative.
 Anchors and unused vertices need no corresponding face. A clear destination may
-still exceed the portable budget. Only detached review accepts reserved
+still exceed the portable budget. `portable` means that the file passed the
+shared artwork reader, including the shortest entrance. It says nothing
+about the owner's assignment or whether publication is enabled.
+Only detached review accepts reserved
 keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.
 
@@ -326,8 +342,8 @@ builder and the published room alone until the owner approves the result.
 - [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
   Inspect the original draft 0 with
   `node scripts/room-format.mjs --pilot /path/to/room-data.json`.
-  Add a destination check with
-  `node scripts/interior-preview.mjs --pilot HQ-13 /path/to/room-data.json untracked/cenote`.
+  To check a current door against the proposed HQ 13, use
+  `node scripts/interior-preview.mjs --pilot --also HQ-13 "$door" /path/to/room-data.json untracked/cenote`.
   This always produces diagnostics only. The report flags passage parts, the proposed standing mesh, suggested
   motions and excess brightness. It ignores the contents of the draft's
   stand and motion proposals. It never converts or clips the design.
@@ -344,5 +360,6 @@ Validate every transformed vertex, swept motion, occupancy and collision
 shape, bed and exit path against each actual destination in the reader,
 preview and game. Recheck on moves and swaps. Require explicit owner choice
 for a slot and preserve private designs, protected originals and the last
-good layout. A rejected file must never replace it. In-game rendering, moderation,
-revocation, in-game accessibility and live sync require separate implementation.
+good layout. A rejected file must never replace it. Review live rendering,
+moderation, withdrawal, accessibility and sync separately on an enabled
+pilot account before opening publication to players.
