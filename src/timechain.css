@@ -141,6 +141,9 @@ body[data-active-scene="timechain"] .weapon-reticle > span {
   touch-action: manipulation;
 }
 #curve-stage button:hover { border-color: #c8eeff; }
+@media (max-width: 600px), (max-height: 640px) {
+  #curve-projector button { padding-inline: 4px; }
+}
 #curve-projector #curve-read { background: #ffbd68; color: #0c1c29; }
 #curve-projector #curve-focus { color: #8de3ff; }
 #curve-projector :is(#curve-less,#curve-more,#curve-reset) { font-size: 23px; }

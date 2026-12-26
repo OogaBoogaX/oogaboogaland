@@ -12557,7 +12557,6 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 }
 @media (max-width: 600px), (max-height: 640px) {
   #curve-projector { padding: 7px; font-size: 13px; }
-  #curve-projector button { padding-inline: 4px; }
   .curve-status { font-size: 11px; }
   #curve-projector span { margin-bottom: 5px; }
   #stage > #curve-projector .curve-tabs { display: none; }
