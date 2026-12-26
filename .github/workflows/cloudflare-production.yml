@@ -64,7 +64,7 @@ jobs:
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks
-        run: node --test "worker/test/*.test.mjs"
+        run: node --test "worker/test/*.test.mjs" scripts/multiplayer-release.test.mjs
 
   deploy:
     needs: [build, check]
@@ -92,6 +92,27 @@ jobs:
       - name: Preserve published hat versions and wardrobe pieces
         id: equipment
         run: node scripts/equipment-retention.mjs preflight production .
+      - name: Prepare the reviewed multiplayer release
+        id: multiplayer
+        if: vars.MULTIPLAYER_PRODUCTION_PROFILE != ''
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          MULTIPLAYER_PROFILE: ${{ vars.MULTIPLAYER_PRODUCTION_PROFILE }}
+          TARGET: production
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          node scripts/multiplayer-release.mjs "$TARGET" prepare
+          npm ci --prefix worker --include=dev
+          for role in movement motion island; do
+            config=".multiplayer-$role.json"
+            if [[ -f "$config" ]]; then
+              worker/node_modules/.bin/wrangler deploy --dry-run --config "$config" --outdir "$RUNNER_TEMP/check-$role"
+            fi
+          done
+          echo 'config=.multiplayer-island.json' >> "$GITHUB_OUTPUT"
       - name: Apply D1 migrations
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
@@ -113,10 +134,20 @@ jobs:
         run: node scripts/equipment-retention.mjs saved production .
         env:
           EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}
+      - name: Publish private placement then motion
+        if: steps.multiplayer.outcome == 'success' && fromJSON(vars.MULTIPLAYER_PRODUCTION_PROFILE).mode == 'partitioned'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 1e5c1e8f7c343bf6cabced151b1ae2c6
+        run: |
+          set -euo pipefail
+          worker/node_modules/.bin/wrangler deploy --config .multiplayer-movement.json
+          worker/node_modules/.bin/wrangler deploy --config .multiplayer-motion.json
       - name: Deploy production Worker
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
-          command: deploy --config wrangler.production.jsonc
+          command: deploy --config ${{ steps.multiplayer.outputs.config || 'wrangler.production.jsonc' }}
