@@ -162,7 +162,7 @@
     const g = disk(radius, 0.78);
     if (typeof document === "undefined") return g;
     const canvas = document.createElement("canvas"); canvas.width = canvas.height = SIZE;
-    paint(canvas.getContext("2d")); g.imageSurface = { canvas, rect: [-radius, -radius, 2 * radius, 2 * radius], smooth: true, version: 1, rests: true };
+    paint(canvas.getContext("2d")); g.imageSurface = { canvas, rect: [-radius, -radius, 2 * radius, 2 * radius], smooth: true, version: 1 };
     return g;
   };
   // Where the sun sits on a window of `radius` metres, from its middle (y up), and how wide its boss is.

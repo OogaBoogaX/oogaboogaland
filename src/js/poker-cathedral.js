@@ -156,7 +156,7 @@
   const ROSE_RADIUS=1.55;
   // The rose pierces the fog bank's haze from the island and keeps doing so while the bank's veil is up (`fogKeep`);
   // the nave's window inside is this same geometry, so it pierces the chapel's haze as well.
-  const roseGlass=M.cached(()=>{const g=BL.pokerBirthSky.window(ROSE_RADIUS);g.fogPierce=1;g.fogKeep=true;return g;});
+  const roseGlass=M.cached(()=>{const g=BL.pokerBirthSky.window(ROSE_RADIUS);g.fogPierce=1;g.fogKeep=true;if(g.imageSurface)g.imageSurface.rests=true;return g;});
   // The light: a gold boss over the window's sun, swelling with the morning light (`update`).
   const roseSun=M.cached(()=>{
     const r=BL.pokerBirthSky.sunOn(ROSE_RADIUS).r*1.08,g=M.geometry(),centre=M.pushVert(g,0,0,0),edge=[];
