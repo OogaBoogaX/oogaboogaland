@@ -55,10 +55,10 @@ const host = (name = "island", env = {}) => {
     }
     return r;
   };
-  const join = async (r, id, login, resume = "") => {
+  const join = async (r, id, login, resume = "", offer) => {
     const before = accepted.length;
     await r.fetch({ url: "https://island.invalid/room" + (resume ? "?resume=" + encodeURIComponent(resume) : ""),
-      headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-display": login, "x-player-contributor": "1" }) });
+      headers: new Headers({ upgrade: "websocket", ...(offer ? { "sec-websocket-protocol": offer } : {}), "x-player-id": String(id), "x-player-login": login, "x-player-display": login, "x-player-contributor": "1" }) });
     return accepted[before];
   };
   // Fires the pending timers of exactly this delay, as if that long had passed.
@@ -208,6 +208,49 @@ test("regression: a wake restores voice pauses before the first Ooga Chat public
   assert.ok(worlds[0].active.includes("gh:4"));
   assert.ok(worlds.every(w => !w.linked.length));
   assert.ok(awake.links.get(4).has(5));
+});
+
+test("regression: automatic pause stays quiet until a new socket in HQ has an accepted pose", async t => {
+  const env = localBedrooms();
+  t.after(() => env.DB.raw.close());
+  env.DB.raw.exec(`
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES(4,'new-contributor',0,1);
+    INSERT INTO character_repos(player_id) VALUES(4);
+    INSERT INTO main_room_claims(room_key,player_id) VALUES('HQ-34',4);
+    INSERT INTO bedroom_privacy(player_id,locked) VALUES(4,1);`);
+  const { room, join } = host("island", env), live = room();
+  const ws = await join(live, 4, "new-contributor", "", "ooga-links-v1-6");
+  const p = live.players.get(4);
+  assert.ok(heard(ws, "bedrooms")[0].quiet && p.linksPaused);
+  await live.webSocketMessage(ws, JSON.stringify({ t: "body", name: "new-contributor" }));
+  await live.webSocketMessage(ws, JSON.stringify({ t: "zone", name: "hq" }));
+  const pose = z => live.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 0, y: -7, z, yaw: 0 }));
+  assert.ok(p.linksPaused);
+  await pose(37);
+  assert.equal(p.bedroom?.key, "HQ-34");
+  assert.ok(p.autoPause && p.linksPaused && !p.manualPause);
+  await pose(22);
+  assert.ok(p.autoPause && !p.linksPaused);
+  lose(live, ws);
+  const resumed = await join(live, 4, "new-contributor", welcomeOf(ws).resume, "ooga-links-v1-6");
+  assert.ok(welcomeOf(resumed).resumed);
+  assert.equal(live.players.get(4), p);
+  assert.ok(!p.bedroomPending && !p.linksPaused && !heard(resumed, "bedrooms")[0].quiet,
+    "an accepted hall pose survives a short network drop without cutting nearby voices");
+  const partner = await join(live, 5, "another-one");
+  await live.webSocketMessage(resumed, '{"t":"link","to":5,"on":true}');
+  await live.webSocketMessage(partner, '{"t":"link","to":4,"on":true}');
+  assert.ok(live.links.get(4).has(5) && live.links.get(5).has(4));
+  lose(live, resumed);
+  const back = await join(live, 4, "new-contributor", welcomeOf(resumed).resume, "ooga-links-v1-7");
+  assert.ok(welcomeOf(back).resumed && p.manualPause && p.linksPaused, "a press lost with the socket reaches the held record");
+  assert.deepEqual(heard(partner, "bedrooms").at(-1).paused, [4], "a stationary partner hears about it without a pose");
+
+  const below = host("emberden-aquarium"), down = below.room();
+  const first = await below.join(down, 4, "new-contributor", "", "ooga-links-v1-1");
+  lose(down, first);
+  const again = await below.join(down, 4, "new-contributor", welcomeOf(first).resume, "ooga-links-v1-1");
+  assert.ok(welcomeOf(again).resumed && heard(again, "link-pause")[0]?.manual, "a fresh page state after a blink below");
 });
 
 test("regression: a lost hall correction is repeated on resume until an outside pose arrives", async () => {

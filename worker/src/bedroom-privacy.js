@@ -459,10 +459,11 @@ export class BedroomPrivacy {
       return;
     }
     if (msg.op === "pause" || msg.op === "auto") {
-      if (p.nextPause > Date.now()) return;
+      // A new restriction takes effect even immediately after Resume.
+      const field = msg.op === "pause" ? "manualPause" : "autoPause";
+      if (!!p[field] === msg.on || !msg.on && p.nextPause > Date.now()) return;
       p.nextPause = Date.now() + 300;
-      if (msg.op === "pause") p.manualPause = msg.on;
-      else p.autoPause = msg.on;
+      p[field] = msg.on;
       room.saveAttachment(p);
       this.sync();
       return;

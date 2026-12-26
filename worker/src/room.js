@@ -249,6 +249,9 @@ export class Room extends DurableObject {
     this.chatBuckets = new Map();
     this.pmAccounts = new Map();
     this.links = new Map();
+    // Consent remains intact. Pause only removes the extra hearing it grants.
+    this.audibleLinks = this.bedrooms?.audibleLinks ||
+      { get: id => this.players.get(id)?.linksPaused ? undefined : this.links.get(id) };
     this.linkRead = 0;
     // Until the stored voice links load, the island's word to the Audience waits (room-audience.js `world`): sent sooner,
     // it would name no linked partner and close every pull a partner in Ooga Chat holds.
@@ -463,7 +466,7 @@ export class Room extends DurableObject {
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
-    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, hereAt: Date.now(), ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
+    return { ws, linksPaused: !!(a.manualPause || a.bedroomPending), voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, hereAt: Date.now(), ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
   }
 
   // Read once, then restore that snapshot. Only a value rejected by explicit validation is deleted; a failed write or an
@@ -1686,18 +1689,24 @@ export class Room extends DurableObject {
     }
   }
 
-  refuseUpgrade(who, client, server, reason) {
+  refuseUpgrade(who, upgrade, server, reason) {
     if (reason === "full") this.inspect.event("full", who);
     this.send(server, { t: "kick", reason });
     server.close(CLOSE_KICK, reason);
-    return new Response(null, { status: 101, webSocket: client });
+    return upgrade;
   }
 
   async openPlayer(request, who, refusal = null, arrival = null, reserved = false, source = null) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
-    if (refusal) return this.refuseUpgrade(who, client, server, refusal);
+    // The page can request stricter link privacy before transfer, publication
+    // or welcome. Only echo the known offers, never arbitrary request data.
+    const offer = request.headers?.get("sec-websocket-protocol");
+    const flags = /^ooga-links-v1-[12367]$/.test(offer) ? Number(offer.at(-1)) : 0;
+    const upgrade = new Response(null, { status: 101, webSocket: client,
+      headers: flags ? { "sec-websocket-protocol": offer } : {} });
+    if (refusal) return this.refuseUpgrade(who, upgrade, server, refusal);
 
     // The same page back with the key its last welcome gave (`hold`) takes its record again; any other connection of the
     // account replaces it. The key is no credential: the session already lets this account replace its record.
@@ -1709,26 +1718,37 @@ export class Room extends DurableObject {
     await audienceRoom.settled(this, who.id);
     if (back && this.players.get(who.id) === older) {
       if (this.env.EQUIPMENT_ENABLED === "1") {
-        try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return new Response(null, { status: 101, webSocket: client }); } }
-        catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return new Response(null, { status: 101, webSocket: client }); }
-        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
+        try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return upgrade; } }
+        catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return upgrade; }
+        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
       }
       if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
         await this.refreshVoiceStage(older, who.seat);
         if (this.players.get(who.id) !== older) {
           server.close(CLOSE_KICK, "replaced");
-          return new Response(null, { status: 101, webSocket: client });
+          return upgrade;
         }
       }
+      // A held record knows its last accepted position. The hold itself
+      // already protected any private visit, so don't cut a hall conversation.
+      if (flags) this.restoreLinkPause(older, flags & 3);
       this.resume(older, server, who, arrival);
+      if (flags && older.linksPaused) {
+        this.bedroomVoiceChanged();
+        // A pause lost with the old socket also changes the distance
+        // rule on a stationary partner's page. Don't wait for a pose.
+        if (this.bedrooms) this.bedrooms.sync();
+        else this.enforceStudio();
+      }
       if (arrival) this.crossings.recovered++;
       await this.ensureSweep();
-      return new Response(null, { status: 101, webSocket: client });
+      return upgrade;
     }
-    if (!reserved && this.occupiedSeats(who.id) >= this.capacity) return this.refuseUpgrade(who, client, server, "full");
+    if (!reserved && this.occupiedSeats(who.id) >= this.capacity) return this.refuseUpgrade(who, upgrade, server, "full");
 
     const spawn = spawnPoint(this.spawnSlot++);
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: arrival || crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
+    if (flags) this.restoreLinkPause(p, flags);
     if (this.casino) p.zone = "emberden";
     if (this.venue) p.zone = this.venue === "timechain-sphere" ? DOOR_ZONE : "none";
     if (this.arrivals) p.nextArrival = crypto.randomUUID();
@@ -1751,9 +1771,9 @@ export class Room extends DurableObject {
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
       // sweep reads it again. A cosmetic read never keeps anyone off the island.
-      try { if (!await equipmentRoom.refresh(this, p, false)) return new Response(null, { status: 101, webSocket: client }); }
+      try { if (!await equipmentRoom.refresh(this, p, false)) return upgrade; }
       catch { /* retried at the next sweep */ }
-      if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
+      if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
     }
     // A stage can change while the page is between Rooms. Reconcile
     // before restoring a microphone or describing this visit to the page.
@@ -1761,14 +1781,14 @@ export class Room extends DurableObject {
       await this.refreshVoiceStage(p);
       if (this.players.get(p.id) !== p || p.ws !== server) {
         server.close(CLOSE_KICK, "replaced");
-        return new Response(null, { status: 101, webSocket: client });
+        return upgrade;
       }
     }
     if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
       await this.acceptVoiceTransfer(p, arrival, source);
       if (this.players.get(p.id) !== p || p.ws !== server) {
         server.close(CLOSE_KICK, "replaced");
-        return new Response(null, { status: 101, webSocket: client });
+        return upgrade;
       }
     }
     this.world.changed();
@@ -1786,7 +1806,34 @@ export class Room extends DurableObject {
     else this.sendStudio(p);
     this.updateVoice();
     await this.ensureSweep();
-    return new Response(null, { status: 101, webSocket: client });
+    return upgrade;
+  }
+
+  restoreLinkPause(p, flags) {
+    // A held record can already be paused. Only an explicit command may lift it.
+    if (flags & 1) p.manualPause = true;
+    if (flags & 2) p.autoPause = true;
+    if (flags & 4 && this.bedrooms) p.bedroomPending = true;
+    if (p.manualPause || p.bedroomPending) p.linksPaused = true;
+  }
+
+  // Rooms without bedroom controls still own the participant's voice.
+  sendLinkPause(p) {
+    const paused = [];
+    for (const id of this.links.get(p.id) || []) {
+      if (this.players.get(id)?.linksPaused && this.links.get(id)?.has(p.id)) paused.push(id);
+    }
+    const packet = JSON.stringify({ t: "link-pause", paused, manual: !!p.manualPause,
+      auto: !!p.autoPause, quiet: !!p.linksPaused });
+    if (packet !== p.pauseSent && this.send(p.ws, packet)) p.pauseSent = packet;
+  }
+
+  // The local partner needs the same distance rule before and after travel.
+  tellPausePartners(p) {
+    for (const id of this.links.get(p.id) || []) {
+      const other = this.players.get(id);
+      if (other && !other.held && this.links.get(id)?.has(p.id)) this.sendLinkPause(other);
+    }
   }
 
   connectionToken() {
@@ -1841,7 +1888,9 @@ export class Room extends DurableObject {
     // After a wake the ring can hold a line that the others here have yet to be sent (public-commons.js).
     if (this.publicChat && lines.length) p.chatFrom = lines.at(-1).id;
     this.send(server, { t: "chat-history", messages: lines });
+    p.pauseSent = null;
     this.sendLinks(p);
+    if (!this.bedrooms && p.linksPaused) this.tellPausePartners(p);
     if (this.aquarium) {
       if (!resumed) this.showSuites(p);
     } else if (this.casino) {
@@ -2079,6 +2128,23 @@ export class Room extends DurableObject {
       this.background(this.socketHome.tick().then(() => this.scheduleAlarm()));
     // Kept now, so a room that sleeps until its next sweep still knows it.
     if (msg.t === "here") { ws.serializeAttachment(this.attachment(p)); return; }
+    // Only the two link settings travel. All other bedroom commands stay
+    // behind the island's ordinary message and access checks.
+    if (!this.bedrooms && msg.t === "bedroom" && (msg.op === "pause" || msg.op === "auto")) {
+      const field = msg.op === "pause" ? "manualPause" : "autoPause";
+      if (p.held || !!p[field] === msg.on || !msg.on && p.nextPause > p.seenAt) return;
+      p.nextPause = p.seenAt + 300;
+      p[field] = msg.on;
+      p.linksPaused = !!p.manualPause;
+      this.saveAttachment(p);
+      this.sendLinkPause(p);
+      if (msg.op === "pause") {
+        this.tellPausePartners(p);
+        this.bedroomVoiceChanged();
+        this.enforceStudio();
+      }
+      return;
+    }
     // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
     if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
     if (this.casino && !CASINO_MESSAGES.has(msg.t)) return;
@@ -2573,6 +2639,7 @@ export class Room extends DurableObject {
     this.motion?.changed(p);
     this.sockets.delete(p.ws);
     step("bedroom", () => this.bedrooms?.leave(p, false));
+    if (!this.bedrooms && p.linksPaused) step("link-pause", () => this.tellPausePartners(p));
     step("roster", () => this.roster?.depart(p, reason === "replaced" || reason === "closed" && detail?.said === "travel"));
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     step("world", () => this.world.changed());
@@ -3039,6 +3106,7 @@ export class Room extends DurableObject {
     if (p.peers) p.reply = { refused, all, n };
     else this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : game), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
     if (q && q !== p) this.send(q.ws, { t: "links", ...view, ...game });
+    if (q && !q.held && !this.bedrooms) this.sendLinkPause(q);
     commonsRoom.links(this, p.id, { t: "links", ...view }, p);
   }
   // Account `id`'s asks and links, to every socket it has here: on the island, in Ooga Chat, or both.
@@ -3349,13 +3417,13 @@ export class Room extends DurableObject {
       let listeners;
       if (p.zone === STUDIO_ZONE) {
         listeners = 0;
-        for (const q of this.players.values()) if (q !== p && q.voice && q.voice.sub && (q.zone === STUDIO_ZONE || voiceLinked(this.links, p.id, q.id))) listeners++;
+        for (const q of this.players.values()) if (q !== p && q.voice && q.voice.sub && (q.zone === STUDIO_ZONE || voiceLinked(this.audibleLinks || this.links, p.id, q.id))) listeners++;
         listeners += audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
       }
       // Someone back from an earlier session with the microphone closed, or a linked partner in a Studio audience.
       // Linked partners hearing it from Ooga Chat count too.
       const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
-      const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.links, p.id, id); });
+      const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.audibleLinks || this.links, p.id, id); });
       // (and from the floor, which of the peers play at the table stood by or watched)
       const table = peers.filter((id) => { const q = this.players.get(id); return !!q && toRail(p, q); });
       // Which table each of those plays at, for the page's fade by distance; only with more than one table in reach.
@@ -3391,7 +3459,7 @@ export class Room extends DurableObject {
       if (listener && !seated(listener)) return new Map([[listener.id, []]]);
       participants = participants.filter(seated);
     }
-    const audible = this.bedrooms?.audibleLinks || this.links;
+    const audible = this.audibleLinks || this.links;
     const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, audible, listener), listener);
     const result = this.siteBridge()?.plan(plan, listener, candidates) || plan;
     return this.bedrooms ? this.bedrooms.filter(result, voiceLinked) : result;

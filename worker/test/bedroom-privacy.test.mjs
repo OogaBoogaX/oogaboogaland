@@ -292,6 +292,10 @@ test("rule: manual and bedroom pauses preserve relationships and ordinary proxim
   assert.deepEqual(heard(), [3]);
   pause("pause", false);
   assert.ok(mutual(privacy.audibleLinks, 1, 3));
+  privacy.command(owner, { op: "pause", on: true });
+  assert.ok(owner.linksPaused, "quickly pausing again must take effect");
+  privacy.command(owner, { op: "pause", on: false });
+  assert.ok(owner.linksPaused, "repeated releases are still rate limited");
 });
 
 test("regression: a move refreshes the lock at the new claim unless the island handles the transfer", async () => {

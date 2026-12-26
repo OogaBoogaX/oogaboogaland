@@ -91,9 +91,9 @@ const harness = async () => {
   await ready;
   h.room.sfu = {};
   h.send = (ws, msg) => h.room.webSocketMessage(ws, JSON.stringify(msg));
-  h.join = async (id, login, zone = "outside") => {
+  h.join = async (id, login, zone = "outside", offer) => {
     const before = accepted.length;
-    await h.room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
+    await h.room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", ...(offer ? { "sec-websocket-protocol": offer } : {}), "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
     const ws = accepted[before];
     h.room.players.get(id).voice = { pub: "p", sub: "s", track: "mic", gen: 1, mids: {}, pubMid: null };
     h.send(ws, { t: "body", name: login });
@@ -250,6 +250,13 @@ test("contract: mixed table, rail, suite generation, blend and listener-only gro
     const expected = received.splice(0);
     const plan = venueAudience(room);
     assert.ok(plan && plan.groups.size < rows.length);
+    if (room.aquarium) {
+      const listener = room.players.get(1);
+      assert.ok(plan.extra(listener).includes(3));
+      listener.linksPaused = true;
+      assert.ok(!plan.extra(listener).includes(3));
+      listener.linksPaused = false;
+    }
     sendVenueAudience(room, plan);
     assert.deepEqual(received, expected);
   }
@@ -326,9 +333,32 @@ test("room: a link in one zone keeps both hearing each other after one walks to 
   h.send(b, { t: "zone", name: "dsb-outside" });
   assert.deepEqual(hears(a), [2], "the link follows them out");
   assert.deepEqual(hears(b), [1]);
+  h.send(a, { t: "bedroom", op: "pause", on: true });
+  assert.deepEqual(hears(a), []);
+  assert.deepEqual(hears(b), []);
+  assert.deepEqual(b.sent.findLast(m => m.t === "link-pause").paused, [1]);
+  assert.deepEqual(last(a).linked, [2]);
   h.send(b, { t: "zone", name: "outside" });
+  assert.deepEqual(hears(a), [2], "ordinary proximity stays audible even while links are paused");
+  assert.deepEqual(hears(b), [1]);
   h.send(a, { t: "link", to: 2, on: false });
   assert.deepEqual(hears(a), [2], "together, breaking a link changes nothing");
+});
+
+test("regression: a linked listener learns about a pause on link, departure, arrival and unlink", async () => {
+  const h = await harness(), a = await h.join(1, "a"), b = await h.join(2, "b");
+  const paused = () => b.sent.findLast(m => m.t === "link-pause")?.paused;
+  h.send(a, { t: "bedroom", op: "pause", on: true });
+  h.send(a, { t: "link", to: 2, on: true });
+  assert.deepEqual(paused(), [], "one-way request reveals nothing");
+  h.send(b, { t: "link", to: 1, on: true });
+  assert.deepEqual(paused(), [1], "a newly mutual partner sees the pause");
+  h.leave(a);
+  assert.deepEqual(paused(), [], "no stale pause after departure");
+  await h.join(1, "a", "outside", "ooga-links-v1-1");
+  assert.deepEqual(paused(), [1], "a paused arrival is reported before the next pose");
+  h.send(b, { t: "link", to: 1, on: false });
+  assert.deepEqual(paused(), []);
 });
 
 test("room: a linked partner outside the Studio keeps a speaker's microphone live there, as a listener inside does", async () => {

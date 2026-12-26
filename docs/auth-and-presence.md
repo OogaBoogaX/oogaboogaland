@@ -323,7 +323,19 @@ route until the opening is covered. The listener scales its gain during
 the slide. A manual voice-link pause and
 an optional automatic pause during secured visits affect both directions
 of island and linked Ooga Chat audio. When the island wakes it restores
-these pauses before sending Ooga Chat its first partner list. Pausing leaves the link graph and
+these pauses before sending Ooga Chat its first partner list. A new socket
+in the same signed-in page carries a nondefault choice in a WebSocket
+subprotocol (`ooga-links-v1-` followed by a bit mask, 1 for manual, 2 for
+automatic, 4 to wait for a first HQ pose with automatic pause). Only masks
+1, 2, 3, 6 and 7 are negotiated. A server without that protocol cannot
+resume a restricted socket silently. Deploy the Worker first or together
+with the page. On rollback, retain protocol support on the Worker while
+updated tabs are in use. A restricted tab keeps reconnecting if the older
+Worker cannot acknowledge the offer. Restore a compatible Worker to let
+it reconnect. Reloading the page clears the choices, including on a phone
+that reloads a background tab. The aquarium and other destinations
+accept the two pause commands and send a separate `link-pause` update
+that leaves the island's doors alone. Pausing leaves the link graph and
 ordinary proximity permissions intact. The Online Oogas panel withholds
 the distance and camera shortcut for someone in another bedroom.
 

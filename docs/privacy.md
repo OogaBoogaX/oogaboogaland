@@ -90,7 +90,11 @@ up to 40 messages in page memory until membership changes or ends.
 The Worker records no bedroom text or visitor
 history. The connection and its hibernation attachment keep the room key
 for a pending return to the hall until the player reports an outside pose
-or gives up the body. They also keep voice-link pauses. Only mutual partners receive the paused status.
+or gives up the body. They also keep voice-link pauses. The signed-in page
+keeps its own manual and automatic choices in memory until sign-out, an account
+change or a page reload. When reconnecting or moving between Rooms, it requests
+those restrictions during the WebSocket upgrade, before media resumes. The
+choices are absent from URLs, local storage and D1. Only mutual partners receive the paused status.
 Neither the reason nor a bedroom location is included. Ordinary movement
 is still sent to draw other players.
 

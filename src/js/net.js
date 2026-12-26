@@ -813,7 +813,7 @@
       }
       if (keep) for (const id of remotes.keys()) if (!keep.has(id)) remotes.delete(id);
       setRoom("live");
-    } else if (msg.t === "bedrooms" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
+    } else if (msg.t === "bedrooms" || msg.t === "link-pause" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
     } else if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
@@ -1467,7 +1467,8 @@
     const path = aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
       venueSocket ? "/room?room=" + venueSocket : "/room";
     const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`,
+      BL.bedroomSession?.linkProtocol?.(state.me.id, zone));
     if (arrival) {
       const opening = ws;
       // Auto-pongs prove the transport is open even when the welcome was lost.
@@ -1938,7 +1939,9 @@
     return true;
   };
   const bedroomCommand = command => {
-    if (state.room === "live") send(JSON.stringify({ t: "bedroom", ...command }));
+    if (state.room !== "live") return;
+    BL.bedroomSession?.requestPause?.(command);
+    send(JSON.stringify({ t: "bedroom", ...command }));
   };
   const suiteCommand=(op,index,generation,arg)=>send(JSON.stringify({t:"suite",op,index,generation,arg}));
   const subscribeSuites=fn=>{

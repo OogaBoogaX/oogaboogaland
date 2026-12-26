@@ -67,11 +67,14 @@ test("contract: only the next committed seat receives the existing sessions and 
 });
 
 test("rule: stale consent, publisher replacement, stage takeover and lost confirmations fail closed", async () => {
-  for (const reason of ["consent", "publisher", "stage", "ack"]) {
+  for (const reason of ["consent", "publisher", "listener paused", "speaker paused", "late pause", "stage", "ack"]) {
     const f = pair();
     f.reserve();
     if (reason === "consent") f.linked.length = 0;
+    if (reason === "listener paused") f.b.p.linksPaused = true;
+    if (reason === "speaker paused") f.a.room.siteVersions = () => [{ id: 2, gen: 4, paused: true }];
     if (reason === "publisher") f.a.room.siteVersions = () => [{ id: 2, gen: 5 }];
+    if (reason === "late pause") f.a.room.siteVersions = () => { f.b.p.linksPaused = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "stage") f.a.room.siteVersions = () => { f.b.p.call = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "ack") {
       const finish = f.a.room.finishVoiceTransfer;
