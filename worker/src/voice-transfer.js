@@ -58,7 +58,7 @@ export function reserveTransfer(room, p, arrival, destination) {
   if (transfers.has(p.id) || transfers.size >= room.capacity) return;
   const keep = [], drop = [];
   for (const [mid, id] of Object.entries(v.mids || {})) {
-    const gen = voiceLinked(room.links, p.id, id) && room.voiceSource(id)?.gen;
+    const gen = !p.linksPaused && voiceLinked(room.audibleLinks || room.links, p.id, id) && room.voiceSource(id)?.gen;
     if (gen > 0) keep.push({ mid, id, gen });
     else drop.push(mid);
   }
@@ -117,10 +117,11 @@ export async function acceptTransfer(room, p, arrival, source) {
   try {
     if (!live() || !await bounded(from.finishVoiceTransfer(p.id, claim.ticket))) return;
     if (claim.keep.length) {
+      if (p.linksPaused) return;
       const sources = new Map();
       for (const row of claim.keep) {
         const route = room.roster.voices().get(row.id);
-        if (route?.gen !== row.gen) return;
+        if (route?.paused || route?.gen !== row.gen) return;
         if (!sources.has(route.source)) sources.set(route.source, []);
         sources.get(route.source).push(row);
         if (route.source !== name) remote.set(row.id, row);
@@ -129,17 +130,17 @@ export async function acceptTransfer(room, p, arrival, source) {
       // owners, and verify consent with the sole writer after the last await.
       const verified = await Promise.all([...sources].map(async ([owner, rows]) => {
         const versions = owner === name ? room.siteVersions() : await bounded(room.env.ROOM.getByName(owner).siteVersions());
-        const live = new Map(versions?.map(row => [row.id, row.gen]));
+        const live = new Map(versions?.filter(row => !row.paused).map(row => [row.id, row.gen]));
         return rows.every(row => live.get(row.id) === row.gen);
       }));
       if (!verified.every(Boolean)) return;
       const view = await bounded(room.env.ROOM.getByName("island").linkViewOf(p.id));
       for (const [owner, rows] of sources) for (const row of rows) {
         const route = room.roster.voices().get(row.id);
-        if (!view?.linked.includes(row.id) || route?.source !== owner || route.gen !== row.gen) return;
+        if (!view?.linked.includes(row.id) || route?.paused || route?.source !== owner || route.gen !== row.gen) return;
       }
     }
-    if (!live() || Date.now() >= claim.until) return;
+    if (!live() || Date.now() >= claim.until || claim.keep.length && p.linksPaused) return;
     p.voice = v;
     p.muted = claim.muted;
     p.voiceTransferred = true;
