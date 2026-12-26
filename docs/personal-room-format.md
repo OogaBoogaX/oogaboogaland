@@ -46,9 +46,11 @@ For a disposable pilot account on an enabled Worker, use the following steps.
 The WebGL visitor loads only nearby art for the visible revision. The
 standard room remains while loading or when the bytes fail validation.
 Static meshes, picture surfaces, day and night brightness and decorative
-sway use the shared preview code. Reduced motion disables sway. Seats,
-turns and feeding remain detached demonstrations. They grant no gameplay,
-collision, media or network capability. The room lock governs admission.
+sway use the shared preview code. Reduced motion disables sway. An admitted
+visitor can use Space or the existing touch action button near a turn or
+feed anchor. Both effects stay on that visitor’s device. The room lock
+governs admission. No artwork can install a collision mesh, send messages,
+start media or change another player’s state.
 Selected artwork is public, just like the owner’s public source repository.
 
 For release review, check an inactive variation, selection, a push during
@@ -77,6 +79,11 @@ at HQ 13 and B1-10, changes the first node’s daylight brightness in memory,
 reverts to the earlier revision, hides and restores the owner, then withdraws
 the design during a delayed download. Neither door needs to be vacant online.
 
+For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
+the two-second response, cooldown and rejection of stale actions after an
+update. Run `node --test worker/test/room-format.test.mjs` to check blocked
+turns, lost admission, local seating and the ineligible online seat case.
+
 The editor compares one camera and canvas with the artwork hidden and
 shown. Each measurement omits five warm-up draws and reports the median
 and 95th percentile CPU submission times in milliseconds for 30 draws.
@@ -93,6 +100,9 @@ above. Confirm another visitor sees each accepted revision without reloading,
 a rejected push leaves the last good view intact and quarantine hides the
 art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
+Try TURN and FEED with Space and touch. Check that another visitor sees
+neither effect, a person in the swept area blocks a turn, a revoked visit
+offers no further actions and existing room controls still work.
 
 Withdraw the variation, confirm the old artwork is unavailable, release the
 test claim, and restore the staging switch to its previous setting. Record
@@ -307,7 +317,9 @@ Group members cannot sway or belong to another turn. Clearance includes
 every intermediate angle. Each member's swept box must also clear the
 swept faces of unrelated parts, including hidden ones. Conservative boxes
 can reject a close fit. Reduced motion jumps to the same final pose after
-the same clearance checks. These interactions run only in detached previews.
+the same clearance checks. Before a turn starts or reverses, OBL checks the
+same swept boxes against the local player and nearby visitors. This blocks
+an obstructed turn. It does not add a solid obstacle to the walking map.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain
@@ -317,9 +329,16 @@ persistent state, rewards or player messages.
 Start eaters visible and treats hidden. Each target belongs to only one
 feeding request. The treat appears and the eater brightens for two
 seconds before both reset. Another feed waits for that response to end.
-Seats and turns use a local 1.5 m reach. The same seat toggles off.
-A second turn reverses from the current angle. All state belongs to one
-preview and disappears when it closes.
+Seats and turns use a local 1.5 m reach. A second turn reverses from the
+current angle. The nearest eligible anchor supplies the bedroom prompt.
+The visitor checks admission, current artwork, visibility, floor and
+distance again when acting. Replacing or hiding the art drops its state.
+
+The detached preview toggles a seat off on a second use. In a local
+offline rehearsal, seats 0.35–0.75 m high use the ordinary bench and
+stand controls. OBL checks occupancy, remembers the approach for standing
+and releases the seat on withdrawal. Online seats remain unavailable
+until the server can reserve those anchors for the correct room revision.
 
 ## Check a migration offline
 
@@ -362,7 +381,7 @@ Keep the owner's source intact. Correct the export with the owner and
 repeat the check. Check the window opening out to both edges and above
 reach, including the 20 cm between the glass and the rear wall. Look
 down into the editor too. Ceiling top faces can hide the entire room.
-Review any interactions separately, since only passive decor is live.
+Review the interactions separately in the gated pilot before rollout.
 
 With a valid portable file and an existing Home, stage one proposal
 outside the personal checkout. Keep the proposal offline during review.

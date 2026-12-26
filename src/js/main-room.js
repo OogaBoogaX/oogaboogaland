@@ -824,13 +824,19 @@
     const releaseArt = site => {
       site.loadingArt?.abort();
       site.loadingArt = null;
+      site.group?.artActions?.dispose();
       if (site.group) removeChild(root, site.group);
       site.group = null;
     };
     const requestArt = async site => {
       const controller = site.loadingArt = new AbortController();
       try {
-        const group = await BL.roomArt.load(site, controller.signal);
+        const solo = preview || location.protocol === "file:" && !BL.net.state.backend;
+        const allowed = () => active && interior === site.room && sites.get(site.room) === site &&
+          BL.net.state.characterRepos && !site.revoked && !site.expiresAt && Date.now() - site.checkedArt < 60000 &&
+          !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (solo || BL.net.state.interiors &&
+            BL.bedroomSession.connected && BL.bedroomSession.gates.get(site.key)?.inside);
+        const group = await BL.roomArt.load(site, controller.signal, allowed, solo);
         if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
         site.group = group;
         addChild(root, group);
@@ -1008,6 +1014,8 @@
       return target;
     };
     const nearby = (x, feet, z, reach) => {
+      const art = interior && sites.get(interior)?.group?.artActions;
+      if (art) return art.nearby(x, feet, z, reach);
       for (let i = 0; i < visible.length; i++) {
         const action = visible[i].group?.interiors?.nearby(x, feet, z, reach);
         if (action) return action;
@@ -1103,7 +1111,7 @@
             if (site.group || site.loadingArt) releaseArt(site);
           } else if (site.group) {
             site.group.visible = viewed(site.room);
-            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19);
+            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19, actors);
           } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
         } else if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {

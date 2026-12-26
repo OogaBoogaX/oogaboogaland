@@ -55,8 +55,32 @@ const visit = async (key, first, second) => {
     check(!reads, "download while away");
     rooms.step = frame;
     const original = await nearby(first);
+    // A feed target is reachable at its anchor. Exercise the same prompt
+    // dispatch as the hub on both floors, without moving a real account.
+    const data = JSON.parse(first.art), bowl = data.interactions.find(a => a.kind === "feed");
+    let stale;
+    if (bowl) {
+      const [x, , z] = bowl.at, c = Math.cos(original.rotation.y), s = Math.sin(original.rotation.y);
+      const position = { x: room.x + c * x + s * z, y: room.floor + 1, z: room.z - s * x + c * z };
+      const crew = { player: { camp: {}, root: { position }, baseY: 1 } };
+      const prompt = () => rooms.nearby(position.x, room.floor, position.z, 2);
+      original.visible = true;
+      const action = prompt();
+      check(action?.kind === "bedroom" && action.label === "FEED" && action.hint === bowl.hint, "feed prompt");
+      const site = rooms.sites.get(room), checked = site.checkedArt;
+      site.checkedArt = 0;
+      check(!action.use(crew), "stale feed");
+      site.checkedArt = checked;
+      check(action.use(crew) && !action.use(crew), "feed cooldown");
+      const treat = original.children[data.nodes.findIndex(n => n.name === bowl.treats[0])];
+      original.sampleArt(3, true, actors);
+      check(treat.visible, "feed missing");
+      original.sampleArt(4, true, actors);
+      check(!treat.visible, "feed still visible");
+      stale = () => action.use(crew);
+    }
     await refresh(second);
-    check(!original.parent, "original survived new publication");
+    check(!original.parent && !stale?.(), "original survived new publication");
     const updated = await nearby(second);
     await refresh(first);
     check(!updated.parent, "quarantined art survived rollback");
@@ -74,7 +98,7 @@ const visit = async (key, first, second) => {
     // Wait for the actual reader, including JSON parsing and digest work.
     // The visitor's await is registered before the test observes settlement.
     let reading;
-    BL.roomArt.load = (site, signal) => reading = load(site, signal);
+    BL.roomArt.load = (...args) => reading = load(...args);
     frame();
     check(finish, "delayed request missing");
     await refresh(null);

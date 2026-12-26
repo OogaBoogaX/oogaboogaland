@@ -322,6 +322,58 @@ test("contract: local previews toggle seats, reverse a turn in place and feed on
   assert.throws(() => check(data), /visibility/);
 });
 
+test("contract: a visitor must still be admitted, within reach and clear of the entire turn when acting", () => {
+  const data = screen(), part = data.nodes[0];
+  part.position = [2, 1, -2];
+  part.scale = [.1, .1, .1];
+  data.interactions = [
+    { kind: "turn", id: "picture", at: [2, 1, -2], node: "screen", yaw: 1 },
+    { kind: "seat", id: "chair", at: [-2, .5, -2], yaw: 1 }
+  ];
+  const sweeps = [], art = globalThis.BL.roomData.publication(JSON.stringify(data), sweeps);
+  const panel = { rotation: {}, position: {} };
+  const control = roomActions(art, new Map([["screen", panel]]), true);
+  let admitted = true;
+  const visit = solo => globalThis.BL.roomArt.visitor(door, 0, art, control, sweeps, () => admitted, solo);
+  const online = visit(false), floor = door.floor, z = door.z - 2;
+  const target = (x, y = floor) => online.nearby(x, y, z, 2);
+  const position = { x: 1, y: floor + 1, z };
+  const player = { camp: {}, root: { position }, baseY: 1 };
+  const crew = { player, sitPlayer(seat) { player.camp.seat = seat; seat.sitter = player; return true; },
+    standPlayer(actor) { assert.equal(actor, player); actor.camp.seat = null; } };
+  assert.equal(target(-2), null);
+  assert.equal(target(2), null);
+  assert.equal(target(1, floor + 1), null);
+  const turn = target(1);
+  assert.equal(turn.label, "TURN");
+  admitted = false;
+  assert.equal(turn.use(crew), false);
+  admitted = true;
+  position.x = 0;
+  assert.equal(turn.use(crew), false);
+  position.x = 1;
+  online.step(1, [{ x: 2, y: floor, z }]);
+  assert.equal(turn.use(crew), false);
+  online.step(2, []);
+  assert.ok(turn.use(crew));
+  control.sample(2);
+  assert.equal(panel.rotation.y, part.rotation[1] + 1);
+  online.dispose();
+  assert.equal(turn.use(crew), false);
+  const local = visit(true);
+  position.x = -1;
+  const sit = local.nearby(-1, floor, z, 2);
+  assert.equal(sit.label, "SIT");
+  local.step(3, [{ x: -2, y: floor, z }]);
+  assert.equal(sit.use(crew), false);
+  local.step(4, []);
+  assert.ok(sit.use(crew));
+  assert.deepEqual(player.camp.seat.walkAt, { x: -1, z });
+  assert.equal(player.camp.seat.ry, 1);
+  local.dispose();
+  assert.equal(player.camp.seat, null);
+});
+
 test("rule: a portable interior must clear every eligible approach and fit the smaller publication budget", () => {
   const data = screen();
   const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
