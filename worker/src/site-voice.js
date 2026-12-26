@@ -37,6 +37,28 @@ export function siteVoice(room) {
   let timer, refreshing, ready = name === "island";
   const subscriptions = new WeakMap();
 
+  // Admission precedes welcome, which normally requests the first roster.
+  // A carried link needs both the listener's new route and this Room's link
+  // snapshot before its first voice plan. Share the normal batched refresh.
+  const arrivals = new Map();
+  function prepareTransfer(p) {
+    if (ready && local(p)) return true;
+    if (arrivals.has(p) || arrivals.size >= room.capacity) return false;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish(false), 1200);
+      function finish(ok) {
+        clearTimeout(timer);
+        arrivals.delete(p);
+        resolve(ok);
+      }
+      arrivals.set(p, finish);
+      room.roster.changed();
+    });
+  }
+  function admitTransfers() {
+    for (const [p, finish] of arrivals) if (local(p)) finish(true);
+  }
+
   // MID -> account alone cannot distinguish two consecutive publications from
   // that account. Keep only the current allocations' owner and generation in RAM.
   function allocated(p, kept, remote) {
@@ -233,6 +255,7 @@ export function siteVoice(room) {
       const first = !ready;
       ready = true;
       if (first) room.enforceStudio();
+      admitTransfers();
     } catch {
       if (seq !== read) return;
       room.linkRead++;
@@ -254,6 +277,7 @@ export function siteVoice(room) {
     for (const p of room.players.values()) if (p.voice.sub) retireReplaced(p);
     room.enforceStudio();
     arm();
+    if (ready) admitTransfers();
     if (!ready && !refreshing && room.players.size) {
       refreshing = refresh().finally(() => { refreshing = null; });
       room.background(refreshing);
@@ -271,5 +295,5 @@ export function siteVoice(room) {
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated };
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer };
 }

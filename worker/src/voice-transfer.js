@@ -60,7 +60,8 @@ export function reserveTransfer(room, p, arrival, destination) {
   const keep = [], drop = [];
   for (const [mid, id] of Object.entries(v.mids || {})) {
     const gen = !p.linksPaused && voiceLinked(room.audibleLinks || room.links, p.id, id) && room.voiceSource(id)?.gen;
-    if (gen > 0) keep.push({ mid, id, gen });
+    const owner = room.players.has(id) ? room.ctx.id.name : room.roster.voices().get(id)?.source;
+    if (gen > 0 && owner) keep.push({ mid, id, gen, owner });
     else drop.push(mid);
   }
   const key = PREFIX + crypto.randomUUID();
@@ -119,11 +120,11 @@ export async function acceptTransfer(room, p, arrival, source) {
   try {
     if (!live() || !await bounded(from.finishVoiceTransfer(p.id, claim.ticket))) return;
     if (claim.keep.length) {
-      if (p.linksPaused) return;
+      if (p.linksPaused || !await room.siteBridge().prepareTransfer(p) || !live() || p.linksPaused) return;
       const sources = new Map();
       for (const row of claim.keep) {
         const route = room.roster.voices().get(row.id);
-        if (route?.paused || route?.gen !== row.gen) return;
+        if (route?.paused || route?.gen !== row.gen || route.source !== row.owner) return;
         if (!sources.has(route.source)) sources.set(route.source, []);
         sources.get(route.source).push(row);
         if (route.source !== name) remote.set(row.id, row);
@@ -142,7 +143,8 @@ export async function acceptTransfer(room, p, arrival, source) {
         if (!view?.linked.includes(row.id) || route?.paused || route?.source !== owner || route.gen !== row.gen) return;
       }
     }
-    if (!live() || Date.now() >= claim.until || claim.keep.length && p.linksPaused) return;
+    if (!live() || Date.now() >= claim.until ||
+        claim.keep.length && (p.linksPaused || room.roster.voices().get(p.id)?.source !== name)) return;
     p.voice = v;
     p.muted = claim.muted;
     p.voiceTransferred = true;
