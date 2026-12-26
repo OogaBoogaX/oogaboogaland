@@ -62,9 +62,9 @@ cost on a phone. Keep real player rooms unchanged until that review.
 The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
 establish the following requirements for future versions of the shared
 format. They apply to all personal bedrooms, not just the first pilots.
-The switch, floor-art and grouped-turn changes are planned capabilities,
-**not accepted by the current checker or available in the live game yet**.
-The existing picture limit is unchanged.
+The checker uses the selected OBL layout for switches and accepts flat
+floor art. Grouped turns are still planned. The picture limit is unchanged.
+These checks grant no live activation.
 
 - **Light switches:** reserve clear access to the switches actually installed
   by OBL, using their positions in the selected layout, including any
@@ -203,7 +203,7 @@ height (each within ±16), and optional `add` from 0 to 1.
 
 ### Parts
 
-Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
+Each node has a unique `name`, `place` equal to `"room"` or `"floor"`, a `geometry`
 index, `position`, `rotation` and `scale` triples, and `day` and `night`
 brightnesses in 0–1. Optional `visible` is boolean. Use local scale
 (positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
@@ -211,6 +211,17 @@ engine’s Z, X, Y order), then
 translation (within ±16 m). There is no parent graph. Optional `bed`
 takes a decoration geometry index and `mattress` equal to `"plain"`.
 Its frame is the existing OBL bed. The island defines sleep and wake.
+
+For a rug or painted floor detail use `"place": "floor"`. Every mesh
+vertex must have local y equal to zero. Set the node height to 0.001–0.005 m
+above the floor to avoid flicker and rotate only about y. Flat art may
+cross an aisle. It cannot move, turn, participate in feeding, add collision
+or extend outside the room. The shared walking surface stays unchanged.
+
+OBL supplies the master and lamp switch positions from the architecture
+it installs, including partition offsets. A standalone interior has no
+inherited switches. With an unknown layout, clearance checks reserve
+all four standard positions. The artwork cannot supply a switch list.
 
 ### Decorative motion
 

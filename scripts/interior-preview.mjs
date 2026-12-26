@@ -84,6 +84,9 @@ if (args.length !== 3 || !(review ? bedroomBoundary : bedroomFrame)(key)) throw 
 const text = readRoomFile(file);
 await withRoomPage(async page => {
   const room = await page.evaluate(`(${destination})(${JSON.stringify(key)})`);
+  // Check exactly the shell drawn below. Draft 0 stays conservative.
+  const layout = { format: 1, room: key };
+  if (!pilot) room.layout = layout;
   const report = review ? migrationReview(text, room, pilot) : inspectInterior(text, room);
   mkdirSync(out);
   writeFileSync(join(out, "review.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
@@ -93,7 +96,6 @@ await withRoomPage(async page => {
     if (!pilot) process.exitCode = 1;
     return;
   }
-  const layout = JSON.stringify({ format: 1, room: key });
   const data = JSON.parse(text), frames = [];
   const add = (name, ids = [], time = 0) => frames.push({ name, ids, time, reduced });
   add("day");
@@ -113,7 +115,7 @@ await withRoomPage(async page => {
     const light = frame.name === "night" ? "night" : "day";
     const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
     const installFrame = cutaway === undefined ? hook : `Object.assign((${hook}), {viewHeight: ${cutaway}})`;
-    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${installFrame}, ${video ? record : "null"})`);
+    const image = await page.evaluate(`(${draw})("preview", ${JSON.stringify(layout)}, ${installFrame}, ${video ? record : "null"})`);
     if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
     writeFileSync(join(out, frame.name + (video ? ".webm" : ".png")), Buffer.from(image.split(",")[1], "base64"), { flag: "wx" });
   }

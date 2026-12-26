@@ -52,7 +52,7 @@
         && (p.add === undefined || range(p.add, 0, pilot ? 2 : 1)), at + ".picture");
       if (p.add > 1) review.push(at + " uses additive brightness above 1. Review before conversion.");
     }
-    return { vertices: v.length / 3, faces: sizes.length, triangles: indices.length - 2 * sizes.length };
+    return { flat: v.every((value, i) => i % 3 !== 1 || value === 0), vertices: v.length / 3, faces: sizes.length, triangles: indices.length - 2 * sizes.length };
   };
 
   const reviewRoom = (text, pilot = false) => {
@@ -82,7 +82,7 @@
       return result;
     });
     requireField(vertices <= 40000 && faces <= 30000, "mesh budget");
-    const names = new Set(), hidden = new Set(), passage = [];
+    const names = new Set(), floor = new Set(), hidden = new Set(), passage = [];
     const draw = (index, at) => {
       requireField(count(index, meshes.length - 1), at + ".geometry");
       triangles += meshes[index].triangles;
@@ -94,12 +94,19 @@
       names.add(n.name);
       if (n.visible === false) hidden.add(n.name);
       if (pilot && n.place === "passage") passage.push(n.name);
-      else requireField(n.place === "room", n.name + ".place");
+      else requireField(n.place === "room" || !pilot && n.place === "floor", n.name + ".place");
       requireField(vector(n.position, 3, 16) && vector(n.rotation, 3, 8) && vector(n.scale, 3, 16)
         && n.scale.every(s => s > 0), n.name + ".transform");
       requireField(range(n.day, 0, 1) && range(n.night, 0, 1)
         && (n.visible === undefined || typeof n.visible === "boolean"), n.name + ".appearance");
       draw(n.geometry, n.name);
+      if (n.place === "floor") {
+        // A painted surface has no height. Test every vertex, including
+        // unused ones, before exempting the part from standing clearances.
+        requireField(meshes[n.geometry].flat && !n.rotation[0] && !n.rotation[2]
+          && range(n.position[1], 0.001, 0.005), n.name + ".floor");
+        floor.add(n.name);
+      }
     }
     requireField(names.size > 0, "empty room");
     if (data.bed !== undefined) {
@@ -118,7 +125,7 @@
     const moving = new Set();
     if (data.motions !== undefined) for (const motion of list(data.motions, 16, "motions")) {
       fields(motion, ["kind", "node", "move", "period"], "motion");
-      requireField(motion.kind === "sway" && names.has(motion.node) && !moving.has(motion.node)
+      requireField(motion.kind === "sway" && names.has(motion.node) && !floor.has(motion.node) && !moving.has(motion.node)
         && vector(motion.move, 3, 0.5) && range(motion.period, 2, 60), "sway");
       moving.add(motion.node);
     }
@@ -138,7 +145,7 @@
         for (const group of [a.eaters, a.treats]) {
           requireField(list(group, 16, "feed targets").length, "feed targets");
           for (const name of group) {
-            requireField(names.has(name) && !targets.has(name), "feed targets");
+            requireField(names.has(name) && !floor.has(name) && !targets.has(name), "feed targets");
             if (!pilot) {
               requireField(!feeding.has(name) && hidden.has(name) === (group === a.treats), "feed visibility or shared target");
               feeding.add(name);
@@ -147,7 +154,7 @@
           }
         }
       } else {
-        requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node)))
+        requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node) && !floor.has(a.node)))
           && range(a.yaw, -Math.PI, Math.PI), "interaction");
       }
     }
@@ -192,8 +199,16 @@
       ["window", [-1.75, 1, back - 0.2, 1.75, 3, back]],
       ["bed approach", [0.5, 0, bed.z - 1.2, bed.x - 0.8, 2.4, bed.z + 0.34]]
     ];
-    const switches = BL.bedroomDesign.anchors(width, depth);
-    for (const key of ["window", "entry", "side", "near"]) {
+    // Only OBL supplies the selected layout, independently of the art.
+    // With no layout information reserve every standard switch position.
+    const design = room.layout?.architecture;
+    if (design !== undefined) requireField(BL.bedroomDesign.valid(design), "architecture");
+    const partition = design?.partition ? BL.bedroomDesign.partitionDepth(room) : 0;
+    requireField(Number.isFinite(partition), "partition");
+    const switches = BL.bedroomDesign.anchors(width, depth, partition);
+    const installed = !room.layout ? ["window", "entry", "side", "near"] :
+      design?.lights ? [design.master, ...design.lights.map(l => l.switch)] : [];
+    for (const key of installed) {
       const [sx, sz, angle] = switches[key], dx = .36 * Math.sin(angle), dz = .36 * Math.cos(angle);
       zones.push(["switch " + key, [sx + Math.min(0, dx) - .2, 0, sz + Math.min(0, dz) - .2,
         sx + Math.max(0, dx) + .2, 2.4, sz + Math.max(0, dz) + .2]]);
@@ -275,7 +290,7 @@
           include(face, b[0], b[1], b[2]);
           include(face, b[3], b[4], b[5]);
         }
-        inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
+        if (n.place !== "floor") inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
         if ((move || yaw) && seats.some(seat => overlaps(face, seat))) flag(n.name + ": moving through a seat", face, n.geometry, number);
         number++;
       }
@@ -291,7 +306,8 @@
   const publication = text => {
     requireField(typeof text === "string" && new TextEncoder().encode(text).length <= MAX_ART, "publication size");
     const report = inspect(text, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
-      x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
+      // The standalone art slot never inherits Home lighting or a partition.
+      layout: { format: 1 }, x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
     requireField(report.preview, report.issues[0]);
     requireField(report.nodes <= limits.nodes && report.meshes <= limits.meshes && report.triangles <= limits.triangles, "publication budget");
     const data = JSON.parse(text);

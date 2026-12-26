@@ -133,6 +133,50 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   }
 });
 
+test("rule: only the installed switches reserve space, following the partition and compact desk", () => {
+  const data = screen(), panel = data.nodes[0];
+  const architecture = { master: "entry", lights: [
+    { kind: "ceiling", at: "centre", switch: "side", color: "#ffeedd", brightness: 1 }
+  ] };
+  const layout = { format: 1, room: door.roomKey, architecture };
+  const review = () => inspectInterior(JSON.stringify(data), { ...door, layout });
+  panel.position = [-3.3, 0, 0];
+  assert.ok(inspect(data).issues.includes("screen: switch near"));
+  assert.ok(review().preview);
+  panel.position[2] = -3.26;
+  assert.ok(review().issues.includes("screen: switch entry"));
+  architecture.partition = { material: "stone" };
+  assert.ok(review().preview);
+  panel.position = [1.56, 0, -3.44];
+  assert.ok(review().issues.includes("screen: switch entry"));
+  panel.position = [-3.3, 0, 1.94];
+  const compact = { ...door, entrance: { x: 0, z: -28.25 }, layout };
+  assert.ok(inspectInterior(JSON.stringify(data), compact).issues.includes("screen: switch side"));
+  data.layout = {};
+  assert.throws(review, /document/);
+});
+
+test("rule: floor paint stays flat, static and bounded across the walking path", () => {
+  const data = screen(), panel = data.nodes[0], g = data.geometries[0];
+  panel.place = "floor";
+  panel.position = [0, 0.003, 0];
+  assert.throws(() => check(data), /floor/);
+  g.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.ok(inspect(data).preview);
+  assert.deepEqual(publish(), data);
+  for (const patch of [{ position: [0, 0.1, 0] }, { rotation: [0.01, 0, 0] }, { position: [3.7, 0.003, 0], rotation: [0, 0, 0] }]) {
+    data.nodes = [{ ...panel, ...patch }];
+    assert.throws(publish, /floor|outside/);
+  }
+  data.nodes = [panel];
+  data.interactions.push({ kind: "turn", id: "picture", at: [0, 0, 0], node: panel.name, yaw: 1 });
+  assert.throws(publish, /interaction/);
+  data.interactions = [];
+  data.motions = [{ kind: "sway", node: panel.name, move: [0, 0.25, 0], period: 4 }];
+  assert.throws(publish, /sway/);
+});
+
 test("rule: instance work includes unused vertices even on a mesh with only one face", () => {
   const data = screen();
   data.geometries[0].verts = encode(Float32Array, new Float32Array(3 * 10000));
