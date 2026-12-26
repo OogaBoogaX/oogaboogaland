@@ -13,7 +13,8 @@ const venues = [
   ["emberden-casino", "DESTINATION_CASINO", "casino:"],
   ["timechain-sphere", "DESTINATION_SPHERE", "sphere:"],
   ["dsb-studio", "DESTINATION_STUDIO", "studio:"],
-  ["arcade", "DESTINATION_ARCADE", "arcade:"]
+  ["arcade", "DESTINATION_ARCADE", "arcade:"],
+  ["island-hq", "DESTINATION_HQ", "hq:"]
 ];
 export const venueName = name => name === "emberden-aquarium" || venues.some(v => v[0] === name);
 export const openVenues = env => venues.filter(v => multiplayerRuntime(env) && env[v[1]] === "1").map(v => v[0]);

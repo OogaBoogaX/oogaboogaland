@@ -380,7 +380,7 @@
   // of its own resume key. Keep it through socket retries until the first welcome.
   let nextArrival = "", arrival = "", arrivalTimer = 0;
   let splitCasino = false;
-  let splitSphere = false, splitStudio = false, splitArcade = false, venueSocket = "";
+  let splitSphere = false, splitStudio = false, splitArcade = false, splitHq = false, venueSocket = "";
   // The island's signed note of where it last accepted this Ooga outside (worker/src/place-note.js), handed back with the
   // next connection so the room starts it there. Kept under the account's id once the page hides, for a reload.
   let placeNote = "";
@@ -605,6 +605,7 @@
     // or between two interiors. Keep the same socket and its server-held pass.
     if (name === "none") return venueSocket;
     if (splitSphere && (name === "sphere" || /^sphere-[0-9]$/.test(name))) return "timechain-sphere";
+    if (splitHq && (name === "hq" || name === "hq-basement")) return "island-hq";
     if (splitStudio && name === "dsb-studio") return "dsb-studio";
     if (splitArcade) {
       const group = BLEND.group(name);
@@ -1007,6 +1008,7 @@
       splitSphere = venues && venues.includes("timechain-sphere");
       splitStudio = venues && venues.includes("dsb-studio");
       splitArcade = venues && venues.includes("arcade");
+      splitHq = venues && venues.includes("island-hq");
       // A deep link or a zone change while connecting may predate the first capability.
       if (venueFor(zone) !== (msg.destination || "") ||
           splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden")) {
@@ -1014,6 +1016,7 @@
         switchRoom(nextArrival);
         return;
       }
+      if (msg.destination === "island-hq") BL.roomPlacement?.receive?.();
       BL.bedroomPower?.connect(msg.lighting ? send : null);
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -1737,7 +1740,7 @@
     if (transfer) {
       resumeKey = "";
       if (state.me && !stopped && (ws || state.room === "connecting" || state.room === "full" && venueSocket)) {
-        const keep = nextArrival && BL.voice.crossing?.(state.linked);
+        const keep = nextArrival && venueSocket !== "island-hq" && venueFor(name) !== "island-hq" && BL.voice.crossing?.(state.linked);
         switchRoom(nextArrival);
         if (!keep) BL.voice.restart();
       }

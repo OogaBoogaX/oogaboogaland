@@ -1,6 +1,7 @@
 // Private bedroom permissions. No client-supplied owner, role or door can
 // authorize a change. A standing grant alone never changes a door or voice.
-import { access as bedroomsEnabled } from "./bedroom-features.js";
+import { accountRoom, splitIsland } from "./socket-home.js";
+import { bedroomHost, access as bedroomsEnabled } from "./bedroom-features.js";
 import { allowed, fromSite, json, readBody, serviceSession } from "./http.js";
 import { nearBedroomDoor, refreshBedroomAccess } from "./main-room.js";
 import { editing, ownerLayouts } from "./bedroom-layouts.js";
@@ -90,7 +91,7 @@ const profile = async (env, id, body) => {
   return json(result);
 };
 
-// Invoked only on the island Room. The page never names a sender or
+// Invoked only on the door authority. The page never names a sender or
 // supplies a position. No owner-presence result is returned to the visitor.
 export const knockRoom = async (room, visitor, key) => {
   const p = room.players.get(visitor);
@@ -109,8 +110,15 @@ export const knockRoom = async (room, visitor, key) => {
   const cue = { t: "bedroom-knock", key, visitor, at };
   for (const q of room.players.values()) if (nearBedroomDoor(key, q, true)) room.send(q.ws, cue);
   const notice = { t: "bedroom-request", key, visitor, at, token, login: p.login };
-  room.bedroomRequest(owner, notice);
-  room.background(room.env.ROOM.getByName("emberden-aquarium").bedroomRequest(owner, notice).catch(() => {}));
+  if (splitIsland(room.env)) {
+    room.background(accountRoom(room.env, owner).then(name => {
+      if (name === "island-hq") return room.bedroomRequest(owner, notice);
+      if (name) return room.env.ROOM.getByName(name).bedroomRequest(owner, notice);
+    }).catch(() => {}));
+  } else {
+    room.bedroomRequest(owner, notice);
+    room.background(room.env.ROOM.getByName("emberden-aquarium").bedroomRequest(owner, notice).catch(() => {}));
+  }
   return true;
 };
 
@@ -165,7 +173,7 @@ export const handleBedroom = async (request, env, ctx) => {
     if (typeof body.key === "string" && body.key.length <= 40) {
       if (body.action === "door") return await door(env.DB, body.key, id);
       if (body.action === "knock") {
-        const rang = await env.ROOM.getByName("island").knockBedroom(id, body.key);
+        const rang = await env.ROOM.getByName(bedroomHost(env)).knockBedroom(id, body.key);
         return json({ rang });
       }
     }

@@ -8,6 +8,12 @@ PR ownership check are described in [Contributor onboarding](contributor-onboard
 
 ## Personal bedroom access
 
+With split admission, both HQ floors use one `island-hq` socket. Entering or
+leaving HQ starts a fresh audio connection. Players who switch floors keep
+the same doors and voice authority. A new or returning player stays quiet
+until an accepted pose establishes their place. Public homes cannot open a
+bedroom or grant use of its furniture. See [multiplayer rollout](multiplayer-rollout.md).
+
 On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
 enables access, admission, lighting, interiors and editing together after
 migrations 0048–0053. The island advertises `bedroomAccess` only to signed-in

@@ -6,6 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { acceptLink, answer } from "../crowd/link.js";
 import { SEATS, OWNERS, SAVE_MS } from "./partition-policy.js";
 import { leaseAhead } from "./lease-clock.js";
+import { readLook } from "./outside-look.js";
 
 export const enabled = env => multiplayerRuntime(env) && env.MOVEMENT_PILOT === "1";
 export const ownerName = n => "outside-owner-" + n;
@@ -41,8 +42,9 @@ export class MovementOwner extends DurableObject {
   #writes = 0;
   // The renewed deadlines in the saved row.
   #stored = {};
-  // The generations whose latest pose this object holds. With POSE_RESEND any other may have moved since what is stored.
-  #known = new Set();
+  // A generation is present while we hold its live frame. Keep the public
+  // drawing sample here too. It never enters SQL or a transfer checkpoint.
+  #known = new Map();
 
   // A second freeze after rollback or install after retirement would silently
   // change the writer. Join the in-flight operation even across later changes.
@@ -129,7 +131,7 @@ export class MovementOwner extends DurableObject {
       if (p) this.#forget([p]);
       sql.exec("insert or replace into pose values (?,?,?,?,?,?,?,?,?,?)", q.id, q.session, q.generation, q.expiresAt,
         q.awaiting ? 0 : 1, q.sequence, m?.x ?? null, m?.y ?? null, m?.z ?? null, m?.yaw ?? null);
-      this.#known.add(q.generation);
+      this.#known.set(q.generation, undefined);
     }
     await this.#schedule();
     return true;
@@ -183,8 +185,9 @@ export class MovementOwner extends DurableObject {
     // Outside the transaction, so a rollback cannot leave #stored naming a row that was never kept.
     if (late) this.#save();
     if (!poses) return accepted;
-    return { accepted, lost: !resend(this.env) ? [] :
-      members.filter(q => accepted.includes(q.id) && !this.#known.has(q.generation)).map(q => q.id) };
+    // Even with a durable position, the drawing sample needs refreshing
+    // after a restart. Ask once at renewal, never on each topology change.
+    return { accepted, lost: members.filter(q => !this.#known.has(q.generation) && accepted.includes(q.id)).map(q => q.id) };
   }
 
   // The owner's own motion node repeats this one call. Every check is input()'s.
@@ -204,7 +207,8 @@ export class MovementOwner extends DurableObject {
       let changed = false;
       for (const q of moves) {
         if (!q || q.owner !== owner || q.zone !== "outside" || !Number.isSafeInteger(q.id) || !Number.isSafeInteger(q.generation) ||
-            typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q)) continue;
+            typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q) ||
+            q.look !== undefined && !readLook(q.look)) continue;
         const p = sql.exec("select generation,until,sequence from pose where id=? and generation=? and session=? and live=1",
           q.id, q.generation, q.session).toArray()[0];
         if (!p || this.#until(p) <= now || q.sequence <= p.sequence) continue;
@@ -213,13 +217,13 @@ export class MovementOwner extends DurableObject {
           // A slow call and its copy can arrive in either order. Only the exact
           // live frame earns a second receipt. Never acknowledge a checkpoint.
           if (repeatable === true && q.sequence === prior[0] && q.x === prior[1] &&
-              q.y === prior[2] && q.z === prior[3] && q.yaw === prior[4])
+              q.y === prior[2] && q.z === prior[3] && q.yaw === prior[4] && q.look === this.#known.get(q.generation))
             accepted.set(q.id, this.#row(q, owner));
           continue;
         }
         changed = true;
         frame[q.generation] = [q.sequence, q.x, q.y, q.z, q.yaw];
-        this.#known.add(q.generation);
+        this.#known.set(q.generation, q.look);
         accepted.set(q.id, this.#row(q, owner));
       }
       if (changed && !resend(this.env)) {
@@ -235,8 +239,11 @@ export class MovementOwner extends DurableObject {
   }
 
   #row(p, owner) {
-    return { id: p.id, owner, session: p.session, generation: p.generation, zone: "outside",
+    const row = { id: p.id, owner, session: p.session, generation: p.generation, zone: "outside",
       sequence: p.sequence, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+    const look = this.#known.get(p.generation);
+    if (look) row.look = look;
+    return row;
   }
 
   // Seed a new delivery epoch even if a transferred player has stopped moving. A pose lost to a restart is left

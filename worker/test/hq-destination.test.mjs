@@ -1,0 +1,251 @@
+// The browser chooses a venue, never the account's numbered home. Exercise
+// both Room upgrades and the bedroom lock with real in-memory directory and D1 rows.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { runInNewContext } from "node:vm";
+import { memoryD1 } from "./cloudflare-host.mjs";
+import * as protocol from "../src/protocol.js";
+import { ownerLayouts } from "../src/bedroom-layouts.js";
+import { publishRoom, refreshBedroomAccess } from "../src/main-room.js";
+import { routeUpgrade } from "../src/socket-home.js";
+import { reserveTransfer, cancelTransfer, acceptTransfer } from "../src/voice-transfer.js";
+
+// Workers import the generated cast directly. Node needs its JSON attribute.
+const json = registerHooks({ resolve(specifier, context, next) {
+  const result = next(specifier, context);
+  if (specifier === "./characters.gen.json") result.importAttributes = { type: "json" };
+  return result;
+} });
+const { Room } = await import("../src/room.js");
+json.deregister();
+const { MovementDirectory } = await import("../src/movement-directory.js");
+const { DatabaseSync } = await import("node:sqlite");
+
+const hq = "island-hq", names = ["owner", "guest", "visitor"];
+const settings = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", SITE_PLAYER_LIMIT: "64",
+  DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "64", DESTINATION_HQ: "1", PERSONAL_BEDROOMS: "1", CHARACTER_REPOS: "1" };
+const socket = () => ({
+  sent: [], readyState: 1, send(text) { if (typeof text === "string") this.sent.push(JSON.parse(text)); },
+  close() { this.readyState = 3; }, serializeAttachment(v) { this.saved = structuredClone(v); },
+  deserializeAttachment() { return structuredClone(this.saved); }
+});
+globalThis.WebSocketRequestResponsePair = class {};
+globalThis.WebSocketPair = class { constructor() { this[1] = socket(); this[0] = { peer: this[1] }; } };
+globalThis.Response = class { constructor(body, init) { Object.assign(this, init); } };
+
+async function host(t) {
+  const rooms = new Map(), db = new DatabaseSync(":memory:"), DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => { db.close(); DB.raw.close(); });
+  DB.raw.exec(`
+    INSERT INTO players(id,login,created_at,last_login_at) VALUES (1,'owner',0,1),(2,'guest',0,1),(3,'visitor',0,1);
+    INSERT INTO character_repos(player_id,repo_id) VALUES(1,1);
+    INSERT INTO main_room_claims(room_key,player_id,repo_id) VALUES('HQ-34',1,1);
+    INSERT INTO bedroom_guests(owner,guest) VALUES(1,2);
+    INSERT INTO bedroom_privacy(player_id,locked) VALUES(1,1);`);
+  const storage = {
+    sql: { exec(query, ...args) {
+      const rows = db.prepare(query).all(...args);
+      return { [Symbol.iterator]: () => rows.values(), toArray: () => rows, one: () => rows[0] };
+    } },
+    transactionSync(fn) {
+      db.exec("begin");
+      try { const value = fn(); db.exec("commit"); return value; }
+      catch (e) { db.exec("rollback"); throw e; }
+    },
+    async getAlarm() { return 0; }, async setAlarm() {}
+  };
+  const directory = new MovementDirectory({ id: { name: "outside-v1" }, storage },
+    { ...settings, MOVEMENT_PILOT: "1", DENSITY_BALANCE: "1", MOVEMENT_OWNERS: {} });
+  const env = { ...settings, DB, ROOM: { getByName: name => rooms.get(name) },
+    MOVEMENT_CONTROL: directory, MOTION_CONTROL: {} };
+  const start = async name => {
+    let ready;
+    const sockets = [], saved = new Map();
+    const ctx = rooms.get(name)?.ctx || {
+      id: { name }, acceptWebSocket: ws => sockets.push(ws), getWebSockets: () => sockets.filter(ws => ws.readyState === 1),
+      setWebSocketAutoResponse() {}, getWebSocketAutoResponseTimestamp: () => new Date(), waitUntil() {},
+      storage: { get: async k => saved.get(k), put: async (k, v) => saved.set(k, structuredClone(v)),
+        delete: async k => saved.delete(k), getAlarm: async () => 0, setAlarm: async () => {} }
+    };
+    ctx.blockConcurrencyWhile = fn => (ready = fn());
+    const room = new Room(ctx, env);
+    rooms.set(name, room);
+    await ready;
+    return room;
+  };
+  const dial = async (id, url) => {
+    const login = names[id - 1], route = await routeUpgrade(env, { id, login });
+    const home = rooms.get(route.name) || await start(route.name);
+    return home.fetch(new Request(url, { headers: { ...route.headers, upgrade: "websocket",
+      "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "1" } }));
+  };
+  await start(hq);
+  return { rooms, start, dial, env, directory };
+}
+
+function browser() {
+  const sockets = [];
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
+    send() {}
+    close() { this.readyState = 3; }
+  }
+  const BL = { voiceBlend: protocol.BLEND, broadcastWire: protocol.broadcastWire, outlookChairs: globalThis.BL.outlookChairs,
+    reactionPolicy: globalThis.BL.reactionPolicy, chatPolicy: {}, audience: {}, arcadeCabinets: {},
+    voice: { restart() {}, resumed() {}, stop() {}, setPeers() {},
+      crossing() { assert.fail("HQ must start a fresh voice connection"); } } };
+  const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
+    setTimeout() {}, clearTimeout() {} };
+  runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
+    window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
+    navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
+  });
+  BL.net.state.me = { id: 1, login: "owner" };
+  BL.net.rejoin();
+  return { sockets, net: BL.net };
+}
+
+test("contract: numbered homes share one locked HQ through a reload, a basement visit and a drain", async t => {
+  const { rooms, start, dial, env, directory } = await host(t);
+  const { sockets, net } = browser();
+  const enter = async () => {
+    const current = sockets.at(-1), response = await dial(1, current.url);
+    assert.equal(response.status, 101);
+    const welcome = response.webSocket.peer.sent.find(m => m.t === "welcome");
+    assert.deepEqual(welcome.venues, [hq]);
+    current.onmessage({ data: JSON.stringify(welcome) });
+    assert.equal(net.state.room, "live");
+    return welcome;
+  };
+  const home = await enter(), island = rooms.get("island:1");
+  assert.ok(!home.interiors && !home.lighting);
+  const gates = p => p.ws.sent.findLast(m => m.t === "bedrooms");
+  const outside = island.players.get(1), closed = gates(outside);
+  assert.ok(closed.gates.length && closed.gates.every(row => !row[2]));
+  assert.ok(!closed.own && !closed.token);
+  const send = (r, id, m) => r.webSocketMessage(r.players.get(id).ws, JSON.stringify(m));
+  const pose = z => ({ t: "pose", x: 0, y: -7, z, yaw: 0 });
+  for (const name of ["hq", "hq-basement"]) {
+    assert.ok(island.wrongVenue(name));
+    await send(island, 1, { t: "zone", name });
+    assert.equal(island.players.get(1).zone, "outside");
+  }
+  await send(island, 1, pose(37));
+  assert.equal(outside.y, home.you.y);
+  net.setZone("hq");
+  const url = new URL(sockets.at(-1).url);
+  assert.equal(url.searchParams.get("room"), hq);
+  assert.equal(url.searchParams.get("arrival"), home.nextArrival);
+  assert.equal((await dial(1, url.href + "&zone=hq")).status, 400);
+  assert.ok(island.players.has(1));
+  const here = await enter();
+  assert.equal(here.destination, hq);
+  assert.ok(here.connectionToken.startsWith("hq:") && here.interiors && here.lighting);
+  assert.equal(island.players.size, 0);
+  let room = rooms.get(hq);
+  assert.ok(room.bedrooms && room.wrongVenue("outside"));
+  assert.equal(room.capacity, 64);
+  assert.ok(room.players.get(1).linksPaused);
+  assert.equal(gates(room.players.get(1)).own.key, "HQ-34");
+  net.setZone("hq-basement");
+  net.setZone("hq");
+  assert.equal(sockets.length, 2);
+  const address = "https://island.invalid/room?room=" + hq;
+  for (const id of [2, 3]) assert.equal((await dial(id, address)).status, 101);
+  assert.notEqual(room.players.get(1).seat.home, room.players.get(2).seat.home);
+  const admitted = id => gates(room.players.get(id)).gates.find(([key]) => key === "HQ-34")[2];
+  assert.equal(admitted(2), true);
+  assert.equal(admitted(3), false);
+  for (const id of [1, 2, 3]) {
+    await send(room, id, { t: "body", name: names[id - 1] });
+    await send(room, id, { t: "zone", name: "hq" });
+    await send(room, id, { t: "hub", on: true, crew: true });
+    await send(room, id, pose(id === 3 ? 22 : 37));
+    room.saveAttachment(room.players.get(id));
+  }
+  env.MOVEMENT_HOST = "drain";
+  room = await start(hq);
+  assert.ok(!room.hostId, "No NPC host in the private venue");
+  assert.equal(room.players.get(1).bedroom.key, "HQ-34");
+  assert.equal(room.players.get(2).bedroom.key, "HQ-34");
+  env.DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1 AND guest=2");
+  await refreshBedroomAccess(env);
+  assert.equal(admitted(2), false);
+  assert.ok(!room.players.get(2).bedroom);
+  assert.ok(room.players.get(2).ws.sent.some(m => m.t === "bedroom-return"));
+  assert.equal(room.players.get(1).bedroom.key, "HQ-34");
+  await send(room, 3, pose(37));
+  const outsider = room.players.get(3);
+  assert.ok(outsider.z < 25 && outsider.ws.sent.some(m => m.t === "bedroom-return" && m.key === "HQ-34"));
+  await send(room, 3, { t: "zone", name: "hq-basement" });
+  await send(room, 3, { t: "zone", name: "outside" });
+  assert.equal(outsider.zone, "hq-basement");
+  let signalled = false;
+  const changed = room.bedroomVoiceChanged.bind(room);
+  room.bedroomVoiceChanged = () => { signalled = room.players.get(1).linksPaused; changed(); };
+  const reload = await dial(1, address + "&resume=" + here.resume);
+  assert.ok(signalled, "Resume propagates a pause even without client preferences");
+  const resumed = reload.webSocket.peer.sent.find(m => m.t === "welcome");
+  assert.ok(resumed.resumed && resumed.interiors);
+  assert.ok(room.players.get(1).linksPaused);
+  sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
+  net.setZone("outside");
+  assert.equal(new URL(sockets.at(-1).url).searchParams.has("room"), false);
+  assert.equal(new URL(sockets.at(-1).url).searchParams.get("arrival"), resumed.nextArrival);
+  const back = await enter();
+  assert.ok(!back.interiors && !back.lighting && !room.players.has(1));
+  assert.ok(island.players.has(1));
+  await send(room, 3, { t: "zone", name: "hq" });
+  await send(room, 3, { t: "hub", on: true });
+  await send(room, 3, pose(24));
+  assert.ok(await room.knockBedroom(3, "HQ-34"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(island.players.get(1).ws.sent.some(m => m.t === "bedroom-request" && m.visitor === 3));
+  assert.equal((await dial(1, address)).status, 503);
+  assert.ok(island.players.has(1));
+  assert.equal((await directory.command({ op: "socketCounts" })).total, 3);
+});
+
+test("contract: owner layout writes follow the same HQ authority as door admission", async t => {
+  const { rooms, env, start } = await host(t);
+  const layout = { format: 1, room: "HQ-34", palette: "lagoon", lighting: "amber", furniture: "console",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Home" };
+  await env.DB.batch(publishRoom(env.DB, 1, 1, layout));
+  const initial = await ownerLayouts(env.DB, 1);
+  const edit = { action: "layout", operation: "duplicate", index: 0, name: "Study", room: layout.room, version: initial.version };
+  for (const name of ["island", "island:1"]) assert.equal(await (await start(name)).commitBedroom(1, edit), null);
+  assert.equal(await rooms.get(hq).commitBedroom(2, edit), null);
+  assert.ok(await rooms.get(hq).commitBedroom(1, edit));
+  assert.equal((await ownerLayouts(env.DB, 1)).slots[1].name, "Study");
+  assert.equal(await rooms.get(hq).commitBedroom(1, edit), null, "Stale version");
+});
+
+test("rule: crossing the HQ threshold in either direction needs a fresh voice join", async () => {
+  const home = "island:1";
+  const env = { ...settings, SITE_VOICE: "1", VOICE_TRANSFER: "1", ROOM: {
+    getByName() { assert.fail("HQ handoff tried to claim the old session"); }
+  } };
+  const room = name => ({ env, ctx: { id: { name }, storage: { async put() {}, async delete() {} } },
+    capacity: 32, players: new Map(), sfu: {}, socketHome: {}, siteBridge: () => ({}),
+    onChatStage: () => false, scheduleAlarm() {}, queueClose() {} });
+  const create = source => ({ id: 1, nextArrival: "arrival", seat: { source, key: "seat", revision: 1, until: Date.now() + 30000 },
+    voice: { pub: "tx", sub: "rx", gen: 1, pubMid: "out", track: "mic", carry: true } });
+  const control = room(home);
+  reserveTransfer(control, create(home), "arrival", "emberden-aquarium");
+  assert.ok(control.voiceTransfers.has(1));
+  await cancelTransfer(control, 1);
+  for (const [source, target] of [[home, hq], [hq, home]]) {
+    const old = room(source), next = room(target), p = create(source);
+    reserveTransfer(old, p, "arrival", target);
+    assert.ok(!old.voiceTransfers?.has(1));
+    assert.equal(p.voice.sub, "rx", "the source must still retire its sessions");
+    const incoming = { ...create(target), voice: {}, ws: {} };
+    incoming.seat.revision++;
+    next.players.set(1, incoming);
+    await acceptTransfer(next, incoming, "arrival", source);
+    assert.ok(!incoming.voiceTransferred && !incoming.voice.sub);
+  }
+});

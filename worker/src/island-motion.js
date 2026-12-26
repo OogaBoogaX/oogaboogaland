@@ -4,10 +4,13 @@
 import { copyOnce } from "../crowd/copy.js";
 import { motionLinks } from "./motion-links.js";
 import { outsidePeers } from "./outside-peers.js";
+import { outsideLook } from "./outside-look.js";
+import { hqPrivate } from "./hq-fence.js";
 import { SAVE_MS } from "./partition-policy.js";
 import { rpcValue } from "./socket-home.js";
 
-const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
+const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel &&
+  !p.bedroom && !p.bedroomPending && !p.interior && !p.interiorBusy && !hqPrivate(p.x, p.y, p.z);
 const matches = (entry, p) => entry.player === p && eligible(p) && entry.body === p.body &&
   entry.session === p.motionSession;
 const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
@@ -380,7 +383,12 @@ export function islandMotion(room) {
         const seq = p.poseSeq || 0;
         if (seq === e.sent && now < e.again) continue;
         e.sequence = Math.max(Date.now(), e.sequence + 1);
-        updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });
+        const update = { ...key(e), zone: "outside", sequence: e.sequence, ...position(p) };
+        if (peers) {
+          const look = outsideLook(p);
+          if (look) update.look = look;
+        }
+        updates.push(update);
         sent.push([e, seq]);
       }
       if (updates.length) drafts.set(owner, { updates, sent });

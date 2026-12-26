@@ -186,7 +186,7 @@ export class MovementDirectory extends DurableObject {
     if (request?.op === "revision") return { ok: true, revision: this.#book.revision() };
     if (typeof request?.op === "string" && request.op.startsWith("socket")) {
       const run = async now => {
-        const result = this.#seats.command(request, this.#book, now);
+        const result = this.#seats.command(request, this.#book, now, this.env);
         await this.#schedule();
         return result;
       };

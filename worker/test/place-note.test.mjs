@@ -154,6 +154,10 @@ test("rule: a note into a wall built since is dropped, and none is given for a v
   await a.room.placeNotes.give(a.p);
   assert.equal(a.notes().length, count);
   a.p.zone = "outside";
+  a.p.outsideAnchor.y = -18;
+  await a.room.placeNotes.give(a.p);
+  assert.equal(a.notes().length, count);
+  a.p.outsideAnchor.y = 0;
   assert.equal(w.asked.filter(op => op === "socketPlaceKey").length, 1, "One question for the key, however many notes");
   const built = world.call(null, { mock: { timers: { enable() {}, tick: ms => t.mock.timers.tick(ms) } } }, { sweep: () => false });
   await built.join(2);

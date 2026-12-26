@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { islandMotion } from "../src/island-motion.js";
+import { readLook } from "../src/outside-look.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
 
@@ -85,6 +86,36 @@ function world(t, switches = { POSE_RESEND: "1" }) {
   };
   return w;
 }
+
+for (const resend of ["0", "1"]) test("contract: a stopped player's public gear survives an owner restart with POSE_RESEND=" + resend, async t => {
+  const w = world(t, { POSE_RESEND: resend }), p = await w.join(1);
+  const n = w.motion.assignment(p).owner, baseline = async () => (await w.control.baseline(n)).accepted[0];
+  Object.assign(p, { j: 5, f: 30, w: 6, sg: 2, pet: [0, -12.5, 1, 0, 0], camera: [1], privateToken: "private" });
+  await w.walk(p, 1);
+  const pose = await baseline();
+  assert.deepEqual(readLook(pose.look), { j: 5, f: 30, w: 6, sg: 2 });
+  assert.equal((await w.control.input(n, [pose], true)).accepted.length, 1);
+  for (const look of ["2,1", "private", "8,0,-12500,1000,0,0"]) {
+    assert.deepEqual((await w.control.input(n, [{ ...pose, look }], true)).accepted, []);
+  }
+  assert.deepEqual((await w.control.input(n, [{ ...pose, sequence: pose.sequence + 1, look: "camera" }])).accepted, []);
+  for (let i = 0; i < 5; i++) await w.pass(3000);
+  for (const row of w.disk(owner(n)).db.prepare("select poses from motion_frame").all())
+    assert.equal(row.poses.includes(pose.look), false);
+  w.sent.length = 0;
+  w.restart(owner(n));
+  assert.equal((await baseline())?.look, undefined);
+  await w.pass(3000);
+  assert.deepEqual(w.sent, [1]);
+  assert.equal((await baseline()).look, pose.look);
+  p.j = p.w = p.sg = 0;
+  await w.walk(p, 1);
+  assert.equal((await baseline()).look, undefined);
+  p.y = -12.5;
+  await w.walk(p, 1);
+  assert.equal(w.motion.assignment(p), null);
+  assert.equal(await baseline(), undefined);
+});
 
 test("rule: a restarted owner has every pose again within one renewal, for the walking and the still", async t => {
   const w = world(t), players = [];

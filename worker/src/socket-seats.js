@@ -41,6 +41,14 @@ class Candidates {
   }
 }
 
+// Reviewed release profiles always supply a limit. The standalone staging
+// campaigns predate profiles and exercise the full placement pool.
+function siteLimit(env) {
+  const n = env.SITE_PLAYER_LIMIT;
+  if (n === undefined && env.ENVIRONMENT === "staging") return 1000;
+  return typeof n === "string" && /^[1-9]\d{1,3}$/.test(n) && +n >= 32 && +n <= 1000 ? +n : 0;
+}
+
 export class SocketSeats {
   // A home beyond a lowered limit keeps its players and takes no more.
   constructor(storage, homeLimit = HOMES, ahead = 0, seats = SEATS) {
@@ -126,7 +134,7 @@ export class SocketSeats {
     return { ok: true, id: host.id, home: host.home, epoch: host.epoch, until: host.until, homes };
   }
 
-  command(q, book, now) {
+  command(q, book, now, env) {
     return this.storage.transactionSync(() => {
       const sql = this.storage.sql;
       this.sweep(now, book);
@@ -223,7 +231,9 @@ export class SocketSeats {
         total += r.n;
       }
       if (q.op === "socketCounts") return { ok: true, total, homes: pool.map(p => ({ home: p.owner, seats: p.seats })) };
-      if (total >= 1000) return no("full");
+      // Count pending, held and away accounts in the same transaction as
+      // insertion. A reconnect or return has already reused its original row.
+      if (total >= siteLimit(env)) return no("full");
       const loads = book.balance.loads(now);
       const candidates = pool.filter(p => p.owner <= this.homeLimit && loads.get(p.owner)?.decision !== "divert");
       const open = candidates.filter(p => p.owner <= 2 || p.seats);

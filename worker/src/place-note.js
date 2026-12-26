@@ -5,6 +5,7 @@
 // last from there, so a Room that still has the player's record goes by that instead.
 import { sameString, toBase64Url } from "./crypto.js";
 import { seatCommand } from "./socket-home.js";
+import { hqPrivate } from "./hq-fence.js";
 
 const KEEP = 86400000;
 // How long notes wait after the directory failed to answer, so that a crowd does not keep asking it.
@@ -30,7 +31,7 @@ export function placeNotes(room) {
     // Called as the Room saves a pose, once a second at most and once more when the player stops.
     async give(p) {
       const a = p.outsideAnchor;
-      if (!a || p.zone !== "outside") return;
+      if (!a || p.zone !== "outside" || hqPrivate(a.x, a.y, a.z)) return;
       const at = [a.x, a.y, a.z, a.yaw, a.fuel ?? 1].map(round).concat(a.recovering ? 1 : 0, a.nextTravel || 0).join("_");
       if (p.placeNoted === at || !key && Date.now() < resume) return;
       p.placeNoted = at;

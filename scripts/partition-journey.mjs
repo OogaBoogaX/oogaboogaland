@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { readJsonc } from "../worker/test/cloudflare-host.mjs";
+import { memoryD1, readJsonc } from "../worker/test/cloudflare-host.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(new URL("../worker/package.json", import.meta.url));
@@ -15,19 +15,21 @@ const control = { name: "movement", entrypoint: "MovementControl" };
 const local = className => ({ className, useSQLite: true });
 const production = process.argv[2] === "--production-profile";
 const [count, ...other] = process.argv.slice(production ? 3 : 2);
-if (other.length || count !== undefined && !["200", "500", "1000"].includes(count))
-  throw new Error("Usage: node scripts/partition-journey.mjs [--production-profile] [200|500|1000]");
+if (other.length || count !== undefined && !["64", "200", "500", "1000"].includes(count))
+  throw new Error("Usage: node scripts/partition-journey.mjs [--production-profile] [64|200|500|1000]");
 
 // The approved revision is synthetic here. The runtime has no remote
 // namespaces, credentials or outbound fetch, including on the production path.
 const sha = "a".repeat(40);
+const hq = production && count === "64";
 let profiles;
 if (production) {
   const base = readJsonc(new URL("../wrangler.production.jsonc", import.meta.url));
-  // No release splits an island with personal bedrooms, and the offline cast owns none.
-  base.vars.PERSONAL_BEDROOMS = "0";
+  // Only the 64-account release has a bedroom authority and disposable D1.
+  if (!hq) base.vars.PERSONAL_BEDROOMS = "0";
+  const options = hq ? { capacity: 64, venues: ["casino", "arcade", "studio", "sphere", "hq"] } : { capacity: 200 };
   profiles = (await import("./multiplayer-release.mjs"))
-    .releaseConfigs("production", { mode: "partitioned", sha, capacity: 200 }, { sha, base });
+    .releaseConfigs("production", { mode: "partitioned", sha, siteLimit: Number(count || 64), ...options }, { sha, base });
 }
 
 function worker(name, entry, durableObjects, serviceBindings) {
@@ -49,15 +51,36 @@ function worker(name, entry, durableObjects, serviceBindings) {
   load(entry || config.main);
   const bindings = { ENVIRONMENT: config.vars.ENVIRONMENT };
   for (const [key, value] of Object.entries(config.vars)) {
-    if (value === "1" || ["MOVEMENT_HOST", "MOVEMENT_OWNER_LIMIT", "MULTIPLAYER_RELEASE", "DESTINATION_CAPACITY"]
+    if (value === "1" || ["MOVEMENT_HOST", "MOVEMENT_OWNER_LIMIT", "SITE_PLAYER_LIMIT", "MULTIPLAYER_RELEASE", "DESTINATION_CAPACITY"]
         .includes(key)) bindings[key] = value;
   }
   if (entry && !production) Object.assign(bindings, { HUNT_MATCHES: "1", DESTINATION_CAPACITY: "200" });
-  // The offline cast has no character repositories or D1 wardrobe.
-  if (entry) bindings.CHARACTER_REPOS = "0";
+  if (!production && name === "movement" && count) bindings.SITE_PLAYER_LIMIT = count;
+  if (entry && !hq) bindings.CHARACTER_REPOS = "0";
   if (entry && count) bindings.LOCAL_RAMP = count;
   return { name, compatibilityDate: config.compatibility_date, modules, bindings, durableObjects, serviceBindings,
+    ...(entry && hq ? { d1Databases: ["DB"] } : {}),
     outboundService: () => new Response("Offline", { status: 403 }) };
+}
+
+// Use the migrated schema, including the ownership view and guest triggers.
+// Copy no persistent rows or identifiers from either deployed environment.
+async function seedBedrooms(db) {
+  const { raw } = memoryD1(new URL("../worker/migrations/", import.meta.url));
+  try {
+    const schema = raw.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all();
+    await db.batch(schema.map(({ sql }) => db.prepare(sql)));
+  } finally { raw.close(); }
+  // Match the equipment session header issued by the offline edge for each player.
+  const player = db.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,?,0,1)");
+  await db.batch([
+    ...Array.from({ length: 64 }, (_, i) => player.bind(10001 + i, "fixture" + (10001 + i))),
+    db.prepare(`INSERT INTO sessions(token_hash,player_id,created_at,expires_at)
+      SELECT printf('%064x',id),id,unixepoch(),unixepoch()+3600 FROM players`),
+    db.prepare("INSERT INTO character_repos(player_id,repo_id) VALUES (10002,1)"),
+    db.prepare("INSERT INTO main_room_claims(room_key,player_id,repo_id) VALUES ('HQ-34',10002,1)"),
+    db.prepare("INSERT INTO bedroom_privacy(player_id,locked) VALUES (10002,1)")
+  ]);
 }
 
 const runtime = new Miniflare(convertV4MiniflareOptions({ host: "127.0.0.1", workers: [
@@ -69,6 +92,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({ host: "127.0.0.1", wor
     ISLAND_ROOMS: { ...local("Island"), scriptName: "island" } }, { MOVEMENT_CONTROL: control })
 ] }));
 try {
+  if (hq) await seedBedrooms(await runtime.getD1Database("DB", "island"));
   const response = await runtime.dispatchFetch("http://localhost/");
   const result = await response.text();
   assert.equal(response.status, 200, result.slice(0, 600));
@@ -76,6 +100,8 @@ try {
     const report = JSON.parse(result);
     assert.equal(report.sockets, Number(count));
     assert.ok(report.moves > 0 && report.drained && report.repaired && report.seen === report.sockets - 1);
+    if (hq) assert.deepEqual(report.hq, { denied: true, observers: 63, returned: true,
+      together: 64, ownerInside: true, deniedAtCapacity: true, back: 64, drained: true });
     process.stdout.write(result + "\n");
   } else if (production) {
     assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], huntPilot: false });

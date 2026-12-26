@@ -8,8 +8,9 @@ import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 
 const here = fileURLToPath(new URL("..", import.meta.url));
 const modes = ["legacy", "roster", "partitioned", "drain"];
-const keys = new Set(["mode", "sha", "capacity", "owners", "suppress", "voice", "transfer", "venues", "drainVenues"]);
-const venues = { casino: "emberden-casino", arcade: "arcade", studio: "dsb-studio", sphere: "timechain-sphere" };
+const keys = new Set(["mode", "sha", "siteLimit", "capacity", "owners", "suppress", "voice", "transfer", "venues", "drainVenues"]);
+const venues = { casino: "emberden-casino", arcade: "arcade", studio: "dsb-studio", sphere: "timechain-sphere", hq: "island-hq" };
+const publicVenues = Object.freeze(Object.keys(venues).filter(name => name !== "hq"));
 const islandFlags = ["MOVEMENT_HOST", "SITE_ROSTER_ENABLED", "SITE_VOICE", "VOICE_TRANSFER", "VOICE_WIDE",
   "VOICE_SUPPRESS", "INTERACTION_PILOT", "DUEL_PILOT", "SERVER_PROPS", "MOVEMENT_AUTHORITY",
   "DESTINATION_ADMISSION", "SITE_PM", "SITE_COMMONS"];
@@ -25,24 +26,25 @@ export function validateProfile(environment, profile, sha) {
     requireCondition(typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && profile.sha === sha,
       "The multiplayer profile must name the approved revision");
   }
-  const { mode, capacity = 32, owners = 48, voice = mode !== "legacy", suppress = false,
-    transfer = voice && mode === "partitioned", venues: open = Object.keys(venues), drainVenues = [] } = profile;
+  const { mode, siteLimit = 32, capacity = 32, owners = 48, voice = mode !== "legacy", suppress = false,
+    transfer = voice && mode === "partitioned", venues: open = publicVenues, drainVenues = [] } = profile;
   const split = mode === "partitioned" || mode === "drain";
-  requireCondition(Number.isInteger(capacity) && capacity >= 32 && capacity <= 1000 &&
+  requireCondition(Number.isInteger(siteLimit) && siteLimit >= 32 && siteLimit <= 1000 &&
+    Number.isInteger(capacity) && capacity >= 32 && capacity <= 1000 &&
     Number.isInteger(owners) && owners >= 32 && owners <= 64, "Invalid multiplayer capacity");
   requireCondition([voice, suppress, transfer].every(v => typeof v === "boolean") &&
     (!transfer || voice && mode === "partitioned") && (!suppress || voice && split) &&
     (mode !== "legacy" || !voice), "Incompatible voice settings");
-  requireCondition(split || ["capacity", "owners", "venues", "drainVenues"].every(k => !(k in profile)),
+  requireCondition(split || ["siteLimit", "capacity", "owners", "venues", "drainVenues"].every(k => !(k in profile)),
     "Unpartitioned profile cannot set placement");
   requireCondition(Array.isArray(open) && open.every(v => typeof v === "string" && Object.hasOwn(venues, v)) &&
     new Set(open).size === open.length && Array.isArray(drainVenues) && drainVenues.every(v => open.includes(v)) &&
     new Set(drainVenues).size === drainVenues.length, "Invalid destination selection");
-  return { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues };
+  return { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues };
 }
 
 export function releaseConfigs(environment, profile, { root = here, sha, base } = {}) {
-  const { mode, split, capacity, owners, voice, suppress, transfer, open, drainVenues } =
+  const { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues } =
     validateProfile(environment, profile, sha);
   const production = environment === "production";
   const expected = readJsonc(pathToFileURL(join(root, "wrangler." + environment + ".jsonc")));
@@ -53,9 +55,13 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
     island.vars.REALTIME_APP_ID && island.vars.REALTIME_APP_ID === expected.vars.REALTIME_APP_ID &&
     island.account_id && island.account_id === expected.account_id &&
     (!production || island.workers_dev === false && island.preview_urls === false), "Island environment mismatch");
-  // Every door would stand open, a locked one too. A drain is the way back, so it is never refused.
-  requireCondition(mode !== "partitioned" || island.vars.PERSONAL_BEDROOMS !== "1",
-    "Personal bedrooms are private only while the island is one Room. Bring them to its homes first");
+  // All bedroom doors share one HQ. Require the reviewed size and an
+  // explicit route to it. Never block a rollback to drain.
+  const bedrooms = mode === "partitioned" && island.vars.PERSONAL_BEDROOMS === "1";
+  requireCondition(mode !== "partitioned" || !open.includes("hq") || bedrooms,
+    "The HQ route requires personal bedrooms");
+  requireCondition(!bedrooms || siteLimit === 64 && capacity === 64 && open.includes("hq") && !drainVenues.includes("hq") &&
+    island.vars.CHARACTER_REPOS === "1", "Personal bedrooms require siteLimit and capacity 64, character repositories and an open HQ");
   for (const file of ["worker/src/multiplayer-runtime.js", "worker/src/site-roster.js", "worker/src/site-voice.js"]) {
     requireCondition(existsSync(join(root, file)), "Missing combined source " + file);
   }
@@ -110,8 +116,17 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
     v[k] = template.vars[k];
   }
   v.MOVEMENT_OWNER_LIMIT = movement.vars.MOVEMENT_OWNER_LIMIT = String(owners);
+  movement.vars.SITE_PLAYER_LIMIT = String(siteLimit);
   if (capacity > 32) v.DESTINATION_CAPACITY = String(capacity);
   for (const name in venues) v["DESTINATION_" + name.toUpperCase()] = open.includes(name) ? "1" : "0";
+  // An abbreviated rollback must still route existing occupants to their
+  // locks. Global drain already refuses all new seats and venue entrances.
+  if (mode === "drain" && v.PERSONAL_BEDROOMS === "1") {
+    v.DESTINATION_HQ = "1";
+    v.DESTINATION_CAPACITY = String(Math.max(capacity, 64));
+  }
+  requireCondition(!bedrooms || v.DESTINATION_HQ === "1" && v.DESTINATION_ADMISSION === "1",
+    "Personal bedrooms require HQ destination admission");
   if (drainVenues.length) v.DESTINATION_DRAIN = drainVenues.map(name => venues[name]).join(",");
   v.SITE_VOICE = voice ? "1" : "0";
   v.VOICE_WIDE = voice ? "1" : "drain";

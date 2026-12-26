@@ -1,12 +1,18 @@
 // Hosted bedrooms ship together. A partial set of local preview switches
 // must never expose guest controls without island admission and privacy.
-// Only the original island can keep enforcing its doors for sockets that
-// survive a drain. The edge and the numbered homes never advertise them.
+// Both floors share a single door authority. Numbered homes cannot
+// grant access. Legacy sockets still need their doors during a drain.
 import { splitIsland } from "./socket-home.js";
 
 const hosted = env => env?.ENVIRONMENT === "staging" || env?.ENVIRONMENT === "production";
-const live = (env, name) => env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1" &&
-  (!splitIsland(env) || name === "island" && env.MOVEMENT_HOST === "drain");
+export const bedroomHost = env => !splitIsland(env) ? "island" :
+  env.DESTINATION_HQ === "1" && env.DESTINATION_ADMISSION === "1" ? "island-hq" : null;
+const live = (env, name) => {
+  if (env.PERSONAL_BEDROOMS !== "1" || env.CHARACTER_REPOS !== "1") return false;
+  if (name === "island" && env.MOVEMENT_HOST === "drain") return true;
+  const host = bedroomHost(env);
+  return !!host && (!name || name === host);
+};
 const loopback = env => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
 
 export const access = (env, name) => hosted(env) ? live(env, name) : env?.BEDROOM_ACCESS === "1";

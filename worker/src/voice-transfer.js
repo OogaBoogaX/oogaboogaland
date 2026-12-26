@@ -49,6 +49,7 @@ export function cancelTransfer(room, id) {
 
 export function reserveTransfer(room, p, arrival, destination) {
   if (!enabled(room) || !arrival || p.nextArrival !== arrival || !destination || destination === room.ctx.id.name ||
+      destination === "island-hq" || room.ctx.id.name === "island-hq" ||
       destination === "dsb-studio" || room.ctx.id.name === "dsb-studio" || elsewhere(room, p) ||
       !p.seat || p.seat.source !== room.ctx.id.name || p.seat.until <= Date.now()) return;
   const v = p.voice;
@@ -102,7 +103,8 @@ export async function finishTransfer(room, id, ticket) {
 }
 
 export async function acceptTransfer(room, p, arrival, source) {
-  if (!enabled(room) || !arrival || !source || !p.seat || room.ctx.id.name === "dsb-studio") return;
+  if (!enabled(room) || !arrival || !source || !p.seat || room.ctx.id.name === "dsb-studio" ||
+      source === "island-hq" || room.ctx.id.name === "island-hq") return;
   const seat = p.seat, ws = p.ws, name = room.ctx.id.name;
   const live = () => room.players.get(p.id) === p && p.ws === ws && !p.held && !p.travel && !elsewhere(room, p) &&
     p.seat === seat && seat.source === name && seat.until > Date.now() && !p.voice.sub && !p.voice.pub;

@@ -31,7 +31,7 @@ export function venueWire(env, name) {
       env.DESTINATION_ADMISSION !== "1" || typeof cap !== "string" ||
       !/^[1-9]\d{1,3}$/.test(cap) || +cap <= 32 || +cap > 1000) return null;
   const flag = name === "emberden-aquarium" || name === "emberden-casino" ? "CASINO" :
-    name === "timechain-sphere" ? "SPHERE" : name === "dsb-studio" ? "STUDIO" : name === "arcade" ? "ARCADE" : "";
+    name === "timechain-sphere" ? "SPHERE" : name === "dsb-studio" ? "STUDIO" : name === "arcade" ? "ARCADE" : name === "island-hq" ? "HQ" : "";
   if (!flag || env["DESTINATION_" + flag] !== "1") return null;
   const counts = { sends: 0, sentBytes: 0, failed: 0, welcome: 0, welcomeBytes: 0, legacy: 0, legacyBytes: 0,
     roster: 0, rosterBytes: 0, site: 0, siteBytes: 0, voice: 0, voiceBytes: 0 };

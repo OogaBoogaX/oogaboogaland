@@ -1,7 +1,7 @@
 // Numbered staging Rooms only. The same private anchor follows a socket
 // through hibernation, body changes and departures from outside. A venue
 // coordinate can never become a muzzle or the start of a walk.
-import { SHOT_RANGE, spawnPoint } from "./protocol.js";
+import { SHOT_RANGE, spawnPoint, hqPrivate } from "./protocol.js";
 import { seatCommand } from "./socket-home.js";
 
 const clamp = (v, max) => Math.max(-max, Math.min(v, max));
@@ -13,6 +13,7 @@ const GRAVITY = 9.8; // pilot.js WALK.gravity
 // Two ordinary 4.8 m/s jumps, allowing a second launch near the end
 // of the first descent plus two network samples.
 const COAST_MS = 2200;
+const inHQ = p => hqPrivate(p.x, p.y, p.z);
 
 function turn(a, target, now) {
   const elapsed = Math.max(0, now - (a.turned ?? a.at)) / 1000;
@@ -29,16 +30,19 @@ export function movementAuthority(room, surface) {
   // A socket from before activation has no trusted pose. Return it to a
   // server spawn rather than promoting its last free-form position.
   function anchor(p, spawn) {
-    if (p.outsideAnchor) return p.outsideAnchor;
-    const { x, y = 0, z, yaw } = spawn || spawnPoint(p.id % 8);
+    const old = p.outsideAnchor;
+    if (old && !inHQ(old)) return old;
+    // A pre-split attachment or a return seat can still point into HQ.
+    const { x, y = 0, z, yaw } = spawn && !inHQ(spawn) ? spawn : spawnPoint(p.id % 8);
     const now = Date.now();
     return p.outsideAnchor = { x, y, z, yaw, pitch: 0, at: now, aimed: 0,
       airUntil: y ? now + COAST_MS : 0, airTop: y,
-      walk: 1, rise: 1, fall: 1, turn: Math.PI / 2, revision: 0, fuel: 1, ceiling: y + 3 };
+      walk: 1, rise: 1, fall: 1, turn: Math.PI / 2, revision: old?.revision ?? 0, fuel: old?.fuel ?? 1, ceiling: y + 3,
+      recovering: old?.recovering, nextTravel: old?.nextTravel };
   }
   // Start a new connection at a place this server accepted before, unless the island has since changed around it.
   function place(p, spot, kept) {
-    if (!surface.sweep(spot.x, spot.y, spot.z, spot.x, spot.y + .01, spot.z, RADIUS, 1.55)) return;
+    if (inHQ(spot) || !surface.sweep(spot.x, spot.y, spot.z, spot.x, spot.y + .01, spot.z, RADIUS, 1.55)) return;
     p.outsideAnchor = null;
     Object.assign(anchor(p, spot), kept);
   }
@@ -48,7 +52,7 @@ export function movementAuthority(room, surface) {
   }
   function current(p) {
     const a = p.outsideAnchor;
-    return !!a && p.zone === "outside" && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
+    return !!a && p.zone === "outside" && !inHQ(a) && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
   }
   function correction(p, a, landing = false) {
     room.send(p.ws, { t: "outside-correction", body: p.body,
@@ -58,7 +62,7 @@ export function movementAuthority(room, surface) {
     if (p.sharedFight || p.duelRec || p.cabinet || p.travel || p.suite || p.held ||
         p.ko || now < a.nextTravel || !(p.seat?.until > now)) return false;
     const point = surface.arrival?.(name, a);
-    if (!point) return false;
+    if (!point || inHQ(point)) return false;
     a.x = point.x; a.y = point.y; a.z = point.z; a.yaw = point.yaw;
     a.at = a.turned = now;
     a.nextTravel = now + 1500;
@@ -91,6 +95,11 @@ export function movementAuthority(room, surface) {
       surface.sweep(a.x, top, a.z, p.x, top, p.z, RADIUS, 1.55) &&
       surface.sweep(p.x, top, p.z, p.x, p.y, p.z, RADIUS, 1.55);
   }
+  // An idle player may fall while a crossing is pending. Stop at the
+  // public side of the boundary even when there is no solid floor.
+  function canFall(a, to) {
+    return !hqPrivate(a.x, to, a.z) && surface.sweep(a.x, a.y, a.z, a.x, to, a.z, RADIUS, 1.55);
+  }
   // Movement publication and renewal call this even for an idle client.
   // No separate timer. Sweep down to the first support, including feet
   // partly over a lip. Never go through a roof to the floor beneath it.
@@ -116,10 +125,10 @@ export function movementAuthority(room, surface) {
       return false;
     }
     let safe = a.y, low = end;
-    if (surface.sweep(a.x, a.y, a.z, a.x, end, a.z, RADIUS, 1.55)) safe = end;
+    if (canFall(a, end)) safe = end;
     else for (let i = 0; i < 12; i++) {
       const mid = (safe + low) / 2;
-      if (surface.sweep(a.x, a.y, a.z, a.x, mid, a.z, RADIUS, 1.55)) safe = mid;
+      if (canFall(a, mid)) safe = mid;
       else low = mid;
     }
     if (safe >= a.y - .005) { a.airUntil = 0; return false; }
@@ -192,7 +201,7 @@ export function movementAuthority(room, surface) {
     const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
     const distance = Math.hypot(dx, dz);
     const moved = distance || dy;
-    const blocked = moved && (distance > a.walk || dy > a.rise || -dy > a.fall || p.y > a.ceiling ||
+    const blocked = moved && (inHQ(p) || distance > a.walk || dy > a.rise || -dy > a.fall || p.y > a.ceiling ||
       !clear(a, p, grounded));
     if (!blocked) {
       a.walk -= distance;

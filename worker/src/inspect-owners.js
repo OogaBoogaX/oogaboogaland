@@ -30,7 +30,7 @@ function balancing(data, known) {
   return { status: "ready", limit, target, repairs, moves, overflows, owners };
 }
 
-const venues = new Set(["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade"]);
+const venues = new Set(["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade", "island-hq"]);
 async function roster(env) {
   if (env.SITE_ROSTER_ENABLED !== "1" || !env.ROSTER) return disabled;
   const r = await env.ROSTER.getByName("site").inspectorSummary();

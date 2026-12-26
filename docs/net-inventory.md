@@ -131,6 +131,13 @@ storage, deployment, client flag, identity or private data stream is enabled.
   (eight, binary64), signed x/y/z millimetres (three each) and heading (signed two,
   ±32767 for ±π). Maximum error is 0.5 mm per axis and π/65534 radians. Reject wrong
   versions, invalid bounds, duplicate slots and stale revisions before committing rows.
+- Version 3 carries the same position rows followed by a little-endian uint32 byte
+  count. Each row has a one-byte length and that many bytes of numeric ASCII from
+  `outside-look.js`. An empty sample clears the previous appearance. Retries preserve
+  animation time. A batch without drawing samples uses v1. Malformed data or a
+  changed sample at an unchanged sequence rejects the frame. The packed home
+  view shares each actor's appearance across listeners. Install readers before
+  switching homes on. Drain the memberships before rolling back to v1 readers.
 - Queue only the newest pose per slot. Flush on the caller's schedule, test 50–100 ms
   first. The first batch and the first change after two seconds without a baseline
   carry all available poses. On a gap request a baseline. Return cumulative
@@ -263,9 +270,9 @@ and recovery are independent per origin on the shared socket. A first-hop reply
 proves receipt at the intermediate owner only. Closing a shared socket repairs all
 its active streams. An exhausted link requests a new plan on the next read or write.
 When several origins are ready on one link in the same 50 ms flush, send
-one binary envelope and one reply array. A single batch stays in v1 format.
+one binary envelope and one reply array. A single batch stays in v1 or v3 format.
 The v2 prefix is two bytes (version and count from 2 through 8) followed by
-complete v1 frames. Validate each source, epoch and boundary before delivery.
+complete v1 or v3 frames. Validate each source, epoch and boundary before delivery.
 Count `transport.messages`, `transport.replies` and `receivedMessages` on the
 wire. The logical counts are `transport.batches` and `receivedBatches`.
 Allow for a second flush interval, decoding and additional baseline reads on wake.

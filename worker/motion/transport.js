@@ -559,7 +559,7 @@ export class MotionNode extends DurableObject {
       const prev = this.#published.get(p.id);
       return prev && prev.session === p.session && prev.generation === p.generation &&
         prev.owner === p.owner && prev.zone === p.zone && prev.sequence === p.sequence &&
-        prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw;
+        prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw && prev.look === p.look;
     })) {
       for (const link of this.#outgoing.values()) if (link.closed) return refuse("resync");
       return { ok: true, accepted: batch.accepted.length };

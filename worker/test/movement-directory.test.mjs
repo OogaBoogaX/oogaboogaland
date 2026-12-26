@@ -251,7 +251,7 @@ function pilot(auto = false, drill) {
   const service = new MovementControl({}, env);
   if (auto) env.DENSITY_BALANCE = "1";
   if (drill) env.CROWD_LAYOUT = drill;
-  return { service, send: q => service.command(q), drop(op) { lose = op; },
+  return { service, env, send: q => service.command(q), drop(op) { lose = op; },
     configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; }, homeSeats(n) { env.HOME_SEATS = n; },
     book: () => new MovementBook(ctx("outside-v1").storage),
     pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
@@ -391,6 +391,46 @@ test("contract: one travel revision wins and the next home can recover after a l
   }
   assert.equal(await home.move(who, a.name), false);
   assert.equal((await send({ op: "socketCounts" })).total, 1);
+});
+
+test("rule: one final site seat across homes, reconnect holds, pending upgrades and aquarium returns", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { send, env } = pilot(true);
+  Object.assign(env, { ENVIRONMENT: "production", MULTIPLAYER_RELEASE: "partitioned-v1", SITE_PLAYER_LIMIT: "64" });
+  const route = (id, drain = false) => send({ op: "socketRoute", id, login: "u" + id, display: "U", drain, siteLimit: 1000 });
+  const first = await route(1), other = await route(2);
+  const seat = { id: 1, home: first.home, key: first.key };
+  const joined = await send({ op: "socketVerify", ...seat, connecting: true });
+  const member = await send({ ...admit(1), seat: { ...seat, connection: joined.connection } });
+  assert.ok((await send({ ...member, session: admit(1).session, op: "hold" })).ok);
+  const travel = { op: "socketMove", id: 2, home: other.home, key: other.key };
+  const source = "island:" + other.home;
+  const away = await send({ ...travel, source, revision: 0, destination: "emberden-aquarium" });
+  assert.ok(away.ok);
+  for (let id = 3; id <= 63; id++) assert.ok((await route(id)).ok);
+  const race = await Promise.all([route(64), route(65)]);
+  assert.deepEqual(race.map(r => r.ok ? "joined" : r.code).sort(), ["full", "joined"]);
+  const counts = await send({ op: "socketCounts" });
+  assert.equal(counts.total, 64);
+  assert.ok(counts.homes.every(h => h.seats <= 32));
+  assert.deepEqual(await route(1), first);
+  assert.equal((await send({ op: "socketVerify", ...seat, connecting: true })).connection, joined.connection + 1);
+  env.SITE_PLAYER_LIMIT = "32";
+  assert.equal((await route(66)).code, "full");
+  assert.equal((await route(66, true)).code, "drain");
+  assert.deepEqual(await route(2, true), other);
+  assert.ok((await send({ ...travel, source: away.source, revision: away.revision, destination: source })).ok);
+  assert.equal((await send({ op: "socketCounts" })).total, 64);
+  now += 15001;
+  assert.equal((await send({ op: "socketCounts" })).total, 2);
+  for (const value of [undefined, null, 64, "", "31", "064", "64.5", "64x", "1001"]) {
+    env.SITE_PLAYER_LIMIT = value;
+    assert.equal((await route(66)).code, "full");
+    assert.deepEqual((await send({ op: "socketRenew", seats: [seat] })).accepted, [1]);
+  }
+  env.SITE_PLAYER_LIMIT = "32";
+  assert.ok((await route(66)).ok);
 });
 
 test("rule: 1000 socket reservations fit without overfilling any Room and expired leases free seats", async t => {

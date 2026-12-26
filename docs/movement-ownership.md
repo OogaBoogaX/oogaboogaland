@@ -185,15 +185,22 @@ the numbered home is allowed. For selective drain keep the venue enabled
 and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
 Remove a route only after its active, held and pending counts reach zero.
 
-Personal bedrooms stay with the one Room named `island`. It alone admits a
-visitor, holds a door and parts the voices behind it. The switches in
-`bedroom-features.js` stay off for the public edge and numbered homes during
-a split or drain. The original `island` Room keeps checking locks, guests and
-voice for sockets that wake during a drain with personal bedrooms enabled.
-A numbered home lets anyone into any bedroom, whatever its owner saved. A pet
-resting there shows to whoever stands inside, and voices carry as in the hall.
-The same holds with `PERSONAL_BEDROOMS` off. Bring admission, voices and
-presence to the homes before a split of an island with bedrooms.
+With hosted bedrooms enabled, the split profile gives the upstairs hall and
+basement to one Room called `island-hq`. It keeps door and window state, guest
+grants, departure grace, furniture and voice decisions together. The original
+`island` still enforces these rules for existing players during a drain.
+Numbered homes send closed gates, reject both HQ zones and keep bodies,
+pets and broadcast cameras outside HQ. The movement owner never accepts a
+private return point. The Disc below the shaft remains a public zone.
+
+The page crosses from a numbered home to HQ with the usual single-use
+arrival and seat revision. It keeps the same connection between HQ floors.
+Voice starts fresh at the public boundary in either direction. Admission,
+resumption and the first accepted pose precede linked audio in HQ. The
+roster still publishes one account and its public zone. It never contains a
+door key, a guest list or a private position. Bedroom edits and revocations
+reach the same Room. A knock checks the visitor there and delivers the
+private request to the owner's current socket.
 
 Enable density placement and the shared motion graph together. A numbered
 home uses the Room alarm to check for remote changes every 800 ms while
@@ -223,11 +230,12 @@ the issuing Room prefix and still require a full matching token.
 The composed profile enables participant duels on both sides of the private
 binding. Group action recovery for the duration of one movement pass so
 renewal of a crowded home can share a single directory command.
-The socket home remains stable while movement ownership changes. A remote
-state delta carries only public membership changes and eligible outside
-poses (position and yaw). This pilot keeps jetpack, weapon, pet, rest and
-gorilla stance details local to the socket home. A player on another home
-can see someone fly without seeing their pack. Local players win over delayed remote membership. A missing graph
+The socket home remains stable while movement ownership changes. Remote
+updates carry public membership, position, heading and the visible parts
+of a pose. Those can include jetpack fuel, weapon and aim, effects, a public
+pet, resting posture or a gorilla's stance. These are drawing samples. They
+grant no equipment, hits, seats or access to private rooms.
+Local players win over delayed remote membership. A missing graph
 clears the remote view. Repeated resync requests back off. Three in a row on
 the same membership fail the pass. A newer membership revision restarts that
 count, and more than eight in a row with no view served fail it whatever the

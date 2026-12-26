@@ -9,6 +9,7 @@ import { MAX_GROUPS, nodeOf } from "../motion/groups.js";
 import { channel } from "../motion/channel.js";
 import { linkTo } from "../crowd/link.js";
 import { unpackView } from "../crowd/view.js";
+import { outsideLook } from "../src/outside-look.js";
 const { MotionControl, MotionNode, MotionTopology, default: worker } = await import("../motion/transport.js");
 const actor = id => ({ ok: true, owner: id, id, generation: id, session: "test-connection-" + id,
   state: "active", awaiting: false, expiresAt: Date.now() + 45000, zone: "outside" });
@@ -655,7 +656,8 @@ test("contract: with MOTION_PASS one message brings a home's poses and takes bac
   let clock = Date.now();
   t.mock.method(Date, "now", () => clock);
   const link = await open(), rpc = t.mock.method(directory, "input"), read = t.mock.method(directory, "command");
-  const first = await link.ask("pass", epoch, members.map(key => [move(key, 1)]), listeners);
+  const look = outsideLook({ body: "fixture-1", w: 6, j: 7, f: 0 });
+  const first = await link.ask("pass", epoch, [[{ ...move(members[0], 1), look }], [move(members[1], 1)]], listeners);
   assert.deepEqual(first.inputs, [{ ok: true, accepted: 1, inputBatches: 1 }, { ok: true, accepted: 1, inputBatches: 1 }]);
   const { views } = unpackView(first.view);
   assert.deepEqual(views.map(v => [v.id, v.cursor, v.rows.map(p => p.id)]), [[1, 1, [33]], [33, 1, [1]]]);
@@ -663,6 +665,8 @@ test("contract: with MOTION_PASS one message brings a home's poses and takes bac
   const [plain] = (await control.pickHome(epoch, [{ ...listeners[0], ack: 0 }])).views[0].rows;
   assert.deepEqual(views[0].rows[0], Object.fromEntries(Object.keys(views[0].rows[0]).map(k => [k, plain[k]])));
   assert.deepEqual(Object.keys(views[0].rows[0]), ["id", "owner", "generation", "x", "y", "z", "yaw"]);
+  assert.equal(views[1].rows[0].look, look);
+  assert.equal(first.view.looks.length, 2);
 
   // The next home within 50 ms shares the revision read. A change of membership is seen after that.
   const reads = () => read.mock.calls.filter(c => c.arguments[0].op === "revision").length, before = reads();
