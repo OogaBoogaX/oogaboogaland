@@ -11,7 +11,7 @@
   const BTC = ["01010", "11110", "10001", "11110", "10001", "11110", "01010"];
   const eachMark = (fn) => BTC.forEach((row, r) => { for (let c = 0; c < 5; c++) if (row[c] === "1") fn(c, r); });
   const mix = (x, y, z) => ((Math.imul(x + 11, 73856093) ^ Math.imul(y + 29, 19349663) ^ Math.imul(z + 7, 83492791)) >>> 0) % 100;
-  const modelled = () => BL.models.STYLE === "R";
+  // OBL helper modelled b4982d8b993b9458ef1dd383fda8a8dfae751e3f3e7b64b01165f03776ea263d
   const HEAD = 0.85, NECK = 0.7;
   const SOLES = 0.45;
   const mane = (put, bare) => {

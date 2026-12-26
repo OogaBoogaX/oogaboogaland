@@ -1,0 +1,536 @@
+// Staging Room adapter. Only authenticated, already claimed outside bodies enter the pilot.
+// One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
+// synchronously, even when a private RPC is still in flight. Room remains the fallback.
+import { copyOnce } from "../crowd/copy.js";
+import { outsidePeers } from "./outside-peers.js";
+import { rpcValue } from "./socket-home.js";
+
+const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
+const matches = (entry, p) => entry.player === p && eligible(p) && entry.body === p.body &&
+  entry.session === p.motionSession;
+const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
+const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const RENEW = 3000;
+
+// Preserve the original failure across recovery attempts. Raw RPC
+// messages can contain deployment details and never leave the adapter.
+const reasons = new Map([
+  ["Movement service timeout", "timeout"], ["Renewal deadline", "timeout"], ["Pending recovery", "pending"],
+  ["Unconfirmed departure", "departure"], ["Admission unavailable", "admission"],
+  ["Lost membership", "membership"], ["Missing renewal", "renewal"],
+  ["Topology unavailable", "topology"], ["Lost pose", "pose"],
+  ["Lost view", "view"], ["Repeated topology loss", "resync"]
+]);
+// Fixed labels for failures the adapter did not raise itself: a fragment of a
+// known platform or harness message, else the error class. The text itself
+// never leaves the adapter, and an unknown message stays "other".
+const foreign = [
+  ["Private motion allowance", "allowance"], ["Private motion scope", "scope"],
+  ["depth limit exceeded", "depth"], ["CPU time limit", "cpu"], ["code was updated", "deploy"], ["code has been updated", "deploy"],
+  ["Durable Object reset", "reset"], ["to be reset", "reset"], ["was reset", "reset"],
+  ["Network connection lost", "network"], ["overloaded", "overload"], ["back off", "overload"],
+  ["subrequests", "subrequests"], ["internal error", "internal"]
+];
+// Errors that mean the directory answered about one player. Anything else
+// from a control command means it did not answer at all.
+const answered = new Set(["Pending recovery", "Unconfirmed departure", "Admission unavailable"]);
+function classify(error) {
+  const text = typeof error?.message === "string" ? error.message : "";
+  if (reasons.has(text)) return reasons.get(text);
+  // The text says more than the class: a storage timeout is marked overloaded, and it reset the object.
+  for (const [fragment, label] of foreign) if (text.includes(fragment)) return label;
+  if (error?.overloaded) return "overload";
+  if (error?.disconnected) return "disconnect";
+  return error instanceof TypeError ? "type" : error instanceof RangeError ? "range" : "other";
+}
+
+// A slow private service cannot hold the island pass open forever. Late writes
+// are reconciled by session and generation, and old epoch installs cannot win.
+const bounded = call => deadline(rpcValue(call));
+async function deadline(call) {
+  let timer;
+  try {
+    return await Promise.race([call, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Movement service timeout")), 2000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+export function islandMotion(room) {
+  // Only a metered, partitioned staging home can send a second control RPC.
+  const metered = room.env.ENVIRONMENT === "staging" && room.env.CROWD_MOTION_LIMITS && room.islandName;
+  function control(send) {
+    if (!metered) return bounded(send());
+    const request = { id: crypto.randomUUID(), until: Date.now() + 2000 };
+    return copyOnce(() => rpcValue(send(request)), request.until, () => stats.controlHedges++);
+  }
+  const command = q => control(request => room.env.MOVEMENT_CONTROL.command(request ? { ...q, request } : q));
+  const streams = room.env.MOTION_CONTROL;
+  const peers = room.islandName ? outsidePeers(room) : null;
+  let timer = null, until = 0, wake = Infinity, probe = Infinity, failed = 0;
+  const entries = new Map(), retired = new Set();
+  // One outstanding pair per input owner and one for the whole home's view.
+  // Reuse the captured request, including sequence or listener acknowledgments.
+  // Both pay the full charge. Only the first result (including refusal) applies.
+  const hedged = new Set();
+  async function dispatch(scope, send) {
+    const before = revision, expires = Date.now() + 2000;
+    const first = send();
+    if (!peers || hedged.has(scope)) return deadline(first);
+    let timer;
+    try {
+      const copy = new Promise(resolve => {
+        timer = setTimeout(() => {
+          if (before !== revision || Date.now() >= expires) return;
+          if (scope === "view" && plan.expiresAt <= Date.now()) return;
+          hedged.add(scope);
+          if (scope === "view") stats.viewHedges++;
+          else stats.inputHedges++;
+          const second = send();
+          Promise.allSettled([first, second]).then(() => hedged.delete(scope));
+          resolve(second);
+        }, 1000);
+      });
+      return await deadline(Promise.race([first, copy]));
+    } finally { clearTimeout(timer); }
+  }
+  let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
+  let revision = 0, backoff = 500, resyncs = 0, unserved = 0, memberRetry = Infinity;
+  // Only one pass runs per home. Keep the failed operation, never the
+  // exception text or the members of the affected group.
+  let stage = "reconcile";
+  const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
+    inputBatches: 0, frameWrites: 0, inputHedges: 0, viewHedges: 0, controlHedges: 0, topologyCopies: 0,
+    failureStage: "none", firstStage: "none", firstReason: "none",
+    firstAt: 0, lastAt: 0, resyncs: 0, since: Date.now() };
+  const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
+    (!peers || e.player.seat?.until > Date.now());
+  const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
+  function invalidate() {
+    revision++;
+    refresh = true;
+    for (const e of entries.values()) e.rows.clear();
+  }
+  function notify(e, lease) {
+    if (!lease && !e.notified) return;
+    e.notified = !!lease;
+    room.voiceMovement?.(e.player, lease);
+    room.actionMovement?.(e.player, lease);
+  }
+  function install(e, lease) {
+    if (e.lease?.generation !== lease.generation || e.lease?.state !== lease.state) {
+      if (e.lease) retired.add(e.lease.owner);
+      invalidate();
+      e.sent = -1;
+    }
+    e.lease = { ...lease, session: e.session };
+    e.sequence = Math.max(e.sequence, lease.sequence || 0);
+    notify(e, active(e) ? e.lease : null);
+  }
+  function changed(p) {
+    peers?.clear(p);
+    if (!eligible(p) || room.players.get(p.id) !== p) p.motionSession = null;
+    else if (!p.motionSession) {
+      p.motionSession = crypto.randomUUID();
+      if (!p.held) room.saveAttachment(p);
+    }
+    const e = entries.get(p.id);
+    if (e && !current(e)) {
+      e.retryAt = 0;
+      notify(e, null);
+    }
+    invalidate();
+    kick();
+  }
+
+  // A missing reply is not a failed operation. Re-read the same opaque connection
+  // before reissuing a stop or trying to install its replacement.
+  async function reconcile(e) {
+    const p = room.players.get(e.id);
+    const keep = matches(e, p), hold = keep && p.held;
+    const request = { id: e.id, session: e.session };
+    if (e.uncertain || e.lease && e.lease.expiresAt <= Date.now()) {
+      let a = await command({ ...request, op: "read" });
+      if (a.ok && a.state === "active" && keep && !hold) a = await command({ ...request, op: "recover" });
+      if (!a.ok && a.code !== "stale") throw new Error("Pending recovery");
+      if (a.ok) install(e, a);
+      else e.lease = null;
+      e.uncertain = false;
+    }
+    if (!keep || hold) {
+      if (e.lease && (!hold || e.lease.state !== "held")) {
+        e.uncertain = true;
+        const a = await command({ ...key(e), op: hold ? "hold" : "release" });
+        if (!a.ok) throw new Error("Unconfirmed departure");
+        e.uncertain = false;
+        retired.add(e.lease.owner);
+        invalidate();
+        if (hold) install(e, a);
+      }
+      if (!keep) entries.delete(e.id);
+      return;
+    }
+    if (!current(e) || active(e)) return;
+    e.uncertain = true;
+    const admit = replace => command({ ...request, op: "admit", replace, zone: "outside", body: e.body, seat: e.player.seat });
+    let a = await admit(0);
+    // A restarted home has forgotten its players' last connections. Replace exactly the one
+    // the directory names, once, and only for the connection that is still the player's.
+    if (a.code === "stale" && a.generation && current(e)) a = await admit(a.generation);
+    if (a.ok && a.state === "held") a = await command({ ...request, op: "resume", owner: a.owner, generation: a.generation });
+    if (!a.ok || a.state !== "active" || a.awaiting) throw new Error("Admission unavailable");
+    e.uncertain = false;
+    stats.admissions++;
+    install(e, a);
+  }
+
+  function groups() {
+    const byOwner = new Map();
+    // A lease whose last control operation has no confirmed result is not
+    // renewed, written or served until it has been read back.
+    for (const e of entries.values()) if (active(e) && !e.uncertain) {
+      const owner = e.lease.owner;
+      if (!byOwner.has(owner)) byOwner.set(owner, []);
+      byOwner.get(owner).push(e);
+    }
+    return byOwner;
+  }
+
+  function recordFailure(error) {
+    if (!stats.failures) {
+      stats.firstStage = stage;
+      stats.firstReason = classify(error);
+      stats.firstAt = Date.now();
+    }
+    stats.failures++;
+    stats.failureStage = stage;
+    stats.lastAt = Date.now();
+  }
+
+  function retryMember(e, error) {
+    recordFailure(error);
+    peers?.clear(e.player);
+    e.sent = -1;
+    e.rows.clear();
+    e.delay = Math.min(5000, e.delay ? 2 * e.delay : 500);
+    e.retryAt = Date.now() + e.delay;
+    memberRetry = Math.min(memberRetry, e.retryAt);
+  }
+
+  async function pass() {
+    // A refusal is local to that membership. No answer at all still
+    // stops directory calls and backs off the entire home after delivery.
+    let deferred = null;
+    memberRetry = Infinity;
+    const attempt = async e => {
+      if (deferred) return;
+      if (e.retryAt > Date.now()) {
+        memberRetry = Math.min(memberRetry, e.retryAt);
+        return;
+      }
+      try {
+        await reconcile(e);
+        e.retryAt = e.delay = 0;
+      } catch (error) {
+        e.uncertain = true;
+        notify(e, null);
+        if (!answered.has(error?.message)) {
+          deferred = error;
+          return;
+        }
+        retryMember(e, error);
+      }
+    };
+    for (const e of entries.values()) if (e.uncertain || !active(e)) await attempt(e);
+    for (const p of room.players.values()) if (!entries.has(p.id) && eligible(p) && !p.held && p.motionSession) {
+      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, sent: -1, sequence: 0, rows: new Map() };
+      entries.set(p.id, e);
+      await attempt(e);
+    }
+    await deliver();
+    if (deferred) {
+      stage = "reconcile";
+      throw deferred;
+    }
+  }
+
+  async function deliver() {
+    if (pending && refresh) return;
+    // Reconciliation can take seconds. Read the clock again for the lease gates.
+    const now = Date.now();
+    if (now >= renew) {
+      stage = "renew";
+      if (entries.size && room.authority) room.serverProps?.refreshCover();
+      for (const [owner, group] of groups()) {
+        const sample = room.motionPressure?.(owner);
+        const occupancy = room.env.MOVEMENT_HOST === "partitioned";
+        const members = group.map(e => ({ ...key(e), movable: (occupancy || !!sample) && !e.player.duelRec && !e.player.sharedFight &&
+          !e.player.cabinet && !e.player.door && !e.player.blendTo && !e.player.ko }));
+        for (const e of group) e.uncertain = true;
+        const a = await command({ op: "renew", owner, members, sample, occupancy });
+        if (!a.ok || a.recover) throw new Error("Lost membership");
+        for (const e of group) {
+          const moved = a.moved?.id === e.id;
+          if (!moved && !a.accepted.includes(e.id)) {
+            notify(e, null);
+            retryMember(e, new Error("Missing renewal"));
+            continue;
+          }
+          e.uncertain = false;
+          install(e, moved ? a.moved : { ...e.lease, expiresAt: a.expiresAt });
+        }
+        stats.renewals++;
+      }
+      renew = now + RENEW;
+    }
+    if (refresh || plan && plan.expiresAt <= now + RENEW) {
+      stage = "topology";
+      const before = revision;
+      const previous = [...retired], epoch = failed;
+      const result = peers ? await control(request => streams.shared(epoch, previous, request)) :
+        await bounded(streams.sync(null, previous));
+      if (metered && result.ok) {
+        if (!Number.isSafeInteger(result.copies) || result.copies < 0) throw new Error("Topology unavailable");
+        stats.topologyCopies += result.copies;
+      }
+      if (!result.ok) throw new Error("Topology unavailable");
+      if (revision !== before) return;
+      failed = 0;
+      peers?.install(result);
+      retired.clear();
+      // A newer membership revision explains the last resync. Count only
+      // epochs that are lost again on the same membership.
+      if (peers && plan && result.revision !== plan.revision) resyncs = 0;
+      plan = result;
+      refresh = false;
+      for (const e of entries.values()) e.rows.clear();
+    }
+    if (!plan || refresh) return;
+    const before = revision;
+    let replaceGraph = false;
+    stage = "input";
+    const byOwner = groups();
+    const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
+      const updates = [], sent = [];
+      for (const e of group) {
+        const p = e.player;
+        room.authority?.settle(p, Date.now());
+        const seq = p.poseSeq || 0;
+        if (seq === e.sent) continue;
+        e.sequence = Math.max(Date.now(), e.sequence + 1);
+        updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });
+        sent.push([e, seq]);
+      }
+      if (updates.length) {
+        const epoch = plan.epoch;
+        const result = await dispatch(owner, async () => rpcValue(streams.input(owner, epoch, updates)));
+        // Count the durable receipt even if the relay needs a new epoch.
+        // An RPC with no reply contributes to failures, never an inferred write.
+        if (result.inputBatches === 1) stats.inputBatches++;
+        if (result.frameWrites === 1) stats.frameWrites++;
+        if (peers && result.code === "resync") { replaceGraph = true; return; }
+        if (!result.ok || result.accepted !== updates.length) {
+          // The owner answered and did not take every pose: its members are in doubt.
+          for (const e of group) e.uncertain = true;
+          throw new Error("Lost pose");
+        }
+        for (const [e, seq] of sent) e.sent = seq;
+        stats.moves += updates.length;
+      }
+    }));
+    const rejected = batches.find(r => r.status === "rejected");
+    if (rejected) throw rejected.reason;
+    if (before !== revision) return;
+    stage = "view";
+    const serve = result => {
+      if (before !== revision) return;
+      if (peers && result.code === "resync") { replaceGraph = true; return; }
+      if (!result.ok) {
+        // An explicit refusal can mean an assignment changed. Fail closed for
+        // every listener. A call with no answer says nothing.
+        for (const group of byOwner.values()) for (const e of group) e.uncertain = true;
+        throw new Error("Lost view");
+      }
+      for (const view of result.views) {
+        const receiver = entries.get(view.id);
+        if (!receiver || !active(receiver)) continue;
+        if (peers) {
+          const count = peers.receive(receiver.player, view.rows, view.cursor);
+          if (count) until = Date.now() + 1250;
+          stats.routed += count;
+          stats.served += count;
+          continue;
+        }
+        for (const row of view.rows) {
+          const actor = entries.get(row.id);
+          if (actor && active(actor) && row.generation === actor.lease.generation && row.owner === actor.lease.owner) {
+            receiver.rows.set(row.id, row);
+            stats.routed++;
+          }
+        }
+      }
+    };
+    const listener = e => {
+      const item = { key: key(e), position: position(e.player) };
+      if (peers) {
+        item.ack = peers.cursor(e.player);
+        if (e.player.sharedFight?.other) item.target = e.player.sharedFight.other;
+      }
+      return item;
+    };
+    if (peers && byOwner.size && !replaceGraph) {
+      const listeners = [];
+      for (const group of byOwner.values()) for (const e of group) listeners.push(listener(e));
+      const epoch = plan.epoch;
+      serve(await dispatch("view", async () => rpcValue(streams.pickHome(epoch, listeners))));
+    } else if (!peers) {
+      const reads = await Promise.allSettled([...byOwner.values()].map(async group =>
+        serve(await bounded(streams.pickMany(plan.epoch, group.map(listener))))));
+      const lost = reads.find(r => r.status === "rejected");
+      if (lost) throw lost.reason;
+    }
+    if (!replaceGraph) resyncs = unserved = 0;
+    else if (before === revision) {
+      failed = plan.epoch;
+      stage = "resync";
+      stats.resyncs++;
+      // Membership changes excuse a resync, not an endless one: more than eight
+      // in a row with no view served is a loss whatever explains each of them.
+      if (++resyncs > 2 || ++unserved > 8) throw new Error("Repeated topology loss");
+      invalidate();
+      pending = true;
+    }
+  }
+
+  // Follow changing remote poses in short bursts. An idle home checks the
+  // directory revision and its views on the shared alarm, even if its last
+  // plan had no remote listeners. This also discovers a newly occupied home.
+  function poll() {
+    if (!peers || timer || Date.now() >= until || !entries.size || retry) return;
+    timer = setTimeout(() => { timer = null; kick(); }, 75);
+  }
+
+  function kick() {
+    pending = true;
+    if (running || retry > Date.now()) return;
+    wake = Infinity;
+    running = Promise.resolve().then(async () => {
+      pending = false;
+      const prior = renew, priorRetry = memberRetry;
+      try {
+        stage = "reconcile";
+        room.actionBatch?.(true);
+        try { await pass(); }
+        finally { room.actionBatch?.(false); }
+        backoff = 500;
+        retry = 0;
+      } catch (error) {
+        recordFailure(error);
+        // A second failure in a row clears every remote view. One lost reply
+        // repairs itself from each listener's acknowledged cursor.
+        if (backoff > 500) peers?.reset();
+        invalidate();
+        for (const e of entries.values()) {
+          e.sent = -1;
+          // Only a lease this pass left in doubt loses its voice and action
+          // consumers. A failed pose write or view read changes no assignment.
+          if (!e.uncertain) continue;
+          notify(e, null);
+          peers?.clear(e.player);
+        }
+        retry = Date.now() + backoff;
+        backoff = Math.min(5000, backoff * 2);
+      } finally {
+        running = null;
+        poll();
+        // A renewal that fell due while this pass ran was not made by it, and
+        // its alarm found the pass running. It needs one more pass at once.
+        if ((pending || entries.size && Math.min(renew, memberRetry) <= Date.now()) && !retry) kick();
+        else {
+          const now = Date.now(), due = probe;
+          if (!peers || !entries.size || retry) probe = Infinity;
+          else if (probe <= now || probe === Infinity) probe = now + 800;
+          if (retry || renew !== prior || probe !== due || memberRetry !== priorRetry) await room.scheduleAlarm();
+        }
+      }
+    });
+    room.background(running);
+  }
+
+  return {
+    changed,
+    ready(epoch) {
+      if (!peers || !entries.size || epoch < (plan?.epoch || 0)) return;
+      if (plan?.epoch !== epoch) refresh = true;
+      const now = Date.now();
+      until = now + 1250;
+      // Older nodes may still call during a rolling upgrade.
+      // A hint comes from a publication. Starting a timer here can inherit
+      // that RPC chain, then publish again when a pose arrives before the
+      // poll. Only a home event or alarm may start a new burst. A pass in
+      // progress already schedules its own polls, as does a pending retry.
+      if (timer === null && !running && !retry && wake === Infinity) {
+        wake = now + 75;
+        room.background(room.scheduleAlarm());
+      }
+    },
+    // A probe that is due is named again as its pass starts, so the alarm that
+    // started it registers the next one itself. Named when the pass ended, the
+    // probe pulled the alarm earlier about once a second, and the home's replies
+    // and calls wait while the platform confirms an alarm moved earlier.
+    tick() {
+      const now = Date.now();
+      if (probe <= now) probe = now + 800;
+      if (entries.size || refresh || retry) kick();
+    },
+    outsideProfiles() {
+      return peers && !refresh && plan?.expiresAt > Date.now() ? plan.profiles : [];
+    },
+    sees(p, id, generation) {
+      return !!(peers && !refresh && plan?.expiresAt > Date.now() && this.assignment(p) &&
+        peers.sees(p, id, generation));
+    },
+    deadline() {
+      // A pass in progress asks for its own alarm when it ends. Until then the
+      // room keeps what is already named: the next probe and the next renewal,
+      // or a wake within one renewal. A renewal already due is the pass's own,
+      // or runs as it ends.
+      const now = Date.now();
+      if (running) return Math.min(probe, renew > now ? renew : Infinity, now + RENEW);
+      return retry || (entries.size ? Math.min(probe, wake, memberRetry, renew || Date.now() + RENEW) : Infinity);
+    },
+    assignment(p) {
+      const e = entries.get(p.id);
+      return e && e.player === p && active(e) && e.notified ? e.lease : null;
+    },
+    // Keep the ordinary state format, cosmetics and audience rules. A delayed sample
+    // can never move a listener backwards. Fall through to the Room for fresher poses.
+    deliver(all) {
+      if (room.env.MOVEMENT_HOST !== "live" || refresh || !plan || all.length < 2 ||
+          !all.every(p => this.assignment(p))) return false;
+      const state = room.stateOf(all);
+      for (const p of all) {
+        const e = entries.get(p.id), ps = state.ps.slice();
+        for (let i = 0; i < all.length; i++) {
+          const actor = entries.get(all[i].id), row = e.rows.get(actor.id);
+          if (!row || row.sequence !== actor.sequence || actor.sent !== (actor.player.poseSeq || 0)) continue;
+          const at = 5 * i;
+          ps[at + 1] = row.x; ps[at + 2] = row.y; ps[at + 3] = row.z; ps[at + 4] = row.yaw;
+          stats.served++;
+        }
+        room.send(p.ws, { ...state, ps });
+      }
+      return true;
+    },
+    stats: () => {
+      let notified = 0;
+      for (const e of entries.values()) if (e.notified) notified++;
+      return { ...stats, tracked: entries.size, notified };
+    },
+    async settled() { while (running) await running; },
+    // The pass in flight, or null. Room snapshots keep passes chained while players move, so settled() may
+    // not return on a busy home. A caller that needs only a change it has already made awaits this
+    // twice: the pass in flight may have begun before the change, the one chained behind it cannot have.
+    passing: () => running
+  };
+}

@@ -28,42 +28,38 @@ jobs:
       - name: Repository-scoped artifact writer token
         if: vars.CHARACTER_APP_CLIENT_ID != ''
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: read
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
-          token: ${{ steps.app.outputs.token || github.token }}
-      - uses: actions/setup-node@v6
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Download the built page
-        uses: actions/download-artifact@v7
+      - name: Download reconciliation inputs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: oogaboogaland-page
+          name: reconciliation-data
           path: ${{ runner.temp }}/built
       # Kept out of the checkout: the snapshot is code the Worker imports, so only the JSON inside it is taken.
       - name: Take the activity snapshot and the contributor files
         run: |
           node scripts/deploy-inputs.mjs "$RUNNER_TEMP/built" --snapshot
-          mkdir -p untracked
-          if [ -d "$RUNNER_TEMP/built/untracked" ]; then cp -R "$RUNNER_TEMP/built/untracked/." untracked/; fi
       - name: Commit contributors and the activity snapshot
         id: commit
         run: |
           # Logins only, checked here: what the build wrote never replaces a file this job runs.
-          if [ -f untracked/contributor-lists.json ]; then
-            node scripts/contributor-players.mjs --lists untracked/contributor-lists.json
+          data="$RUNNER_TEMP/built/untracked"
+          if [ -f "$data/contributor-lists.json" ]; then
+            node scripts/contributor-players.mjs --lists "$data/contributor-lists.json"
           fi
-          if [ -d untracked/new-characters ]; then
-            find untracked/new-characters -name '*.js' -exec cp {} src/characters/ \;
-          fi
-          node scripts/sync-characters.mjs --retired-artifact
+          node scripts/sync-characters.mjs --artifact "$data/new-characters"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/characters src/js/jumbotron-data.js src/js/contributor-identities.js
@@ -75,6 +71,7 @@ jobs:
           # Publish the object before attaching statuses, then fast-forward rock.
           # A concurrent rock update fails instead of overwriting newer work.
           artifact_branch="automation/site-artifact-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
           git push origin "HEAD:refs/heads/$artifact_branch"
           # The finish job deletes the staging branch, unless this step stops before handing it over.
           trap 'git push origin --delete "$artifact_branch" || true' EXIT
@@ -87,7 +84,6 @@ jobs:
         env:
           UNIT_STATUS_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
 
   # Every part of the unit tier (the matrix in tests.yml) on the generated commit. Its token can only read, and the
   # checkout keeps no credentials.
@@ -104,11 +100,11 @@ jobs:
       matrix:
         part: [games+hopper, room, table+source, raid+sky, rest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -131,22 +127,23 @@ jobs:
       - name: Repository-scoped artifact writer token
         if: needs.commit.outputs.sha != '' && vars.CHARACTER_APP_CLIENT_ID != ''
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-statuses: write
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: needs.commit.outputs.sha != ''
         with:
           ref: ${{ needs.commit.outputs.sha }}
           # The commit and its parent, without which git cannot tell this push is a fast-forward.
           fetch-depth: 2
-          token: ${{ steps.app.outputs.token || github.token }}
+          persist-credentials: false
       - name: Fast-forward rock to the tested commit
         if: needs.commit.outputs.sha != ''
         run: |
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
           trap 'git push origin --delete "$ARTIFACT_BRANCH" || true' EXIT
           unit_state=failure
           if [ "$UNIT_RESULT" = success ]; then unit_state=success; fi
@@ -177,7 +174,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           UNIT_STATUS_TOKEN: ${{ github.token }}
       - name: Download the built page
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: oogaboogaland-page
           path: page

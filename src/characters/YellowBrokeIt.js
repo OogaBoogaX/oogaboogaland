@@ -52,7 +52,7 @@
     energyCanCache.set(key, geo);
     return geo;
   };
-  const modelled = () => BL.models.STYLE === "R";
+  // OBL helper modelled b4982d8b993b9458ef1dd383fda8a8dfae751e3f3e7b64b01165f03776ea263d
   BL.characters.add({
     handle: "YellowBrokeIt",
     joined: 1789677925,

@@ -36,7 +36,6 @@ import { writeTerrainStart, writeTerrainWorker } from "./distribution-terrain.mj
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
-import { catalogPageAttributes } from "./character-catalog-build.mjs";
 import { pack } from "./distribution-minify.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,13 +74,20 @@ for (const voice of readdirSync(join(root, "src/media/genesis-voice"), { withFil
 // `npm run serve` answers them itself (scripts/serve.mjs).
 
 let shell = readFileSync(join(root, "oogaboogaland.html"), "utf8");
+// Worker pages need the same-origin screen share worklet. Only the
+// explicit local preview permits a third-party frame.
+const previewLaptop = /^[1-9]\d*$/.test(process.env.BEDROOM_LAPTOP_OWNER || "");
+if (previewLaptop)
+  shell = shell.replace("worker-src 'self';", "worker-src 'self'; frame-src https://www.youtube-nocookie.com;");
+if (previewLaptop || process.argv.includes("--worker-page"))
+  copyFileSync(join(root, "src/js/screen-share-pcm.js"), join(out, "screen-share-pcm.js"));
 // Search crawlers and browsers need fetchable favicon URLs: the portable page's exact PNG bytes at stable paths, with
 // /favicon.ico made from them and the existing Apple touch icon kept with its legacy alias (scripts/distribution-icons.mjs).
 shell = stageIcons(shell, out);
 if (process.argv.includes("--worker-page")) {
   const tag = '<html lang="en">';
   if (!shell.includes(tag)) throw new Error("oogaboogaland.html: expected <html lang=\"en\">");
-  shell = shell.replace(tag, `<html lang="en" data-worker-page="1"${catalogPageAttributes(process.env)}>`);
+  shell = shell.replace(tag, `<html lang="en" data-worker-page="1">`);
 }
 // Default site and preview builds share assets across routes just like the Worker.
 // Keep explicit combinations available for tools that exercise individual transforms.

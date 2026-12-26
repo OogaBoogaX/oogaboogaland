@@ -27,6 +27,19 @@
         ["#f7931a", "M17 24c4-.5 7.5.1 10.5 1.7v2.2c-3-1.6-6.5-2.2-10.5-1.7zM17 30c4-.5 7.5.1 10.5 1.7v2.2c-3-1.6-6.5-2.2-10.5-1.7zM17 36c4-.5 7.5.1 10.5 1.7v2.2c-3-1.6-6.5-2.2-10.5-1.7z"],
         ["#f7931a", "M47 24c-4-.5-7.5.1-10.5 1.7v2.2c3-1.6 6.5-2.2 10.5-1.7zM47 30c-4-.5-7.5.1-10.5 1.7v2.2c3-1.6 6.5-2.2 10.5-1.7zM47 36c-4-.5-7.5.1-10.5 1.7v2.2c3-1.6 6.5-2.2 10.5-1.7z"]
       ]
+    },
+    {
+      id: "clean-sweep", section: "badges", name: "Clean Sweep", about: "Found and put right all four problems in one sweep of EntropyLab's hall.",
+      // One sweep of the hall (cleanroom-sweep.js): its start, then its four problems, reported together once all are
+      // put right, so problems from two sweeps never add up to one.
+      steps: ["sweep"], parts: 5, pace: 10000,
+      // A magnifying glass on a shield in safety yellow.
+      art: [
+        ["#6b5200", "M32 1L59 9.5V31C59 47 47.5 57.5 32 63C16.5 57.5 5 47 5 31V9.5z"], ["#fffaf0", "M32 3.5L56.5 11.2V31C56.5 45.5 46.2 55 32 60.3C17.8 55 7.5 45.5 7.5 31V11.2z"],
+        ["#f5c518", "M32 6.6L53.5 13.4V31C53.5 43.7 44.6 52.2 32 57.1C19.4 52.2 10.5 43.7 10.5 31V13.4z"],
+        ["#15212c", "M36.2 35.8L40 32L51 43L47.2 46.8z"], ["#15212c", "M29 14a13 13 0 1 0 0 26a13 13 0 1 0 0-26z"], ["#eaf7f8", "M29 18a9 9 0 1 0 0 18a9 9 0 1 0 0-18z"],
+        ["#15212c", "M23.3 27.2L25.6 24.9L28.3 27.6L33.2 22.3L35.5 24.5L28.4 32.2z"]
+      ]
     }
   ];
   const byId = new Map(LIST.map((a) => [a.id, Object.freeze(a)]));

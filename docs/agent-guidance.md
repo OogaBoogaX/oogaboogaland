@@ -76,6 +76,21 @@ on the official `rock` branch. If that fails too, explain the gap and defer
 uncertain facts. Help plan the Ooga's look in chat until you can check the
 guide. Leave client settings alone. A later prompt checks again.
 
+## Starting a branch
+
+With Git permission for a new PR, fetch the official repository's `rock`
+and start from the fetched SHA in a clean checkout. Run
+`node scripts/agent-guidance.mjs --base` before editing. It refreshes the
+guides and compares local `HEAD` to the live official tip. A mismatch,
+unavailable Git or an offline check exits nonzero. A cached SHA cannot pass.
+The comparison checks commits only. Check for local edits separately.
+If the tip moved, fetch again. Leave existing work intact and use a fresh
+worktree when needed. Record the matching SHA in the PR.
+
+This is a one-time check for new work. Hook mode never compares HEAD. Once the branch
+has changes, use the ordinary refresh and follow the [merge queue](pull-requests.md#merging)
+rules. For an agreed stack of PRs, record the parent PR and its base instead.
+
 ## Pull requests
 
 **Check upstream guidance** compares the PR head back to `rock` when a PR

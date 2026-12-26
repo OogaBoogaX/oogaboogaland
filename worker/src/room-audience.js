@@ -43,8 +43,9 @@ const heard = (room) => {
 };
 // Accounts `id` holds a voice link with (both asked; protocol.js `voiceLinked`, kept here to stay out of its import).
 const partnersOf = (room, id) => {
-  const wants = room.links && room.links.get(id);
-  return wants ? [...wants].filter((other) => !!room.links.get(other)?.has(id)) : [];
+  const links = room.audibleLinks || room.bedrooms?.audibleLinks || room.links;
+  const wants = links && links.get(id);
+  return wants ? [...wants].filter((other) => !!links.get(other)?.has(id)) : [];
 };
 /** Overhearing: a receive session the page opened by itself (`session` with `passive`), with no microphone of its own.
  *  It is in nobody's voice: it hears no place, only the public conversation `addSources` lists for it and a linked

@@ -327,7 +327,7 @@
         joinRing(route.first, upper.floor); joinRing(route.last, lower.balcony);
       }
       for (const bed of beds) {
-        const room = bed.room, approach = node(room.approach.x, room.floor, room.approach.z), entrance = node(room.entrance.x, room.floor, room.entrance.z), center = node(room.x, room.floor, room.z), at = bed.walkAt;
+        const room = bed.room, approach = node(room.approach.x, room.floor, room.approach.z), entrance = node(room.entrance.x, room.floor, room.entrance.z), center = node(room.x, room.floor, room.z), at = bed.originalWalk || bed.walkAt;
         const end = node(at.x, room.floor, at.z);
         joinRing(approach, (room.basement ? lower : upper)[room.balcony ? "balcony" : "floor"]);
         requireLink(approach, entrance); requireLink(entrance, center); requireLink(center, end);
@@ -414,7 +414,12 @@
       if (toBed) {
         const id = bedNodes.get(bed);
         if (id === undefined) return null;
-        ends.push({ id, cost: 0 });
+        // The cached graph belongs to the shell. A personal bed can move
+        // without changing the route for the next occupant of this room.
+        if (bed.originalWalk) {
+          target = { ...bed.walkAt };
+          yield* attach(target, false, ends);
+        } else ends.push({ id, cost: 0 });
       } else if (exitAtApron) {
         // Chilling Oogas leave the HQ ramp at its apron, then head directly to a rest spot.
         for (const id of exits) ends.push({ id, cost: 0 });

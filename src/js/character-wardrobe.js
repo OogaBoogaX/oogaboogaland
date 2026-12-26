@@ -10,10 +10,9 @@
   const BL = window.BL, W = BL.equipmentWardrobe, { createNode, addChild, removeChild } = BL.scene;
   const worn = new WeakMap(), maps = new WeakMap(), weapons = new Map(), masks = new Map(), CACHE_MAX = 64;
   const own = (cave) => cave?.traits?.dress || {};
+  const stockHead = (dress) => !(dress.model || dress.skull || dress.hat || dress.crown || dress.eyes || dress.mark || dress.refine);
   // A character that models its own body wears a body and a height only once its model has been seen in every build,
   // shape and height: built while `heroBody.dressed` gives its trunk and builder the build worn, so it follows it.
-  const REVIEWED_BODIES = new Set(["bitclank-bill", "yellowbrokeit", "natalievarty", "midy-machete", "tiffanyvarty", "rules-without-rulers"]);
-  const stockHead = (dress) => !(dress.model || dress.skull || dress.hat || dress.crown || dress.eyes || dress.mark || dress.refine);
   // Whether this body can wear a slot's pieces: head pieces only on the stock head, a beard and a mouth only on the
   // regular build's face, a mask on any head the character did not shape itself, body pieces on a body it does not model.
   // `slim` is the build the body is (or is about to be) drawn in, a worn body's or its own.
@@ -26,7 +25,7 @@
     if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
     if (id === "body" || id === "height") {
       const owner = BL.characters.ownerOf(cave.traits.name);
-      return !dress.model || REVIEWED_BODIES.has(owner) || !!BL.characterFits.get(owner)?.reviewedBody;
+      return !dress.model || !!BL.characterFits.get(owner)?.reviewedBody;
     }
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
     if (id === "skin" || id === "hairColor") return !dress.model;
@@ -362,7 +361,9 @@
   };
   // What a body of a published character wears: its repository's look under the account's equipment.
   const compose = (cave, value, pet = BL.characterLive?.pet?.(cave.traits.baked)) => {
-    const look = bakedWorn(cave), worn = look ? { ...look, ...split(value, true) } : value;
+    // Even when this page lacks the published design's source, its clothes
+    // belong to that design. Only equipment carries over from the account.
+    const worn = cave.traits.baked ? { ...bakedWorn(cave), ...split(value, true) } : value;
     if (!pet) return worn;
     const next = { ...worn };
     if (pet.item === "custom" && !pet.species && pet.size === 100) delete next.pet;

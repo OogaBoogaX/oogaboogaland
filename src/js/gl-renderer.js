@@ -515,6 +515,43 @@ vec3 quartzBands(vec3 p, float pixel) {
 vec3 quartzDetail(vec3 p, float pixel) {
   return quartzGrain(p.zy*5.1+p.x*vec2(1.87,3.63),5.1*pixel);
 }`;
+  const BLOCK_SKY_GLSL = `// Geomagnetic curtains in world direction, under the clouds. Integer
+// harmonics keep the folds continuous across the azimuth seam. The sea
+// samples the same sky along its reflected ray.
+uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
+vec3 blockCurtains(vec3 ray) {
+  float h = ray.y, a = atan(ray.x,ray.z);
+  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
+  vec3 sum = vec3(0.0);
+  float gold = step(2.5,uBlockSky.w);
+  for (int i=0;i<3;i++) {
+    float j = float(i);
+    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
+    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
+    float tendril = sin(11.0*x - .19*t + fold);
+    float base = .13 + .102*j + .083*fold + .028*tendril;
+    float y = h-base;
+    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
+    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
+    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
+    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
+    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
+    float edge = exp2(-abs(y)*79.0);
+    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
+    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
+    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
+    if (uBlockSky.w == -1.0) {
+      low = vec3(.12,1.0,.26);
+      high = vec3(.015,.79,.38);
+    } else if (uBlockSky.w == 1.0) {
+      low = vec3(1.0,.105,.055);
+      high = vec3(.93,.015,.14);
+    }
+    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
+    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
+  }
+  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
+}`;
   const MESH_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -1293,6 +1330,7 @@ vec3 codefall(vec3 lit, vec3 n, float ice, out vec3 bright, out float alpha) {
   bright = (bright * sheet * (1.0-shade) + glyphColor * code * (.19+.17*tip+.19*frost)) / max(alpha,.01);
   return (water * sheet + glyphColor * code * (1.0-sheet)) / alpha;
 }
+${BLOCK_SKY_GLSL}
 ${BL.dsbWater.shader}
 // The pool uses the waterfall's luminous blue blocks and small square foam flecks.
 // World-space cells continue across the lake/stream join; wave geometry still changes their lighting.
@@ -2189,7 +2227,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uQuartzSkin", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uBlockSky", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2810,43 +2848,7 @@ float moonAlbedo(vec2 p) {
   albedo += moonCrater(p, vec2(-0.65, 0.43), 0.012); // Aristarchus
   return clamp(albedo, 0.4, 1.0);
 }
-// Geomagnetic curtains in world direction, under the clouds. Integer
-// harmonics keep the folds continuous across the azimuth seam. The sea
-// samples the same sky along its reflected ray.
-uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
-vec3 blockCurtains(vec3 ray) {
-  float h = ray.y, a = atan(ray.x,ray.z);
-  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
-  vec3 sum = vec3(0.0);
-  float gold = step(2.5,uBlockSky.w);
-  for (int i=0;i<3;i++) {
-    float j = float(i);
-    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
-    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
-    float tendril = sin(11.0*x - .19*t + fold);
-    float base = .13 + .102*j + .083*fold + .028*tendril;
-    float y = h-base;
-    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
-    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
-    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
-    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
-    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
-    float edge = exp2(-abs(y)*79.0);
-    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
-    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
-    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
-    if (uBlockSky.w == -1.0) {
-      low = vec3(.12,1.0,.26);
-      high = vec3(.015,.79,.38);
-    } else if (uBlockSky.w == 1.0) {
-      low = vec3(1.0,.105,.055);
-      high = vec3(.93,.015,.14);
-    }
-    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
-    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
-  }
-  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
-}
+${BLOCK_SKY_GLSL}
 void main() {
   vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(far.xyz / far.w);
@@ -7387,6 +7389,10 @@ void main() {
       lens[3] = camera.far; lens[4] = mix; lens[5] = h;
     };
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
+    const bindBlockSky = (location, pulse) => {
+      if (pulse?.power > 0) gl.uniform4f(location, pulse.power, pulse.calm ? 0 : pulse.age, pulse.seed, pulse.tier === 3 ? 3 : pulse.adjustment);
+      else gl.uniform4f(location, 0, 0, 0, 0);
+    };
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
     const render = (root, camera, opts = {}, meshRigs = opts.meshRigs === true) => {
@@ -7486,7 +7492,10 @@ void main() {
       }
       if(dsbGPU && dsbGPU.state!==opts.dsbWater){dsbGPU.dispose();dsbGPU=null;}
       if(opts.dsbWater && !dsbGPU)dsbGPU=BL.dsbWater.gpu(gl,opts.dsbWater);
-      if(dsbGPU)dsbGPU.bind(programs.mesh);
+      if (dsbGPU) {
+        dsbGPU.bind(programs.mesh);
+        bindBlockSky(programs.mesh.u.uBlockSky, opts.blockSky);
+      }
       const fogColor = fog || NO_FOG, fogA = fog ? fogNear : FOG_OFF, fogB = fog ? fogFar : FOG_OFF + 1;
       fogVeil = fog && opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
@@ -7532,8 +7541,7 @@ void main() {
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
         const aurora = opts.blockSky;
-        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier === 3 ? 3 : aurora.adjustment);
-        else gl.uniform4f(pg.sky.u.uBlockSky, 0, 0, 0, 0);
+        bindBlockSky(pg.sky.u.uBlockSky, aurora);
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);

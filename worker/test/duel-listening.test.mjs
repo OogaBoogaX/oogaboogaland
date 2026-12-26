@@ -25,6 +25,9 @@ test("duel listening exempts only the listener's pair and removes each temporary
   d.apply({ op: "start", id: 12, a: 3, b: 4 });
   d.apply({ op: "end", id: 11 });
   assert.equal(d.muted(3, 9), true, "an old end cannot remove a newer duel");
+  assert.ok(d.apply({ op: "unwatch", id: 12 }));
+  assert.equal(d.muted(3, 9), false);
+  assert.ok(d.apply({ op: "start", id: 13, a: 3, b: 4 }));
   d.apply({ op: "list", duels: [] });
   assert.equal(d.muted(3, 9), false, "reconnect snapshot replaces the old list");
 });

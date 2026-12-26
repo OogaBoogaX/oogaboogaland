@@ -84,7 +84,7 @@
     const surface = geometry().imageSurface;
     paint(surface.canvas.getContext("2d"));
     surface.version++;
-    if (!event) return;
+    if (!event || event.id !== ID) return;
     if (event.kind === "lost") say("That lesson wasn't saved. Open it again in a moment.");
     else if (event.fresh) say(`Badge earned: ${BADGE.name}! It's on your profile.`);
     else if (event.at === null) say(`Lesson done: ${event.done} of ${TOTAL} for ${BADGE.name}.`);

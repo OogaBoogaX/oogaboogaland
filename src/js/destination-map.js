@@ -79,12 +79,17 @@
     },
     dsb: {
       overview: ["Views", "See the town and the coastline together."],
-      portara: ["Explore", "The gateway between DSB Land and ₿IFRÖST."],
-      "coastal-chora": ["Explore", "Explore the streets and shops of Chora."],
-      "coastal-harbor": ["Explore", "Follow the waterfront to the docks."],
-      "coastal-beach": ["Explore", "The sandy shore below town."],
-      "coastal-ruins": ["Explore", "Explore the ruins near the coast."],
-      "coastal-trail": ["Explore", "Follow the footpath across the island."],
+      portara: ["Explore", "Use the dialer beside the marble gate to return to ₿IFRÖST."],
+      "coastal-chora": ["Explore", "Follow the striped awnings to Chora’s shops and studio."],
+      "coastal-harbor": ["Explore", "Walk the timber piers or dance by the Noderunners booth."],
+      "evening-gate": ["Explore", "Gather on the compass near the Portara. In summer the setting sun passes between the marble pillars."],
+      fishers: ["Explore", "Look for the fishing boat at dawn and the catch coming ashore after 17:09."],
+      panigyri: ["Play", "Follow the lanterns to Noderunners after 18:00. Join the dance beside the booth."],
+      "sea-rose": ["Play", "Read the mosaic above the eastern cove and follow three clues to light the water after dark."],
+      "sea-watch": ["Views", "Look out between the beacons. A new Bitcoin block lights the sky for 30 seconds."],
+      "coastal-beach": ["Explore", "Take a lounger to order a drink or keep the beach ball in the air."],
+      "coastal-ruins": ["Explore", "Follow the stones east to the broken columns above the sea."],
+      "coastal-trail": ["Explore", "Take the switchbacks down from the Portara toward Chora."],
       "water-falls": ["Explore", "Follow the water downhill toward the pool."],
       "water-pool": ["Explore", "The pool below the waterfalls."],
       "vac-windmills": ["Explore", "The windmills on the hillside above town."],
@@ -207,13 +212,13 @@
       }
     };
   };
-  // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
+  // A first visit to the island pulses Menu (issue 755): an amber ring three times, no text.
   const HINT_MS = 600 + 3 * 1400;
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
     const dialog = $("destination-map"), list = $("destination-map-list"), status = $("destination-map-status");
     const button = $("destination-hud"), closeButton = $("destination-map-close"), title = $("destination-map-title");
-    const controls = $("controls-help-button"), controlsDialog = $("controls-help");
+    const menu = $("rail-menu"), controlsDialog = $("controls-help");
     const mode = $("destination-map-mode"), go = $("destination-map-go"), selection = $("destination-map-selection"), detail = $("destination-map-detail");
     const guide = $("destination-map-guide"), returnButton = $("destination-return"), waypoint = $("destination-waypoint"), waypointText = $("destination-waypoint-text"), waypointArrow = $("destination-waypoint-arrow"), waypointStop = $("destination-waypoint-stop");
     const waypointDistance = $("destination-waypoint-distance"), drawArrow = makeArrow(waypointArrow);
@@ -238,7 +243,7 @@
       } catch { /* Keep directions for this visit. */ }
     };
     const hideGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
-    const stopGuidance = () => { hideGuidance(); saveGuide(""); };
+    const stopGuidance = () => { if (waypointOwner?.id !== "dsb") saveGuide(""); hideGuidance(); };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
     const showMap = () => setDisplay("map"), showList = () => setDisplay("list");
@@ -262,8 +267,9 @@
       onReach = reached; waypoint.classList.toggle("expedition", !!onReach);
       waypointName = name; waypointOwner = scene; waypointAt = 0;
       if (!restoring) {
-        // The welcome tour's one-shot callback belongs to this visit.
-        saveGuide(reached ? "" : name);
+        // Walking bearings on DSB last for this visit. Only the main island
+        // restores a guide, so its saved destination survives a detour.
+        if (scene.id === "hub") saveGuide(reached ? "" : name);
         scene.navigationReturn?.(); hideReceipt();
       }
       return true;
@@ -277,10 +283,8 @@
     let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0, hintNode = null;
     const visible = el => !!el && el.isConnected !== false && !el.hidden && (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
     const focusInvoker = () => {
-      const target = visible(button) ? button : document.getElementById("rail-menu");
-      if (visible(target)) target.focus({ preventScroll: true });
+      if (visible(menu)) menu.focus({ preventScroll: true });
     };
-    const hintTarget = () => visible(controls) ? controls : document.getElementById("rail-menu") || controls;
     try { seen = localStorage.getItem(KEY) === "1"; } catch { /* The hint also works without storage. */ }
     const remember = () => { seen = true; try { localStorage.setItem(KEY, "1"); } catch { /* No persistence. */ } };
     // The pulse ends by itself after its three rings, unstored, so it shows again next visit. Opening Controls or a
@@ -319,7 +323,7 @@
       const outside = current().id === "dsb" && name === "outside", point = mapData?.points.find(p => p.name === name);
       selection.textContent = provider.label(name);
       phase.textContent = outside ? "RETURN TO TOWN" : directionsOnly ? "ON FOOT" : "VIEW PREVIEW";
-      const place = current().id === "hub" ? PLACES[name] : null;
+      const place = current().id === "hub" ? PLACES[name] : AREAS[current().id]?.[name];
       detail.textContent = [point?.level, outside ? "Walk up to the exit and use the door." : place ? place[1] : "Look around this part of DSB Land.",
         outside || directionsOnly ? "" : "Camera only. Move, Escape or Return to my Ooga to resume."].filter(Boolean).join(" · ");
       go.hidden = directionsOnly;
@@ -617,7 +621,7 @@
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }
         if (seen || hinted || current()?.id !== "hub") return;
         if (!receipt.hidden || !canOpen() || current().coachingReady === false || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return;
-        hinted = hinting = true; hintNode = hintTarget(); hintNode.dataset.hint = "pulse";
+        hinted = hinting = true; hintNode = menu; hintNode.dataset.hint = "pulse";
         hintTimer = window.setTimeout(endHint, HINT_MS);
         document.addEventListener("pointerdown", onHintPress, true);
       },

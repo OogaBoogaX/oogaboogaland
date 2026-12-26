@@ -9,6 +9,8 @@
 //                                     the island and publish no more of it: it wears the default Ooga), `unblock`, `ban`
 //                                     (out of the island at once and no more signing in), `unban`, `dismiss` (its
 //                                     reports), `pause` and `resume` (`what`: `joining` or `publishing`).
+// Synced maintainers see verified revision reports and holds only. Never
+// treat them as team members for account actions, protections or hosting.
 // Team accounts are protected from account actions. Quarantine, rollback and
 // release act on a verified appearance only, including a team member's.
 
@@ -16,6 +18,7 @@ import { appearances, visibleRevisions } from "./appearance-revisions.js";
 import { roomKeys } from "./main-room.js";
 import { announce, invalidateFiles, withdrawAll } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
+import { revokeHome } from "./socket-home.js";
 import { deleteAllSessions } from "./db.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { PAUSES } from "./open-joining.js";
@@ -58,6 +61,24 @@ const report = async (env, me, body, now) => {
   return json({ ok: true });
 };
 
+const holds = db => db.prepare(`SELECT kind, subject, revision, replacement, created_at AS createdAt
+  FROM appearance_quarantine ORDER BY created_at DESC LIMIT ${LIST_MAX}`);
+const denied = () => json({ error: "not found" }, 404);
+const eligible = db => db.prepare("SELECT 1 FROM active_revision_moderators WHERE github_id = ?");
+
+// A separate projection also applies to the response after a write. No
+// account-wide reports, logins, blocked players or global settings.
+const revisionOverview = async (db, id) => {
+  const [access, reports, quarantine] = await db.batch([
+    eligible(db).bind(id),
+    db.prepare(`SELECT kind, subject, revision, count(*) AS reporters, group_concat(DISTINCT reason) AS reasons, max(created_at) AS newest
+      FROM appearance_reports WHERE revision IS NOT NULL AND reason <> 'behaviour'
+      GROUP BY kind, subject, revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`),
+    holds(db),
+  ]);
+  return access.results.length ? json({ reports: reports.results, quarantine: quarantine.results }) : denied();
+};
+
 const overview = async (env) => {
   const [pauses, reports, blocks, quarantine] = await Promise.all([
     env.DB.prepare("SELECT name, paused_by AS pausedBy, paused_at AS pausedAt FROM island_pauses").all(),
@@ -65,26 +86,29 @@ const overview = async (env) => {
       FROM appearance_report_feed r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
       LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
-    env.DB.prepare(`SELECT kind, subject, revision, replacement, created_at AS createdAt
-      FROM appearance_quarantine ORDER BY created_at DESC LIMIT ${LIST_MAX}`).all(),
+    holds(env.DB).all(),
   ]);
   return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results, quarantine: quarantine.results });
 };
 
-const moderateAppearance = async (env, body, now) => {
+// A null reviewer is the existing manual team. For a synced reviewer,
+// check again in the mutation itself in case a refresh revoked access.
+const moderateAppearance = async (env, body, now, reviewer) => {
   const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
   if (typeof subject !== "string" || !(kind === "room" ? roomKeys.includes(subject) : HANDLE.test(subject)))
     return json({ error: "which appearance?" }, 400);
   const db = env.DB, [current, previous] = await appearances(db, kind, subject);
   if (body.action === "inspect") {
+    if (reviewer !== null && !await eligible(db).bind(reviewer).first()) return denied();
     const describe = row => row && { revision: row.revision, digest: row.digest, expires: row.expires, available: row.available };
     return json({ current: describe(current), previous: describe(previous) });
   }
   const changed = () => json({ error: "Check the current and previous revisions again." }, 409);
   if (typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision)) return changed();
   if (body.action === "release") {
-    const result = await db.prepare("DELETE FROM appearance_quarantine WHERE revision = ? AND kind = ? AND subject = ?")
-      .bind(body.revision, kind, subject).run();
+    const result = await db.prepare(`DELETE FROM appearance_quarantine WHERE revision = ?1 AND kind = ?2 AND subject = ?3
+      AND (?4 IS NULL OR EXISTS (SELECT 1 FROM active_revision_moderators WHERE github_id = ?4))`)
+      .bind(body.revision, kind, subject, reviewer).run();
     if (!result.meta.changes) return changed();
   } else {
     const target = [current, previous].find(row => row && row.revision === body.revision);
@@ -95,9 +119,10 @@ const moderateAppearance = async (env, body, now) => {
     // extend this decision to a new revision or another account.
     const result = await db.prepare(`INSERT INTO appearance_quarantine(revision, player_id, kind, subject, replacement, created_at)
       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM appearance_owners WHERE player_id = ?2 AND token = ?7)
+        AND (?8 IS NULL OR EXISTS (SELECT 1 FROM active_revision_moderators WHERE github_id = ?8))
         AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?5)
       ON CONFLICT(revision) DO UPDATE SET replacement = excluded.replacement, created_at = excluded.created_at`)
-      .bind(target.revision, target.player_id, kind, target.subject, rollback ? previous.revision : null, now, target.token).run();
+      .bind(target.revision, target.player_id, kind, target.subject, rollback ? previous.revision : null, now, target.token, reviewer).run();
     if (!result.meta.changes) return changed();
   }
   if (kind === "character" && current) {
@@ -107,12 +132,11 @@ const moderateAppearance = async (env, body, now) => {
     const [visible] = await visibleRevisions(db, [current]);
     await announce(env, [{ handle: current.subject, digest: visible.digest || null }]);
   }
-  return overview(env);
+  return reviewer === null ? overview(env) : revisionOverview(db, reviewer);
 };
 
 const act = async (env, me, body, now) => {
   const { action } = body;
-  if (["inspect", "quarantine", "rollback", "release"].includes(action)) return moderateAppearance(env, body, now);
   if (action === "pause" || action === "resume") {
     if (!PAUSES.includes(body.what)) return json({ error: "pause joining or publishing" }, 400);
     if (action === "pause") await env.DB.prepare("INSERT INTO island_pauses (name, paused_by, paused_at) VALUES (?, ?, ?) ON CONFLICT(name) DO NOTHING").bind(body.what, me.id, now).run();
@@ -140,6 +164,7 @@ const act = async (env, me, body, now) => {
   if (action === "ban") {
     await env.DB.prepare("UPDATE players SET banned_at = ?, ban_reason = ? WHERE id = ?").bind(now, `${reason} (by ${me.id})`, them.id).run();
     await deleteAllSessions(env.DB, them.id);
+    await revokeHome(env, them.id);
     // Out of both rooms now; one that cannot be reached puts them out at its next sweep.
     if (env.ROOM) await Promise.allSettled(["island", "emberden-aquarium"].map(async (name) => env.ROOM.getByName(name).forgetEquipment(them.id)));
     await revokeChats(env, { id: `ob_${them.id}` }, "logout-all").catch(() => 0);
@@ -156,9 +181,12 @@ export const handleCharacterModeration = async (request, env, url) => {
   try { found = await getSessionFromRequest(request, env, true); } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   if (!found) return json({ error: "unauthenticated" }, 401);
   const me = found.player, reporting = url.pathname === "/api/characters/report";
-  // A stranger is told no more than that there is nothing here.
-  if (!reporting && (url.pathname !== "/api/characters/moderation" || !teamMember(env, me.id))) return json({ error: "not found" }, 404);
-  if (request.method === "GET" && !reporting) return overview(env);
+  const team = teamMember(env, me.id);
+  if (!reporting) {
+    if (url.pathname !== "/api/characters/moderation") return denied();
+    if (!team && (!env.REVISION_MODERATORS_TOKEN || !await eligible(env.DB).bind(me.id).first())) return denied();
+    if (request.method === "GET") return team ? overview(env) : revisionOverview(env.DB, me.id);
+  }
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: reporting ? "POST" : "GET, POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (!(await allowed(env.EQUIPMENT_LIMITER, `${me.id}:moderation`))) return json({ error: "limited" }, 429, { "retry-after": "60" });
@@ -166,7 +194,11 @@ export const handleCharacterModeration = async (request, env, url) => {
   try { body = JSON.parse(await readBody(request, 2048) || "null"); } catch { body = null; }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad json" }, 400);
   const now = Math.floor(Date.now() / 1000);
-  if (!reporting) return act(env, me, body, now);
+  if (!reporting) {
+    if (["inspect", "quarantine", "rollback", "release"].includes(body.action))
+      return moderateAppearance(env, body, now, team ? null : me.id);
+    return team ? act(env, me, body, now) : denied();
+  }
   return typeof body.handle === "string" && HANDLE.test(body.handle) ? report(env, me, body, now) : json({ error: "whose Ooga?" }, 400);
 };
 
@@ -175,4 +207,5 @@ export const pruneCharacterReports = db => db.batch([
   db.prepare("DELETE FROM appearance_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
   db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
   db.prepare("DELETE FROM appearance_previous WHERE expires <= unixepoch()"),
+  db.prepare("DELETE FROM revision_moderators WHERE checked_at <= unixepoch() - 1800"),
 ]);

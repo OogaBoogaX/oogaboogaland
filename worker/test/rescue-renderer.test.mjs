@@ -23,7 +23,7 @@ function rig({ shared = false } = {}) {
   const store = { dogs: {}, poops: [1, 0, 2], scooped: 3, ...(shared ? { shared: 1 } : {}) };
   const options = { root, crew: { player: null, cavemen: new Map() }, pile: { eat: () => false },
     fx: { burst: noop, puff: noop, zzzAt: noop, say: noop, sayAt: noop }, hud: { toast: noop },
-    yard: { spots: [], y: 0, x: 0, z: 0, wander: 0 }, door: [0, 0], ground: () => 0, standable: () => true, flyClear: () => true,
+    yard: { spots: [], y: 0, x: 0, z: 0, wander: 0 }, door: [0, 0], ground: () => 0, standable: () => true, raised: () => false, roofSegment: () => true, flyClear: () => true,
     addTarget: (node, owner) => { targets.add(node); pickOwners.set(node, owner); }, removeTarget: node => { targets.delete(node); pickOwners.delete(node); }, pickGeometry: B.models.box({ w: 1, h: 1, d: 1, color: '#ffffff' }),
     strays: { homes: new Float32Array(routes.flatMap(r => r[0].map(n => n / 100))), renderer, clearSegment: () => true },
     camera: { position: { x: 0, y: 2, z: 10 }, target: { x: 0, y: 0, z: 0 } }, store, onRelease: noop };

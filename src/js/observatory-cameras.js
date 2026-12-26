@@ -62,7 +62,7 @@
     // From the chamber rim, look up beneath the bowl and across the mined cube's drop through the shaft.
     channel("rainforest-under", "MEMPOOL CHAMBER", local(places.pool, 0, poolFloor + 2, 9.5),
       local(places.pool, 0, BL.poolLayout.membraneY(0) - 1, 0), 28, 68);
-    channel("hq-gallery", "HQ WINDOW GALLERY", { x: -6, y: places.hq.floor + 2, z: -17 }, { x: 5, y: places.hq.floor + 1, z: -22 }, 25, 65);
+    channel("hq-gallery", "HQ OPEN GALLERY", { x: -6, y: places.hq.floor + 2, z: -17 }, { x: 5, y: places.hq.floor + 1, z: -22 }, 25, 65);
     channel("north-pass", "NORTH PASS", { x: places.gate.x + 3, y: 7, z: places.gate.z + 10 }, { x: places.gate.x, y: 3, z: places.gate.z }, 32, 60);
     const workshop = (id, label, zone, eye, target, far) => channel(id, label,
       { x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] }, far, 62,

@@ -46,7 +46,8 @@ stranger who then took the old login before the cast followed. That stranger get
 | Limit | Value | Where |
 |---|---|---|
 | Sign-in attempts | 10 a minute an address | `AUTH_LIMITER` |
-| Revisions published | 20 a UTC day an account; the newest is read the day after | `PUBLISH_PER_DAY` |
+| Changed bodies or changes to active motion or pets | 20 per account per UTC day, counted once per changed handle | `PUBLISH_PER_DAY` |
+| File validation passes | 100 per account per UTC day, including rejected files, room edits and forced rechecks of declared files. Unchanged conditional reads and withdrawal-only manifests are free. | `CHECKS_PER_DAY` |
 | Detail of a character outside the cast | 40,000 vertices, 30,000 faces drawn (a mesh used twice counts twice, each node at the heaviest mesh it can show: its poses, colourway twin, heads, weapons), 1 MiB | `characterBaked.JOIN_LIMITS` |
 | How far any published character reaches from its root | 12 units, every scale counted, each part at the largest scale and heaviest mesh the page can give it, a pet at the 150% the wardrobe allows, with its jetpack, and the stock rifle where the page swaps it in; turns are restored at unit length (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
 | What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
@@ -64,7 +65,8 @@ every page and publishes no more of it (they play on as a default Ooga, or, for 
 copy of it, which only a change to the island takes out), and **Ban account**, which puts them out at
 once and refuses their next sign-in. A report alone hides nothing. A removal outlives a deleted account.
 
-A team member can also quarantine just the reported revision. This works on
+Team members and [synced revision moderators](#revision-moderator-sync)
+can quarantine just the reported revision. This works on
 team appearances too. A new revision, sibling Oogas and other doors remain
 independent. A report from an older page may lack a verified revision.
 Inspect first. Use the observed revision, never silently substitute a newer one.
@@ -82,16 +84,14 @@ An offline page cannot learn a new decision or erase a file already
 downloaded. A known hold keeps the stock fallback across reconnects.
 Older pages with earlier cache rules may need reloading.
 
-The rest is `/api/characters/moderation` (`worker/src/character-moderation.js`). From the browser console on the island,
-signed in as a team member:
+Use `/api/characters/moderation` from the browser console on the island while signed in.
+A revision moderator sees only reports tied to a verified revision (excluding behaviour),
+plus holds. Only the manual team sees account reports, blocks and pauses or gets the
+account controls on a profile. Every request checks the current grant.
 
 ```js
 const moderate = (body) => fetch("/api/characters/moderation", body && { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
-await moderate();                                           // what is paused, what is reported, who is blocked
-await moderate({ action: "pause", what: "joining" });       // no new accounts; everyone who has joined still plays
-await moderate({ action: "pause", what: "publishing" });    // no new characters or changes
-await moderate({ action: "resume", what: "joining" });
-await moderate({ action: "unblock", handle: "someone" });   // also: block, ban, unban, dismiss (their reports)
+const { reports, quarantine } = await moderate();
 const subject = { handle: "someone" };
 const { current, previous } = await moderate({ ...subject, action: "inspect" });
 const target = { ...subject, revision: current.revision };  // verify against the report
@@ -104,6 +104,44 @@ Its original expiry still applies. Expiry, removal or a hold on the replacement
 ends the rollback. The target stays quarantined, even on republication.
 Use `await moderate({ ...target, action: "release" })` to lift that decision.
 A 409 means check again. None of these actions edit the player's repository.
+
+Only a member of `TEAM_IDS` can take these additional actions.
+
+```js
+await moderate({ action: "pause", what: "joining" });       // everyone who has joined still plays
+await moderate({ action: "pause", what: "publishing" });    // no new characters or changes
+await moderate({ action: "resume", what: "joining" });
+await moderate({ action: "unblock", handle: "someone" });   // also block, ban, unban, dismiss
+```
+
+### Revision moderator sync
+
+1. Apply island D1 migration 0043 before deploying the Worker. Start on staging.
+   Give each island Worker its own `REVISION_MODERATORS_TOKEN` secret for
+   [listing OBL collaborators](https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators).
+   Use a dedicated fine-grained GitHub token with access to OogaBoogaX/oogaboogaland
+   only, read-only Metadata and an owner who can list all collaborators. Rotate before expiry.
+   Keep chat credentials and `TEAM_IDS` separate.
+2. Every ten minutes the Worker reads effective roles, including inherited access.
+   A GitHub user with Maintain or admin access can inspect, quarantine, release and
+   roll back a revision. This adds no poker rights, team protections, account powers
+   or global controls. Organization membership, chat hosting, triage and write access
+   alone do not qualify.
+3. Check freshness privately with
+   `SELECT unixepoch() - checked_at AS age_s, json_array_length(github_ids) AS eligible FROM revision_moderators`.
+   Compare the count with GitHub. Never post the list. A missing row or an age of
+   1,800 seconds or more denies synced access. Check the token's approval, expiry and
+   repository access, the schedule and the 2,000-collaborator limit if refresh fails.
+   The next complete read restores access. Failed reads never renew it.
+4. Demote in GitHub to revoke on the next successful refresh. To disable all synced
+   grants immediately, remove the secret from that environment. Clear the snapshot
+   with `DELETE FROM revision_moderators` after disabling and before re-enabling
+   if a fresh start is required. Manual team access continues.
+5. On staging, use separate team, synced and ordinary accounts. Check the two
+   signed-in overviews and a 404 for the ordinary account. Verify a disposable
+   revision can be held and released by the synced account. Confirm a global or
+   account action is refused, poker hosting stays restricted, and demotion takes
+   effect in the same session after the next refresh.
 
 ## Turning it on
 
@@ -118,7 +156,11 @@ A 409 means check again. None of these actions edit the player's repository.
    files. Custom designs and changes to them always come from personal repositories, for the
    [cast](character-bundles.md#which-designs-can-be-hosted-here) as well.
 
-To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
+With `OPEN_JOINING` set to `"0"`, newcomers who depend on open joining appear
+signed out. Their data stays intact. For a closed island accepting
+[joining files](make-your-ooga.md#8-send-it-the-repository-and-the-joining-pr),
+keep the repository variable `CHARACTER_OPEN_JOINING` set to `false` as well.
+A temporary moderation pause is separate.
 
 ## A full island
 

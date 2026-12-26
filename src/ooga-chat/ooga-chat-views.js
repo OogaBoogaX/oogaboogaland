@@ -94,21 +94,20 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { ZONE_NAMES, ZONE_TAGS, mainIsland } = BL.chatHosts;
-    const grid = make("span", "oc-grid-icon");
-    grid.setAttribute("aria-hidden", "true");
+    const { OC_MODES } = BL.chatHosts;
+    const { icon } = BL.oogaChatMenu;
     const choices = [
-      ["", "All chats", grid],
-      ["live", ZONE_TAGS.live, mainIsland()],
-      ["none", ZONE_NAMES.none, BL.nativeIcons.svg("cloud")]
+      ["", "All chats", icon("radio")],
+      ["live", OC_MODES.live, icon("stream")],
+      ["none", OC_MODES.none, icon("wave")]
     ];
-    let query = "", land = "";
+    let query = "", mode = "";
     const filters = choices.map(([id, name, icon]) => {
       const pick = button("oc-side-button", icon), count = make("span", "oc-total");
       count.setAttribute("aria-hidden", "true");
       pick.append(name, count);
       pick.addEventListener("click", () => {
-        land = id;
+        mode = id;
         if (node.dataset.space === "on") node.querySelector(".hc-room-back").click();
         filter();
         head.parentElement.scrollTop = 0;
@@ -120,21 +119,24 @@
       if (rail.hidden && browse.parentNode !== result.parentNode) result.before(browse);
       if (!rail.hidden && browse.parentNode !== rail) rail.prepend(browse);
       for (const f of filters) f.total = 0;
-      let matches = 0;
+      let matches = 0, pinned = false;
       for (const row of rows.children) {
-        const place = row.querySelector(".panel-chip").title;
-        for (const f of filters) if (!f.id || ZONE_NAMES[f.id] === place) f.total++;
-        const hit = !query || row.querySelector(".hc-chat-row-title").textContent.toLowerCase().includes(query)
-          || row.querySelector(".hc-chat-row-host").textContent.replace(/^Hosted by /, "").toLowerCase().includes(query);
-        row.hidden = (!hit || land && ZONE_NAMES[land] !== place) && !row.querySelector(".hc-chat-here");
-        if (!row.hidden) matches++;
+        const pick = row.firstElementChild, zone = pick.dataset.zone;
+        for (const f of filters) if (!f.id || f.id === zone) f.total++;
+        const hit = (!mode || mode === zone) && (!query || pick.querySelector(".hc-chat-row-title").textContent.toLowerCase().includes(query)
+          || pick.dataset.host.toLowerCase().includes(query));
+        const here = pick.classList.contains("hc-chat-here");
+        row.hidden = !hit && !here;
+        if (hit) matches++;
+        else if (here) pinned = true;
       }
       for (const f of filters) {
-        attr(f.pick, "aria-pressed", String(f.id === land));
+        attr(f.pick, "aria-pressed", String(f.id === mode));
         set(f.count, "textContent", f.total ? String(f.total) : "");
       }
       const empty = !matches && rows.childElementCount > 0;
-      set(result, "textContent", empty ? "No matching chats." : "");
+      const none = query ? "No matching chats." : mode === "live" ? "No OBL live streams right now." : "No voice-only chats right now.";
+      set(result, "textContent", empty ? none + (pinned ? " Your current chat stays pinned." : "") : "");
       set(reset, "hidden", !empty);
       const bare = String(!rows.childElementCount && !!note.textContent && unread.hidden);
       if (head.parentElement.dataset.empty !== bare) head.parentElement.dataset.empty = bare;
@@ -147,7 +149,7 @@
     field.addEventListener("input", () => { query = field.value.trim().toLowerCase(); filter(); }, { signal });
     signal.addEventListener("abort", () => { changes.disconnect(); browse.remove(); }, { once: true });
     filter();
-    const clear = () => { field.value = query = land = ""; filter(); };
+    const clear = () => { field.value = query = mode = ""; filter(); };
     reset.addEventListener("click", () => { clear(); filters[0].pick.focus(); }, { signal });
     return clear;
   };
@@ -194,8 +196,8 @@
     const sayWelcome = (chats) => {
       if (wordsFor === chats) return;
       wordsFor = chats;
-      ledeOne.textContent = chats ? "Voice chats from the island." : "Listen to the island.";
-      ledeTwo.textContent = chats ? "Join one and ask to speak." : "Speak from the clouds.";
+      ledeOne.textContent = chats ? "Voice chats and live streams" : "Listen to the island.";
+      ledeTwo.textContent = chats ? "Listen in or watch live gameplay from Ooga Booga Land." : "Speak from the clouds.";
       noteText.textContent = chats ? "Anyone signed in can ask to speak. Approved hosts can start a chat with their GitHub account."
         : "Team Ooga Booga contributors signed in with GitHub can also speak from a cloud.";
       foot.textContent = chats ? "" : "X accounts join as listeners.";
@@ -216,24 +218,8 @@
     const node = make("section", "panel oc-panel oc-chat", head.header, line, alert.el, signedOut, ...space.nodes);
     node.dataset.panel = "cloud";
     node.dataset.space = "off";
-    let principal = null, refocus = false, portraitTimer = 0, portraitWatch = null;
-    // A quiet Listen view can keep the same cached speaker tiles indefinitely. Refresh their source even with no
-    // audience/voice changes, only while this signed-in tab and document show; the portrait reader shares its throttle.
-    const watchPortraits = () => {
-      if (document.hidden || !principal || node.closest("[hidden]")) {
-        clearInterval(portraitTimer); portraitTimer = 0; return;
-      }
-      if (!portraitTimer) {
-        BL.oogaChatPortraits.refresh();
-        portraitTimer = setInterval(() => BL.oogaChatPortraits.refresh(), 120000);
-      }
-    };
-    document.addEventListener("visibilitychange", watchPortraits, { signal });
+    let principal = null, refocus = false;
     const update = (state) => {
-      if (!portraitWatch && node.parentElement) {
-        portraitWatch = new MutationObserver(watchPortraits);
-        portraitWatch.observe(node.parentElement, { attributes: true, attributeFilter: ["hidden"] });
-      }
       last = state;
       const { mode, boot, session, auth, notice: shown, busy } = state;
       const live = mode === "live", who = live && session, chats = !!who && boot.features.chats;
@@ -247,7 +233,7 @@
       signedOut.hidden = !!who || mode === "loading" || live && auth === "checking";
       node.dataset.space = who ? chats && !state.room ? "list" : "on" : busy === "signout" ? "foot" : "off";
       // In a chat its land; on the chats list none (no zone is shown there), even before the chats' views have loaded.
-      if (who && state.room && BL.chatHosts) BL.chatHosts.tagged(head.chip, state.room.zone);
+      if (who && state.room && BL.chatHosts) BL.chatHosts.tagged(head.chip, state.room.zone, BL.chatHosts.OC_MODES);
       else { set(head.chip, "textContent", who && !chats ? ZONE_NAMES[state.zone] : ""); head.chip.title = ""; }
       if (live) sayWelcome(!!boot.features.chats);
       let words = STATUS[mode] || "";
@@ -279,7 +265,6 @@
       if (!who) {
         if (was) refocus = true;
         principal = null;
-        watchPortraits();
         const first = Object.values(providers).find((el) => !el.disabled);
         if (refocus && first) {
           refocus = false;
@@ -289,15 +274,12 @@
       }
       refocus = false;
       principal = session.identity.principal;
-      watchPortraits();
       // The directory loads after sign-in. Leave Tab at the start of the page instead of focusing Sign out
       // while the footer is the only part of the panel available.
       if (was !== principal && lost && !chats) space.focus();
     };
     const dispose = () => {
       listeners.abort();
-      clearInterval(portraitTimer);
-      portraitWatch?.disconnect();
       hosts?.dispose();
       space.dispose();
       node.remove();
@@ -316,7 +298,7 @@
     reconnecting: () => "Reconnecting… this list may be out of date.",
     full: (zone, chat) => `${chat ? "This chat" : ZONE_NAMES[zone]} is full right now. Ooga Chat will try again.`,
     closed: () => "Listening is off right now. Ooga Chat will try again in a few minutes.",
-    unavailable: () => "Live audio isn't open here yet.",
+    unavailable: () => "Live audio is unavailable here.",
     stale: () => "This page is older than Ooga Chat's service. Reload to keep listening."
   };
   const VOICE_WORDS = { on: "In voice", speaking: "Speaking", muted: "Muted their microphone" };
@@ -330,7 +312,7 @@
     t.micDisabled = self && !own;
     const words = own ? muted ? "Your microphone is muted: click to unmute" : "Your microphone: click to mute"
       : self ? "Your microphone is on another device" : `${VOICE_WORDS[t.look]}${t.micPressed ? ". Muted for you: click to unmute" : ". Click to mute for you"}`;
-    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Automatically muted until their duel ends" : ""}` : "";
+    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Temporarily muted for you" : ""}` : "";
   };
   const pressMic = (ctx, id, self) => {
     if (self) ctx.actions.mute();
@@ -344,7 +326,6 @@
     if (!identity.participant || list.some((p) => p.id === identity.participant)) return list;
     const me = { id: identity.participant, role: "listener", source: "app", login: identity.login, display: identity.display || identity.login, face: identity.avatar,
       muted: false, hand: "" };
-    me.face = BL.oogaChatPortraits.participantImage(me) || me.face;
     const at = list.findIndex((p) => p.role === "listener");
     return at < 0 ? [...list, me] : [...list.slice(0, at), me, ...list.slice(at)];
   };
@@ -384,7 +365,7 @@
       volumeBox.hidden = !p;
       if (!p) return;
       volumeButtons.get(selected)?.setAttribute("aria-expanded", "true");
-      set(volumeName, "textContent", p.display);
+      set(volumeName, "textContent", `${p.display} · Volume for you`);
       set(volumeName, "title", p.display);
       volume.select(p);
       if (focus) volume.slider.focus();
@@ -430,7 +411,7 @@
       // (`talking`).
       const speaker = p.role === "speaker", you = p.id === self;
       t.id = p.id; t.display = p.display; t.role = p.role; t.source = !speaker ? "" : p.source === "world" && !p.via ? "world" : "chat";
-      t.face = p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.reconnecting = !!p.reconnecting;
+      t.face = BL.oogaChatPortraits.participantImage(p) || p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.reconnecting = !!p.reconnecting;
       t.lower = you && ctx.media.state.role === "speaker";
       describeMic(ctx, p, you, t);
     };
@@ -450,9 +431,44 @@
     } });
     // The speakers' marks fill with their voices' levels on each meter read (ooga-chat-media.js `subscribeLevels`).
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
+    // Let a parked Ooga compete for a model slot when scrolled into view.
+    // Observe the tile, not the picture that a publication replaces.
+    const subjects = new Map(), onScreen = new Map();
+    const visible = window.IntersectionObserver && new window.IntersectionObserver(entries => {
+      if (listeners.signal.aborted) return;
+      for (const { target, isIntersecting } of entries) {
+        const name = subjects.get(target);
+        if (name && isIntersecting && list.contains(target)) onScreen.set(target, name);
+        else onScreen.delete(target);
+      }
+      BL.oogaChatPortraits.visible(list, onScreen);
+    });
+    // Roster versions also change for hands and microphones. Keep the
+    // existing intersections until the tile or its subject really changes.
+    const syncVisible = () => {
+      let changed = false, index = 0;
+      for (const target of subjects.keys()) if (!list.contains(target)) {
+        visible.unobserve(target);
+        subjects.delete(target);
+        if (onScreen.delete(target)) changed = true;
+      }
+      for (const li of list.children) {
+        const p = people[index++];
+        const name = p.character || (p.id.startsWith("gh:") && p.login);
+        if (subjects.get(li) === name) continue;
+        if (subjects.has(li)) {
+          visible.unobserve(li);
+          if (onScreen.delete(li)) changed = true;
+        }
+        subjects.set(li, name);
+        if (name) visible.observe(li);
+      }
+      if (changed) BL.oogaChatPortraits.visible(list, onScreen);
+    };
     const render = () => {
       frame = 0;
       tiles.draw(people, describe);
+      if (visible) syncVisible();
       for (const [id, toggle] of volumeButtons) if (!list.contains(toggle)) volumeButtons.delete(id);
       for (const li of list.children) {
         li.classList.toggle("oc-self", li.dataset.id === self);
@@ -487,8 +503,9 @@
       foot.update(state);
       if (!state.session || state.room !== room || state.session.identity.participant !== self) showBar(false);
       room = state.room;
+      footRow.classList.toggle("hc-stage-actions", !!room);
       footRow.classList.toggle("oc-idle", !!state.session && !!state.boot?.features.chats && !room);
-      if (!state.session) { chooseVolume(null); return; }
+      if (!state.session) { footRow.hidden = false; chooseVolume(null); return; }
       const { audience: now, zone } = state;
       // The feed's state first; then voice's (playback the browser held back, a receiver that gave up, what the last try
       // to speak said, which in a Main Island chat floats over the island view instead, chat-hosts.js); then an empty zone.
@@ -496,9 +513,16 @@
       const place = state.room ? "chat" : "zone";
       const words = HEARD[now.status]?.(zone, !!state.room) || (now.status !== "live" ? "" : state.voice.blocked ? `Tap anywhere to hear this ${place}.`
         : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "live" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
-      set(statusText, "textContent", words);
+      // Only offer a writable conversation. A failed receiver still has its own retry.
+      const unavailable = now.status === "unavailable" && !room && state.voice.role !== "speaker";
+      const text = unavailable && state.device.online && gates(state, Date.now()).contributor &&
+        state.commons.status === "live" && ctx.commons.model.state.send;
+      const moveFocus = unavailable && !footRow.hidden && footRow.contains(document.activeElement);
+      set(footRow, "hidden", unavailable);
+      set(statusText, "textContent", text ? words + " You can still write in The Commons." : words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);
+      if (moveFocus) focus();
       const who = state.session.identity.participant, moved = who !== self, mics = moved || state.voice !== voice, role = voice && voice.role;
       self = who;
       voice = state.voice;
@@ -513,7 +537,8 @@
       } else if (mics && !frame) tiles.repaint(describe);
     };
     const focus = () => {
-      if (toggleBar.getClientRects().length) toggleBar.focus();
+      if (footRow.hidden) { heard.tabIndex = -1; heard.focus(); }
+      else if (toggleBar.getClientRects().length) toggleBar.focus();
       else foot.focus();
     };
     const dispose = () => {
@@ -521,6 +546,10 @@
       cancelAnimationFrame(frame);
       offPop();
       offLevels();
+      visible?.disconnect();
+      subjects.clear();
+      onScreen.clear();
+      BL.oogaChatPortraits.visible(list, null);
       tiles.dispose();
       volumeButtons.clear();
       foot.dispose();
@@ -582,8 +611,8 @@
       set(muteWhy, "textContent", speaker ? "" : "Join voice first to unmute.");
       const going = joining(state, allowed, media);
       join.dataset.voice = speaker ? "speaker" : "listener";
-      set(join, "textContent", speaker ? "Leave voice" : going.words || "Join voice");
-      set(join, "disabled", speaker ? !!state.busy : going.disabled);
+      set(join, "textContent", speaker ? state.room ? "Listen only" : "Leave voice" : going.words || "Join voice");
+      set(join, "disabled", speaker ? !!state.busy || state.voice.busy : going.disabled || state.room?.you?.request === "invited");
       const why = speaker ? "" : going.why;
       set(joinWhy, "textContent", why);
       set(join, "title", why);

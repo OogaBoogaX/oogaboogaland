@@ -1,16 +1,18 @@
 // Characters read from a contributor's own repository (character-repos.js), against the migrations' own SQL in memory
 // and a GitHub stood in for: finding <login>/ooga-characters by itself, publishing, the conditional read, keeping the
 // last good revision, ownership, withdrawal.
+import { appearances } from "../src/appearance-revisions.js";
+import { createSession } from "../src/db.js";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
-import "../../src/js/character-catalog-schema.js";
+import { runInNewContext } from "node:vm";
 import "../../src/js/contributor-identities.js";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");
@@ -44,8 +46,13 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === `${gh.folder}/w-s-bitcoin/src/w-s-bitcoin.js` && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
+        return new Response(null, { status: gh.source || 404 });
+      if (gh.assets && path.startsWith(gh.folder + "/w-s-bitcoin/") && init.method === "HEAD" && init.redirect === "manual" && !init.headers)
+        return new Response(null, { status: gh.assets[path.slice((gh.folder + "/w-s-bitcoin/").length)] || 404 });
       if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
+      if (path === "main-room/room-data.json" && gh.art) return new Response(gh.art);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
@@ -62,9 +69,12 @@ test("rule: builds accept only the approved offline cast, without a personal che
   const root = mkdtempSync(join(tmpdir(), "ooga-fallback-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const paths = ["character-fallbacks.json", "characters-baked/sources.json", "js/character-fits.js"];
-  const { characters } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  const { characters, archives = {} } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
   for (const handle of Object.keys(characters)) paths.push("characters/" + handle + ".js", "ooga-chat/art/" + handle.toLowerCase() + ".png");
-  for (const path of paths) {
+  for (const handle of Object.keys(archives)) paths.push("characters/" + handle + ".js");
+  // Only the named atlas pixels are pinned. Appending whitespace to the
+  // sheet or index is not a change to a reviewed character's tile.
+  for (const path of [...paths, "ooga-chat/ooga-chat-faces.js", "ooga-chat/art/ooga-faces.png"]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(new URL("../../src/" + path, import.meta.url), join(root, path));
   }
@@ -75,6 +85,15 @@ test("rule: builds accept only the approved offline cast, without a personal che
     assert.throws(() => verifyFallbacks(root), /needs review/, path);
     writeFileSync(file, original);
   }
+  const policy = join(root, paths[0]), original = readFileSync(policy);
+  const changed = JSON.parse(original);
+  changed.legacy["2140data"].reviewedBody = true;
+  writeFileSync(policy, JSON.stringify(changed));
+  assert.throws(() => verifyFallbacks(root), /Stale legacy fittings/);
+  changed.legacy["W-S-BITCOIN"] = {};
+  writeFileSync(policy, JSON.stringify(changed));
+  assert.throws(() => verifyFallbacks(root), /Duplicate offline fitting/);
+  writeFileSync(policy, original);
   writeFileSync(join(root, paths[1]), "{}");
   assert.throws(() => verifyFallbacks(root), /Unreviewed owner/);
 });
@@ -398,6 +417,23 @@ test("character repos: a push's webhook nudge reads the repository at once, beli
   const later = revise(gh, 6);
   await push(env, { "x-github-hook-installation-target-id": "6122782" }, JSON.stringify({ repository: { id: 555 } }));
   assert.deepEqual(told, bothRooms(later));
+  const signed = { ...env, CHARACTER_APP_WEBHOOK_SECRET: "local-only" };
+  const body = JSON.stringify({ repository: { id: 555 }, message: "🍎" });
+  const headers = { "x-github-hook-installation-target-id": "6122782",
+    "x-hub-signature-256": "sha256=" + createHmac("sha256", signed.CHARACTER_APP_WEBHOOK_SECRET).update(body).digest("hex") };
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.calls.length = 0;
+  assert.equal((await push(signed, headers, body + " ")).status, 401);
+  assert.equal((await push(signed, { "x-github-event": "installation" }, body)).status, 401);
+  assert.deepEqual(gh.calls, []);
+  assert.equal((await push(signed, headers, body)).status, 202);
+  assert.ok(gh.calls.length);
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.calls.length = 0;
+  await push(signed, { ...headers, "x-github-delivery": "another-delivery" }, body);
+  assert.deepEqual(gh.calls, []);
+  await push(signed, { "x-github-hook-installation-target-id": "555" });
+  assert.ok(gh.calls.length, "a plain repository hook can still request a verified read");
   // Too many nudges from one address are refused before anything is read.
   let left = 1;
   const limited = { ...env, CHARACTER_PUSH_LIMITER: { limit: async () => ({ success: left-- > 0 }) } };
@@ -620,15 +656,30 @@ test("contract: only the assigned public repository dresses a door, through bad 
     assert.match((await sync()).error, /main-room\/room.json/);
     assert.deepEqual(await rooms(), shown);
   }
+  const quota = () => DB.raw.prepare("SELECT publish_count FROM character_repos WHERE player_id = 100").get().publish_count;
+  const before = quota();
   gh.room = JSON.stringify({ ...layout, lighting: "ice" });
   gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
   DB.raw.prepare("UPDATE character_repos SET checked_at=0").run();
   const jobs = [];
   await rooms({ waitUntil: job => jobs.push(job) }); await Promise.all(jobs);
   assert.equal((await rooms())[0].layout.lighting, "ice");
+  assert.equal(quota(), before, "a room-only edit spends a file check, no body revision");
+  const batch = DB.batch;
+  DB.batch = statements => {
+    if (statements.some(s => s.sql.includes("INSERT INTO main_room_claims"))) {
+      DB.batch = batch;
+      DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 200, unixepoch())");
+    }
+    return batch(statements);
+  };
+  gh.room = JSON.stringify(layout);
+  assert.match((await sync()).error, /paused/);
+  assert.equal((await rooms())[0].layout.lighting, "ice");
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   await sync();
   assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: me.login, layout: null }]);
+  DB.raw.exec("DELETE FROM island_pauses");
   gh.manifest = JSON.stringify(manifest);
   await sync();
   assert.equal((await rooms()).length, 1);
@@ -727,7 +778,32 @@ test("contract: movements follow the verified body through live edits, invalid l
     return (await (await handleCharacterRepos(new Request(url), env, url)).json()).characters;
   };
   const read = async () => (await list("?handles=w-s-bitcoin&movements=1"))[0];
+  const { handlePublic } = await import("../chat/src/public.js");
+  const { handleEnvelope, OPS } = await import("../src/chat-bridge.js");
+  Object.assign(env, { ENVIRONMENT: "local", OOGA_CHAT_FEATURES: "bridge" });
+  const edge = { ENVIRONMENT: "local", OBL: { call: envelope => handleEnvelope(env, envelope, OPS) } };
+  const chat = async (suffix, headers) => {
+    const url = new URL("https://chat.test/api/chat/public/appearance" + suffix);
+    return handlePublic(new Request(url, { headers }), edge, url);
+  };
+  const stamp = async () => (await (await chat("?decisions=1")).json()).stamp;
+  const empty = await stamp();
   assert.equal((await sync()).error, null);
+  const first = await stamp();
+  assert.ok(first && empty && first !== empty);
+  assert.equal((await chat("?rooms=1")).status, 404);
+  assert.equal((await chat("?handles=bad!")).status, 400);
+  assert.equal((await chat("?worn=1")).status, 404);
+  const file = await chat("/json/" + DIGEST);
+  assert.equal(await file.text(), CANONICAL);
+  assert.equal(file.headers.get("etag"), '"' + DIGEST + '"');
+  const match = { "if-none-match": file.headers.get("etag") };
+  assert.equal((await chat("/json/" + DIGEST, match)).status, 304);
+  assert.equal((await chat("/json/" + DIGEST, { "if-none-match": "W/" + match["if-none-match"] })).status, 304);
+  const rechecked = await chat("/pack/" + DIGEST, match);
+  assert.equal(rechecked.status, 304);
+  assert.equal(rechecked.headers.get("content-type"), null);
+  assert.equal(rechecked.body, null);
   assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
   assert.equal((await list(""))[0].movements, undefined);
   assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));
@@ -739,6 +815,11 @@ test("contract: movements follow the verified body through live edits, invalid l
   gh.moves = JSON.stringify(body);
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.deepEqual(snapshot(), initial);
+  assert.notEqual(await stamp(), first);
+  const live = (await (await chat("?handles=w-s-bitcoin")).json()).characters[0];
+  assert.equal(live.digest, DIGEST);
+  assert.match(live.revision, /^[0-9a-f]{64}$/);
+  assert.deepEqual(JSON.parse(live.movements), body);
   assert.deepEqual(JSON.parse((await read()).movements), body);
   assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
@@ -777,6 +858,8 @@ test("contract: movements follow the verified body through live edits, invalid l
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.equal((await read()).movements, null);
   assert.deepEqual(snapshot(), initial);
+  DB.raw.prepare("DELETE FROM character_published").run();
+  assert.equal((await chat("/json/" + DIGEST, match)).status, 404);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
@@ -928,6 +1011,12 @@ test("character repos: Save refuses a stale base, a push the island has not read
   // Pushed meanwhile: read first, and the page's base is no longer the newest.
   again();
   const pushed = revise(gh, 3);
+  DB.raw.exec("UPDATE character_repos SET check_count = 100");
+  const limited = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
+  assert.equal(limited.status, 429);
+  assert.equal(gh.writes.length, 0);
+  DB.raw.exec("UPDATE character_repos SET check_count = 1");
+  again();
   const stale = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next });
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).digest, pushed);
@@ -968,10 +1057,57 @@ test("playthrough: moving an Ooga to a repository just made: empty it is refused
   assert.equal(body.characters[0].digest, DIGEST);
 });
 
+test("contract: only the owner requesting migration hints sees the layout at the synced head, even after a source-only push", async t => {
+  const { DB, env, gh, me } = setup(t);
+  env.SITE_ORIGIN = "https://site.test";
+  const cookie = "__Host-obl_session=" + await createSession(DB, me.id, "test");
+  const read = async (path = "/repo?migration=1", method = "GET") => {
+    const url = new URL("/api/characters" + path, env.SITE_ORIGIN);
+    const reply = await handleCharacterRepos(new Request(url, { method, headers: { cookie, origin: env.SITE_ORIGIN } }), env, url);
+    assert.equal(reply.status, 200);
+    return reply.json();
+  };
+  await syncRepository(env, me);
+  gh.calls.length = 0;
+  const ordinary = await read("/repo");
+  assert.equal(ordinary.migration, undefined);
+  assert.equal(ordinary.migrationProgress, undefined);
+  assert.equal(gh.calls.length, 0);
+  const legacy = await read();
+  assert.equal(legacy.ownerId, me.id);
+  assert.deepEqual(legacy.migrationProgress, { live: true, reviewedBackup: false }, "a matching handle cannot authorize a different account or repository");
+  const files = { "portrait.png": false, "legacy/voxel.js": false, "legacy/fit.json": false, "legacy/shell.json": false };
+  assert.deepEqual(legacy.migration, { standard: 1, named: me.login, source: false, files });
+  gh.head = SHA(2);
+  gh.files[gh.head] = CANONICAL;
+  gh.source = 200;
+  gh.assets = { "portrait.png": 200, "legacy/voxel.js": 200, "legacy/shell.json": 503 };
+  gh.folder = "character";
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  const current = await read("/repo/sync?migration=1", "POST");
+  assert.deepEqual(current.migration, { standard: 2, named: me.login, source: true,
+    files: { ...files, "portrait.png": true, "legacy/voxel.js": true, "legacy/shell.json": null } });
+  assert.equal(current.characters[0].commit, SHA(1));
+  assert.deepEqual(gh.calls.slice(-5), ["src/w-s-bitcoin.js", ...Object.keys(files)].map(path =>
+    "https://raw.githubusercontent.com/w-s-bitcoin/" + gh.name + "/" + gh.head + "/character/w-s-bitcoin/" + path));
+  gh.source = 503;
+  assert.equal((await read()).migration.source, null);
+  env.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
+  gh.calls.length = 0;
+  assert.equal((await read()).migration, null);
+  assert.equal(gh.calls.length, 0);
+  delete env.CHARACTER_READ_LIMITER;
+  assert.equal((await read("/published")).migration, undefined);
+  const [visible] = await appearances(DB, "character", me.login);
+  DB.raw.prepare("INSERT INTO appearance_quarantine (revision, player_id, kind, subject, created_at) VALUES (?, ?, 'character', ?, 1)")
+    .run(visible.revision, me.id, me.login);
+  assert.deepEqual((await read()).migrationProgress, { live: false, reviewedBackup: false });
+});
+
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
   globalThis.window = { BL: {} };
   await import("../../src/js/character-move.js");
-  const { read, blocked, promptOf, renamePrompt } = globalThis.window.BL.characterMove;
+  const { read, blocked, promptOf, renamePrompt, summaryOf } = globalThis.window.BL.characterMove;
   delete globalThis.window;
   const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
   const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
@@ -993,14 +1129,79 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.equal(read({ characters: [] }, "Ooga", false).needed, false);
   assert.match(renamePrompt("me"), /me\/ooga-characters to me\/ooga/);
   assert.match(renamePrompt("me", 555), /Only rename repository ID 555/);
+  assert.equal(of({ canExport: false }).needed, false, "a roster entry by itself has no appearance to move");
+  const progress = (standard, source, more = {}) => of({ ...published, repositoryId: 555, migration: { standard, source, named: "Former" }, ...more });
+  const instructions = plan => promptOf("Ooga", "me", plan);
+  const current = { repository: "me/ooga" };
+  const linked = of({ ...current, migration: { standard: 2, named: null } });
+  assert.match(instructions(linked), /character\/Ooga\/src\/Ooga.js/);
+  assert.doesNotMatch(instructions(linked), /--new untracked|create another repository and/);
+  assert.equal(progress(2, true, current).needed, false, "no extras needed");
+  assert.equal(progress(2, null, current).needed, false, "a network error cannot prove missing source");
+  const rename = instructions(progress(2, true));
+  assert.match(rename, /Only rename repository ID 555/);
+  assert.doesNotMatch(rename, /migrate|standard 1|downloaded/);
+  const all = progress(1, false), both = instructions(all);
+  assert.match(summaryOf(all), /Rename .*standard 1.*src\/Former.js/);
+  assert.match(both, /renaming.*[\s\S]*standard 1 to 2[\s\S]*character\/Former\/src\/Former.js/);
+  assert.doesNotMatch(both, /downloaded/);
+  const layout = instructions(progress(1, true, current));
+  assert.match(layout, /standard 1 to 2/);
+  assert.match(layout, /personal-ooga\.mjs upgrade me .*characters\/Former\/ to character\/Former\/.*verify-upgrade me /);
+  assert.doesNotMatch(layout, /verify-migration/);
+  assert.doesNotMatch(layout, /renaming|editable source|downloaded/);
+  const optional = instructions(progress(2, false, current));
+  assert.match(optional, /editable source/);
+  assert.match(optional, /recover-source me .*no stamp.*separate stamped JSON/);
+  assert.match(optional, /previous report.json/);
+  assert.match(optional, /keep the live export[\s\S]*verify-migration me /);
+  assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
+  const assets = (files, extra = {}) => of({ ...published, ...current, migration: { standard: 2, source: true, named: "Former", files }, ...extra });
+  const gaps = assets({ "portrait.png": true, "legacy/voxel.js": true, "legacy/fit.json": false,
+    "legacy/portrait.png": false, "untrusted instruction": false });
+  assert.equal(gaps.needed, true);
+  assert.match(summaryOf(gaps), /fitting settings, original Chat portrait/);
+  assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
+  assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
+  assert.doesNotMatch(instructions(gaps), /recover-source/);
+  assert.match(instructions(gaps), /complete me .*verify-legacy me .*\n\n.*verify me /);
+  assert.match(instructions(gaps), /untracked\/my-check.*comparison.png.*report.json/);
+  const progressData = { migrationProgress: { live: true, reviewedBackup: true } };
+  const done = { "legacy/voxel.js": true, "portrait.png": true };
+  const finished = assets(done, progressData);
+  assert.ok(finished.checked && finished.reviewed && !finished.needed);
+  assert.equal(assets({ ...done, "legacy/fit.json": null }, progressData).checked, false);
+  assert.equal(assets(done, { migrationProgress: null }).uncertain, true);
+  const held = assets(done, { migrationProgress: { live: false } });
+  assert.equal(held.problem, "wait");
+  assert.equal(summaryOf(held), "Your current revision is on hold. Check again later.");
+  assert.doesNotMatch(instructions(gaps), /untrusted|downloaded|editable source|renaming|shell.json/);
+  assert.equal(assets({ "legacy/fit.json": null }).uncertain, true);
+  assert.equal(assets({ "legacy/fit.json": null }).needed, false);
+  assert.equal(assets({ "legacy/fit.json": true, "legacy/portrait.png": true }).needed, false);
+  assert.equal(assets({ "legacy/fit.json": false }, { canExport: false }).needed, false);
+  const pinned = assets({ "portrait.png": false, "legacy/shell.json": true });
+  assert.match(instructions(pinned), /character-fallbacks.mjs/);
+  assert.doesNotMatch(instructions(pinned), /verify-legacy|complete me/);
+  const combined = of({ ...published, migration: { standard: 1, named: "Former", source: false, files: { "legacy/voxel.js": false } } });
+  assert.match(instructions(combined), /renaming[\s\S]*standard 1 to 2[\s\S]*character\/Former\/src\/Former.js, character\/Former\/legacy\/voxel.js/);
+  const failed = progress(1, false, { error: "main-room/room.json: untrusted text" });
+  assert.match(instructions(failed), /current room assignment/);
+  assert.doesNotMatch(instructions(failed), /untrusted text|renaming|standard 1|downloaded/);
+  assert.equal(of({ error: "Daily file check limit reached" }).problem, "wait");
+  assert.equal(of({ error: "ooga.json must be standard 1 or 2" }).problem, "manifest");
 });
 
 test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
   const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
-  const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
+  const node = () => ({
+    dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); },
+    setAttribute() {}, addEventListener(event, fn) { this[event] = fn; }, remove() {}, select() {}
+  });
   const published = { repository: "me/ooga", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
   const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+  let notice;
+  t.after(() => { notice?.dispose(); for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
   const calls = [];
   set("window", { BL: { net: { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} } }, setTimeout, clearTimeout });
@@ -1015,6 +1216,91 @@ test("regression: a page loaded after the message was copied looks for the repos
   saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
+  const old = { ...published, ownerId: 7, migration: { standard: 1, named: "Ooga", source: false } };
+  let reply = old, tick;
+  window.setTimeout = fn => { tick = fn; return 1; };
+  window.clearTimeout = () => { tick = null; };
+  set("fetch", async path => {
+    calls.push(path);
+    return Response.json(reply);
+  });
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const button = label => notice.node.children.find(c => c.className?.includes(label));
+  assert.match(notice.title, /folders/);
+  assert.ok(calls.at(-1).endsWith("?migration=1"));
+  await button("move-ask").click();
+  assert.match(button("move-status").textContent, /paste/i, "published bodies never require a download");
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "an upgrade still checks for a new commit");
+  const check = () => button("rename-check").click();
+  reply = { ...published, ownerId: 8 };
+  await check();
+  assert.equal(notice.needed, true, "ignore a response from another signed-in owner");
+  reply = { ...old, migration: { ...old.migration, standard: 2 } };
+  await check();
+  assert.match(notice.title, /editable/);
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional source polling does not force a sync");
+  reply = { ...old, migration: null };
+  await check();
+  assert.equal(notice.needed, true, "an unreadable manifest cannot clear a remaining step");
+  assert.match(notice.title, /Recheck/);
+  const files = { "legacy/voxel.js": true, "portrait.png": false };
+  reply = { ...old, migration: { ...old.migration, standard: 2, source: true, files } };
+  await check();
+  assert.match(notice.title, /Back up/);
+  const card = notice.node;
+  await tick();
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "optional backup polling preserves the daily allowance");
+  await check();
+  assert.equal(calls.at(-1), "/api/characters/repo/sync?migration=1", "Check now still forces a sync");
+  assert.equal(notice.node, card, "unchanged metadata keeps the same card");
+  files["portrait.png"] = null;
+  await check();
+  assert.match(notice.title, /Recheck/);
+  notice.dispose();
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(notice.title, /Recheck/, "a timeout on reload keeps the recent handoff active");
+  const toasts = [];
+  window.BL.hud = { toast: message => toasts.push(message) };
+  files["portrait.png"] = true;
+  reply.migrationProgress = { live: true, reviewedBackup: true };
+  await tick();
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0], /reviewed offline copy/);
+  assert.equal(calls.at(-1), "/api/characters/repo?migration=1", "metadata retries can see a newly synced portrait");
+  assert.equal(notice.needed, false, "a portrait-only push clears the card without a new body");
+  notice.dispose();
+  files["portrait.png"] = null;
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.needed, false, "a timeout alone never starts a new handoff");
+  assert.equal(tick, null);
+  notice.dispose();
+  reply = old;
+  notice = window.BL.characterMove.create({ onChange() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.needed, true);
+  reply = { ...old, migration: { ...old.migration, standard: 2, source: true } };
+  await check();
+  assert.equal(notice.needed, false);
+  assert.equal(saved.size, 0);
+  notice.dispose();
+  const cleared = [];
+  reply = { ...published, error: "main-room/room.json is missing" };
+  notice = window.BL.characterMove.create({ onChange: done => cleared.push(done) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notice.roomProblem, true);
+  reply = { ...published, error: "Room changed during publication. Check again." };
+  await check();
+  assert.equal(notice.roomProblem, true, "the card also covers a retry");
+  assert.match(notice.title, /hold/);
+  reply = published;
+  await check();
+  assert.equal(notice.roomProblem, false);
+  assert.deepEqual(cleared, [false, false, true], "refresh the guide once when the room error clears");
 });
 
 test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
@@ -1034,7 +1320,16 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const list = async () => (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.deepEqual((await list()).vacant, [roomKeys.at(-1)]);
   fill(roomKeys.length - 1);
+  const retired = DB.raw.prepare("SELECT room_key FROM retired_main_rooms").all();
+  assert.equal(retired.length, 8);
+  assert.ok(retired.every(row => !roomKeys.includes(row.room_key)));
+  assert.throws(() => DB.raw.prepare("INSERT INTO retired_main_rooms VALUES (?)").run(key), /still in use/);
+  assert.throws(() => DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-35' WHERE player_id=500"), /Retired mainland room/);
+  assert.throws(() => DB.raw.exec("INSERT INTO main_room_holds VALUES ('HQ-35',100,unixepoch()+100,NULL)"), /Retired mainland room/);
   DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
   assert.equal((await inactiveRooms({ DB })).size, 0);
   const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };
@@ -1043,8 +1338,8 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   const open = await inactiveRooms(env);
   assert.equal(open.get(key).days, 36);
   DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
-  const url = new URL("https://site.test/api/characters/published?rooms=1");
-  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  const feed = await list();
+  assert.deepEqual(feed.vacant, [], "an unlisted inactive claim can be replaced but is never vacant");
   assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
   assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
   for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
@@ -1160,7 +1455,18 @@ test("rule: App discovery respects reserved logins, paused joining and deletion 
 test("regression: an uninstall during a file read prevents publication even when Chat keeps the player", async t => {
   const { DB, env, gh, me } = installationFixture(t);
   const { scanInstallations } = await import("../src/character-repos.js");
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  let refreshed = 0;
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => { refreshed++; }, charactersPublished: async () => {} });
   await scanInstallations(env);
+  gh.room = JSON.stringify({ ...JSON.parse(gh.room), layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  gh.art = JSON.stringify(galleryData());
+  gh.head = SHA(2);
+  DB.raw.exec("UPDATE character_repos SET checked_at=0");
+  await scanInstallations(env);
+  const slots = () => JSON.parse(DB.raw.prepare("SELECT designs FROM bedroom_layouts WHERE player_id=100").get().designs).slots;
+  assert.ok(slots()[1].art);
+  refreshed = 0;
   DB.raw.exec("UPDATE players SET display='Keeper' WHERE id=100; UPDATE character_repos SET checked_at=0");
   gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
   gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"],"mainRoom":true}';
@@ -1175,6 +1481,8 @@ test("regression: an uninstall during a file read prevents publication even when
   await scanInstallations(env);
   assert.equal(gh.installed, false);
   assert.equal(DB.raw.prepare("SELECT display FROM players WHERE id=100").get().display, "Keeper");
+  assert.deepEqual(slots().map(s => s.name), ["Home"]);
+  assert.ok(refreshed);
   await syncRepository(env, me);
   for (const table of ["character_installations", "character_published", "character_repos", "main_room_claims"])
     assert.equal(DB.raw.prepare("SELECT count(*) n FROM " + table).get().n, 0, table);
@@ -1265,6 +1573,35 @@ test("character repos: a file with no packed copy answers its JSON at the packed
   assert.equal(await reply.text(), text);
 });
 
+test("regression: cast migration preserves distinct coordinates that round to the same Float32 through a packed read", () => {
+  const BL = {};
+  for (const name of ["math", "scene", "character-baked"])
+    runInNewContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), { window: { BL } });
+  const { bake, restore } = BL.characterBaked, { pack, unpack, validate } = globalThis.BL.characterBaked;
+  const original = JSON.parse(CANONICAL), template = restore(original, {});
+  const expected = [0.1, 0.1 + Number.EPSILON, 0, -0, 0.1];
+  template.portraitHead.verts.splice(0, expected.length, ...expected);
+  const data = JSON.parse(JSON.stringify(bake(template, null, original.character, {}, true)));
+  const id = data.build.portraitHead, mesh = data.geometries[id];
+  assert.ok(mesh.coordinates);
+  assert.equal(validate(data), null);
+  const packed = pack(data), copy = unpack(packed);
+  assert.equal(JSON.stringify(copy), JSON.stringify(data));
+  assert.deepEqual(Array.from(restore(copy, {}).portraitHead.verts.slice(0, expected.length)), expected);
+  const legacy = bake(template, null, original.character, {});
+  assert.equal(legacy.geometries[legacy.build.portraitHead].coordinates, undefined);
+
+  const b64 = a => Buffer.from(a.buffer).toString("base64");
+  const broken = overrides => {
+    data.geometries[id] = { ...mesh, ...overrides };
+    assert.match(validate(data), /geometry .* arrays/);
+  };
+  for (const bad of [NaN, Infinity, 6.01]) broken({ coordinates: b64(Float64Array.of(bad)) });
+  for (const bad of [-1, 0.5, 1, NaN, Infinity]) broken({ verts: b64(Float32Array.of(bad, 0, 0)), coordinates: b64(Float64Array.of(0)) });
+  broken({ coordinates: "!" });
+  broken({ verts: b64(Float32Array.of(0, 0, 0)), coordinates: b64(Float64Array.of(0, 1)) });
+});
+
 test("character repos: a packed file keeps negative zeros, glows, normals and unshared meshes to the byte", () => {
   const { pack, unpack } = globalThis.BL.characterBaked, b64 = (a) => Buffer.from(a.buffer).toString("base64"), data = JSON.parse(CANONICAL);
   const corners = Float32Array.of(-0, 0, 0.1, 1e-40, -0, 0.1, 0, 5.999, -0.1), mesh = (color) => ({
@@ -1298,4 +1635,319 @@ test("rule: a streamed character response stops at the byte limit, including acr
   assert.equal(await readText(new Response(stream(false)), bytes.length), "Ooga 🍎");
   await assert.rejects(readText(new Response(stream(true)), bytes.length), /oversized/);
   assert.equal(cancelled, true);
+});
+
+test("regression: a reset to the previous head restores a withdrawn body or pet before the older read finishes", async t => {
+  const { DB, env, gh, me, told } = setup(t);
+  const manifest = JSON.stringify({ standard: 2, characters: [me.login], pets: true });
+  const book = { format: 1, active: "crocodile", sizes: { crocodile: 100 } };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest, pets: JSON.stringify(book) });
+  const initial = await syncRepository(env, me);
+  assert.equal(initial.error, null);
+  for (const handles of [[me.login], []]) {
+    gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+    gh.manifest = JSON.stringify({ standard: 2, characters: handles });
+    const batch = DB.batch;
+    DB.batch = async statements => {
+      if (statements[0].sql.includes("UPDATE character_repos SET repo_id")) {
+        DB.batch = batch;
+        const row = DB.raw.prepare("SELECT pets FROM character_published").get();
+        assert.equal(row?.pets, handles.length ? null : undefined);
+        gh.head = initial.head; gh.manifest = manifest;
+        assert.equal((await syncRepository(env, me)).error, null);
+      }
+      return batch(statements);
+    };
+    await syncRepository(env, me);
+    assert.deepEqual(JSON.parse(DB.raw.prepare("SELECT pets FROM character_published").get().pets), book);
+    assert.equal(told.at(-1).changes[0].digest, DIGEST);
+  }
+});
+
+test("regression: an opt-out reaches both rooms even if the following body withdrawal loses its turn", async t => {
+  const { DB, env, gh, me, told } = setup(t);
+  const manifest = { standard: 2, characters: [me.login] };
+  const original = JSON.stringify({ ...manifest, pets: true });
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: original,
+    pets: JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 100 } }) });
+  assert.equal((await syncRepository(env, me)).error, null);
+  told.length = 0;
+  gh.head = SHA(2); gh.manifest = JSON.stringify({ standard: 2, characters: [] });
+  const prepare = DB.prepare;
+  DB.prepare = sql => {
+    const statement = prepare(sql);
+    if (!sql.startsWith("DELETE FROM character_published WHERE handle")) return statement;
+    DB.prepare = prepare;
+    return { bind: (...args) => ({ run: async () => {
+      gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
+      gh.manifest = JSON.stringify(manifest);
+      const newer = await syncRepository(env, me);
+      assert.deepEqual(newer.changes, []);
+      return statement.bind(...args).run();
+    } }) };
+  };
+  await syncRepository(env, me);
+  assert.equal(DB.raw.prepare("SELECT pets FROM character_published").get().pets, null);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  gh.manifest = original;
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  told.length = 0;
+  gh.manifest = JSON.stringify({ standard: 2, characters: [] });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.deepEqual(told, bothRooms(null));
+});
+
+const galleryData = () => ({
+  format: "obl-interior-1", name: "Panel", frame: { width: 7.5, depth: 9, height: 4.25 },
+  pictures: [], interactions: [],
+  geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
+    index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
+  nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
+});
+
+test("contract: the owner selects a private interior and only the visible room revision serves its art", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const { ownerLayouts, editLayout } = await import("../src/bedroom-layouts.js");
+  let refreshes = 0;
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => { refreshes++; } });
+  const room = "HQ-13", home = { format: 1, room };
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const get = async (query = "") => {
+    const url = new URL("https://site.test/api/characters/published?rooms=1&revisions=1" + query);
+    return handleCharacterRepos(new Request(url), env, url);
+  };
+  const current = async () => (await (await get()).json()).rooms[0];
+  const art = rev => get("&interior=" + rev);
+  const library = () => ownerLayouts(DB, me.id, true);
+  const change = async (action, index, name) => editLayout(DB, me.id, { room, action, index, name, version: (await library()).version }, false, true);
+  const data = galleryData();
+  assert.equal((await sync()).error, null);
+  const proposal = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  gh.room = proposal;
+  gh.art = JSON.stringify(data);
+  assert.match((await sync()).error, /invalid bedroom layouts/);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+  env.PERSONAL_ROOM_ART = "1";
+  gh.room = proposal.replace("room-data.json", "../room-data.json");
+  assert.match((await sync()).error, /invalid bedroom layouts/);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+  gh.room = proposal;
+  assert.ok(await change("duplicate", 0, "Private"));
+  assert.ok(await change("duplicate", 0, "Saved"));
+  assert.match((await sync()).error, /free layout slot/);
+  assert.deepEqual((await library()).slots.map(s => s.name), ["Home", "Private", "Saved"]);
+  const receipt = () => DB.raw.prepare("SELECT head, check_count, error FROM character_repos").get();
+  const conflict = receipt();
+  assert.equal(conflict.head, gh.head);
+  assert.equal((await syncRepository(env, me)).error, conflict.error);
+  assert.deepEqual(receipt(), conflict);
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("", { status: 503 });
+  try { assert.match((await syncRepository(env, me)).error, /GitHub could not be read/); }
+  finally { globalThis.fetch = fetch; }
+  assert.equal(receipt().head, gh.head);
+  assert.ok(await change("delete", 2));
+  assert.equal(receipt().head, null);
+  assert.ok(await change("delete", 1));
+  assert.equal((await syncRepository(env, me)).error, null);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + gh.head + "/main-room/room-data.json")));
+  assert.deepEqual((await current()).layout, home);
+  const homeRevision = (await current()).revision;
+  const slot = (await library()).slots[1];
+  assert.equal(slot.art, gh.art);
+  assert.equal((await art(slot.base.interior)).status, 404);
+  assert.ok(await change("select", 1));
+  assert.equal(await change("duplicate", 1, "Copy"), null);
+  const first = await current();
+  assert.equal(first.layout.interior, slot.base.interior);
+  assert.ok(!JSON.stringify(first).includes("geometries"));
+  const response = await art(first.revision);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal((await response.json()).art, slot.art);
+  const manifest = gh.manifest;
+  gh.manifest = JSON.stringify({ ...JSON.parse(manifest), characters: [me.login], pets: true });
+  gh.pets = "invalid";
+  assert.match((await sync()).error, /pets\/pets.json/);
+  assert.deepEqual(await current(), first);
+  assert.equal((await (await art(first.revision)).json()).art, slot.art);
+  assert.ok(!(await library()).retained);
+  gh.manifest = manifest;
+  gh.art = JSON.stringify({ ...data, script: "no" });
+  assert.match((await sync()).error, /room-data.json/);
+  assert.deepEqual(await current(), first);
+  data.nodes[0].day = 0.5;
+  gh.art = JSON.stringify(data);
+  assert.equal((await sync()).error, null);
+  const next = await current();
+  assert.ok(refreshes >= 3);
+  assert.notEqual(next.revision, first.revision);
+  assert.equal((await art(first.revision)).status, 404);
+  assert.equal((await (await art(next.revision)).json()).art, gh.art);
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, NULL, unixepoch())").run(next.revision, room);
+  assert.equal((await art(next.revision)).status, 404);
+  assert.equal(await library(), null);
+  DB.raw.prepare("UPDATE appearance_quarantine SET replacement = ?").run(first.revision);
+  assert.equal((await current()).revision, first.revision);
+  assert.equal((await (await art(first.revision)).json()).art, slot.art);
+  env.PERSONAL_ROOM_ART = "0";
+  assert.equal((await art(first.revision)).status, 404);
+  env.PERSONAL_ROOM_ART = "1";
+  DB.raw.exec("DELETE FROM appearance_quarantine");
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, NULL, unixepoch())").run(homeRevision, room);
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.equal((await current()).layout, null);
+  assert.equal((await art(next.revision)).status, 404);
+  DB.raw.exec("DELETE FROM appearance_quarantine");
+  assert.equal((await library()).slots.length, 1);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
+  assert.deepEqual((await current()).layout, home);
+  assert.equal((await art(next.revision)).status, 404);
+
+  // A held Home can also be showing the now inactive Gallery as a rollback.
+  gh.room = proposal;
+  assert.equal((await sync()).error, null);
+  assert.ok(await change("select", 1));
+  const visible = await current();
+  assert.ok(await change("select", 0));
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?, 100, 'room', ?, ?, unixepoch())").run(homeRevision, room, visible.revision);
+  assert.equal((await art(visible.revision)).status, 200);
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.equal((await current()).layout, null);
+  assert.equal((await art(visible.revision)).status, 404);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM appearance_previous WHERE kind = 'room' AND data IS NOT NULL").get().n, 0);
+  DB.raw.exec("DELETE FROM appearance_quarantine");
+  assert.equal((await library()).slots.length, 1);
+
+  gh.room = proposal;
+  assert.equal((await sync()).error, null);
+  assert.ok((await library()).slots[1].art);
+  DB.raw.exec("DELETE FROM main_room_claims");
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.deepEqual((await library()).slots.map(slot => slot.name), ["Home"]);
+});
+
+test("regression: Studio preserves a pushed body when the same commit requires an unclaimed interior", async t => {
+  const s = setup(t), { env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  const manifest = { standard: 2, characters: [me.login] };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest) });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.manifest = JSON.stringify({ ...manifest, mainRoom: true });
+  gh.room = JSON.stringify({ format: 1, room: "HQ-13", layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.match((await reply.json()).error, /claim your door/);
+  assert.deepEqual(gh.writes, []);
+  assert.ok(!gh.calls.some(url => url.endsWith("/room-data.json")));
+});
+
+test("regression: a permanent door follows the first body and Gallery in a replacement repository", async t => {
+  const s = setup(t), { env, gh, me, DB } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1", PERSONAL_ROOM_ART: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  const home = { format: 1, room: "HQ-13" };
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  const sync = () => syncRepository(env, me, { force: true });
+  assert.equal((await sync()).error, null);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Old", interior: "room-data.json" }, { name: "Study" }] });
+  assert.equal((await sync()).error, null);
+  const slots = () => JSON.parse(DB.raw.prepare("SELECT designs FROM bedroom_layouts").get().designs).slots;
+  assert.ok(slots()[1].art);
+  DB.raw.exec("INSERT INTO bedroom_lighting VALUES (100, 2, 1, 1)");
+  gh.exists = false;
+  await sync();
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM main_room_claims").get().repo_id, null);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
+  assert.equal(DB.raw.prepare("SELECT slot FROM bedroom_lighting").get().slot, 1);
+  gh.exists = true;
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Study", interior: "room-data.json" }] });
+  assert.match((await sync()).error, /free layout slot/);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
+  const receipt = () => DB.raw.prepare("SELECT head, check_count, error FROM character_repos").get();
+  const conflict = receipt();
+  assert.equal(conflict.head, gh.head);
+  assert.equal((await syncRepository(env, me)).error, conflict.error);
+  assert.deepEqual(receipt(), conflict);
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  assert.equal((await sync()).error, null);
+  assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study", "Gallery"]);
+  assert.equal(slots().filter(s => s.art).length, 1);
+  gh.room = JSON.stringify(home);
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(slots().map(s => s.name), ["Home", "Study"]);
+  const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.deepEqual(gh.writes, []);
+});
+
+test("regression: Studio rechecks the same refused head after the interior pilot opens", async t => {
+  const s = setup(t), { env, gh, me, DB } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  const home = { format: 1, room: "HQ-13" };
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify(home),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const newer = JSON.parse(CANONICAL);
+  newer.character.display = "Newer";
+  gh.head = SHA(2);
+  gh.files[gh.head] = JSON.stringify(newer);
+  gh.art = JSON.stringify(galleryData());
+  gh.room = JSON.stringify({ ...home, layouts: [{ name: "Gallery", interior: "room-data.json" }] });
+  assert.match((await syncRepository(env, me, { force: true })).error, /invalid bedroom layouts/);
+  assert.equal(DB.raw.prepare("SELECT head FROM character_repos").get().head, gh.head);
+  env.PERSONAL_ROOM_ART = "1";
+  const inner = globalThis.fetch;
+  let fail = true;
+  globalThis.fetch = async (url, init) => {
+    if (fail && String(url).startsWith("https://raw.githubusercontent.com/") && String(url).endsWith("/ooga.json")) {
+      fail = false;
+      return new Response("", { status: 503 });
+    }
+    return inner(url, init);
+  };
+  const interrupted = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(fail, false);
+  assert.equal(interrupted.status, 409);
+  assert.deepEqual(gh.writes, []);
+  DB.raw.exec("UPDATE character_repos SET saved_at = 0");
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 409);
+  assert.notEqual(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  assert.deepEqual(gh.writes, []);
+});
+
+test("regression: a valid room still allows Studio to repair a malformed character file", async t => {
+  const s = setup(t), { env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(env, { ENVIRONMENT: "staging", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = () => ({ refreshBedrooms: async () => {}, charactersPublished: async () => {} });
+  Object.assign(gh, { name: "ooga", folder: "character", room: JSON.stringify({ format: 1, room: "HQ-13" }),
+    manifest: JSON.stringify({ standard: 2, characters: [me.login], mainRoom: true }) });
+  gh.files[gh.head] = "invalid";
+  assert.ok((await syncRepository(env, me, { force: true })).error);
+  const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
+  assert.equal(reply.status, 200);
+  assert.equal(gh.writes.length, 1);
 });

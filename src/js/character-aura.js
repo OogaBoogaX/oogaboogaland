@@ -9,8 +9,11 @@
 //                            body is in the air and comes back as it lands, and
 //   `parts.sigilVeil`        the curtains of light standing on it (a list of nodes, each with `smokeOpacity` and its
 //                            foot at its own origin) rise from short to their full height and sink again, by turns.
+//   `parts.gills`            an axolotl's gills, a node for each side of the head with its root at its own origin, sway
+//                            slowly back from how they were built (`rotation`, never a quaternion) and softly flick now and then, never
+//                            further forward, and are still in bed.
 // The orbs and sparks are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
-// the flames hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
+// the flames and gills hold still. Nothing is sent: every page moves its own copy. Allocates at most two small records a body, once.
 (() => {
   "use strict";
   const BL = window.BL, M4 = BL.math.mat4;
@@ -22,6 +25,11 @@
   // own beat (`rise`, rad/s), grow from `low` of their height to all of it and back, brightening between these opacities.
   // Off the ground by more than `clear` m it draws in over `fold` s and is gone until the body lands.
   const SIGIL = { turn: 0.24, rise: 1.5, low: 0.35, veil: [0.28, 0.58], clear: 0.06, fold: 0.3 };
+  // Gills drift between where they were built and `back` radians behind it (`slow`, rad/s, the main beat), rising and
+  // falling by `lift`. Once in each `every` seconds, at no set moment, both flick `flick` further back over `out` seconds
+  // and ease home over `home`; the second side is `after` behind the first. After a rest the sway takes `wake` seconds to
+  // come back, as long as lying down takes to still it (crew.js).
+  const GILLS = { slow: 1.1, back: 0.18, lift: 0.045, every: 9, flick: 0.2, out: 0.35, home: 1.2, after: 0.09, wake: 0.85 };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
   // Small round orbs, most of them white, the rest red and orange. Like the motes they replaced, they cast no shadow.
@@ -40,9 +48,41 @@
     }
     return false;
   };
+  const ease = (x) => x * x * (3 - 2 * x);
+  // How a body's gills were built, taken before they first move, and how much of the sway is on (0 to 1).
+  const gillsOf = (cave) => {
+    const gills = cave.parts.gills;
+    if (cave.gills?.of !== gills) cave.gills = { of: gills, on: 1, y: gills.map((n) => n.rotation.y), z: gills.map((n) => n.rotation.z) };
+    return cave.gills;
+  };
+  // As they were built. A bed (crew.js `fitSleepPose`) and a clean-room visor (cleanroom-suit.js) are fitted to every mesh
+  // on the head, so they ask for this first.
+  const restGills = (cave) => {
+    const gills = cave.parts.gills;
+    if (!gills) return;
+    const built = gillsOf(cave);
+    for (let i = 0; i < gills.length; i++) { gills[i].rotation.y = built.y[i]; gills[i].rotation.z = built.z[i]; }
+  };
+  const swayGills = (cave, dt, elapsed) => {
+    // In bed they are still: the sway dies away as the body lies down and comes back as gently.
+    const gills = cave.parts.gills, built = gillsOf(cave), bed = cave.bedTravel, most = CALM.matches || bed?.mode === "rest" ? 0 : bed?.mode === "lie" ? 1 - bed.phase : 1;
+    const amount = built.on = Math.min(most, built.on + dt / GILLS.wake);
+    if (!amount) return restGills(cave);
+    for (let i = 0; i < gills.length; i++) {
+      const turn = gills[i].rotation;
+      // The flick's moment differs from one spell of `every` seconds to the next, and it is always over within its own.
+      const t = elapsed - i * GILLS.after, spell = Math.floor(t / GILLS.every), odd = Math.sin(spell * 12.9898) * 43758.5453;
+      const since = t - spell * GILLS.every - (odd - Math.floor(odd)) * (GILLS.every - GILLS.out - GILLS.home);
+      const flick = since <= 0 || since >= GILLS.out + GILLS.home ? 0 : since < GILLS.out ? ease(since / GILLS.out) : 1 - ease((since - GILLS.out) / GILLS.home);
+      const beat = Math.sin(t * GILLS.slow - i * 0.5), side = gills[i].position.x < 0 ? -amount : amount;
+      turn.y = built.y[i] + side * (GILLS.back * (0.5 + 0.36 * beat + 0.14 * Math.sin(t * GILLS.slow * 0.37)) + GILLS.flick * flick);
+      turn.z = built.z[i] + side * GILLS.lift * Math.sin(t * GILLS.slow * 0.61 + 1);
+    }
+  };
   // `aloft` says the body is off the ground (flying or in a jump); left out, a crew body's own `hop` answers.
   const update = (cave, fx, dt, elapsed, lively, aloft) => {
     const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true, sigil = cave.parts.sigil;
+    if (cave.parts.gills) swayGills(cave, dt, elapsed);
     if (!torch && !dusty && !sigil) return;
     const state = cave.aura || (cave.aura = { dust: 0, spark: 0, laid: 1 }), shown = lively && cave.root.visible !== false && !CALM.matches && dt > 0;
     if (torch && !CALM.matches) for (let i = 0; i < torch.length; i++) {
@@ -85,5 +125,5 @@
       fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, hip * between(DUST.reach) / life, (Math.random() - 0.5) * DUST.drift, life, 0, 0, -1e3);
     }
   };
-  BL.characterAura = { update, DUST, SPARK, SIGIL };
+  BL.characterAura = { update, restGills, DUST, SPARK, SIGIL, GILLS };
 })();

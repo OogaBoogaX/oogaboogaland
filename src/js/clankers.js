@@ -542,6 +542,10 @@
         if (!autonomousChill(e) || r.viaStages >= 3 || caveAt(p.x, p.y, p.z) >= 0) return;
         const here = moundTop(p.x, p.y, p.z), there = moundTop(e.goalX, e.goalY, e.goalZ);
         if (here === there) return;
+        // A nearby roof can be reached in a run-up and a hop. Leave that leg to
+        // moveRoam, which checks the whole arc and landing before leaving the ground.
+        if (e.loungeRoof && here >= 0 && there >= 0 && Math.hypot(e.goalX - p.x, e.goalZ - p.z) <= ROOF_RUN_UP + MAX_JUMP
+          && roofAt(p.x, p.y, p.z) === here && roofAt(e.goalX, e.goalY, e.goalZ) === there) return;
         const up = here < 0, index = up ? there : here, lane = pickLane(e, index, up);
         if (lane < 0) return;
         r.finalX = e.goalX; r.finalY = e.goalY; r.finalZ = e.goalZ;
@@ -4090,6 +4094,9 @@
       }
       if (side && vertical) for (let axis = 0; axis < 2; axis++) {
         const x = axis ? p.x : tx, y = axis ? ty : p.y, z = axis ? p.z : tz;
+        // A vanishing correction on the other axis must not count as a successful
+        // step and reset the blocked timer while the requested traverse is stuck.
+        if (Math.abs(x - p.x) + Math.abs(y - p.y) + Math.abs(z - p.z) < 1e-7) continue;
         const contact = wallContactShare(e, x, y, z, heading);
         if ((contact < WALL_ENTER_SHARE
           && !(c.lipBypass && wallLipHold(x, y, z, heading)))
@@ -5684,16 +5691,20 @@
       const body = makeEntry(npc.owner, list.length);
       body.npc = npc;
       const from = npc.root.position, heading = npc.heading;
+      // Match the walking rig before asking for clearance. The constructor height selects a broad cylinder
+      // that catches neighbouring treads even when the gorilla fits on this one.
+      body.heading = heading; body.height = WALK_HEIGHT;
       let placed = false;
       for (let r = 0; r < BODY_RING.length && !placed; r++) for (let k = 0; k < (r ? 8 : 1) && !placed; k++) {
         const a = heading + k * Math.PI / 4, x = from.x + Math.sin(a) * BODY_RING[r], z = from.z + Math.cos(a) * BODY_RING[r];
-        const y = support(body, x, z, from.y + STEP, STEP, heading);
-        if (!Number.isFinite(y) || ctx.clear && !ctx.clear(x, y, z, x, y, z, WALK_RADIUS, WALK_HEIGHT, body)) continue;
+        const y = support(body, x, z, from.y + STEP, STEP);
+        if (!Number.isFinite(y) || clear && !staticClear(body, x, y, z)) continue;
+        // Outside the lab a stationary walk checks only the centre, so also fit the resting torso at spawn.
+        if (!insideLab(x, y, z) && ctx.restPoseClear && !ctx.restPoseClear(body, 2, "", true, x, y, z, heading)) continue;
         Object.assign(body.root.position, { x, y, z }); placed = true;
       }
       if (!placed) { body.npc = null; body.gorilla.dispose(); return null; }
       npc.localBody = body;
-      body.heading = heading;
       activate(body, true);
       if (ctx.onBody) ctx.onBody(body, true);
       return body;

@@ -42,9 +42,9 @@
     // All tiles instance the same colour meshes in WebGL; no extra material or render target.
     for(let col=0;col<8;col++)for(let row=0;row<11;row++){
       const x=-13+(col+.5)*3.25,z=-15+(row+.5)*3;
-      block(root,"#281d17",x,-.15,z,3.25,.3,3);block(root,"#1e221d",x,8.5,z,3.25,.3,3);
+      block(root,"#281d17",x,-.15,z,3.25,.3,3);block(root,"#1e221d",x,14,z,3.25,.3,3);
     }
-    for(let row=0;row<3;row++){
+    for(let row=0;row<5;row++){
       const y=(row+.5)*2.8;
       for(const x of [-13,13])for(let col=0;col<11;col++)block(root,"#302822",x,y,-13.5+col*3,.35,2.8,3);
       for(let col=0;col<8;col++){
@@ -91,13 +91,14 @@
     }
     // Side galleries continue to the rear walkway. Dense railings do not cross their entry gaps.
     for(const side of [-1,1]){
-      block(root,"#493321",side*11,1.2,-1.4,4,2.4,20.3);rug(side*11,2.4,-1,3.5,19);
-      for(const y of [2.6,3.04,3.42]){block(root,"#392b1c",side*9.12,y,-2.2,.12,.08,17.6);block(root,"#392b1c",side*11,y,-11,3.9,.08,.13);}
-      for(let z=-10.9;z<6.6;z+=.5)block(root,"#af874a",side*9.12,2.95,z,.045,.94,.045);
+      block(root,"#493321",side*11,1.2,-1.4,4,2.4,20.3);rug(side*11,2.4,-2.625,3.5,15.75);
+      for(const y of [2.6,3.04,3.42]){block(root,"#392b1c",side*9.12,y,-2.875,.12,.08,16.25);block(root,"#392b1c",side*11,y,-11,3.9,.08,.13);}
+      for(let z=-10.9;z<5.25;z+=.5)block(root,"#af874a",side*9.12,2.95,z,.045,.94,.045);
       for(let x=9.2;x<12.9;x+=.5)block(root,"#af874a",side*x,2.95,-11,.045,.94,.045);
-      solid(side*9.12,-2.2,.16,17.6);solid(side*11,-11,4,.16);
+      solid(side*9.12,-2.875,.16,16.25);solid(side*11,-11,4,.16);
       for(const z of [-7,-2.5,2]){
-        seat("lounge",side*11.8,2.4,z,0,side*10.3,z-1.25);
+        const x=side*11.46;
+        seat("lounge",x,2.4,z,Math.atan2(x,z+14.25),side*10.3,z-1.25);
         prop("table",side*11.8,2.4,z-2.1);prop("lamp",side*11.8,3.08,z-2.1);solid(side*11.8,z-2.1,.8,.8);
       }
       for(const z of [-9,-4,1,6]){
@@ -107,7 +108,7 @@
       }
       block(root,"#4f3525",side*12.74,3,-1.4,.18,1.2,20);
       block(root,"#b48649",side*12.6,3.7,-1.4,.16,.07,20);
-      for(const z of [-9,0,7])block(root,"#442e20",side*10.9,7.4,z,4.1,.32,.4);
+      for(const z of [-9,0,7])block(root,"#442e20",side*10.9,12.9,z,4.1,.32,.4);
     }
     // Brick panels between framed artwork, backed by dark timber rails.
     for(const side of [-1,1])for(let row=0;row<8;row++)for(let col=0;col<18;col++){
@@ -118,10 +119,13 @@
     for(const side of [-1,1])surface(side*8.15,-13.96,2.47,.74,.52,7.61);
     surface(6,17.65,10.6,.3,2.4,4.6);
     surface(-5.6,17.8,2.1,.13,2.4,3);
+    // Bake static trim by area so the raised room stays inside the geometry budget.
+    const trim=[],board=(color,x,y,z,w,h,d)=>trim.push(BL.models.box({color,w,h,d,offset:{x,y,z}}));
+    const finishTrim=()=>{addChild(root,createNode({geometry:BL.models.merge(...trim)}));trim.length=0;};
     // Low proscenium and dominating 16:9 screen, below a visible black lighting truss.
-    block(root,"#75482a",0,.22,-13.3,17,.44,3.4);
-    for(const side of [-1,1])block(root,"#131b15",side*7.03,4.23,-14.51,.65,7.26,.35);
-    for(const y of [.63,7.88])block(root,"#131b15",0,y,-14.51,14.7,.16,.35);
+    board("#75482a",0,.22,-13.3,17,.44,3.4);
+    for(const side of [-1,1])board("#131b15",side*7.03,4.23,-14.51,.65,7.26,.35);
+    for(const y of [.63,7.88])board("#131b15",0,y,-14.51,14.7,.16,.35);
     // Small screen facets preserve the artwork's ordering in Canvas 2D, including oblique views.
     const screenParts=[];
     for(let row=0;row<14;row++)for(let col=0;col<20;col++)screenParts.push(BL.models.box({w:13.4/20,h:7.05/14,d:.05,color:"#213d27",emissive:.38,offset:{x:-6.7+(col+.5)*13.4/20,y:-3.525+(row+.5)*7.05/14,z:0}}));
@@ -134,37 +138,39 @@
     const playing=createNode({visible:false});addChild(root,playing);
     sign(playing,"MAXIS MEDIA",0,4.8,-14.13,.93,"#d8d385");sign(playing,"LOCAL SCREENING",0,3.72,-14.13,.52,"#7bca89");
     sign(playing,"PLAYER OPEN ON YOUR DEVICE",0,2.8,-14.13,.34,"#d8c3a1");
-    block(root,"#76292f",0,8.08,-14.05,18.7,.65,.6);
+    board("#76292f",0,8.44,-14.05,18.7,.65,.6);
     for(const side of [-1,1]){
-      for(let i=0;i<8;i++)block(root,i%2?"#542026":"#862c31",side*(7.1+i*.3),4.35,-14.04+(i%2)*.15,.36,7.6,.6);
-      block(root,"#b78b40",side*8.1,1.6,-13.72,1.45,.2,.24);
+      for(let i=0;i<8;i++)board(i%2?"#542026":"#862c31",side*(7.1+i*.3),4.35,-14.04+(i%2)*.15,.36,7.6,.6);
+      board("#b78b40",side*8.1,1.6,-13.72,1.45,.2,.24);
       const speaker=createNode({geometry:BL.dressing.studio("speaker"),position:{x:side*8,y:.44,z:-12.9}});addChild(root,speaker);
       prop("plant",side*11.5,0,-12.6); // Decorative wing: blocked from the raised side gallery.
     }
+    finishTrim();
     for(const z of [-12,-5,3]){
-      for(const y of [7.85,8.2])block(root,"#242421",0,y,z,25,.09,.13);
-      for(let x=-12;x<=12;x+=1.2){const n=block(root,"#40372d",x,8,z,.06,.5,.06);n.rotation.z=x%2?.8:-.8;}
+      for(const y of [13.35,13.7])block(root,"#242421",0,y,z,25,.09,.13);
+      for(let x=-12;x<=12;x+=1.2){const n=block(root,"#40372d",x,13.5,z,.06,.5,.06);n.rotation.z=x%2?.8:-.8;}
       // Keep the two forward trusses clear of the picture from the back row.
       for(const x of z<0?[-10,-8,8,10]:[-8,-4,0,4,8])
-        addChild(root,createNode({geometry:BL.dressing.studio("light"),position:{x,y:7.52,z}}));
+        addChild(root,createNode({geometry:BL.dressing.studio("light"),position:{x,y:13.02,z}}));
     }
-    for(const x of [-9,-4.5,0,4.5,9])block(root,"#40372d",x,8.27,-2.4,.24,.2,24.6);
+    for(const x of [-9,-4.5,0,4.5,9])block(root,"#40372d",x,13.77,-2.4,.24,.2,24.6);
     // Suspended warm practicals and timber coffers, kept outside all walking clearances.
     for(const side of [-1,1])for(const z of [-8,-2,4]){
-      block(root,"#40372d",side*10.9,7.32,z,.055,1.5,.055);prop("lamp",side*10.9,6.02,z);
+      block(root,"#40372d",side*10.9,10.07,z,.055,7,.055);prop("lamp",side*10.9,6.02,z);
     }
-    // Rear-right social lounge: usable green chairs, Persian-style rug, bottles and low timber bar.
+    // Rear-right social lounge: open floor, patterned rug, bottles and low timber bar.
     rug(5.6,2.4,10.8,11.7,7.2);
-    block(root,"#654126",6,2.86,14.3,10,.92,1.12);block(root,"#b98748",6,3.39,14.3,10.4,.13,1.4);solid(6,14.3,10.4,1.4,1.055);
+    board("#654126",6,2.86,14.3,10,.92,1.12);board("#b98748",6,3.39,14.3,10.4,.13,1.4);solid(6,14.3,10.4,1.4,1.055);
     for(const x of [1.6,3.8,6,8.2,10.4]){prop("stool",x,2.4,12.85);solid(x,12.85,.72,.72,.68);}
-    block(root,"#422c20",6,4.7,17.65,10.6,4.6,.3);
+    board("#422c20",6,4.7,17.65,10.6,4.6,.3);
     for(const y of [3.1,4,4.9]){
-      block(root,"#ad8047",6,y,17.25,10.2,.12,.72);
+      board("#ad8047",6,y,17.25,10.2,.12,.72);
       for(let i=0;i<20;i++)prop(i%3?"bottle":"amber-bottle",1.3+i*.49,y+.06,17.14);
-      block(root,"#bc8d52",6,y-.1,17.13,10,.045,.05);
+      board("#bc8d52",6,y-.1,17.13,10,.045,.05);
     }
-    for(let x=.8;x<=11.2;x+=.8)block(root,"#8e653b",x,2.89,15.02,.06,.8,.045);
-    for(let x=-2;x<12.9;x+=.55)block(root,"#281e18",x,2.413,11.8,.022,.015,11.8);
+    for(let x=.8;x<=11.2;x+=.8)board("#8e653b",x,2.89,15.02,.06,.8,.045);
+    for(let x=-2;x<12.9;x+=.55)board("#281e18",x,2.413,11.8,.022,.015,11.8);
+    finishTrim();
     sign(root,"LIQUID MEMES",6,5.88,17.05,.32,"#c6a271").rotation.y=Math.PI;
     sign(root,"MAXIS CLUB",6,6.28,17.05,.72,"#df7854").rotation.y=Math.PI;
     for(const x of [2,6,10])prop("lamp",x,3.47,14.3);
@@ -175,18 +181,18 @@
     for(const [i,label] of ["SATS SOUR","FIAT TEARS","BULL TONIC","LIQUID MEMES"].entries())sign(menu,label,0,.23-i*.31,.13,.17,"#d8b685");
     poster(12.78,4.8,11,-Math.PI/2,"crown-frog","LIQUID MEMES");
     poster(12.78,4.8,15.7,-Math.PI/2,"bitcoin","SAME MEMES");
-    for(const [x,z] of [[.8,9.4],[3.8,9.4],[8.4,9.4],[11.4,9.4]])seat("lounge",x,2.4,z,0,x,z-1.25);
-    for(const x of [2.3,9.9]){prop("table",x,2.4,10.15);prop("lamp",x,3.08,10.15);solid(x,10.15,1,1);}
     for(const [x,z] of [[12,16.6],[-.5,15.4],[12,5.6],[-12,5.6]]){prop("plant",x,2.4,z);solid(x,z,.85,.85);}
     const console=block(root,"#324f35",7.4,.63,-12,.86,1.26,.6);solid(7.4,-12,.86,.6);
     sign(root,"MAXIS MEDIA",7.4,1.6,-12,.2,"#ecbc70");
     const lights=new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY*8);
     lights.set([0,5,-12,14,.42,.65,.38,0, -8,5,-8,10,.88,.39,.17,0, 8,5,-8,10,.88,.39,.17,0, -5.6,5,13,6,.95,.6,.28,0, 6,5.2,12,10,1,.55,.23,0]);
     const lighting={clear:[.024,.028,.022],sky:[.36,.31,.23],ground:[.2,.15,.1],direct:[.64,.46,.28],directStrength:.23,ambientFloor:.34,sun:{x:.2,y:.8,z:.4},shadowCenter:{x:0,y:3,z:0},shadowExtent:24,shadowStrength:.18,bloomStrength:.3,lights,lightCount:5,fog:[.024,.028,.022],fogNear:55,fogFar:85};
+    const bounds={minX:-12.75,maxX:12.75,minZ:-14,maxZ:17.6};
+    solid(-11.47,14.5,2.66,2.2,10.96);
+    const gallery=BL.maxisGallery.build(root,floor,bounds,solids,surface);
     // Leave room behind the visitor for the camera, still short of the popcorn machine.
-    return {id:"maxis-club",root,exitDoor,seats,solids,lighting,groundAt:floor,ceiling:8.5,spawnYaw:0,followDistance:4.3,
+    return {id:"maxis-club",root,exitDoor,seats,solids,lighting,bounds,gallery,layered:true,groundAt:gallery.groundAt,walkable:gallery.walkable,ceilingAt:gallery.ceilingAt,ceiling:14,spawnYaw:0,followDistance:4.3,
       spawn:{x:-5.6,y:2.4,z:13},exit:{x:-5.6,y:2.4,z:17},popper,mediaAt:{x:7.4,y:0,z:-10.4},screen,console,
-      bounds:{minX:-12.75,maxX:12.75,minZ:-14,maxZ:17.6},
       setMedia:(on,projecting=false)=>{idle.visible=!on;playing.visible=!!on&&!projecting;screen.visible=!projecting;},
       dimLamps:level=>{
         for(const lamp of lamps)lamp.glow=1-.65*level;
@@ -194,7 +200,7 @@
       },
       gainAt:(x,z)=>z<8?.8:Math.max(.12,.8-(z-8)*.085),
       reviews:{"maxis-popcorn":{position:{x:-5.57,y:2.4,z:11.86},yaw:-1.335,pitch:.045,dist:2.3},"maxis-theater":{position:{x:0,y:2.4,z:7.5},yaw:0,pitch:.17,dist:3},"maxis-balcony":{position:{x:-10.8,y:2.4,z:6.9},yaw:-.35,pitch:.12,dist:3},"maxis-bar":{position:{x:6,y:2.4,z:8},yaw:Math.PI,pitch:.05,dist:3},"maxis-screen":{position:{x:0,y:0,z:-9.7},yaw:0,pitch:-.2,dist:3}},
-      clampCamera:(p,focus)=>{if(focus?.z>9&&focus.x< -2.9&&focus.x> -8.2){p.x=Math.max(-7.9,Math.min(-3.3,p.x));p.y=Math.min(5.9,p.y);}else if(focus?.z<9)p.z=Math.min(p.z,9);},
+      clampCamera:gallery.clampCamera,
       // Each segment is swept in short steps. A splat needs the face and the lowest point it can slide to.
       tomatoContact:(ax,ay,az,p,occupied,normal=null)=>{
         const steps=Math.max(1,Math.ceil(Math.hypot(p.x-ax,p.y-ay,p.z-az)/.15));
@@ -207,7 +213,7 @@
           else if(z<=-14.82){nz=1;hz=-14.8;}
           else if(z>=17.8){nz=-1;hz=17.77;}
           else if(Math.abs(x)>=12.7){nx=-Math.sign(x);hx=-nx*12.66;}
-          else if(y>=8.3){ny=-1;hy=8.28;}
+          else if(y>=13.8){ny=-1;hy=13.78;}
           else for(const s of surfaces){
             if(x<=s.x0||x>=s.x1||z<=s.z0||z>=s.z1||y<s.y0||y>=s.y1||occupied&&s.seat===occupied)continue;
             base=s.y0;

@@ -43,7 +43,7 @@
   const FACE_PX = 64, FACES_MAX = 64, PLAYERS_MAX = 64, TAP_PX = 26, DRAG_PX = 6, CARD_MS = 250;
   const INK = {
     deep: "#06222c", shallow: "#0f4b58", floorDeep: "#0c1112", floorShallow: "#1d2a2b", wall: [14, 18, 17], path: [214, 190, 132],
-    rim: "#d9c28c", rimDark: "#3a2a18", tick: "rgba(243, 239, 228, 0.55)", north: "#ff9f2e", letter: "#f3efe4",
+    rim: "#d9c28c", tick: "rgba(243, 239, 228, 0.55)", north: "#ff9f2e", letter: "#f3efe4",
     me: "#fff3c4", meGlow: "#ffb347", player: "#5df58a",
     poi: "rgba(14, 26, 28, 0.82)", poiInk: "#f3e3b5", way: "#ff8a1f", wayGlow: "rgba(255, 138, 31, 0.7)",
     pin: "#c99bff", pinGlow: "rgba(201, 155, 255, 0.7)", track: "#5df58a", trackGlow: "rgba(93, 245, 138, 0.6)",
@@ -64,7 +64,6 @@
 
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
-    const glass = document.body.dataset.ui === "next";
     const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const still = () => !!reducedMotion && reducedMotion.matches;
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
@@ -98,7 +97,7 @@
     // ---------- views ----------
     // A view is a canvas and how the world lies on it: its middle `cx, cz` at the canvas's `mx, my`, turned by `cos, sin`
     // (the heading looking up the canvas) and `scale` device pixels a metre. `k` is a device pixel's size for strokes.
-    const makeView = (canvas, round) => ({ canvas, g: canvas.getContext("2d"), round, top: 0, w: 0, h: 0, dpr: 1, k: 1, mx: 0, my: 0, cx: 0, cz: 0, cos: 1, sin: 0, scale: 1, fill: null, floorFill: null, cone: null, sweep: null, rimGrad: null });
+    const makeView = (canvas, round) => ({ canvas, g: canvas.getContext("2d"), round, top: 0, w: 0, h: 0, dpr: 1, k: 1, mx: 0, my: 0, cx: 0, cz: 0, cos: 1, sin: 0, scale: 1, fill: null, floorFill: null, cone: null, sweep: null });
     const radar = makeView($("minimap-canvas"), true), wide = makeView($("minimap-full-canvas"), false);
     const resizeView = v => {
       const cw = v.canvas.clientWidth, ch = v.canvas.clientHeight;
@@ -117,10 +116,6 @@
       v.floorFill.addColorStop(0, INK.floorShallow); v.floorFill.addColorStop(1, INK.floorDeep);
       v.cone = g.createRadialGradient(0, 0, 0, 0, 0, v.round ? v.mx : 140 * dpr);
       v.cone.addColorStop(0, "rgba(255, 243, 196, 0.34)"); v.cone.addColorStop(1, "rgba(255, 243, 196, 0)");
-      if (v.round && !glass) {
-        v.rimGrad = g.createLinearGradient(0, 0, 0, h);
-        v.rimGrad.addColorStop(0, "#f2dca4"); v.rimGrad.addColorStop(0.5, INK.rim); v.rimGrad.addColorStop(1, "#8a6236");
-      }
       // The radar's sweep turns clockwise, so its trail lies at the angles just before it.
       v.sweep = v.round && g.createConicGradient ? g.createConicGradient(0, v.mx, v.my) : null;
       if (v.sweep) {
@@ -482,7 +477,9 @@
     let tab = "places", layer = "all", places = [], lands = [];
     const empty = [];
     let floorPlaces = null, localPlaces = null, level = null, floorRevision = 0;
-    const landmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
+    let bedroom = null, bedroomPoints = null;
+    const landmarks = () => bedroomPoints || baseLandmarks();
+    const baseLandmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
     const placeInfo = new Map(), landInfo = new Map();
     // The Keep's rooms stack at the same coordinates. Only mark the room on the visitor's floor.
     const onLayer = p => {
@@ -522,9 +519,13 @@
     };
 
     // ---------- faces ----------
-    // Each player's Ooga's face, drawn once a character a page, one a frame at most (a model is built for it), the
+    // Each player's Ooga's face, drawn once per appearance, one a frame at most (a model is built for it), the
     // oldest let go past FACES_MAX. A gorilla has none and is drawn as a dot.
     const faces = new Map(), facesWanted = [];
+    const stopFaces = BL.characterLive.subscribe(handle => {
+      const key = handle.toLowerCase();
+      for (const name of faces.keys()) if (name.toLowerCase() === key) faces.delete(name);
+    });
     const faceOf = name => {
       if (!name || BL.net?.bodyKind?.(name) === "gorilla") return null;
       const face = faces.get(name);
@@ -549,7 +550,7 @@
     const players = Array.from({ length: PLAYERS_MAX }, () => ({ id: "", name: "", body: "", x: 0, y: 0, z: 0 }));
     let playerCount = 0, collectMine = "";
     const collect = rec => {
-      if (playerCount >= PLAYERS_MAX || !rec.body || rec.poseZone !== rec.zone) return;
+      if (playerCount >= PLAYERS_MAX || !rec.body || rec.poseZone !== rec.zone || BL.mainRoom?.privateAt?.(rec)) return;
       const Z = BL.zoneMap;
       if (!(BL.voiceBlend?.sameFrame(rec.zone, collectMine) || Z.sharedFrame(rec.zone, collectMine))) return;
       const o = Z.offsetOf(rec.zone), p = players[playerCount++];
@@ -726,13 +727,14 @@
     const showLabels = v => !v.round && v.scale >= 2.4 * v.k;
     const drawLandmarks = v => {
       if (mode === "floor") current()?.floorGuide?.(v, project);
-      if (!showPlaces.checked) return;
+      if (!showPlaces.checked && !bedroom) return;
       const points = landmarks();
       const g = v.g, k = v.k, labels = showLabels(v), size = v.round ? radarIconScale() : 1, r0 = (v.round ? 7 * size : 13) * k;
       if (labels) project(v, at.x, at.z, 1e9);
       const selfX = out.x, selfY = out.y;
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
+        if (!showPlaces.checked && p !== bedroom) continue;
         const caption = labels && captions.get(p.name);
         if (caption) caption.bottom = 0;
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
@@ -890,13 +892,6 @@
       } else wayMetres = -1;
       drawSelf(v);
       g.restore();
-      // The glass rim comes from the HUD stylesheet. Classic draws its brass band here.
-      if (!glass) {
-        g.beginPath(); g.arc(v.mx, v.my, inner + 1.5 * k, 0, TAU);
-        g.lineWidth = 5 * k; g.strokeStyle = v.rimGrad; g.stroke();
-        g.beginPath(); g.arc(v.mx, v.my, inner + 4.5 * k, 0, TAU);
-        g.lineWidth = 1.5 * k; g.strokeStyle = INK.rimDark; g.stroke();
-      }
       drawCompass(v, inner - 13 * k, inner);
     };
     let scaleMetres = -1, scaleWidth = -1;
@@ -1075,6 +1070,10 @@
       const stops = !localPlaces && current().floorPlaces?.();
       places = localPlaces || stops || BL.destinationMap.places();
       if (home) places = places.concat(BL.destinationMap.places().filter(p => p.landing || p.layer !== home));
+      if (bedroom) {
+        places = [bedroom, ...places];
+        bedroomPoints = [...baseLandmarks(), bedroom];
+      }
       lands = localPlaces ? empty : BL.destinationMap.lands();
       placesList.scrollTop = 0;
       const groups = new Map();
@@ -1327,8 +1326,21 @@
       fullClose.focus({ preventScroll: true });
       return true;
     };
+    // A private destination exists only for this opening of the map. It
+    // has neither a landing nor a travel action and leaves the player's pin alone.
+    const openBedroom = room => {
+      if (!room || !openFull()) return false;
+      bedroom = { name: "bedroom-grant", x: room.x, z: room.z, icon: "bunk", marker: true, group: "Bunk rooms",
+        layer: room.basement ? "basement" : "hq", label: BL.bedroomAccess.label(room.roomKey),
+        about: room.balcony ? "Upper level · Walk to the door" : "Lower level · Walk to the door" };
+      buildPlaces();
+      setLayer(bedroom.layer);
+      pickPlace(bedroom);
+      return true;
+    };
     const closeFull = (chosen = false) => {
       if (!fullOpen) return;
+      bedroom = bedroomPoints = null;
       fullOpen = false;
       if (full.open) full.close();
       pointers.clear(); dragging = false; pinch = 0;
@@ -1348,7 +1360,7 @@
     const save = () => { try { localStorage.setItem(inKeep ? KEEP_KEY : KEY, on ? "1" : "0"); localStorage.setItem(ZOOM_KEY, String(zoomIndex)); } catch { /* No persistence. */ } };
     const showToggle = () => {
       radarSwitch.setAttribute("aria-checked", String(on));
-      if (toggle) { toggle.setAttribute("aria-pressed", String(on)); toggle.textContent = on ? "Corner minimap: on" : "Corner minimap: off"; }
+      if (toggle) toggle.setAttribute("aria-pressed", String(on));
     };
     const show = visible => {
       if (visible === shown) return;
@@ -1507,6 +1519,12 @@
     const onCloseButton = () => closeFull();
     const onFullCancel = e => { e.preventDefault(); closeFull(); };
     const onSwitch = () => setOn(!on);
+    // A touch radar is just the map. Keep its range controls beside its switch in the full map instead.
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const placeZoom = () => {
+      if (coarse.matches) radarSwitch.before(zoomOut, zoomIn);
+      else expand.after(zoomIn, zoomOut);
+    };
     const onTabPlaces = () => setTab("places"), onTabPlayers = () => setTab("players");
     const listeners = [
       [window, "keydown", onKeyDown, true], [window, "keyup", onKeyUp, true], [window, "blur", onBlur],
@@ -1517,13 +1535,14 @@
       [full, "keydown", onFullKey], [full, "cancel", onFullCancel], [full, "close", onFullClose],
       [fullClose, "click", onCloseButton], [fullCenter, "click", onCenter], [fullOrient, "click", onOrient],
       [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB], [cardTravel, "click", onTravel],
-      [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
+      [coarse, "change", placeZoom], [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
     ];
     for (const [node, type, fn, opts] of listeners) node?.addEventListener(type, fn, opts);
+    if (coarse.matches) placeZoom();
     showToggle();
 
     return {
-      update, get on() { return on; }, toggle: () => setOn(!on), set: setOn, open: openFull, close: closeFull,
+      update, get on() { return on; }, toggle: () => setOn(!on), set: setOn, open: openFull, openBedroom, close: closeFull,
       debug: {
         get baked() { return painted / TERRAIN; }, get shown() { return shown; }, get full() { return fullOpen; }, get range() { return radarRange(); },
         get players() { return playerCount; }, get faces() { return faces.size; }, get selected() { return selected.kind; }, get tracked() { return tracked; },
@@ -1532,9 +1551,10 @@
       dispose() {
         closeFull();
         observer.disconnect();
+        if (coarse.matches) expand.after(zoomIn, zoomOut);
         radar.compass = wide.compass = null;
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
-        releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
+        stopFaces(); releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
       }
     };
   };

@@ -9,19 +9,23 @@
   const fit = {x:.94,y:1,z:.96};
   const modelToWorld = mat4.create(), clip = mat4.create(), eye = {x:0,y:0,z:0};
   const blocks = [], seats = [];
-  let root, room, camera, headquarters, solidProps, bed, original, crew;
+  let root, room, wallShift, camera, headquarters, solidProps, bed, original, crew;
   let gate, art, loading, model, pass, context, waitForDraw, terminal, desk, screen;
   let ready=false, approaching=false, inside=false, coldTime=0, waiting=0, failed=false;
+  const pictures = async () => {
+    const image = new Image(), patio = new Image();
+    image.src = BL.hq21Glass;
+    patio.src = BL.hq21Patio;
+    await Promise.all([BL.deferred.load("hq-hearth"),image.decode(),patio.decode()]);
+    return {image,patio};
+  };
   const load = async () => {
     const token = loading = {};
     try {
       // The hosted page carries only the two URLs. Start both pictures
       // alongside the model so opening the door costs one network round trip.
-      const image = new Image(), patio = new Image();
-      image.src = BL.hq21Glass;
-      patio.src = BL.hq21Patio;
-      await Promise.all([BL.deferred.load("hq-hearth"),image.decode(),patio.decode()]);
-      if (loading === token) art = {image,patio};
+      const ready = await pictures();
+      if (loading === token) art = ready;
     } catch {
       if (loading === token) fallback();
     } finally {
@@ -31,7 +35,8 @@
   const attach = (hub, hq, solids, view, actors) => {
     root = hub;
     camera = view;
-    room = hq.rooms.find(r => r.roomKey === key);
+    room = hq.mainRooms.hearthRoom || hq.rooms.find(r => r.roomKey === key);
+    wallShift = room.width/2-3;
     headquarters = hq;
     solidProps = solids;
     crew = actors;
@@ -44,7 +49,7 @@
   // place the standing spot in the aisle.
   const widen = () => {
     const width=bed.sleep.width, x=bed.x-room.x, z=bed.z-room.z;
-    const across=(x*bed.cr-z*bed.sr+width)*fit.x;
+    const across=(x*bed.cr-z*bed.sr+width+wallShift)*fit.x-wallShift;
     const along=(x*bed.sr+z*bed.cr)*fit.z;
     original = {x:bed.x, z:bed.z, walkAt:bed.walkAt, collisionBoxes:bed.collisionBoxes, sleep:bed.sleep};
     bed.x=room.x+across*bed.cr+along*bed.sr;
@@ -93,14 +98,14 @@
     const at = (x,z) => ({x:room.x+x*modelToWorld[0]+z*modelToWorld[8],
       z:room.z+x*modelToWorld[2]+z*modelToWorld[10]});
     const fire=at(model.fireX,model.hearth);
-    screen=at(-2.431,1.826);
+    screen=at(-2.431-model.shift,1.826);
     for (const {x,z,a,adult,angle,seatY,aisle} of model.chairs) {
       const front=adult ? .122 : .065*a;
       const centre=at(x+front*Math.cos(angle),z-front*Math.sin(angle));
       seats.push({
         kind:"bench", hearthChair:adult ? "armchair" : "little chair", fire, adult, ...centre,
         // Reach the armchair from the central aisle. Walk closer to the little chair to choose it.
-        sitFrom:adult ? at(aisle+.44,z+.32) : at(x+.25,z),
+        sitFrom:adult ? at(aisle+.44-model.shift,z+.32) : at(x+.25,z),
         poseArms:adult ? restArms : null,
         viewFocus:at(x,z+(adult ? .39 : -.34)),
         y:position.y+seatY, floor:room.floor,
@@ -179,9 +184,14 @@
     if (stowed) gear(stowed,true);
   };
   const step = (dt,p,feet,actor,hub,hq,solids,view,actors) => {
+    // A transfer invalidates the old gate, seats, bed transform and any
+    // pending model upload before we bind to the new door's local frame.
+    const target=hq.mainRooms.hearthRoom;
+    if (root && (target ? room!==target : room.roomKey!==key)) leave();
     if (!root) attach(hub,hq,solids,view,actors);
     const site=headquarters.mainRooms.sites.get(room);
-    if (site?.layout?.room!==key || site.expiresAt || site.daysAway || site.layout.palette) {
+    if (!site?.layout || (site.portable ? site.builtIn!=="hearth" : site.layout.room!==key) ||
+        site.expiresAt || site.daysAway || site.layout.palette) {
       if (gate) reset();
       failed=false;
       return;
@@ -196,14 +206,14 @@
     if (actor?.camp?.seat?.hearthChair || actor?.bedroll===bed) feet=room.floor;
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
-    inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:3.35);
+    inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:room.width/2+.35);
     stow(inside && actor ? actor.parts : null);
     if (inside && pass) {
       if (!terminal) {
         try { terminal=pass.enter(); }
         catch { return fallback(); }
       }
-      desk=ready && actor && x> -1.78 && x<.25 && Math.abs(z-1.75)<1.1 ? terminal : null;
+      desk=ready && actor && x> -1.78-wallShift && x<.25-wallShift && Math.abs(z-1.75)<1.1 ? terminal : null;
       terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
     } else if (terminal) leaveDesk();
     // The bed cat stands in for the owner's follower. The crew restores normal
@@ -221,11 +231,39 @@
     // Hold the panel clear of the third-person camera crossing the threshold.
     const e=camera.position;
     const eyeZ=((e.x-room.x)*modelToWorld[8]+(e.z-room.z)*modelToWorld[10])/fit.z;
-    const crossing=gate.open && level && Math.abs(x)<3.3 && z> -4.8 && z<gate.z+6 &&
+    const crossing=gate.open && level && Math.abs(x)<room.width/2+.3 && z> -4.8 && z<gate.z+6 &&
       (inside ? eyeZ>gate.z-.7 : eyeZ<gate.z+.7);
-    gate.move(dt,ready && (approaching || crossing));
+    const session=BL.bedroomSession, access=session?.gates.get(room.roomKey);
+    const deny=access && !access.enter && !access.inside;
+    const requested=access && session.connected ? access.mask & 1 : !deny && (approaching || crossing);
+    gate.move(dt,ready && requested,deny);
+  };
+  // A detached editor owns its own GL resources. Never attach a second
+  // gate, widen the island bed, register solids or start the terminal.
+  const preview = async (scene, target, signal) => {
+    const images = await pictures();
+    signal.throwIfAborted();
+    const matrix = mat4.create(), projection = mat4.create(), local = {x:0,y:0,z:0};
+    mat4.fromTRS(matrix, {x:0,y:.012,z:0}, {x:0,y:-Math.PI,z:0}, fit);
+    const distance = target.radius-Math.hypot(target.entrance.x,target.entrance.z)-.37;
+    let model = BL.hq21Model(distance/fit.z,(target.width/2-3)/fit.x), pass;
+    scene.hearthPreview = (gl,view,viewProj,eyeViewProj,applyView,fromEye) => {
+      if (!pass) {
+        pass = BL.hq21Pass(gl,model,images.image,images.patio,fromEye,applyView,matrix,true);
+        model = null;
+      }
+      const p = view.position;
+      local.x = -p.x/fit.x; local.y = p.y-.012; local.z = -p.z/fit.z;
+      mat4.multiply(projection,viewProj,matrix);
+      pass.render(projection,local,1,eyeViewProj,p,null,0);
+    };
+    signal.addEventListener("abort", () => {
+      scene.hearthPreview = null;
+      pass?.dispose();
+    }, {once:true});
   };
   const draw = (gl,scene,view,viewProj,day,eyeViewProj,applyView,fromEye) => {
+    if (scene.hearthPreview) return scene.hearthPreview(gl,view,viewProj,eyeViewProj,applyView,fromEye);
     if (scene!==root || view!==camera || !art) return;
     if (ready && !inside && !gate.open && !approaching) return;
     const p=view.position, dx=p.x-room.x, dz=p.z-room.z;
@@ -236,7 +274,7 @@
     if (!pass) {
       try {
         if (!model) {
-          model=BL.hq21Model(gate.z/fit.z);
+          model=BL.hq21Model(gate.z/fit.z,wallShift/fit.x);
           return;
         }
         context=gl;
@@ -309,7 +347,7 @@
     // Bring the eye along the sightline without changing the chosen orbit.
     if (pilot.view==="orbit" && !pilot.looking) {
       const p=camera.position,t=camera.target;
-      const limit=-2.46*fit.x;
+      const limit=-2.46*fit.x-wallShift;
       const x=(p.x-room.x)*modelToWorld[0]+(p.z-room.z)*modelToWorld[2];
       if (x<limit) {
         const tx=(t.x-room.x)*modelToWorld[0]+(t.z-room.z)*modelToWorld[2];
@@ -321,5 +359,5 @@
     }
     terminal.view(camera,size);
   };
-  BL.hq21 = {nearby,sit,step,draw,release,leave,deskView,get desk() { return desk; }};
+  BL.hq21 = {nearby,sit,step,draw,release,leave,deskView,preview,get desk() { return desk; }};
 })();

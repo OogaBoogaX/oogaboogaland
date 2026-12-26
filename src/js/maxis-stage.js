@@ -3,11 +3,11 @@
   "use strict";
   const BL=window.BL,S=BL.scene,{clamp,lerp}=BL.math;
   const label=i=>i<40?String.fromCharCode(65+(i>>3))+(i%8<4?4-i%8:i%8+1):
-    i<43?"L"+(i-39):i<46?"R"+(i-42):"F"+(i-45);
+    i<43?"L"+(i-39):"R"+(i-42);
   const map=(parent,room,crowd,avatar,select)=>{
     const box=document.createElement("details");
     box.innerHTML=`<summary>Choose a seat</summary><div class="mx-map"><b>SCREEN</b></div>
-      <p>Gold seats are free. Shaded seats are occupied. L and R are the galleries. Row F is at the bar.</p>
+      <p>Gold seats are free. Shaded seats are occupied. L and R are the galleries.</p>
       <button data-space>Free alternate seats</button><output></output>`;
     parent.appendChild(box);
     const grid=box.querySelector(".mx-map"),note=box.querySelector("output"),free=box.querySelector("button");
@@ -26,7 +26,7 @@
       grid.appendChild(line);
     };
     for(let i=0;i<40;i+=8)row([i+3,i+2,i+1,i,i+4,i+5,i+6,i+7]);
-    row([40,41,42,43,44,45]);row([46,47,48,49]);
+    row([40,41,42,43,44,45]);
     let revision=-1,seat=null;
     const update=()=>{
       if(!box.open||!box.parentElement.closest("dialog").open)return;
@@ -47,7 +47,7 @@
     return update;
   };
 
-  // Centre stairs, galleries and bar all join the landing before the poster passage.
+  // Centre stairs and galleries all join the landing before the poster passage.
   const route=(room,seat,index)=>{
     const lane=-5.6+(index%3-1)*.86;
     const points=[],add=(x,z)=>{
@@ -58,7 +58,7 @@
     const x=seat.walkAt.x,z=seat.walkAt.z;
     add(lane,16.4);add(lane,7.65);
     if(index<40){const aisle=Math.sign(x)*.39;add(aisle,7.65);add(aisle,z);}
-    else if(index<46)add(x,7.65);
+    else add(x,7.65);
     add(x,z);add(seat.x,seat.z);
     return points;
   };

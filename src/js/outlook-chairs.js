@@ -13,9 +13,9 @@
     }
   };
   // The lower HQ bays narrow at radius 33 where the ramps turn.
-  pair(-7, 0, 26, 39, 16.875, -1, 5);
+  pair(-7, 0, 26, 39, 15, -1, 5);
   for (const side of [-1, 1]) pair(-12.5, side * 139.5, 33, 37.5, 13.5, -side, 3.4);
-  for (const side of [-1, 1]) pair(-23.5, side * 128.5, 16, 24.5, 25.5, -side, 4.6);
+  for (const side of [-1, 1]) pair(-23.5, side * 128, 16, 24.5, 22, -side, 4.6);
 
   const create = () => homes.map(({ x, z, ry }, i) => ({ i, x, z, ry, owner: 0, mode: "", grip: 0, length: 0, returnAt: 0 }));
   const take = (s, owner, mode, x, y, z, all) => {

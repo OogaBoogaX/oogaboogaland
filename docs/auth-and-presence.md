@@ -6,6 +6,39 @@ New Oogatron contributors can receive a server-verified default character before
 their file reaches a deployed bundle. Eligibility, merge-time generation and the
 PR ownership check are described in [Contributor onboarding](contributor-onboarding.md).
 
+## Personal bedroom access
+
+On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
+enables access, admission, lighting, interiors and editing together after
+migrations 0048–0053. The island advertises `bedroomAccess` only to signed-in
+players. Local previews can still enable access alone with `BEDROOM_ACCESS=1`. The private POST to `/api/bedroom` checks origin, session
+and the account still open in the tab. The owner alone can search, list and
+change guests. A home request resolves only that account's destination.
+A grant receipt resolves a map marker only while the grant still applies.
+
+Use `bedroomOf(db, accountId)` for the current assignment and
+`bedroomAccess(db, roomKey, accountId)` for the numeric owner and this guest's
+standing grant. A missing assignment returns null. Read at admission and
+invalidate on permission or ownership changes. Never query D1 on every pose.
+No role bypasses the roster. The door material for a knock is
+`room.doorMaterial` when fitted.
+
+With bedroom admission enabled, the
+island Room reads `bedroom_owners` and `bedroom_guests` under its input gate.
+Roster writers await its binding-only `refreshBedrooms()` before replying.
+Claims and transfers also invalidate that snapshot. The Room applies lock,
+absence and privacy rules to the standing grant. Only its live owner state
+drives profile and door switches through the `bedroom-privacy` event.
+The privacy migration mirrors Do Not Disturb into `bedroom_settings.dnd`
+in the same write, cancelling pending answers without changing the knock preference.
+
+The Room checks its own visitor position at the entrance. `bedroom-knock`
+is a local sound and gesture cue. `bedroom-request` reaches the owner's live
+socket only, with a one-minute answer token. A visitor gets the same response
+whether the owner is home, elsewhere or offline. New swap offers and knocks
+check Do Not Disturb in the write. A grant stays in place until removed or
+ownership ends. Access alone never locks a room.
+
 ## B2 slot floor
 
 While on the Aquarium Lounge floor a page follows `/game/slots/aquarium`. A signed-out socket watches. A signed-in socket can request a pull with the cabinet id, its last serial and a listed chip stake. The host rejects stale and overlapping pulls. It reserves the exact wager from the poker bank before drawing a ticket. A durable checkpoint keeps the new meter, result and pending cash instruction together. Replays use the same sitting id and operation number for the debit and cash-out. A balance read or stake never grants free chips. The public round timestamp lets a spectator arriving mid-spin see the remaining reel stops. The room's regular seated pose shows the player in the chair.
@@ -79,7 +112,7 @@ One system keeps what players earn, for every land, game and lesson (`worker/src
 - `GET /api/achievements`: signed in, the visitor's own: what they earned and the parts of each step they have seen.
 - `POST /api/achievements` with `{ achievement, step, parts }`: signed in, same site, rate limited (`EQUIPMENT_LIMITER`, `<id>:achievements`), 512 bytes at most. `parts` is a bit for each part seen, only ever added to. The Worker counts the steps and awards in the same transaction, once an account (the table's key), so two devices or a repeated report cannot award twice.
 - **What the server can't see.** A page reports what was opened, so a report is held to what opening it takes: a step starts with its first part alone (409 `start`), and each further part costs the achievement's `pace` since that step's last report (409 `early`, with how long to wait). That refuses a single forged report, not someone who scripts a whole visit, so nothing of value may hang on one earned this way. An achievement for a result the server decides itself has no `steps`; its code calls `award(db, player, id)` and no page can report toward it.
-- **Online only.** `achievement-sync.js` counts a part only after the Worker has answered the step's opening. It keeps nothing in the browser and never sends a missed report later, so what was opened offline or signed out is never awarded on reconnecting.
+- **Online only.** `achievement-sync.js` counts a part only after the Worker has answered the step's opening. It keeps nothing in the browser and never sends a missed report later, so what was opened offline or signed out is never awarded on reconnecting. Something done in one go, such as a sweep of the hall (`cleanroom-sweep.js`), is opened with `begin` and reported once, whole; losing the connection, the sign-in or a report on the way ends its count for good.
 - **On a profile.** `readProfile` answers `collection`, a list for each section that holds something (`badges`, `items`, `weapons`, `gear`), each entry an id and when it was earned. The dialog shows a section for each under the 3D preview, and hides the empty ones. New kinds of things a player holds go in these sections, not in a system of their own.
 
 **To add one:** an entry in `LIST` in `src/js/achievements.js`, then reports with `BL.achievementSync` from the page, or `award` from the Worker.
@@ -123,7 +156,7 @@ The optional [cross-Room voice bridge](voice-coordinator.md#voice-across-island-
 | client → room | `{ t: "hp", v, ko }` | the driven body's health normalized to 0-100, in steps of 4, and knockout flag; only on a change, 4 a second at most |
 | client → room | `{ t: "chalk", v, k, ... }` | the EntropyLab chalkboard: `take` or `drop` it, or an edit while holding it, on board layout `v` (see The EntropyLab chalkboard) |
 | client → room | `{ t: "wallet", k, u, ... }` | one of the driven Ooga's DSB wallets taken, set down, picked up, thrown or blown (see DSB Land's free hardware wallets) |
-| client → room | `{ t: "shot", a }` | one banana the driven Ooga fired, `a` its muzzle and landing point as six numbers, for drawing only (see Weapons below) |
+| client → room | `{ t: "shot", a }` or `{ t: "shot", aim }` | Ordinarily `a` carries the muzzle and landing point as six numbers. With `movement-authority-v1` outside, `aim` carries requested yaw and pitch. |
 | client → room | `{ t: "swing" }` | the driven Ooga swung its club or bashed with its gun, for drawing only |
 | client → room | `{ t: "chat", text }` | an Ooga Chat line (see Ooga Chat); the room names the speaker |
 | client → room | `{ t: "pm", op, to, d?, n? }` | a private conversation with player `to`: `invite`, `accept`, `decline`, `block`, `end`, or `data` with a sealed frame `d` numbered `n` (see Private conversations) |
@@ -152,7 +185,7 @@ The optional [cross-Room voice bridge](voice-coordinator.md#voice-across-island-
 
 **Held over a lost socket.** Most dropouts are a socket cut for a moment with no close frame (1006: a network blip, a Cloudflare edge restart), the page back within a second or two. The room used to forget the player at once, so everyone saw their Ooga leave and come back and their voice was rebuilt. Now a socket lost without a clean close (`wasClean` false), or closed by its own page with 4001 (`CLOSE_RECONNECT`: net.js closing a dead socket to open a new one at once, after missed pings or a network change), leaves the record held `HOLD_MS` (10 s): the Ooga stands where it was, its voice sessions stay and others keep hearing it, and nothing is broadcast. What only that connection held goes at once, as the page lets go of it at its own close: a cabinet, a hockey or Block Frenzy match, a duel, the doorway, door passes, the Studio, the chalkboard, a private conversation, its Tess queue turn (held as away) and an outdoor grant (retired as at a leave, so no public grant outlives its connection, #667). A held player neither hosts nor follows the NPCs. Every `welcome` carries a `resume` key; the page's next socket asks `/room?resume=<key>`, and the same account with that key takes the record back (`resume`): a new connection token and key, the same Ooga, place and voice sessions, its voice list sent again, and a `welcome` with `resumed: true`, followed by what arriving in its zone sends, which its page forgot at its close (`rearrive`: the locked room's PIN while it is still locked, the air hockey tables, a Block Frenzy match, a doorway crossing under way), after which voice that stayed up is kept (`voice.js` `resumed`) and anything else comes back as after any welcome. The key proves only that it is the same page; the session cookie already lets the account replace its record. Anyone else, a wrong key, or nobody within `HOLD_MS` ends the hold with the `leave` the close would have been (reason `closed`, the inspector's line saying it was held). A clean close (1000, 1001: signing out, a tab left alone, a tab closed) is still a leave at once. The same page back while its old socket still reads open (half-open, or its own close not yet arrived) ends that socket quietly with 4000 `resumed`, and its close later finds no record. The hold is one `setTimeout` per held player, which keeps the room awake those seconds and no longer; a room reset meanwhile closes every socket, so nothing is left held. The inspector logs `hold` and `resume` lines.
 
-Unreadable frames close with 4400. The usual limit is 256 characters. Chat and private messages have their own limits. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
+Unreadable frames close with 4400. The usual limit is 256 characters. Chat, private messages and Room speech have their own limits. A Room line can use the chat frame allowance for JSON escapes and still has a 160-character limit after decoding and cleaning. A pose may append only an exact, valid camera array beyond that budget, at most 84 additional characters. Out-of-bounds poses, unknown types and unusable chat lines are ignored. A pose's fields (position, `g`, `j`, `w`, `v`, `r`) reach its socket's attachment at most once a second (`POSE_SAVE_MS`) or with any other change, and never more than a second after the last pose; the room finds each sender from a map of its sockets rather than reading the attachment. The pending save keeps the room awake up to a second after the last pose, so a room that hibernates has every pose; one reset meanwhile (a deploy included) closes its sockets with it, and every player rejoins and sends their place again. The pure rules are in `worker/src/protocol.js` with their checks in `worker/test/`.
 
 **Live camera.** With `broadcast-v1`, the publishing island page adds `bc` to its normal pose. The first seven values give camera position in centimetres, yaw and pitch in centiradians, mount and length (now always a hovering drone and 0, kept so older pages still read the pose). Flying the drone adds six signed control percentages and the operator’s body yaw and head pitch in centiradians. The Room checks the publisher, scene, body, bounds and placed range. Other players in the same public scene receive these cosmetics in the welcome and subsequent `state.cameras` rows, each with player id and Room timestamp. This requires no media subscription. The ordinary avatar heading stays separate. The operator uses the last stable heading directly overhead. A socket hold clears the camera immediately and a silent sample expires after 800 ms. Camera fields stay out of saved socket attachments.
 
@@ -162,20 +195,61 @@ With `g`, a page drawing the new gorilla body also sends `gx`, five whole number
 
 While driving a pet, an Ooga adds `pet: [x, feetY, z, yaw, pitch]` to its pose, in world units and radians. Like the Ooga's own position, `x` and `z` count from the middle of the area it reports from (`zone-map.js` `offsetOf`). The room bounds and rounds those five numbers and includes them in the player's attachment and welcome record. State snapshots use flat `pets` rows of player ID and those five numbers. Omitting the pet ends control, as does changing body or zone. Only the Ooga's position counts for interactions and voice. It stays put when driving alone. Mounted, it follows the pet. During a jump both positions rise together, including the pet's feetY. The visual gait in `v[17]` carries progress from 0 to 100 added to 1400 or 1600 for the two flanks. Dismounting runs it backwards. Gait 1300 marks independent pet flight. For both rides and independent flight the unused stride mix in `v[22]` marks airborne pet feet (100) or ground contact (0). The pet holds its flight pose while coasting and can walk again after landing even if its owner still hovers. Jet power 1 shows the owner hovering and 2 or 3 lights the pet as well. Older pages see a standing Ooga. A worn jetpack can add `f`, a whole percentage from 0 to 100. A full tank needs no field. Snapshot `fuel` pairs an ID with its percentage. Both additions leave the five-number `ps` rows unchanged.
 
-An Ooga's jetpack `j` is an integer 0–7, for drawing only: 1 while worn, plus its flame's power (0–3) times 2 (`crew.jetFlags`), which other pages show on that Ooga with the same flicker (`remote-players.js`). The page sends it with a pose only when it changes, and a pose without it means none. Only an Ooga keeps one: a gorilla's is dropped, and a body change clears it. Welcome/join records and room attachments carry it as they do `g`, and each snapshot's `js` lists every non-zero one.
+An Ooga's jetpack `j` is an integer 0–7. In the combined [staging movement pilot](movement-ownership.md#outside-movement-and-aiming) its power requests thrust and steering against a server fuel allowance. The normal room uses it for drawing only. The flags are 1 while worn, plus its flame's power (0–3) times 2 (`crew.jetFlags`), which other pages show on that Ooga with the same flicker (`remote-players.js`). The page sends it with a pose only when it changes, and a pose without it means none. Only an Ooga keeps one: a gorilla's is dropped, and a body change clears it. Welcome/join records and room attachments carry it as they do `g`, and each snapshot's `js` lists every non-zero one.
 
 An Ooga's signature `sg` is an integer 0–255, for drawing only (`crew.signatureFlags`): the alternate colourway, powered form or extended apple legs (1), a count of mask puffs (0–63) times 2, and 128 while a foot rocket burns. A character's signature is the one move its key plays for it (B by default, C for 2140data, unless its `look.signatureKey` specifies a key), chosen from what it has (`crew.signatureOf`: a second form takes precedence, a gas mask puffs the ₿, a second colourway changes into it, nunchaku twirl, whose twirl already rides the visual flags). Other pages show the form or colourway it names and puff once each time the count moves, the count first seen only noted, so arriving never replays an old puff (`remote-players.js` `signature`). It travels as `j` does: sent with a pose only when it changes, none when absent, dropped for a gorilla, cleared by a body change, carried in welcome/join records and attachments, and listed in each snapshot's `sgs`.
 
 For the articulated apple with extended legs, seated gaits 1002, 1003 and 1100–1199 use visual slot 22 for the distance from hip to floor in 1.5 cm steps. Walking and climbing keep the usual stride mix. Each page bends its own copy. No joints travel over the wire.
 
-**Weapons.** An Ooga's weapon `w` is an integer 0–255, for drawing only (`crew.weaponFlags`): bits 0–1 the weapon in hand (1 the club, 2 the gun), bit 2 aiming, and bits 3–7 the rounds in the magazine (0–31; unlimited sends a full 30). It travels exactly as `j` does: with a pose only on a change, an Ooga's alone, cleared by a body change, kept in records and attachments, listed in each snapshot's `ws`. Other pages show the gun in place of that Ooga's club while it is out, raised while aiming, with a magazine banana for every three rounds (`remote-players.js`). Each banana the driven Ooga fires sends one `shot`: muzzle and landing point, each inside the room's bounds and at most 120 m apart; each club swing or gun bash sends one `swing`. The room relays them at once, no more than 12 shots a second with a burst of 6 and 4 swings a second with a burst of 4 for each player, keeps nothing, and takes neither from a gorilla body or a page with none. The pages replay a shot through the crew's own `showShot`, which draws the banana's flight and hits nothing, and a swing as a swing of the right arm. Damage stays local: nothing here is combat. Remote Oogas use the crew's same third-person equipment kernel for character-specific grips, carry, slings, recoil, swings and reloads. Local camera-only offsets stay local.
+**Weapons.** On numbered staging homes with `movement-authority-v1`, outside shots send two angles and the server supplies the path. The movement pilot can also accept a public `landmark` name on a pose and return a private `outside-correction` with the authoritative position, heading, body and revision. The normal room uses the following presentation protocol.
+
+An Ooga's weapon `w` is an integer 0–255, for drawing only (`crew.weaponFlags`): bits 0–1 the weapon in hand (1 the club, 2 the gun), bit 2 aiming, and bits 3–7 the rounds in the magazine (0–31; unlimited sends a full 30). It travels exactly as `j` does: with a pose only on a change, an Ooga's alone, cleared by a body change, kept in records and attachments, listed in each snapshot's `ws`. Other pages show the gun in place of that Ooga's club while it is out, raised while aiming, with a magazine banana for every three rounds (`remote-players.js`). Each banana the driven Ooga fires sends one `shot`: muzzle and landing point, each inside the room's bounds and at most 120 m apart; each club swing or gun bash sends one `swing`. The room relays them at once, no more than 12 shots a second with a burst of 6 and 4 swings a second with a burst of 4 for each player, keeps nothing, and takes neither from a gorilla body or a page with none. The pages replay a shot through the crew's own `showShot`, which draws the banana's flight and hits nothing, and a swing as a swing of the right arm. Damage stays local: nothing here is combat. Remote Oogas use the crew's same third-person equipment kernel for character-specific grips, carry, slings, recoil, swings and reloads. Local camera-only offsets stay local.
 
 
 **Hammock presentation (#461).** The same pose may carry `r: 0` (explicitly standing) or six bounded integers `[seat, phase, progress, qx, qy, qz]`. The one seat is 0, phase is entry/rest/exit (1/2/3), progress is 0–255, and quaternion xyz is rounded at 1/1000 with a nonnegative implied w. Entry/exit use the existing world-position fields; settled rest uses a canonical seat so sway sends no traffic. Welcome/join and socket attachments retain `r`; snapshot `rs` rows contain `[id, ...r]` or `[id, 0]`. Legacy omission keeps the existing position inference. Ownership comes only from the shared equipment descriptor. No new socket, event history, idle timer, projectile state or inventory mutation is added; the combined bounded pose stays within 256 bytes.
 
 The hammock moves the actual primary, rifle and owned jetpack model to a fixed ground holder for the seat's lifetime. Getting up restores their authored parents/transforms before the shared pose resumes; body removal and both retained and released scene exits remove the holder immediately. An owned but unworn jetpack uses the same existing geometry, without equipping it or creating a pickup. A socket closed cleanly is released immediately; one lost without a close frame keeps its record, `r` included, for the brief hold above (Held over a lost socket), so a resting occupant stays in the bed through a blip. The longer retained-occupant/grace/recovery policy in #377 remains a separate dependency: a retained remote record keeps this visual state, with no independent grace timer here. Two authenticated-client checks, transitions and reconnects must be repeated when that lifecycle lands.
 
-**Beds.** The same `r` names a headquarters bed with seat 1 to 98 (`BEDS_MAX`): the bed's place in the hub's `headquarters.mattresses`, plus 1. The upper seat of a reserved or claimed bedroom stays numbered but unavailable, and the lower bed is for the owner's sleeping roster Ooga. Its phase is lying down (1) or at rest (2), its third number the side lain on (0 left, 1 stomach, 2 back, 3 right: crew.js `SLEEP_POSES`), and the last three are 0. Other pages fit the body to that bed with `crew.poseSleeper`. While lying down the yaw gives the starting heading. The visual gait (`BED_GAIT` plus the starting side) and its mix carry progress through lying down or rolling over. A viewer arriving mid-motion sees the turn in progress. Between samples the animation continues locally, and a settled sleeper sends no extra poses. With an older sender the viewer still knows the target side and animates the change locally. Its weapons and jetpack stand at the bed, its eyes are shut, and the bed is taken on every page that shows it; when two lie down in one at once, the lower id keeps it. An older page ignores a bed's `r` and shows the body standing there, as before.
+**Beds.** The same `r` identifies a headquarters bed by its permanent `restId`, from 1 through `BEDS_MAX`. The hub looks up the door and bunk in `headquarters.bedsById`. Retired IDs stay unused so a page reconnecting across a release cannot put a sleeper in a different bed. The upper seat of a reserved or claimed bedroom stays numbered but unavailable, and the lower bed is for the owner's sleeping roster Ooga. Its phase is lying down (1) or at rest (2), its third number the side lain on (0 left, 1 stomach, 2 back, 3 right: crew.js `SLEEP_POSES`), and the last three are 0. Other pages fit the body to that bed with `crew.poseSleeper`. While lying down the yaw gives the starting heading. The visual gait (`BED_GAIT` plus the starting side) and its mix carry progress through lying down or rolling over. A viewer arriving mid-motion sees the turn in progress. Between samples the animation continues locally, and a settled sleeper sends no extra poses. With an older sender the viewer still knows the target side and animates the change locally. Its weapons and jetpack stand at the bed, its eyes are shut, and the bed is taken on every page that shows it; when two lie down in one at once, the lower id keeps it. An older page ignores a bed's `r` and shows the body standing there, as before.
+
+**Interactive bedrooms.** With interiors enabled, the
+two private mattress IDs remain available for authorized players. The
+ordinary pose above only animates a private bed when its occupant matches
+the island Room's grant. The elected crew host announces lower beds needed
+by owner NPCs. Each one displaces its player and never takes an upper bunk.
+
+The welcome flag `interiors` enables `interior` frames. A nearby client reads
+its own access and the latest state on approach and periodically while near.
+Every operation checks the authenticated account, zone, body, physical reach
+and current moderated claim. A claim without a preset has no interactive
+furnishings or reservations. The island resolves reach from the saved
+placement or the room’s default, including the rotated ladder approach.
+An occupied seat, book or bunk blocks moving its parent assembly. The
+lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
+sleeping or changing a furnishing needs the owner or a Stage 1 guest.
+A mechanism command supplies its desired position and expected version.
+The write rechecks the publication, slot, grant and version. Nearby clients
+get committed positions, a cue and occupancy even if the requester leaves
+during the write, provided the same publication and state are still current.
+Only the live requester gets an acknowledgement. Hiding the tab releases
+local use immediately, as does a failed read, timeout or lost connection.
+Returning to the tab or reconnecting requires a fresh snapshot. No movement
+frame reads D1.
+
+After a layout change, an `interior` frame with `refresh: true` and the
+room key tells nearby players to discard pending commands and read again.
+Restoring defaults can restart the version at zero without changing the
+public room revision. Renumbering the same layout preserves seated players.
+After an admission refresh, losing permission releases a book or bunk
+immediately even if the player can stay in the room. Public seating stays
+available to admitted visitors.
+
+The elected simulator reports the occupied home beds. Admitted players nearby
+receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
+returning to sleep releases the player's lower bunk claim and leaves the
+upper bunk alone. The Sleep action returns when the owner gets up.
+
+**Study beanbags.** While the room reports a seated visitor on seat 17 or 18 in the simple study, viewers use the existing head pitch and aim yaw for the seated look. The seat sets the sitter’s hip height on every page while the wire keeps the feet at or above the floor for room admission. The ownership flags determine which gear rests against the wall.
 
 **Live-player presentation (#464).** Optional `pose.v` adds 17 bounded integers to the existing pose, never another socket or message type: head pitch, weapon aim pitch/yaw (centiradians), flags, recoil remaining, reload cycle, handoff remaining, magazine-swap remaining, melee remaining, held wind-up elapsed, charge (0–100), ready-hold remaining, axe idle time, bash remaining and twirl remaining (durations in milliseconds), then two spare-magazine counts (0 absent, otherwise rounds + 1). Flags are primary/AK/jetpack ownership (1/2/4), reloading (8), spare loading (16), held wind-up (32), the Ember Den's card peek (64) and chip shuffle (128), handoff (bits 8–9: none/back-to-rifle/to-spare/between-spares) and twirl hand (1024), the loading magazine index (2048), the swapping magazine index (4096) and riding a skateboard (8192: other pages put the board under the feet through `crew.rideBoard`, an ollie while the gait is in the air). Ownership describes presentation only; it never changes inventory or ammunition. A page that poses the body itself adds six more: its gait (0 standing, a walk's step phase in centiradians plus 1, 1000 flying, 1001 falling from the island, 2000 plus a ladder's phase), the peek's lean (centiradians), a close walk's step sideways (−100 to 100) and back (0 or 1), the shoulder's turn round an obstacle (centiradians) and how far onto a ladder (0–100). Other pages pose the body from these through the crew's own `poseGait`, `poseCloseWalk` and lean, so it stands, walks, peeks and climbs as it does on its own page; an older page's 17 still ride, and that body walks at its own step. The room stamps receipt as `va`, carries `v/va` in welcome/join and socket attachments, and snapshots carry `[id, va, ...v]` rows in `vs`. Missing presentation clears prior state; only an owned Ooga retains it, and body/cabinet release clears it.
 
@@ -184,6 +258,194 @@ A changed look or action sample earns a normal pose at the existing 10 Hz limit;
 The extension adds at most 88 JSON characters for `v` at its declared bounds (the full Ooga pose remains below 256), plus the id and receipt time per snapshot row. It adds no idle timer, database write, projectile stream or NPC snapshot field. A remote allocates its small weapon/quaternion state once when its rig is built and reuses it. Build/syntax checks do not establish two-client visual fidelity: carry/primary variants, reload interruption, continuous look, first-person differences and reconnect remain maintainer play-test checks unless an explicit runtime test run is requested.
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
+
+### Bedroom admission
+
+The hosted island reads the private `bedroom_owners` and `bedroom_guests`
+relations. A local island can test just admission with `ENVIRONMENT=local`,
+`BEDROOM_PRIVACY=1` and migration 0049. Without `BEDROOM_ACCESS=1` that
+preview reads permanent mainland claims and admits no named guests.
+Wake, reconnect, publication and preference writes refresh this snapshot.
+A guest or assignment writer must await the island binding's
+`refreshBedrooms()` before acknowledging a change. Moves and accepted swaps
+do this by default. An editor transfer already running inside the island
+passes `false` as the fourth argument to `changeRoom` and refreshes locally.
+Migration 0049 mirrors Do Not Disturb to the Stage 1 knock settings in
+the same transaction. Both 0048 and 0049 use `IF NOT EXISTS` for the
+shared settings table so a standalone preview can take the other migration
+later. The binding’s `bedroomRecipients(key)` returns
+current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
+out before structural changes and omitting the IDs clears the room.
+After a transfer, await `refreshBedrooms()` before sending the new layout.
+
+Players use **My Room** and the door card without a debug URL. The
+island sends the owner settings and grants secured chat membership.
+The Commons offers Room alongside Island and any Private conversation,
+without switching on entry. Room has its own log and draft. Both clear
+whenever membership changes or ends. Connection loss closes
+the controls and allows exit without retaining permission to enter. A
+held bedroom socket loses its Room token and both directions of voice,
+including links. The media sessions can survive the hold. A fresh accepted
+pose is required before voice or room membership resumes, including after
+a forced return to the hall. A resumed connection receives any outstanding
+hall correction again until a pose outside the room confirms it. The
+microphone setting stays unchanged. Signing
+out clears the restrictions for solo play. The minimap omits
+another bedroom’s occupants, while ordinary poses still draw nearby bodies.
+
+The island checks the coordinates before accepting a body pose, including
+a gorilla, and checks a separate pet position before relaying it. Driving
+a pet alone grants no room membership or occupant nameplates. If the pet
+loses access while the driver is outside, the island clears its last
+position without waiting for movement. Control returns to the Ooga and
+the pet follows again.
+
+A deliberate public opening admits a flying visitor or a separately
+controlled pet only across the window aperture. Both use the same inset
+glass plane and crossing limits. An automatic opening for another account
+never grants passage. A pet crossing lasts only while that same window is
+public and the pet stays inside. A claim refresh cannot turn old
+coordinates into a window visit. Leaving the zone or releasing a body
+clears its last bedroom position. The island also discards broadcast mounts
+with a body or camera inside a claimed bedroom. The island sends the physical
+openings separately from personal admission and returns a refused body to
+the common walk. An owner can hold the door only while inside. The previous
+lock survives. Do Not Disturb suppresses public openings and incoming swap
+offers. Guests who require an owner present have one minute to leave after
+an ordinary departure and five after a dropped socket.
+
+A private channel exists only during a secured visit. The socket must
+present its current membership token to speak. Opening a public entrance,
+unlocking, losing access or leaving invalidates the token. There is no
+replay. The voice plan filters ordinary pulls in both directions and
+rechecks active subscriptions on changes. A closing panel retains its voice
+route until the opening is covered. The listener scales its gain during
+the slide. A manual voice-link pause and
+an optional automatic pause during secured visits affect both directions
+of island and linked Ooga Chat audio. When the island wakes it restores
+these pauses before sending Ooga Chat its first partner list. A new socket
+in the same signed-in page carries a nondefault choice in a WebSocket
+subprotocol (`ooga-links-v1-` followed by a bit mask, 1 for manual, 2 for
+automatic, 4 to wait for a first HQ pose with automatic pause). Only masks
+1, 2, 3, 6 and 7 are negotiated. A server without that protocol cannot
+resume a restricted socket silently. Deploy the Worker first or together
+with the page. On rollback, retain protocol support on the Worker while
+updated tabs are in use. A restricted tab keeps reconnecting if the older
+Worker cannot acknowledge the offer. Restore a compatible Worker to let
+it reconnect. Reloading the page clears the choices, including on a phone
+that reloads a background tab. The aquarium and other destinations
+accept the two pause commands and send a separate `link-pause` update
+that leaves the island's doors alone. A change on another island home
+also updates a stationary listener. In these rooms, `links.linked` omits
+paused partners so older tabs apply ordinary hearing range. When the
+lists differ, current tabs read `links.mutual` for the saved relationship.
+Neither kind of tab changes consent by pausing. A crossing carries only
+audible links. The Online Oogas panel withholds
+the distance and camera shortcut for someone in another bedroom.
+
+The hub checks the final eye of a targeted or pet view against the same
+socket decisions as the ordinary camera sweep. The pet camera also checks
+the distance from the pet's body to its eyes so a long muzzle cannot see
+through a closed panel. Overhead cutaways keep a
+rock ceiling over other players’ rooms and entrance passages. Glass and
+open doors still give a natural view from outside.
+
+### Online Oogas across rooms
+
+The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v7 creates `SiteRoster` and the
+`ROSTER` binding names its one instance `site`. The checked-in `SITE_ROSTER_ENABLED` is `"0"`. A separately approved
+staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
+Production needs a separate binding and migration plus `MULTIPLAYER_RELEASE=partitioned-v1`.
+Without that release even the island and aquarium keep their local lists. Older pages ignore
+the extra fields. No World Map viewer or second socket is needed.
+
+The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` or `drain` also registers
+`island:1` through `island:32`. With `DESTINATION_ADMISSION=1`, the individual staging switches
+`DESTINATION_CASINO`, `DESTINATION_SPHERE`, `DESTINATION_STUDIO` and `DESTINATION_ARCADE` set to `1`
+add `emberden-casino`, `timechain-sphere`, `dsb-studio` and `arcade` respectively.
+Each signals changes after a 100 ms debounce. The directory batches for
+500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
+baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
+The island calculates the number in hosted chats through the app, excluding all site players.
+It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
+
+Numbered island homes and enlarged destinations keep the personal welcome small.
+They send `pending` followed by one cached public roster frame if synchronized.
+Each Room serializes this frame once per revision and reuses it on repairs.
+It is discarded on revision change, loss of synchronization or last departure.
+Each new socket still receives the names of all public accounts.
+
+During a public zone change, an open Online Oogas panel keeps its last count and rows
+read-only until the destination welcomes the player. Opening it without a current list
+shows “Moving…” while the socket changes. The old Room loses its controls immediately.
+Failed connections and sign-outs use the usual connection states.
+
+With `SITE_PM` enabled the binding in `worker/src/site-private.js` uses the
+directory only to locate each active mailbox. The two Rooms enforce consent
+and limits. A roster row grants no message access. An encrypted data frame
+is never retried by the directory. When a lock, private suite or transfer
+revokes a mailbox, the original page still connected to it receives the
+end of each conversation or invitation. A replacement page receives nothing.
+
+* The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons. A linked Ooga Chat partner who also has a page in another Room keeps the app link on that one row even with the voice bridge off.
+* A public row carries the authenticated owner's `profile` handle and optional `outfit` revision. Selecting it loads the existing public profile with its current appearance. Both Online Oogas and Contributing Oogas use this reference. The crosshair can point to the next public door. Direct aim and distance still require a matching visible pose in shared coordinates. Controls recheck the account generation and zone at activation. Private, locked, held and transferring rows omit the reference. Older display-only rows still work.
+* Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. The directory echoes each Room’s private sample number so a delayed pre-departure update cannot cancel a newer hold. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
+* The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
+* An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
+
+Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
+snapshot counts as a failed relay. If the destination reports a newer arrival first, the directory discards the
+previous owner's cached row so a subsequent departure cannot restore it. The private Inspector can request
+`SiteRoster.inspectorSummary()` for the last completed batch. The reply gives its revision, per-owner sample
+times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
+A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
+
+Each internal RPC waits at most three seconds. The caller can stop waiting before the peer finishes. A private
+batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
+change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
+relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
+After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
+source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
+
+After a minute without a roster update, the next ordinary directory read has the Room send
+`{t:"site-roster", verify:true, revision}` to its connected players. This catches a missed last delta even
+when nobody else arrives. Matching revisions require no reply. A gap requests a snapshot. A pending welcome,
+an unavailable directory or a missing snapshot permits three retries on that same socket after 2.5, 5 and 10
+seconds. The next revision check can restart recovery. A complete snapshot, socket close or replacement
+welcome cancels outstanding retries. This adds no Worker timer and sends no positions or player IDs.
+The private Inspector can read a relay's current revision, readiness and aggregate checks, accepted
+repair requests and unavailability notices since wake without triggering a check itself.
+
+#### Local size check
+
+Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and
+browser decoder gave these uncompressed sizes. A single move to the aquarium dirtied one mock source. The rest of the
+sources kept their previous snapshots. Each relay serializes once for its player sockets.
+
+| Accounts | Mock owners | Snapshot bytes per viewer | Single change bytes per viewer | Source reads for change | Relay calls for change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 16 | 35,880 | 145 | 1 | 16 |
+| 1,000 | 32 | 71,882 | 145 | 1 | 32 |
+
+These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
+directory while the panel is hidden, with row layout deferred until it opens. A 2,560-entry ceiling bounds
+unique account IDs and departure generations. A traveller retains the same admission while away from a
+numbered island, so the five destinations share that pool. The admitted destination capacity from #1488
+also bounds its three-second display holds (32 by default, up to 1,000 in the staging pilot). A Room uses
+one expiry timer across those holds. Actual phone rendering and server capacity still require acceptance.
+
+The optional `SITE_PM=1` staging pilot uses the enabled site roster for the existing private conversation protocol.
+It keeps the existing Ooga Chat controls. Both Rooms resolve the current socket independently before a sealed frame
+is delivered. The receiver acknowledges successful socket sends only. Neither side retries frames. Conversations
+end on transfer, replacement, disconnection, server restart or 15 minutes of inactivity. Invitations last one minute.
+One conversation and up to four invitations in each direction fit per endpoint. A new destination must have an
+eligible live socket. Locked rooms, copies, suites and pending seats cannot use the bridge. Turn off the switch
+to restore Room-local routing. Site conversations never fall back to another connection.
+
+On a cold directory the first private lookup and any pending membership update share one bounded
+rebuild. A failed read denies delivery. Existing socket blocks are always checked at both endpoints.
+The additional directory block cache expires on sleep. Account deletion triggers a private link
+refresh at populated Rooms even when the canonical island has no local players.
 
 ### Zones
 
@@ -236,7 +498,7 @@ Table voices fade by distance (`fadeAt` in `scene-poker.js`): full level within 
 
 Movement in the Ember Den is sent by distance too (`poseTier` in `worker/src/protocol.js`): each listener there gets its own snapshot, with everyone within 12 m every time, walkers further off every third snapshot (5 a second), and players seated at a table the listener neither sits at, stands by nor watches only when their chair changes, so sitting down still arrives and standing up makes them a walker again, whose first steps clear the chair on every page. Everywhere else every snapshot still holds everyone. The island room's 32-player cap is unchanged, so a full casino (72 seated) still needs its own presence object.
 
-**NPC ghost tracks (the island).** While a signed-in player drives an Ooga or its gorilla, the driven body is separate from that character's roster NPC, which stays the same object with its own AI, route, fire seat, bed and continuous activity: chilling in its own place by the fire, clanking along its work path, or asleep in its bed. Every page draws that NPC as a Cloud Hopper replay ghost (`npc-ghosts.js`: cyan, glassy, shadowless), and its harmless work rounds fly in the same colour (presentation only: no hits, reactions or prop effects, and the passive NPC policy is unchanged). Only the live Ooga shows its pet. Its roster ghost follows character publications and hides its copy of the pet until the NPC turns solid again. The NPC is never sent `away` and never marked `humanControlled` or `remoteControlled`; its one mark is `ghostTrack`, which shows the roster's online dot and refuses possession here. Under the cursor a ghost Ooga or gorilla shows its name and the NPC's own activity dot (working, chilling or sleeping; a gorilla's by its Ooga), never the online dot, which belongs to the driver's live body, as long as the ghost itself is in sight and no live player stands in front of it; the crosshair never counts a ghost as a target, while a live player in plain sight under it turns its dot friendly green. An Ooga NPC keeps running in the island's world like any undriven Ooga (by default the server's, `docs/island-world.md`; with `?islandworld=0`, the room's one elected NPC host, `npc-sync.js`); no following page runs a second copy of its AI. Gorilla companions are not in the world's rows: every page runs its own companions from the Ooga states and cave plans the world sends (`island-world.js`; with `?islandworld=0`, from the host's Ooga states and the plan and hit events its frame carries), so a ghost companion's pose can differ between pages. A single authoritative companion host is outside this change. When the room reports the driver gone (a release, a body change, a disconnect or a sign-out) the remote body goes as before and the NPC turns solid where its track has it. There is no new timer, freeze or hold, and signed-out play is unchanged.
+**NPC ghost tracks (the island).** While a signed-in player drives an Ooga or its gorilla, the driven body is separate from that character's roster NPC, which stays the same object with its own AI, route, fire seat, bed and continuous activity: chilling in its own place by the fire, clanking along its work path, or asleep in its bed. Every page draws that NPC as a Cloud Hopper replay ghost (`npc-ghosts.js`: cyan, glassy, shadowless), and its harmless work rounds fly in the same colour (presentation only: no hits, reactions or prop effects, and the passive NPC policy is unchanged). The live Ooga keeps its usual pet. Its roster ghost follows character publications and shows a ghost copy of the pet only while clanking. Workers look straight ahead on the walk between the banana pile and the caves in both directions. The NPC is never sent `away` and never marked `humanControlled` or `remoteControlled`; its one mark is `ghostTrack`, which shows the roster's online dot and refuses possession here. Under the cursor a ghost Ooga or gorilla shows its name and the NPC's own activity dot (working, chilling or sleeping; a gorilla's by its Ooga), never the online dot, which belongs to the driver's live body, as long as the ghost itself is in sight and no live player stands in front of it; the crosshair never counts a ghost as a target, while a live player in plain sight under it turns its dot friendly green. An Ooga NPC keeps running in the island's world like any undriven Ooga (by default the server's, `docs/island-world.md`; with `?islandworld=0`, the room's one elected NPC host, `npc-sync.js`); no following page runs a second copy of its AI. Gorilla companions are not in the world's rows: every page runs its own companions from the Ooga states and cave plans the world sends (`island-world.js`; with `?islandworld=0`, from the host's Ooga states and the plan and hit events its frame carries), so a ghost companion's pose can differ between pages. A single authoritative companion host is outside this change. When the room reports the driver gone (a release, a body change, a disconnect or a sign-out) the remote body goes as before and the NPC turns solid where its track has it. There is no new timer, freeze or hold, and signed-out play is unchanged.
 
 The hub uses the local or remote wearer's equipment on the ghost before it is painted. For [personal wardrobes](character-repos.md#personal-wardrobe), the hub also reads the last worn appearance from `/api/characters/published?worn=1` on entry and every 30 seconds while visible (from the island's room where it offers shared readings, under [Who drives which Ooga](#who-drives-which-ooga), else every two minutes). The response is cached for 15 seconds. The same track uses this appearance after the player leaves. The follower is visible again once the live body goes.
 
@@ -246,7 +508,7 @@ On the island the visitor's own driving works the same way (`separateBodies` in 
 
 The Ooga Boogas panel shows every signed-in player online, in every scene: the row of their own Ooga and the row of the Ooga they drive get the green dot, and online rows lead the list. One who disconnects drops back to their activity's place.
 
-The live players tab beside it (`src/js/players.js`), shown only to a signed-in visitor, lists everyone in the room by zone: the visitor's own zone first with their own row at its head, then the other zones by name and everyone in each by name (`src/js/zone-map.js` names the groups). For others in the visitor's own coordinates (their zone, or anywhere in the main world from inside it) it shows how many metres away they stand, from the last position the visitor's page reported; a player who no longer drives an Ooga (in a game, say) keeps the last position they reported there, shown in red as their last known location, and a player who changed zone has no position there until they move. Its crosshair turns the camera toward a player in those coordinates, or toward the door the route to anywhere else takes first (zones form a tree rooted at the island; the island names its doors, and the halls will name theirs). It moves nothing but the camera, and a click does nothing if the player left or changed zone since the row was drawn. Each player's name opens their profile by keyboard or touch. Another player's profile holds a Mute, the same setting as their row's mic mark, and their volume slider (0–200%, with 100% as normal), greyed out once they leave the room; the crosshair stays separate. These controls remain available before joining voice and while the player is in another environment; changing them never joins voice or asks for the microphone. The hearing range is always available too, including when alone, and keeps its selection across joins, reconnects and environments. Nothing new is sent: the tab reads the room's existing snapshots.
+The Online Oogas panel (`src/js/players.js`), shown only to a signed-in visitor, lists the signed-in accounts by zone across the site when the staging directory is synchronized, or in the current Room otherwise: the visitor's own zone first with their own row at its head, then the other zones by name and everyone in each by name (`src/js/zone-map.js` names the groups). For others in the visitor's own coordinates (their zone, or anywhere in the main world from inside it) it shows how many metres away they stand, from the last position the visitor's page reported; a player who no longer drives an Ooga (in a game, say) keeps the last position they reported there, shown in red as their last known location, and a player who changed zone has no position there until they move. Its crosshair turns the camera toward a player in those coordinates, or toward the door the route to anywhere else takes first (zones form a tree rooted at the island; the island names its doors, and the halls will name theirs). It moves nothing but the camera, and a click does nothing if the player left or changed zone since the row was drawn. Each local player's name opens their profile by keyboard or touch. Another player's profile holds a Mute, the same setting as their row's mic mark, and their volume slider (0–200%, with 100% as normal), greyed out once they leave the room; the crosshair stays separate. These controls remain available before joining voice and while the player is in another environment; changing them never joins voice or asks for the microphone. The hearing range is always available too, including when alone, and keeps its selection across joins, reconnects and environments. Nothing new is sent: the tab reads the room's existing snapshots.
 
 The World Map at `/map` (`src/map/`, `worker/src/world.js`) places the same players on a diagram of every place, by the zone each reports. It listens on `/api/world/live` while it shows, where WorldWatch (`worker/src/world-watch.js`) pushes the same answer as the room reports each join, leave and zone change, and the room reports nothing while no map is open; it asks `/api/world` every 2 s only to start and while that socket is not open. A viewer never holds a socket on the room, so it takes none of its player slots. What it is told depends on its session:
 - anyone: how many stand in each zone;
@@ -255,7 +517,7 @@ The World Map at `/map` (`src/map/`, `worker/src/world.js`) places the same play
 
 The room answers from memory (`worldView`, no positions), one read shared for 1 s (5 s while nobody is online) by every viewer in a data center, and nothing is kept. An Inspector account's socket count says what the sockets are: players, Ooga Chat members, and `closing`, connections the room has let go of (replaced by the account's newer one, kicked or refused) that the runtime still holds because their page never finished the close.
 
-A player who joins while the visitor is in the room is named on screen ("Bea is online"; joins close together share the message while it shows) and counted as unread for the Players tab until the visitor explicitly opens that tab by click, tap or keyboard. A player who leaves is counted the same way, without a message on screen and never read aloud. Opening a tab acknowledges only that tab. Focus, presses or scrolling inside a shown panel, and a panel put back on screen by a scene change, a fold or a restored layout, do not clear an existing count. A new join or leave needs no count while the page has focus inside the visible Players panel (`sheet.attending`). Players already there when the page joins or rejoins are not named or counted, nor is one back within two minutes of leaving (a reconnect, a reload, a newer tab), whose return also takes the count of their leaving back. The panel's **Read joins aloud** box, off by default and remembered by this browser, also speaks the names (the browser's own speech), one line at a time, including while environment sound is muted. Environment mute leaves current and queued announcements intact; clearing the checkbox cancels both. The message stays either way. A closed tab shows its own unread badge. The banner's bell, beside Sign out, counts every unread notification on the page, these and the reviews on the visitor's own pull requests (`docs/review-notices.md`); pressing it lists the events behind that count, newest first, and acknowledges them all, as opening each tab would: "Bea signed in" after a green dot, "Bea signed out" after a red one, and for The Commons, after its tab's icon, one line for each run of messages ("3 new messages in The Commons"), where messages heard one after another share a line and a sign-in or sign-out between them starts the next. A line in the list opens its tab. The page keeps the eight newest unread lines and counts the earlier ones ("2 earlier"); with nothing to show the list says so. Opening a tab takes its lines with its count. The room sends nothing new: these are its existing `join` and `leave` messages (`net.subscribePresence`).
+With a synchronized site roster the bell follows arrivals and departures across the site. Moving between registered rooms does not announce another join. Older servers report room events. A player who joins while the visitor is connected is named on screen ("Bea is online"; joins close together share the message while it shows) and counted as unread for Online Oogas until the visitor explicitly opens that panel by click, tap or keyboard. A player who leaves is counted the same way, without a message on screen and never read aloud. Opening a panel acknowledges only that panel. Focus, presses or scrolling inside a shown panel, and a panel put back on screen by a scene change, a fold or a restored layout, do not clear an existing count. A new join or leave needs no count while the page has focus inside the visible Players panel (`sheet.attending`). Players already there when the page joins or rejoins are not named or counted, nor is one back within two minutes of leaving (a reconnect, a reload, a newer tab), whose return also takes the count of their leaving back. The panel's **Read joins aloud** box, off by default and remembered by this browser, also speaks the names (the browser's own speech), one line at a time, including while environment sound is muted. Environment mute leaves current and queued announcements intact; clearing the checkbox cancels both. The message stays either way. Menu shows an unread badge for each panel. The banner's bell, beside Menu, counts every unread notification on the page, these and the reviews on the visitor's own pull requests (`docs/review-notices.md`); pressing it lists the events behind that count, newest first, and acknowledges them all, as opening each panel would: "Bea signed in" after a green dot, "Bea signed out" after a red one, and for The Commons, after its icon, one line for each run of messages ("3 new messages in The Commons"), where messages heard one after another share a line and a sign-in or sign-out between them starts the next. A line in the list opens its panel. The page keeps the eight newest unread lines and counts the earlier ones ("2 earlier"); with nothing to show the list says so. Opening a panel takes its lines with its count. The room sends nothing new: these are its existing `join` and `leave` messages (`net.subscribePresence`).
 
 A remote companion uses `BL.agent`'s managed gorilla rig instead of a caveman. Its local NPC copy releases its work/bed/portal reservations and hides while remotely driven, then returns to normal AI after release; the owner's Ooga remains in the crew. Health is transmitted as a fraction of the gorilla's maximum on the existing 0–100 scale. Voice and online marks stay on the owner's roster row. Locomotion, rig geometry and disposal share the existing bounded remote-player pool.
 
@@ -379,7 +641,7 @@ The room rejects accounts without an owned body before accepting their socket. H
 
 The page enforces ownership (`net.mayDrive`, checked by `pilot.possess` through the scene's `mayPossess`). The room independently enforces it (`claimRefusal` in `worker/src/protocol.js`, over the cast `npm run build:site` writes to `worker/src/characters.gen.json`), so a tampered page cannot take another contributor's Ooga; a refused claim answers `release { name, reason }` and is never shown to anyone. Normal static-hosted visits enforce the same assigned-character restriction. Explicit debug pages (`?debug=1`) prepare no local identity and keep the bundled cast for local scene testing; signed in, they too drive only their own pair.
 
-A second tab of the same account takes over: the first is kicked with `replaced`, stops reconnecting, and its Contributing Oogas panel offers **Play here**. Every deploy drops every socket; pages reconnect on their own with backoff (0.5 s × 1.7, up to 15 s). A tab nobody has touched for ten minutes, shown or hidden, leaves the room and rejoins at its next input or when it is looked at again. In voice, the visitor's own talking counts too, and they are asked first (`still-there.js`): after 20 minutes of neither, **Are you still there?** counts down ten more, two warnings play near the end and a hang-up as they go, on their own page only, and they leave the room and voice.
+A second tab of the same account takes over: the first is kicked with `replaced`, stops reconnecting, and its Contributing Oogas panel offers **Play here**. Every deploy drops every socket; pages reconnect on their own with backoff (0.5 s × 1.7, up to 15 s). A tab nobody has touched for ten minutes, shown or hidden, leaves the room and rejoins at its next input or when it is looked at again. A host sharing a screen in the local bedroom pilot defers that exit while the room reports a viewer or listener. Viewers and embedded players keep the ordinary limit. In voice, the visitor's own talking counts too, and they are asked first (`still-there.js`): after 20 minutes of neither, **Are you still there?** counts down ten more, two warnings play near the end and a hang-up as they go, on their own page only, and they leave the room and voice.
 
 **What keeps the room cheap.** The room is a Durable Object, billed for the time it is awake and for the messages it receives, and it sleeps (hibernates) only when no timer is pending and nothing arrives for a few seconds. So nothing in it runs on its own: a pose schedules one snapshot, voice lists go out when who hears whom can change (a join or leave, a body or zone, a voice session), `vstate` goes out when a microphone goes live or off or is muted, `hp` when a driven Ooga's health moves, and the stale sweep is an alarm once a minute while an island player is connected, and every four minutes while only Ooga Chat's Commons members are (`MEMBER_SWEEP_MS`, under the inspector's five-minute stale and recent windows), so one idle chat tab does not wake the room every minute. Voice the room closes at the SFU (a player who left, changed zone or lost a Studio permission) and the SFU has not confirmed retries from an alarm at most a minute apart, even after the last player has left, until it succeeds, the SFU says the session is gone (404 or 410), or an hour has passed since the job was first queued (`CLEANUP_MS`); with no SFU configured, nothing wakes for it. An alarm runs its sweep first and the cleanup last, at most four jobs at once and none started 20 s into the pass (`cleanupPass`), the next pass starting with the jobs this one never reached, and counts the next sweep from its own completion. Pings are answered without waking it. The host sends its crew only while a page that asked for it follows (`crew`), four frames a second, and skips a frame when no Ooga changed and nothing happened (at most 2 s). The inspector (below) adds no timer: with it on, the room's reports ride its snapshots, its sweep and the events themselves.
 
@@ -416,7 +678,9 @@ The layout travels with one live socket through hibernation, passing to another 
 
 ## The loose props in step
 
-Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`), on the room's elected host page. The server's island world does not run them. Surface props return home 60 seconds after the last hit or push.
+Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`). In the combined staging profile, `server-props-v1` makes every page follow the server. The numbered Rooms reject player-supplied physics frames and resets. See [the staging writer](movement-ownership.md#shared-loose-pieces) for its bounds and recovery behavior.
+
+The default build still uses the elected host page. Surface props return home 60 seconds after the last hit or push.
 
 - **The host simulates.** The page the room elected runs the props as every page used to. It already sees the other players as walkers, so their pushes land there.
 - **It sends only what moves.** While a page follows, at most 15 times a second, one binary frame under its own magic word: a 10-byte header (the magic, a signature of the bodies, a FULL flag, a count) and 14 bytes for each body that is awake or whose state changed since the last frame (home, moving, at rest out of place): its index, its centre from where it rests in 1/256 m, and its turn as the smallest three of a quaternion. Props at rest cost nothing. A FULL frame lists everything out of place: on election, whenever the room's followers change (so an arriving page catches up, and the room keeps no frame), and every 3 s while anything is out.
@@ -443,7 +707,7 @@ Signed-in players can talk (`src/js/voice.js`, `worker/src/room.js`, `worker/src
 - **TURN fallback.** With both `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_TOKEN` secrets and `VOICE_ICE_LIMITER` configured, eligible `/api/me` sessions advertise `voiceTurn`. `POST /api/voice/ice` requires same origin, a signed-in contributor, the current room connection token, and its separate six-per-minute limit. The Worker returns only temporary credentials for `turns:turn.cloudflare.com:443?transport=tcp`, with `no-store`; the bearer secret stays on the Worker. Both peer connections retain STUN/direct candidates and add the TLS relay. Credentials last two hours by default. One minute before expiry, the existing voice recovery path rebuilds the connections with new credentials and preserves the mute; changing ICE configuration alone does not renew an established allocation. Leaving voice cancels the timer and pending request. A relay outage falls back to the existing direct path, and the next connection asks for credentials again; credentials in hand serve every restart until Leave voice, so a recovery's tries never spend the limit and end with no relay.
 - **Without STUN.** WebKit on an IPv6-only mobile network (NAT64, as many carriers' 5G is) reaches only the first IPv4 address a connection's UDP socket sends to ([WebKit 330921](https://bugs.webkit.org/show_bug.cgi?id=330921)). With a STUN server listed that is the STUN server, so the SFU never hears the page and voice never connects, while Wi-Fi works. The SFU needs no address from STUN: it answers the page's own checks from wherever they come. A connection that never came up is therefore tried next without the STUN server, one that never came up without it is tried with it again, and the way that last worked is kept in localStorage `oogaboogaland.voice-bare` (Ooga Chat's page does the same under its own key). The publish's second try is that other way; a receive connection finds it on its restart. `voice.inspect()` says which way this page connects (`bare`) and whether a relay is offered (`relay`).
 - **Silence (`VOICE_DTX`).** A muted microphone goes on sending silence, about 25 kbps to everyone who hears it. With `VOICE_DTX=1` on the Worker, `publish` answers `dtx: true` and the page asks Opus for its discontinuous mode (`usedtx=1` in the answer it applies): about 2 kbps while muted or between words, speech unchanged. Opus judges silence against the loudest speech it has heard, so a microphone that had only heard its room would go on sending the hum in full until its owner spoke; the page (`voice-quiet.js`) settles that by giving the encoder 120 ms of a buzz as loud as speech once connected, before the Room is told the microphone is live, so nobody can hear it. A page whose audio context is not running goes without. Ooga Chat and hosted chats do the same on the same setting (`publish/offer`, `worker/src/audience-media.js`). Off unless set; it takes effect at the next time a microphone is opened.
-- **Join voice** asks for the microphone and changes to **Leave voice** in the same spot. The button beside **Mic ▾** switches between **Mute** and **Unmute**. Both microphone controls stay visible but disabled until available. A failed connection says why on the button. **Leave voice** releases the microphone while the visitor stays signed in and in the room.
+- **Join voice** opens the [Studio audio controls](dsb-studio-session.md) in DSB Studio. Elsewhere it asks for the microphone and changes to **Leave voice** in the same spot. The button beside **Mic ▾** switches between **Mute** and **Unmute**. Both microphone controls stay visible but disabled until available. A failed connection says why on the button. **Leave voice** releases the microphone while the visitor stays signed in and in the room.
 - **Microphone picker (#448).** **Mic ▾** beside Mute/Unmute opens the shared `microphone-picker.js` dialog while in voice or listening to a hosted chat. Opening it only lists inputs. Hosted listeners can grant brief local access to reveal hidden device names and save their next input without going on stage or publishing. While speaking, choosing one acquires a replacement, keeps it disabled until the outgoing sender accepts it, then transfers the current mute and outdoor/alone holds. Capture or replacement failure retains the old microphone. Leave, reconnect or permission revocation cancels a late result. The existing own meter is retargeted; there is no second meter. Device choice lasts while capture is held; releasing it restores the browser default for the next join, so an unplugged input cannot trap later joins. No backend or persistent device identifiers. The Studio device selector uses the same replacement path.
 - **Coming back.** A visitor who pressed Join voice and has not pressed Leave voice since is put back in voice, muted, the next time the room lets them in, however the last session ended (a closed tab, signing out, a dropped connection, a tab left alone). It is remembered in this browser under the account's id (localStorage `oogaboogaland.voice-joined.<id>`, `voice.js` `restart(true)`), never on the server, and only Leave voice clears it. Browsers hold sound until a first click or key, so that press connects them (at once on a page that has had one); until then the button already reads **Unmute** and nobody else is told. The microphone stays closed: the page only listens (`stats.returning`), so no indicator lights and no permission is asked until **Unmute** or M, which opens it inside that press; a press made while the page is still connecting waits for it. A microphone refused there says why on the button and goes on listening. Others see them in voice and muted (`inVoice` in `protocol.js`: a live microphone, or a receive session with `muted`). DSB Studio's sound and microphone stay its own choices: Join conversation is not remembered, and nobody is put back in voice while in the Studio.
 - **What voice needs.** A secure page (`isSecureContext`: https, or localhost), WebRTC (`RTCPeerConnection`) and the microphone API (`navigator.mediaDevices.getUserMedia`); a browser missing any of them says which on the button, disabled, instead of failing later as a microphone problem (`voice.support()`). Chrome, Edge, Firefox and Safari have all three; Brave, Opera and other Chromium browsers usually do, though Brave's Shields or a refused microphone permission can keep it silent, so allow the microphone for the site there. The receiving side needs WebRTC and a secure page too, so listen-only visitors in DSB Studio are held to the same rule.
@@ -459,7 +723,7 @@ Signed-in players can talk (`src/js/voice.js`, `worker/src/room.js`, `worker/src
   - *Found fast* (`net.js` `probe`). Anything that hints at a change asks the room for a pong now, rather than waiting out three missed pings: the browser coming back `online`, the connection's type changing (`navigator.connection`, where the browser has it; only its type, since its speed estimates change all the time), the page shown again, and a voice connection going `disconnected` (`voice.js`, the first to notice on a phone, about five seconds in). With nothing heard in 3 s the socket is closed as lost to the network (`network` on the close frame and in `back`, beside `socket` and `heartbeat`) and opened again at once; a socket still opening on the old network after 4 s is opened afresh, and a reconnect waiting out its backoff goes now. A live socket answers and stays, so a hint costs one ping.
   - *Put back as it was* (`voice.js` `recover`). From the moment of the loss the page keeps what the visitor had, a microphone and whether it was muted, and keeps the microphone captured, so coming back asks the browser for nothing. While the socket is down nothing is tried (every call would be refused, which used to spend the tries and leave a speaker a muted listener): the room's welcome brings voice back. While it is live a failed try is made again after 1, 2, 4, 8 and 15 s, six in a row at most, counted afresh from each welcome. How a speaker lands follows how long it took: within 60 s as they were, the microphone open if it was open; later, muted; and once the microphone was let go (held two minutes with nothing to publish it on, or one the browser will not hand back) as a returning listener, whose Unmute opens it. The microphone button reads **Reconnecting voice** meanwhile (`stats.reconnecting`) and still sets the mute they land with; Leave voice ends it. If the account began speaking from Ooga Chat during the gap, that voice stands and this page waits for the visitor's word. Every try failing ends as it used to: out of voice, saying so, and back as a returning listener if the room lets them in.
   - Cloudflare's SFU documents no ICE restart ("replace the connection"), so when the voice connections themselves went down, the voice sessions are rebuilt, not migrated: others hear a gap of a few seconds and pull the new publication by its count. When only the room's socket went (Held over a lost socket, below), voice that stayed up is kept as it is, and nobody else sees the Ooga leave.
-- **Overhearing the main island.** A signed-in player who has not joined voice still hears the main island's public conversation while their body stands in it (the outdoor scope `main`, below): island players talking outdoors and Ooga Chat's speakers on their clouds, exactly what an Ooga Chat listener hears there. Once the outdoor bridge's grant is open and the browser has had a gesture, the page opens a receive session by itself (`voice.js` `overhear`; `POST /api/voice/session` with `passive: true`). The room keeps that session apart (`overhearing` in `room-audience.js`): it hears no place, so nothing indoors and nobody merely standing near, only the speakers who are public in `main` while its own grant is open there, and a linked partner. It is in nobody's voice: no roster mark, no `vstate`, never the island's voice to Ooga Chat. The page captures no microphone and shows no voice state (`stats.passive`, with `stats.enabled` false, so M and the banner's speaker stay the environment's, which mutes what is overheard too). Join voice publishes over the same session and makes it the visitor's own; Leave voice goes back to overhearing. It keeps the session while the room is live, and the room empties its list wherever the body is not public.
+- **Overhearing the main island.** A signed-in player who has not joined voice still hears the main island's public conversation while their body stands in it (the outdoor scope `main`, below): island players talking outdoors and Ooga Chat's speakers on their clouds, exactly what an Ooga Chat listener hears there. Once the outdoor bridge's grant is open and the browser has had a gesture, the page opens a receive session by itself (`voice.js` `overhear`; `POST /api/voice/session` with `passive: true`). The room keeps that session apart (`overhearing` in `room-audience.js`): it hears no place, so nothing indoors and nobody merely standing near, only the speakers who are public in `main` while its own grant is open there, and a linked partner. It is in nobody's voice: no roster mark, no `vstate`, never the island's voice to Ooga Chat. The page captures no microphone and shows no voice state (`stats.passive`, with `stats.enabled` false, so M and Sound in Menu stay the environment's, which mutes what is overheard too). Join voice publishes over the same session and makes it the visitor's own; Leave voice goes back to overhearing. It keeps the session while the room is live, and the room empties its list wherever the body is not public.
 - **Voice on another device.** An account speaks from one device at a time: the island's voice and an Ooga Chat lease never run together for one account. A page that arrives while its account already speaks from Ooga Chat elsewhere (`welcome`'s `voiceElsewhere`) does not come back into voice by itself, which would end that lease; it asks once (`voice-switch.js`, the card `voice-handoff.js` shares with Ooga Chat): **Switch here** joins the island's voice, whose source the Audience puts first, so the other device hears its voice moved and keeps listening; **Not now** changes nothing, and the visitor goes on moving and overhearing. Once a page has heard that its account speaks from Ooga Chat (the welcome, or the room's `voice-elsewhere` since), it stays out of voice by itself for the rest of its life, through a reconnect during which that voice reads gone for a moment and on a first press it was waiting for (`voice.js` `elsewhere`); Join voice, the visitor's own press, still joins. The other way round, Ooga Chat's own prompt takes the island's voice (`voice-moved`: this page leaves voice, as by Leave voice, and says where it went). A second island page for the same account still takes the whole session over, as before.
 - **Who cannot be heard.** In Online Oogas, the voice mark of anyone the visitor cannot hear where they stand, in another zone or past the hearing range, is faded and never shows them speaking. It follows the hearing range slider as it moves, and comes back when they are in range. A linked partner is never faded.
 - **The roster shows it.** In the Ooga Boogas panel each signed-in player's row (their own Ooga, else the one they drive) carries a voice mark after the name: grey while in voice, green while speaking, red with a cross when they muted their microphone. The room's NPC host has a black dot. Speaking is measured on each page (an analyser on its own microphone and on every voice it receives), so it shows only for this visitor and the voices they hear; others show grey or red. A click on another player's mark mutes them for this visitor alone (a slash) and again unmutes them: saved with that player's volume by their stable GitHub numeric ID under the listener's account ID in this browser's localStorage (`oogaboogaland.voice-players.<listener-id>`), never sent anywhere. A different signed-in listener gets their own settings; a renamed player keeps theirs, and a new owner of an old login does not inherit them. The old unscoped mute list, including numeric speaker entries from #459, is left untouched and not imported because it has no reliable listener identity. Saved mute and volume apply before a newly received voice becomes audible, and changing volume never unmutes someone or crosses the room's audience, zone or hearing boundaries. Their voice is still received, only not played.
@@ -468,7 +732,7 @@ The place is reported by the page, as positions are; a tampered page could claim
 
 ## The Commons
 
-One conversation for every signed-in player on the island (`src/js/chat.js`, `worker/src/room.js`, the `CHAT_*` rules in `worker/src/protocol.js`). Until #660 the panel was titled Ooga Chat; the name now belongs to the outdoor audio audience, the cloud tab after it (`src/js/cloud-panel.js`; its protocol is in `docs/ooga-chat-app.md`, The audience contract). The rename is visible copy only: the tab is still `data-tab="chat"`, every `chat-*` id, the `chat` badge, the room's `chat*` messages, the retention and the access rules below are unchanged, and an audience listener gains no access to The Commons by it.
+One conversation for every signed-in player on the island (`src/js/chat.js`, `worker/src/room.js`, the `CHAT_*` rules in `worker/src/protocol.js`). Menu opens it through `data-panel-name="chat"`. Ooga Chat is the separate audio audience (`src/js/cloud-panel.js`). The conversation keeps its `chat-*` ids, badge and messages. Its retention and the access rules below are unchanged, and an audience listener gains no access to The Commons by it.
 
 - **Who sees it.** Like Online Oogas, the tab and panel are hidden while signed out, including in restored layouts. Sign in from the top-right menu on desktop and mobile. Choosing the tab focuses the input on a mouse or trackpad, not on a touch screen, so a phone keyboard does not cover the log until asked for.
 - **Names come from the session.** Every row shows the editable display name alongside the authenticated `@login`, so a display name does not stand in for identity. The chat panel edits the display name through the existing same-origin `PATCH /api/me` (3–24 supported characters); success updates the local Ooga’s overhead hover name and reconnects the room using fresh authenticated headers. Whatever identity a page puts in a chat frame is dropped. Existing rows keep the name used when sent.
@@ -509,7 +773,7 @@ Two signed-in players driving Oogas on the island's surface can fight each other
 - **The fight.** On accept a flag goes up halfway between them, seen by everyone on the island, each page fills its own Ooga's rifle and lends it two full spare magazines (`crew.fillAmmo`; as the duel ends the rifle's rounds and the spares go back to what the Ooga carried before, `crew.setAmmo`), and after a 3 second countdown, shown large in the middle of both duelists' views and over the flag for everyone else, every blow counts. Every page draws both duelists' health over their heads (over the nameplate; the visitor's own in third person), green, amber under half and orange under a quarter, with what a blow just took left red behind the bar for a beat. The duelists' panel, in the same place, has the time left before a draw and a row each: name, the same bar, health and metres from the flag (red past its radius). A blow taken flashes the edge of the view red and points an arrow, for 1.4 seconds, at where it came from. A page tells the room only the kind of blow its own Ooga landed on the opponent (`shot`, `head`, `swing`, `charged`, `bash`): a banana whose line from the standard shoulder crosses the opponent's [gameplay cylinder](character-repos.md#gameplay-measurements) (`remotePlayers.target`), above 78% of its height a head shot, or a strike or bash with the opponent in reach. The room takes each kind's damage from `DAMAGE` (out of 100), checks the two stand within that kind's `RANGE` by its own last poses and holds each duelist to 12 hits a second, and broadcasts both bars. Nothing on the island takes damage outside a duel; crew combat stays off.
 - **The end.** At 0 the other wins (`defeat`). **Yield** forfeits (`forfeit`); 10 seconds on end more than 30 m from the flag loses (`fled`, checked on poses and at the sweep, the page counting it down); leaving the island, changing body, taking a cabinet seat (the cave's outdoor ones too, which keep the zone `outside`) or disconnecting loses (`left`); three minutes is a draw. Both duelists read the outcome in large letters (VICTORY, DEFEATED, DRAW) over a line saying how it ended, and everyone near the flag hears how it went. A loser still on the island stands stunned for 4 seconds (`STUN_MS`): their own page holds their Ooga with the crew's stun (`crew.stun`: the circling birds, the wobbling head, nothing in the hands, no moving, gear kept), birds circling across a first-person view, and every other page wobbles their head under birds drawn over their nameplate. The room keeps nothing of the stun.
 - **Wire.** `{ t: "duel", op }` both ways while welcome lists `duel-v1`, its own buckets (1 control frame a second bursting to 4, hits as above), and ignored during a cabinet seat. The room keeps each player's challenge and duel on their socket attachment (`duelInvite`, `duelRec`), so a room that hibernates mid-standoff wakes with them; there are no timers or alarms. A duel the room can no longer match up is dropped, a duelist's next frame for it is answered `end` with `id: 0`, reason `lost`, and a page ends a duel the room has not ended after its longest. A refused accept is told to both players, and a page that has not yet reported its zone after arriving is refused as `arriving`. A joining page hears the duels under way (`list`).
-- **Known limit.** Hits are claimed by the attacker's page; the room bounds them by kind, range and rate but cannot see the shot.
+- **Default and staging behaviour.** Ordinarily the attacker's page reports hits and the room checks kind, range and rate. In the combined [staging interaction pilot](partition-interactions.md), the numbered home accepts aim and swing inputs. A shared writer checks both leases and resolves contact against the moving opponent and static terrain. Hit reports do not grant damage in that mode.
 
 ## Private conversations
 
@@ -566,12 +830,102 @@ npx wrangler d1 execute oogaboogaland --remote --command \
 
 `/inspect` is a live view of the Worker's Durable Objects for the accounts the `INSPECTOR_IDS` secret names (numeric GitHub ids, comma-separated, read as `STUDIO_HOST_IDS` is: one malformed value lets nobody in). To everyone else, signed in or not, the page and its feed (`/api/inspect/ws`) are a 404. With the secret unset the whole thing is off: no object reports anything and the room's welcome does not advertise it.
 
-- **Who reports.** The island's `Room`, each hosted game's `GameHost`, Ooga Chat's `Audience`, and the Worker itself for a rate limiter's refusal (`Worker : edge`, at most one report every two seconds per isolate). Each reports to one `Inspector` object (`worker/src/inspector.js`) by a fire-and-forget RPC (`worker/src/inspect-report.js`): events on the next microtask, and its state with the counts since its last report at most once a second while someone has the page open and every four minutes otherwise (each report wakes the Inspector), riding the snapshots, sweeps and game ticks it already runs; opening the page asks every object heard from in the last five minutes for its detail at once. Cloudflare has no call that lists running objects, their sockets or their SFU sessions, so this is the app's own view; sleep is inferred from a constructor running.
-- **What a room's card shows.** Players against the room's 32, sockets, players per zone, in the hub, hidden tabs, driving, the NPC host and its followers, who speaks and listens, pulled voices against the 64 a listener may hold, voice cleanup against its 64, doors, the next alarm; messages in and out a second against the object's soft limit of about 1,000 (out counts every message the room sends, to players and Ooga Chat members, with its size: a binary frame in bytes, a text one in UTF-16 units, so emoji and other non-ASCII text read a little under their UTF-8 bytes; since #706 (merged 2026-11-15) it includes the NPC frames relayed and every message to Ooga Chat members, which it missed before, so readings from before that deploy are not comparable), snapshots against 15 Hz with how late the snapshot timer fired (the room's one sign of being too busy), NPC frames in from the host and relayed out with their bytes, SFU calls with their latency and failures, voice requests refused, and while watched the largest socket attachment against Cloudflare's 16 KB. While the page is open it also gets one row per player, grouped by zone: login, Ooga, hub, tab, voice, muted, how many voices they hear, connected since, last heard. No positions, chat, tokens, session descriptions or SFU ids.
+The Room meters in `worker/src/inspect-room.js` record traffic and queue pressure. The optional
+`worker/src/inspect-owners.js` reads aggregate capacity and recovery data only for an authorized
+Inspector request. It never lets a viewer choose an object name or retrieve a private roster.
+
+- **Who reports.** Each `Room` (including the aquarium), each hosted game's `GameHost`, Ooga Chat's `Audience`, and the Worker itself for a rate limiter's refusal (`Worker : edge`, at most one report every two seconds per isolate). Each reports to one `Inspector` object (`worker/src/inspector.js`) by a fire-and-forget RPC (`worker/src/inspect-report.js`): events on the next microtask, and its state with the counts since its last report at most once a second while someone has the page open and every four minutes otherwise (each report wakes the Inspector), riding the snapshots, sweeps and game ticks it already runs; opening the page asks every object heard from in the last five minutes for its detail at once. Cloudflare has no call that lists running objects, their sockets or their SFU sessions, so this is the app's own view; sleep is inferred from a constructor running.
+- **Room players by zone.** Each Room has its own section by object key, sample time, age and build. An empty Room, missing detail and a stale report are shown separately. A delayed report with an older sample time keeps its log lines without replacing the newer state. The tiles count each account ID once across non-stale Room reports. Reports can arrive at different times, so these are observations across Rooms without a shared revision. Missing detail in a populated Room leaves the account count unknown. Connected accounts exclude holds. Room accounts include them. Room sockets, game sockets and Room voice records are separate counts.
+- **Admission.** For a new account the bar uses every player record, including holds, plus any pending arrival that needs another seat. A routing join is one account with an upgrade in progress on the island, which reserves no seat. The socket remainder after connected players and Commons members includes both closing sockets and upgrades awaiting admission.
+- **Watched totals.** Each Room accumulates counts during its current continuous watch, starting again on a new watch or a wake. The detailed counters stop with the existing watch lease. No new timer or alarm runs. Inbound counts and UTF-8 or binary payload bytes use fixed message types, grouping community and binary traffic, rejections and less common types. Outbound totals include successful sends to all recipients before compression. State sends count each successful snapshot delivery to a socket once, including tiered and private groups. Attachment size uses the current connected player's UTF-8 JSON representation as an estimate of serialized size.
+- **Timing and churn.** Flush lateness uses nearest-rank p50, p95 and p99 over at most the latest 256 flush timers. The pose figures count distinct records changed since a flush, the peak count, time from the first change until flush, overwrites on the same record, and refusals at the pose rate and movement checks. They measure server scheduling, leaving transport queue depth and browser receive time unknown. The same watch counts joins, holds, resumes, leaves and full refusals. Player checks count attempts and failures of the existing D1 player lookup in the sweep. A lookup attempt gives neither rows billed nor a measure of other database work. Use Cloudflare metrics for billing and CPU.
+- **What a room's card shows.** Players against the Room's configured seat limit, sockets, players per zone, in the hub, hidden tabs, driving, the NPC host and its followers, who speaks and listens, pulled voices and cleanup against their active limits (normally 64 each), doors, the next alarm; messages in and out a second against the object's soft limit of about 1,000 (out counts every message the room sends, to players and Ooga Chat members, with its size: a binary frame in bytes, a text one in UTF-16 units, so emoji and other non-ASCII text read a little under their UTF-8 bytes; since #706 (merged 2026-11-15) it includes the NPC frames relayed and every message to Ooga Chat members, which it missed before, so readings from before that deploy are not comparable), snapshots against 15 Hz with how late the snapshot timer fired (the room's one sign of being too busy), NPC frames in from the host and relayed out with their bytes, SFU calls with their latency and failures, voice requests refused, and while watched the largest socket attachment against Cloudflare's 16 KB. While the page is open it also gets one row per player, grouped by zone: login, Ooga, hub, tab, voice, muted, how many voices they hear, connected since, last heard. No positions, chat, tokens, session descriptions or SFU ids.
 - **The log.** Joins (and a newer tab replacing an older), a full room, every drop with its reason (`closed`, `error`, `failed`, `protocol`, `replaced`, `revoked`, `stale`), the close code, whether it was clean and the close's own reason, the zone, how long they were on and how long since the room last heard them, and whether they were in voice; zone and tab changes; NPC host changes; a voice operation the SFU failed (its HTTP status and error code, never the session), refused or restarted; a rate limiter's refusal; a fault (`error`): a message or deferred attachment save whose handling threw, which closes that socket alone with 1011 (`failed`) and leaves the page free to reconnect, a step of a departure that threw (the rest still run, so the others always hear the leave, a new NPC host and their voice lists), or a stored key whose value fails explicit validation as the room wakes, dropped and its default used (failed writes and unexpected restore-handler errors leave the saved value in storage, and a read that fails resets the object, as it always did, so no default is saved over it); each is counted (`errors`) and written once to the Worker's log by where it failed, never what the message said; an object waking with fewer sockets than it last reported (named a restart for a new version when the Worker's version changed). Three or more drops within two seconds are marked a mass drop.
 - **The page's side.** While the room advertises `inspect-v1`, a signed-in page closes its socket with why (`paused`, `heartbeat`, `signout`, `kicked`, `socket`), and after it rejoins sends one `back` message: that reason, the close code its browser saw and how long it was out. A voice restart's `leave` says whether the connection `failed` or stayed `disconnected`. A drop over the network usually reaches the room as `closed 1006, not clean` with nothing else; the `back` line is what says the page saw a heartbeat timeout or a closed socket, and for how long.
 - **What is kept.** The Inspector keeps each object's last row and the last 500 log lines in its own SQLite storage for 24 hours at most, whether or not anyone watches: logins and numeric ids of signed-in players, zones, close codes and reasons, and timings. Rows whose object was busy and went quiet for five minutes are marked stale; others are dropped a day after their last report. Delayed log events expire by their event time even when reports arrive out of order, and an open inspector page removes expired lines too.
 - **What it costs.** One Durable Object request per report ($0.15 a million past the plan's allowance): about one a second per busy object while someone watches, one a minute otherwise. Viewers' pings are answered without waking the Inspector. Opening the page asks each object heard from in the last two minutes for its detail at once, which wakes a sleeping one once. CPU, memory and billing are on the Cloudflare dashboard's Durable Objects metrics.
+
+On staging the private Inspector offers **Read owner counts** when the enabled site roster or a private
+`MOVEMENT_CONTROL` binding exists. The button reads the last completed directory revision and the outside
+pilot’s seat totals independently. Each service can be disabled, unavailable or inconsistent without zeroing
+the other. Transfers in the roster are display entries. Pending destinations in movement consume seats.
+At most one read per operation runs together, and viewers share the result for five seconds while the Inspector
+stays awake. No polling, new storage, public map fields or new deployment bindings are added.
+
+The five staging destinations each retain one Room for admissions and gameplay.
+An enabled Room reports its own capacity and occupancy, door and lock counts, and
+optional motion delivery totals since wake. The admission bar includes arrivals
+only when they consume a new seat. Numbered island homes retain 32 seats.
+While watched, a staging venue can report up to 1,000 player rows. Lowering the cap
+keeps existing occupants visible and identifies excess seats.
+The Inspector accepts the same bounded player fields as smaller Rooms, rejects
+duplicate accounts within one extended list and leaves incomplete totals unknown.
+Other report arrays retain their existing bounds.
+
+An enlarged staging venue also counts physical sends and UTF-8 or binary payload
+bytes since wake, even with no viewer. The private operations read and card separate
+welcomes, individual join, body, zone and leave messages, venue roster batches, site
+roster messages and voice controls. Each recipient counts, including recipients of
+the same serialized string. Failed sends to real sockets are separate. A welcome
+that contains an older inline roster counts only as a welcome. Totals include other
+messages. Voice signaling excludes media traffic. No payloads, new identifiers,
+writes or timers are needed to maintain these counters.
+
+The directory can list the original island, 32 named island homes, aquarium, casino, Timechain Sphere, studio and arcade.
+In partitioned or drain mode, a separate socket seat read checks all 32 homes against the
+authoritative total. It uses the private movement service once and never polls the individual
+Rooms. A socket can remain at its home after its movement owner changes. Neither tally is
+a replacement for the roster's distinct account count.
+
+The same movement read can include density balancing. The private page shows occupied
+movement owners out of up to 64, the placement limit, empty owners within that
+limit and seats draining above it. Empty owners can still be cooling down.
+The page also lists
+moves, repairs, overflows, and each owner's decision, peak pressure ratio and sample age at read time.
+The ratio comes from the movement controller. A missing sample is distinct from an explicit unknown
+decision. Invalid samples suppress the balancing section's figures while valid seat counts stay visible.
+Each service has a three-second reply deadline. A timed-out service is labelled separately even when
+the other one answers, and late replies cannot overwrite the result.
+
+The staging Room card also shows recovery when the corresponding pilot is enabled. The admission
+bar counts a pending arrival only when it consumes an extra seat. Reconnecting players reuse their existing seats. Upgrades in progress and pending source releases are shown separately.
+Arrival attempts count upgrades carrying a crossing key. Recoveries count those reclaiming an existing
+destination. Release confirmations count successful checks after a failed release reply. Conflicts
+and errors include ordinary upgrades using the same reservation path. These totals reset on wake.
+
+For the roster, the card shows revision, readiness, checks, accepted repair requests and outage notices
+since wake. The owner read compares each relay's sampled revision with the directory. An earlier or
+later sample can be ordinary timing skew. Review sample times before inferring a lost update. Reading
+these counters cannot trigger a resync or release a seat. No recovery key or reservation list is reported.
+
+When the staging island uses `MOVEMENT_HOST=partitioned`, a named socket home
+(`island:1` to `island:32`) can opt into renewal pressure with `ISLAND_PRESSURE_LIMITS`.
+Supply a JSON string with six positive numbers chosen from an approved baseline.
+`incomingBytesPerSecond` and `outgoingBytesPerSecond` cover application payloads before
+compression, including sends to each recipient. `tickLateMs` covers the worst flush delay,
+`pendingPoses` the largest distinct queue, and `snapshotAgeMs` the longest wait until flush
+or sampling. These measure the Room queue only. `cpuMsPerSecond` is the budget for externally
+measured CPU delivered to the private `reportIslandCpu({owner, at, cpuMsPerSecond})` RPC.
+The private Inspector binding also accepts `reportIslandUsage({startMs, endMs, owners})`.
+Pass disjoint one-to-five-second provider windows, each with numeric `owner`, `requests`,
+`cpuMs`, `wallMs`, `durationGBs`, `errors`, `rowsRead` and `rowsWritten`. Include only
+already active physical homes. The adapter checks the complete window before addressing
+up to four homes at once. Only the CPU rate feeds placement. Unreported homes remain
+unknown. No provider credentials, delivery service or budgets are enabled here. Missing, stale, future and replayed CPU
+readings cannot establish spare capacity. The card labels missing CPU explicitly.
+
+Each renewal samples one to five seconds of aggregate activity on its own physical socket
+home, even when nobody watches. A different movement owner receives no attribution.
+No sample survives a wake, establishes reserve capacity after a long pause or adds a timer.
+`islandOperations()` is a private staging read of socket, seat, upgrade and cleanup counts,
+the last fresh sample and the drain flag, also available while `MOVEMENT_HOST=drain`.
+Do not infer that one empty home means the entire island has drained. Enabled public
+venues report their own admission state. A global drain applies to all. In partitioned
+mode the comma-separated names in `DESTINATION_DRAIN` stop new arrivals selectively.
+A same-place reconnect may still arrive. Check actual occupancy as well as the flag.
+The physical home also reports `inputBatches` and `frameWrites` from acknowledged motion
+writes when available. Deltas may undercount dropped responses or reset on wake. Use
+provider row counts for billing.
 
 ## Capturing a brief player dropout
 
@@ -619,3 +973,36 @@ The capture is off by default. It keeps only the latest 64 lifecycle/presence ev
 - If presence remains stable, inspect scene visibility, frame time and console errors. If only audio cuts out, also inspect `BL.voice.inspect()`, hearing range and microphone/receive state. This room capture does not measure WebRTC packet loss, render culling or network RTT.
 
 Record both clients' exact event time, deployed build, browser/OS and whether the avatar, Online Oogas entry, audio or all three disappeared. Correlate with deployment history and operator logs. Ordinary [Durable Object hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) preserves connections, whereas [Cloudflare network updates](https://developers.cloudflare.com/network/websockets/) can terminate WebSockets. A captured reconnect identifies a recovery path; its underlying cause still needs evidence. Do not deploy or reload an active player's session merely to collect this information.
+
+## Private device and fixture diagnostics
+
+`scripts/island-diagnostics.mjs` runs only in a trusted operator host. No new
+page script, upload, query parameter or Inspector route can retrieve these data.
+For a consenting device on a private debug build, call `deviceWindow(__ooga, labels)`.
+Provide a short model label, browser version, power mode, network profile,
+build ID, layout and an approved long-frame budget in milliseconds as
+`device`, `browser`, `power`, `network`, `build`, `layout`, `longFrameMs`, plus
+the unsigned `seed`. Exclude serial numbers and account names. Call
+`frame(timestamp)` from the operator's animation-frame callback and stop
+that callback before leaving. Sample presentation and verified audio at
+operator intervals with `sample({ full, reduced, symbolic, disconnects,
+receivedStreams, missingSignals, forbiddenSignals, oldestPoseMs })`.
+Use actual counts from the test client. Leave a run incomplete if counters
+are missing. The collector reads the game's instance-buffer sizes when
+available. These are partial memory counts. It does not read a media stream.
+
+`read()` reports one-millisecond upper bounds for draw-interval percentiles,
+the exact worst interval, long and missed frame counts and independent peaks.
+Percentiles over five seconds are unavailable. Discard incomplete, hidden-tab
+or missed-frame samples for threshold decisions and retain the failure reason.
+
+In the isolated #1494 host, `await syntheticView(env, run, players)` reads
+only the numbered fixture Rooms on demand. Use `plotSynthetic(ctx, frame,
+{ x, z, radius })` on a private canvas. The circle marks the workload area,
+rings mark holds and larger dots mark crossings. Colour marks socket home
+in the fixed profile. In the private partitioned profile supply `CROWD_RUN`
+matching the run ID. The collector scans all 32 numbered homes, reports the
+current movement owner and colours by that owner. Grey means no confirmed
+assignment. Homes and owners may differ and have no geographic borders. The plot omits other zones and fixtures without accepted
+poses. Clear the canvas on close or a missed read. Never store frames,
+include them in reports or bridge the fixture namespace to island routes.

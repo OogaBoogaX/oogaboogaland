@@ -45,13 +45,15 @@
       }
       for (let i = 0; i < node.children.length; i++) paintNode(node.children[i]);
     };
-    // Only the live body shows a pet. Hide the roster's follower for drawing, including its pack,
-    // and leave an already hidden follower alone. A replacement pet is picked up on the next paint.
+    // A clanking Ooga's follower wears the same ghost look, pack included. Elsewhere only the
+    // live body shows its pet. Leave a follower hidden by the crew alone.
     const paintActor = (actor) => {
       paintNode(actor.root);
       if (actor.sleepWeapons) paintNode(actor.sleepWeapons);
       const pet = actor.pet?.node;
-      if (pet?.visible) { hiddenPets.push(pet); pet.visible = false; }
+      if (!pet?.visible) return;
+      if (actor.state === "working") paintNode(pet);
+      else { hiddenPets.push(pet); pet.visible = false; }
     };
     const restore = () => {
       for (let i = 0; i < painted.length; i++) {

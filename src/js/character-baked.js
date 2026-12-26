@@ -52,6 +52,44 @@
     return new Type(bytes.buffer);
   };
 
+  // The icon renderer projects the builder's doubles. Rounding them to
+  // Float32 can change both the portrait bounds and which face wins a tie.
+  // For migration only, keep distinct coordinates once. Their indices fit
+  // exactly in the existing Float32 stream (at most 3 * LIMITS.verts).
+  const writePositions = (out, verts, exact) => {
+    if (!exact || verts.every(v => v === Math.fround(v))) {
+      out.verts = toBase64(Float32Array.from(verts));
+      return;
+    }
+    const values = [], ids = new Map();
+    const indices = Float32Array.from(verts, v => {
+      const key = Object.is(v, -0) ? "-0" : v;
+      let id = ids.get(key);
+      if (id === undefined) {
+        id = values.length;
+        ids.set(key, id);
+        values.push(v);
+      }
+      return id;
+    });
+    out.verts = toBase64(indices);
+    out.coordinates = toBase64(Float64Array.from(values));
+  };
+  const positionsOf = x => {
+    const v = fromBase64(x.verts, Float32Array);
+    if (!v || x.coordinates === undefined) return v;
+    if (v.length > LIMITS.verts * 3 || v.length % 3) return null;
+    const values = fromBase64(x.coordinates, Float64Array);
+    if (!values || !values.length || values.length > v.length
+      || !values.every(n => Math.abs(n) <= LIMITS.reach)) return null;
+    let count = 0;
+    for (const id of v) {
+      if (!Number.isInteger(id) || id < 0 || id > count || id >= values.length) return null;
+      if (id === count) count++;
+    }
+    return count === values.length ? Float64Array.from(v, id => values[id]) : null;
+  };
+
   // ---- packing: the same file in a tenth of the bytes, for the wire only (docs/character-repos.md, The packed copy) ----
   // Exact: `unpack(pack(data))` is `data` to the byte, or `pack` answers null and the JSON is served as it is. The JSON
   // stays the record: what owners publish, what is checked and what a digest names. Layout: a varint length, the file as
@@ -230,6 +268,12 @@
     } finally { reader.releaseLock(); }
   };
   const readText = async (reply, limit) => new TextDecoder("utf-8", { fatal: true }).decode(await bounded(reply.body, limit));
+  const sha256 = async (json) => {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json)));
+    let result = "";
+    for (const byte of bytes) result += byte.toString(16).padStart(2, "0");
+    return result;
+  };
   // The Worker hashes the canonical JSON, never its gzip or wire representation.
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
@@ -243,7 +287,7 @@
       if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
     }
     const json = JSON.stringify(data);
-    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    if (await sha256(json) !== digest) return null;
     cost.bytes = new TextEncoder().encode(json).byteLength;
     BL.characterLoads?.measure(data, cost);
     return data;
@@ -380,7 +424,7 @@
   // Parts only some have: one node, with its parent where the page counts on it, or a list of nodes.
   const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
   const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
-  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "gills", "kneeR", "kneeL"]);
   // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
   const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
   // The smallest a part may be drawn: the page divides by a part's scale (a pet's stride, what an arm holds). The cast's
@@ -402,6 +446,8 @@
     }
     for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
     for (const k of TURNED) if (N[P[k]].quaternion === undefined) return k;
+    // The page turns gills by their rotation, which a node with a quaternion does not draw.
+    if (P.gills?.some((id) => N[id].quaternion !== undefined)) return "gills has a node with a quaternion: give it a rotation instead";
     // What one part, or a trait read beside it, needs of another.
     if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
     if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !(P.chukTrail.length && P.chukTrail.every((id) => N[id].parent === P.armR))) return "chukTrail";
@@ -516,8 +562,8 @@
     let verts = 0, faces = 0;
     for (let g = 0; g < G.length; g++) {
       const x = G[g], where = "geometry " + g;
-      if (!plain(x) || !only(x, ["verts", "sizes", "index", "colors", "emissive", "normals", "voxel", "pointing", "tinted", ...GEO_NUMBERS, ...GEO_FLAGS])) return fail(where + " fields");
-      const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
+      if (!plain(x) || !only(x, ["verts", "coordinates", "sizes", "index", "colors", "emissive", "normals", "voxel", "pointing", "tinted", ...GEO_NUMBERS, ...GEO_FLAGS])) return fail(where + " fields");
+      const v = positionsOf(x), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       if (!v || v.length % 3 || !sizes || !index || !colors || colors.length !== sizes.length * 3) return fail(where + " arrays");
       for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) <= LIMITS.reach)) return fail(where + " reaches too far");
       for (let i = 0; i < v.length; i += 3) radius[g] = Math.max(radius[g], Math.hypot(v[i], v[i + 1], v[i + 2]));
@@ -638,7 +684,7 @@
   };
 
   // ---- baking (page only) ----
-  const bake = (template, bare, character, worn) => {
+  const bake = (template, bare, character, worn, exact = false) => {
     const geos = new Map(), G = [], nodes = new Map(), N = [];
     const geoId = (g) => {
       if (!g) return undefined;
@@ -654,7 +700,8 @@
       const index = new Uint32Array(count);
       let at = 0;
       for (const f of faces) for (const k of f.i) index[at++] = k;
-      out.verts = toBase64(Float32Array.from(g.verts)); out.sizes = toBase64(sizes); out.index = toBase64(index); out.colors = toBase64(colors);
+      writePositions(out, g.verts, exact);
+      out.sizes = toBase64(sizes); out.index = toBase64(index); out.colors = toBase64(colors);
       if (glow) out.emissive = toBase64(emissive);
       if (g.normals) out.normals = toBase64(Float32Array.from(g.normals));
       if (g.voxel) out.voxel = Array.from(g.voxel);
@@ -718,7 +765,7 @@
     const { createNode, addChild } = BL.scene;
     const owner = BL.characterLive?.owner?.(traits.name, data);
     const G = data.geometries.map((x) => {
-      const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
+      const v = positionsOf(x), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       const emissive = x.emissive ? fromBase64(x.emissive, Float64Array) : null, faces = new Array(sizes.length);
       let at = 0;
       for (let f = 0; f < sizes.length; f++) {
@@ -827,5 +874,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, visualLook, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, sha256, entry, visualLook, reproducible, publishDeferred });
 })();

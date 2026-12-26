@@ -234,6 +234,7 @@
       rockAt(variant, px, h(px, pz) - 0.9, pz, Math.atan2(G.x, G.z) + (rand() - 0.5) * 0.4, scale, i++ % 3);
     }
 
+    let spring, river;
     // ---- The stream: its water, the ledges it stands on, the falls, the pools at their feet, the stones along it.
     {
       const water = M.geometry(), ink = rgb(WATER), lit = { emissive: 0 }, quad = (a, b, c, d, up) => {
@@ -257,7 +258,7 @@
         if (i % 3 === 0 && !p.level) for (const side of [-1, 1]) if (rand() < 0.8) { const bx = p.x + nx * side * (wide + 0.35), bz = p.z + nz * side * (wide + 0.35); const n = add(rock, bx, h(bx, bz) - 0.12, bz, rand() * TAU, 0.3 + rand() * 0.36); n.scorch = .16; n.tier = 1; thin.push(n); stats.stones++; }
       }
       for (const f of water.faces) f.water = "aegean";
-      S.addChild(group, S.createNode({ geometry: noShadow(water), sightHidden: true }));
+      river = add(noShadow(water), 0, 0, 0);
       for (const [lip, reach] of FALLS) {
         // Flat-topped ledges carry the level reach, taller toward the lip; crags close its sides.
         const level = stream.filter((p) => p.lip === lip), end = level[level.length - 1], next = stream[Math.min(stream.length - 1, stream.indexOf(end) + 3)];
@@ -277,7 +278,7 @@
       const s0 = stream[0];
       rockAt(3, s0.x + 0.6, s0.ground - 0.2, s0.z - 2.1, 0.4, 0.9);
       const basin = M.lathe({ profile: [[1.5, 0.1], [0, 0.1]], segments: 14, color: WATER, emissive: 0 }); for (const f of basin.faces) f.water = "aegean";
-      add(noShadow(basin), s0.x, s0.ground, s0.z);
+      spring = add(noShadow(basin), s0.x, s0.ground, s0.z);
       for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + 0.5; if (Math.sin(a) < 0.75) add(rock, s0.x + Math.cos(a) * 1.75, s0.ground - 0.1, s0.z + Math.sin(a) * 1.75, a, 0.42 + (i % 3) * 0.08); }
     }
 
@@ -387,7 +388,7 @@
     const room = (x, z, r) => open(x, z, r) && !inside(x, z, r);
     stats.moved = nature.rehome(reserved, room) + enrichment.rehome(reserved, room);
     update(0, 0);
-    return { group, stats, bridges, stream, impacts, sheets, waterAt, update, clearSegment, supportAt, inside, dispose };
+    return { group, stats, bridges, stream, spring, river, impacts, sheets, waterAt, update, clearSegment, supportAt, inside, dispose };
   };
   BL.dsbOlympus = { create, reserved };
 })();

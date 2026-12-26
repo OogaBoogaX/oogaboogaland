@@ -364,11 +364,14 @@
           p.className = "pad-prompt";
           if (capture.conflict) {
             const other = d.entries.find(x => x.id === capture.conflict.with);
-            p.append(`${name(capture.conflict.i)} already does ${other.label}. `);
+            const key = name(capture.conflict.i), previous = G.bindings(e.id, tab)[0];
+            const question = document.createElement("span");
+            question.textContent = `${key} already does ${other.label}. Use it for ${e.label}?`;
+            p.append(question);
             const swap = document.createElement("button"), keep = document.createElement("button");
             swap.type = keep.type = "button";
-            swap.textContent = "Swap them";
-            keep.textContent = "Keep it as it was";
+            swap.textContent = previous ? `Swap ${key} and ${name(P.indexOf(previous))}` : `Move ${key}`;
+            keep.textContent = "Cancel";
             keep.className = "plain";
             swap.addEventListener("click", () => commit(capture.conflict.i, true));
             keep.addEventListener("click", endCapture);
@@ -543,7 +546,7 @@
       if (!setup) { idle(); return; }
       if (setup.step >= STEPS.length) { finishSetup(); return; }
       const [i, what] = STEPS[setup.step];
-      $("pad-setup-step").textContent = `Step ${setup.step + 1} of ${STEPS.length} · ${what}`;
+      $("pad-setup-step").textContent = `Step ${setup.step + 1} of ${STEPS.length} · ${i < 0 ? what : `Press ${what}`}`;
       $("pad-setup-bar").style.width = `${100 * setup.step / STEPS.length}%`;
       const at = i >= 0 ? i : i > -3 ? LS : RS;
       if (nodes[at]) nodes[at].classList.add("target");

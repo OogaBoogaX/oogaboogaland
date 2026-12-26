@@ -117,20 +117,25 @@
     return Object.fromEntries(names.map((name, i) => [name, images[i]]));
   };
   // The hidden group and its `animate(now, eye)`, which allocates nothing.
-  const build = function* (room, art, slice) {
+  const build = function* (room, art, slice, cutaway) {
     const { pause } = BL.buildTasks, yaw = Math.PI - room.angle, tall = room.ceiling - room.floor;
     const x = room.width / 2 - IN, z = room.depth / 2 - IN, door = room.corridorWidth / 2 - IN;
     const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 }, visible: false });
     // Each wall and picture is its own node, so the cutaway hides one at a time.
+    let layer = cutaway?.entrance;
     const hang = (geometry, px, py, pz, turn, pitch = 0) => {
       const node = createNode({ geometry, position: { x: px, y: py, z: pz }, rotation: { x: pitch, y: turn, z: 0 }, sightHidden: true });
       addChild(group, node);
+      layer?.push(node);
       return node;
     };
     hang(yield* wall(slice, 2 * x, tall, { hole: [-door, -1, door, tall + 1] }), 0, 0, -z, 0);
     const side = yield* wall(slice, 2 * z, tall, { posts: true });
+    layer = cutaway?.right;
     hang(side, x, 0, 0, -Math.PI / 2);
+    layer = cutaway?.left;
     hang(side, -x, 0, 0, Math.PI / 2);
+    layer = cutaway?.hall;
     // The hallway, from the arch to the room, with three pairs of torches.
     const mouth = -Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z) + 0.3, long = -z - mouth, mid = (mouth - z) / 2;
     const along = [-0.34, 0, 0.34].map((k) => k * long), at = 2.15;
@@ -147,6 +152,7 @@
     hang(yield* wall(slice, 2 * x, 2 * z, { fires: [[0, z]], depth: 0.03, heat: 0.6 }), 0, tall - 0.004, -z, 0, Math.PI / 2);
     yield* pause(slice);
     // The chandelier, high enough to walk under, its glow on the ceiling's stones.
+    layer = null;
     hang(chandelierModel(), 0, tall - 0.03, 0, 0);
     const wick = candleFlame(), candles = [];
     for (let k = 0; k < CANDLES; k++) {
@@ -157,20 +163,35 @@
     const torch = torchModel(), flame = BL.blaze.smooth();
     const light = (px, py, pz, turn, out, spin) => {
       hang(torch, px, py, pz, turn);
-      addChild(group, createNode({ geometry: flame, position: { x: px + out.x * 0.33, y: py + 0.38, z: pz + out.z * 0.33 },
-        rotation: { x: 0, y: spin, z: 0 }, scale: { x: 0.68, y: 0.68, z: 0.68 }, sightHidden: true }));
+      const fire = hang(flame, px + out.x * 0.33, py + 0.38, pz + out.z * 0.33, spin);
+      fire.scale.x = fire.scale.y = fire.scale.z = 0.68;
     };
+    layer = cutaway?.hall;
     for (const s of [-1, 1]) for (const k of along) light(s * door, at, mid + k, -s * Math.PI / 2, { x: -s, z: 0 }, k);
-    // The owner's print, wall to wall, its top toward the window.
-    hang(plane(art.floor, [-x, -z, 2 * x, 2 * z], { cutout: false, emissive: 0.3 }), 0, 0.014, 0, Math.PI, -Math.PI / 2);
+    // Preserve the print's proportions and the position of the window and torch cutouts.
+    const printHalf = 3 - IN, border = x - printHalf;
+    const paving = yield* wall(slice, border, 2 * z, { depth: 0.012 });
+    const jamb = yield* wall(slice, border, tall, { depth: 0.045 });
+    for (const s of [-1, 1]) {
+      const centre = s * (printHalf + border / 2);
+      layer = null;
+      hang(paving, centre, 0.001, z, 0, -Math.PI / 2);
+      layer = cutaway?.back;
+      hang(jamb, centre, 0, z, Math.PI);
+    }
+    layer = null;
+    hang(plane(art.floor, [-printHalf, -z, 2 * printHalf, 2 * z], { cutout: false, emissive: 0.3 }), 0, 0.014, 0, Math.PI, -Math.PI / 2);
     // Their crest over the bed, cut out against the stones.
     const w = 2.52, h = w * art.crest.naturalHeight / art.crest.naturalWidth;
+    layer = cutaway?.right;
     hang(plane(art.crest, [-w / 2, -h / 2, w, h]), x - 0.075, 2.2, 0, -Math.PI / 2);
     // Their glyph on the wall across from it, turning slowly.
+    layer = cutaway?.left;
     const glyph = hang(plane(art.glyph, [-1.5, -1.5, 3, 3]), -x + 0.075, 2.15, 0, Math.PI / 2);
     // The back wall, floor to ceiling, with a torch over each carved 3. Their glow is in the picture.
+    layer = cutaway?.back;
     const front = z - 0.06;
-    hang(plane(art.back, [-x, 0, 2 * x, tall]), 0, 0, front, Math.PI);
+    hang(plane(art.back, [-printHalf, 0, 2 * printHalf, tall]), 0, 0, front, Math.PI);
     for (const s of [-1, 1]) light(s * 1.835, 2.64, front, Math.PI, { x: 0, z: -1 }, s);
     // Each layer of the night is drawn on a pane right behind the glass. `animate` slides and scales its picture as a
     // real thing that far out would seem to from the eye.

@@ -39,7 +39,7 @@ export const createGitHub = (repo, token, fetcher = fetch) => {
   const file = async (ref, path, max = 32768) => {
     const entry = (await tree(ref)).get(path);
     if (!entry) return null;
-    if (entry.type !== "blob" || entry.mode !== "100644" || entry.size > max) throw new CharacterRejection("Character and queue files must be bounded regular files, never symlinks or executable files.");
+    if (entry.type !== "blob" || entry.mode !== "100644" || entry.size > max) throw new CharacterRejection("Character files must be bounded regular files, never symlinks or executable files.");
     if (blobs.has(entry.sha)) return blobs.get(entry.sha);
     const blob = await api(`git/blobs/${entry.sha}`);
     if (blob.encoding !== "base64" || blob.size > max) throw new CharacterRejection("Unsupported file encoding or size.");
@@ -48,16 +48,6 @@ export const createGitHub = (repo, token, fetcher = fetch) => {
     const result = { source, sha: entry.sha };
     blobs.set(entry.sha, result);
     return result;
-  };
-  const commit = async (branch, expected, additions, deletions, message) => {
-    const result = await request("graphql", "POST", {
-      query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-      variables: { input: { branch: { repositoryNameWithOwner: repo, branchName: branch }, expectedHeadOid: expected,
-        message: { headline: message.split("\n")[0], ...(message.includes("\n") ? { body: message.slice(message.indexOf("\n") + 1).trim() } : {}) }, fileChanges: {
-          additions: additions.map(({ path, source }) => ({ path, contents: Buffer.from(source).toString("base64") })),
-          deletions: deletions.map((path) => ({ path })) } } }
-    });
-    return result.data.createCommitOnBranch.commit.oid;
   };
   const account = (idOrLogin) => request(Number.isSafeInteger(idOrLogin)
     ? `user/${idOrLogin}` : `users/${encodeURIComponent(idOrLogin)}`);
@@ -70,5 +60,5 @@ export const createGitHub = (repo, token, fetcher = fetch) => {
     });
     return result.data.repository.mergeQueue?.entries.nodes ?? null;
   };
-  return { repo, api, list, tree, file, commit, account, queue };
+  return { repo, api, list, tree, file, account, queue };
 };

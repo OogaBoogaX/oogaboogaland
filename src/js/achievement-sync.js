@@ -2,16 +2,17 @@
 // signed-in visitor has earned and how far they are, and the reports of the parts they open. Online and signed in only:
 // nothing is kept in this browser or sent later. A step's parts count from the moment the Worker answers its opening
 // (`look`), each once it has been on screen for `LOOK_MS`, and go up when the step is whole or is put away (`stop`); a
-// report that can't be delivered is dropped and said so.
+// report that can't be delivered is dropped and said so. Something done in one go (a sweep of the hall) is opened with
+// `begin` instead and reported once, when all of it is done.
 // `status` is `none` (no server behind this page), `out` (signed out), `offline`, `loading`, `ready` or `error`.
 // `subscribe(fn)` hears every change, with an event for a step made whole (`{ kind: "step", id, step, done, at, fresh }`,
-// `fresh` when it earned the achievement) or lost (`{ kind: "lost" }`), and reads the account while anyone listens.
+// `fresh` when it earned the achievement) or lost (`{ kind: "lost", id }`), and reads the account while anyone listens.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const A = BL.achievements, net = BL.net, LOOK_MS = 1000, SLACK_MS = 50;
   const listeners = new Set();
-  let state = "idle", earned = new Map(), progress = {}, sitting = null, timer = 0, asked = 0, wasLive = false;
+  let state = "idle", earned = new Map(), progress = {}, sitting = null, run = null, timer = 0, asked = 0, wasLive = false;
   const live = () => net.state.backend && !!net.state.me && navigator.onLine !== false;
   const emit = (event = null) => { for (const fn of listeners) fn(event); };
   const ask = async (body) => {
@@ -35,7 +36,12 @@
     const now = live();
     if (now === wasLive) return;
     wasLive = now;
-    if (!now) { drop(); asked++; state = "idle"; emit(); }
+    if (!now) {
+      const open = run && !run.lost && run.kept !== A.full(run.a);
+      drop(); asked++; state = "idle";
+      if (run) run.lost = true;
+      emit(open ? { kind: "lost", id: run.a.id } : null);
+    }
     else if (listeners.size) load();
   };
   net.subscribe(follow);
@@ -43,11 +49,13 @@
 
   // One report at a time for a sitting: its opening (its first part), then what was seen since.
   const report = async (s, parts) => {
+    if (s.lost) return;
     s.busy = true;
     const { status, data } = await ask({ achievement: s.a.id, step: s.step, parts });
     s.busy = false;
+    if (s.lost) return;
     if (status === 409 && data.error === "early") { s.busy = true; setTimeout(() => report(s, parts), data.wait + SLACK_MS); return; }
-    if (status !== 200) { if (sitting === s) drop(); s.lost = true; emit({ kind: "lost" }); return; }
+    if (status !== 200) { if (sitting === s) drop(); s.lost = true; emit({ kind: "lost", id: s.a.id }); return; }
     // (an opening alone makes no step whole: one answered whole was done before, its progress not yet read here)
     const steps = progress[s.a.id] ||= {}, full = A.full(s.a), whole = parts > 1 && data.parts === full && steps[s.step] !== full;
     s.kept = steps[s.step] = data.parts;
@@ -78,9 +86,26 @@
     drop();
     if (s) { s.away = true; settle(s); }
   };
+  /**
+   * A step done in one go, opened now: `finish()` once it is whole, `cancel()` when it is given up. `counts` turns false
+   * with the connection, the sign-in or a report lost. Null signed out or offline: nothing of it can count later.
+   */
+  const begin = (id, step) => {
+    if (run) run.lost = true;
+    run = null;
+    if (!live()) return null;
+    const a = A.get(id), s = run = { a, step, seen: 0, kept: 0, busy: false, away: false, lost: false };
+    report(s, 1);
+    return {
+      finish() { s.seen = A.full(a); settle(s); },
+      cancel() { if (!s.seen) s.lost = true; },
+      get counts() { return !s.lost; }
+    };
+  };
   BL.achievementSync = {
-    look, stop,
-    subscribe: (fn) => { listeners.add(fn); if (live()) { wasLive = true; load(); } return () => listeners.delete(fn); },
+    look, stop, begin,
+    // (the first to listen reads the account; the next shares what it read)
+    subscribe: (fn) => { listeners.add(fn); if (live() && listeners.size === 1) { wasLive = true; load(); } return () => listeners.delete(fn); },
     get status() { return !net.state.backend ? "none" : !net.state.me ? "out" : navigator.onLine === false ? "offline" : state; },
     earnedAt: (id) => earned.has(id) ? earned.get(id) : null,
     partsOf: (id, step) => progress[id] && progress[id][step] || 0,

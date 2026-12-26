@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="native.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="hq21.css">
+  <link rel="stylesheet" href="room-editor.css">
+  <link rel="stylesheet" href="bedroom-media.css">
   <link rel="stylesheet" href="maxis.css" data-defer="dsb">
   <link rel="stylesheet" href="poker-panel.css" data-defer="poker">
   <link rel="stylesheet" href="chat-hosts.css">
@@ -32,7 +34,7 @@
     <div class="poker-held-ring" aria-hidden="true"><b></b></div>
     <div class="poker-held-text">
       <strong>Seat held</strong><small>Sitting out while you are away</small>
-      <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-held="back">Sit back</button><button type="button" class="poker-give-up" data-held="give-up">Give up</button></div>
+      <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-held="back">Sit back</button><button type="button" class="poker-give-up" data-held="give-up">Give up seat</button></div>
     </div>
   </aside>
   <main class="stage" id="stage">
@@ -202,8 +204,7 @@
     <div id="block-occasion" role="status" hidden></div>
 
     <header class="topbar">
-      <div class="brand">
-        <h1><a class="home-link" href="./" title="Back to the island"><span data-sign>Ooga Booga Land</span></a></h1>
+      <div class="scene-names" hidden>
         <p data-scene="hub" id="subtitle" data-zone-line>The Island of Caves</p>
         <p data-scene="dsb" data-zone-line hidden>DSB LAND</p>
         <p data-scene="poker" data-zone-line hidden>EMBER DEN</p>
@@ -217,29 +218,25 @@
         <p data-scene="keep" data-zone-line hidden>VALHODL</p>
         <p data-scene="keephalls" data-zone-line hidden>VALHODL</p>
         <p data-scene="timechain" id="sphere-subtitle" hidden>Timechain Sphere</p>
-        <p data-scene="arcade" data-zone-line hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr></p>
-        <p data-scene="skee" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Thro-ball</p>
-        <p data-scene="hoops" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Hoop Shot</p>
-        <p data-scene="shy" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Coconut Toss</p>
-        <p data-scene="claw" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Claw Machine</p>
-        <p data-scene="hockey" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Air Hockey</p>
-        <p data-scene="billiards" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Pool</p>
-        <p data-scene="darts" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Darts</p>
-        <p data-scene="pinball" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Pinball</p>
-        <p data-scene="ride" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Beast Ride</p>
-        <p data-scene="invaders" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Coconut Invaders</p>
-        <p data-scene="snake" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Banana Snake</p>
-        <p data-scene="pong" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ooga Pong</p>
-        <p data-scene="stampede" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Mammoth Stampede</p>
-        <p data-scene="flap" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ptero Flap</p>
-        <p data-scene="breaker" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Rock Breaker</p>
-        <p data-scene="dash" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Dino Dash</p>
-        <p data-scene="stacker" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Stone Stacker</p>
-        <p data-scene="raid" hidden><abbr class="arcade-banner-name" title="Ooga Arcade"><span>Ooga Arcade</span></abbr> · Ooga Raid</p>
-      </div>
-      <time class="world-clock" id="world-clock"></time>
-      <div class="world-block" id="world-block" aria-live="polite" aria-label="Bitcoin block height unavailable">
-        <span>Block</span><span id="world-block-height">&mdash;</span>
+        <p data-scene="arcade" data-zone-line hidden>Ooga Arcade</p>
+        <p data-scene="skee" hidden>Ooga Arcade · Thro-ball</p>
+        <p data-scene="hoops" hidden>Ooga Arcade · Hoop Shot</p>
+        <p data-scene="shy" hidden>Ooga Arcade · Coconut Toss</p>
+        <p data-scene="claw" hidden>Ooga Arcade · Claw Machine</p>
+        <p data-scene="hockey" hidden>Ooga Arcade · Air Hockey</p>
+        <p data-scene="billiards" hidden>Ooga Arcade · Pool</p>
+        <p data-scene="darts" hidden>Ooga Arcade · Darts</p>
+        <p data-scene="pinball" hidden>Ooga Arcade · Pinball</p>
+        <p data-scene="ride" hidden>Ooga Arcade · Beast Ride</p>
+        <p data-scene="invaders" hidden>Ooga Arcade · Coconut Invaders</p>
+        <p data-scene="snake" hidden>Ooga Arcade · Banana Snake</p>
+        <p data-scene="pong" hidden>Ooga Arcade · Ooga Pong</p>
+        <p data-scene="stampede" hidden>Ooga Arcade · Mammoth Stampede</p>
+        <p data-scene="flap" hidden>Ooga Arcade · Ptero Flap</p>
+        <p data-scene="breaker" hidden>Ooga Arcade · Rock Breaker</p>
+        <p data-scene="dash" hidden>Ooga Arcade · Dino Dash</p>
+        <p data-scene="stacker" hidden>Ooga Arcade · Stone Stacker</p>
+        <p data-scene="raid" hidden>Ooga Arcade · Ooga Raid</p>
       </div>
       <nav class="presets" aria-label="Camera views" data-scene="lab" hidden>
         <button type="button" class="leave" data-action="leave" data-scene="lab" hidden>Leave<span> cave</span></button>
@@ -337,52 +334,34 @@
         <button type="button" data-action="mute" id="race-mute" aria-label="Mute sound" aria-pressed="false">Sound</button>
         <button type="button" class="leave" data-action="leave">Back<span> to the island</span></button>
       </nav>
-      <button type="button" class="mode-hud controls-help-button" id="controls-help-button"
-        data-action="controls-help" aria-label="Controls" title="Controls" aria-haspopup="dialog" aria-controls="controls-help">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 6h8c2.5 0 3.6 1.4 4.2 3.6l1.3 5c.5 2-.6 3.4-2.1 3.4-1 0-1.7-.5-2.4-1.3l-1.5-1.2h-7L7 16.7c-.7.8-1.4 1.3-2.4 1.3-1.5 0-2.6-1.4-2.1-3.4l1.3-5C4.4 7.4 5.5 6 8 6z"/>
-          <path stroke-width="1.5" d="M8 9.25v3.5M6.25 11h3.5"/>
-          <circle cx="15" cy="12.25" r="1" fill="currentColor" stroke="none"/>
-          <circle cx="17" cy="10.25" r="1" fill="currentColor" stroke="none"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true">Controls</span>
-      </button>
-      <button type="button" class="mode-hud environment-sound" id="environment-sound"
-        aria-label="Sound levels" title="Sound levels · M mutes game sounds" data-muted="false"
-        aria-haspopup="dialog" aria-controls="sound-mixer" aria-expanded="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3z"/>
-          <path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
-          <path class="sound-muted" d="m16 9 6 6m0-6-6 6"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true">Sound</span>
-      </button>
-      <!-- Sign in with GitHub, and out again, left of the controls button wherever the page has a backend (hud.js
-           showAccount, which sets its action): the same two actions as the Contributing Oogas panel's account row. -->
-      <button type="button" class="mode-hud account-top" id="account-top" data-action="account-login" data-signed="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <path class="account-in" d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11m-4-4 4 4-4 4"/>
-          <path class="account-out" d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12m-4-4 4 4-4 4"/>
-        </svg>
-        <span class="banner-label" aria-hidden="true"></span>
-      </button>
-      <!-- Every notification for a signed-in visitor, left of the Sign in button (notification-bell.js): the island's, which
-           the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
-           it shows too, and its list says what signing in brings. -->
-      <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
-        aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
-          <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
-        </svg>
-        <span class="notification-count" id="notification-bell-count" hidden></span>
-        <span class="banner-label" aria-hidden="true">Alerts</span>
-      </button>
       <p class="notification-live" id="notification-bell-live" aria-live="polite"></p>
-      <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
-           move into it beside the menu, which holds Map and the panels. -->
       <div class="rail" id="rail" hidden>
+        <button type="button" class="mode-hud account-top" id="account-top" data-action="account-login" data-signed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h11m-4-4 4 4-4 4"/>
+          </svg>
+        </button>
+        <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
+          <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
+            <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
+          </svg>
+          <span class="chips-count" id="chips-count"></span>
+          <span class="chips-tip" id="chips-tip" aria-hidden="true"></span>
+        </button>
         <button type="button" class="rail-button" id="rail-mic" data-action="rail-mic" hidden></button>
+        <!-- Every notification for a signed-in visitor, beside Menu (notification-bell.js): the island's, which
+             the panels count, and reviews on their own pull requests. Its press opens #notifications under it; signed out,
+             it shows too, and its list says what signing in brings. -->
+        <button type="button" class="mode-hud notification-bell" id="notification-bell" aria-label="Notifications" title="Notifications"
+          aria-haspopup="dialog" aria-controls="notifications" aria-expanded="false" data-unseen="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.9H4.4z"/>
+            <path d="M10 21a2.1 2.1 0 0 0 4 0"/>
+          </svg>
+          <span class="notification-count" id="notification-bell-count" hidden></span>
+        </button>
+        <select class="rail-button studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
         <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -438,27 +417,45 @@
         <button type="button" data-action="mute" id="orbit-mute" aria-label="Mute sound" aria-pressed="false">Sound</button>
         <button type="button" class="leave" data-action="leave">Back<span> to the island</span></button>
       </nav>
-      <!-- The character studio's quick pick (scene-studio.js): every Ooga by name, beside the controls button. -->
-      <select class="studio-pick" id="studio-pick" data-scene="studio" aria-label="Show another Ooga" title="Show another Ooga" hidden></select>
     </header>
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->
     <nav class="presets studio-side" aria-label="Character Studio" data-scene="studio" hidden>
-      <button type="button" data-action="studio-stand">Stand</button>
-      <button type="button" data-action="studio-chair">Chair</button>
-      <button type="button" data-action="studio-bed">Bed</button>
-      <button type="button" data-action="studio-hammock">Hammock</button>
-      <button type="button" data-action="studio-fire">Fire</button>
-      <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
-      <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
-      <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
-      <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
-      <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
-      <button type="button" data-action="studio-combat">Carry</button>
-      <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
-      <button type="button" data-action="studio-night">Day</button>
-      <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
-      <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+      <details open>
+        <summary>Pose</summary>
+        <div>
+          <button type="button" data-action="studio-stand">Stand</button>
+          <button type="button" data-action="studio-chair">Chair</button>
+          <button type="button" data-action="studio-bed">Bed</button>
+          <button type="button" data-action="studio-hammock">Hammock</button>
+          <button type="button" data-action="studio-fire">Fire</button>
+        </div>
+      </details>
+      <details>
+        <summary>Test scene</summary>
+        <div>
+          <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
+          <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
+          <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
+        </div>
+      </details>
+      <details>
+        <summary>Camera &amp; play</summary>
+        <div>
+          <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
+          <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
+          <button type="button" data-action="studio-combat">Carry</button>
+          <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
+        </div>
+      </details>
+      <details>
+        <summary>Appearance</summary>
+        <div>
+          <button type="button" data-action="studio-night">Day</button>
+          <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
+          <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+        </div>
+      </details>
     </nav>
     <!-- The studio's This Ooga panel (scene-studio.js), down the right side: what the character's file gives its Ooga,
          and how much of the intake's 32,768 bytes it takes. It stands against the right edge, its left edge a grip
@@ -510,43 +507,10 @@
     </section>
 
     <aside class="sheet" id="sheet" data-open="false" data-dock="side">
-      <nav class="sheet-panels" role="tablist" aria-label="Island panels">
-        <button type="button" class="sheet-toggle sheet-toggle-bananas" id="sheet-bananas" role="tab"
-          data-tab="bananas" aria-selected="false" aria-controls="bananas-panel" aria-label="Bananas and top donors">
-          <span class="sheet-tab-face" data-native-icon="bananas">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle" id="sheet-toggle" role="tab" data-tab="roster"
-          aria-selected="true" aria-controls="roster-panel" aria-label="Contributing Oogas">
-          <span class="sheet-tab-face" data-native-icon="roster">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-players" role="tab" data-tab="players"
-          aria-selected="false" id="players-tab" aria-controls="players-panel" aria-label="Online Oogas" hidden>
-          <span class="sheet-tab-face" data-native-icon="players"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-chat" role="tab" data-tab="chat"
-          aria-selected="false" id="chat-tab" aria-controls="chat-panel" aria-label="The Commons" hidden>
-          <span class="sheet-tab-face" data-native-icon="chat"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-poker" role="tab" data-tab="poker"
-          aria-selected="false" id="poker-tab" aria-controls="poker-panel" aria-label="Ember Den" hidden>
-          <span class="sheet-tab-face" data-native-icon="poker">
-          </span>
-        </button>
-        <button type="button" class="sheet-toggle sheet-toggle-cloud" role="tab" data-tab="cloud"
-          aria-selected="false" id="cloud-tab" aria-controls="cloud-panel" aria-label="Ooga Chat" hidden>
-          <span class="sheet-tab-face" data-native-icon="cloud"><span class="tab-count" hidden></span>
-          </span>
-        </button>
-      </nav>
-      <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
       <!-- The Ember Den tab (poker-den.js): the tables, the visitor's seat (poker-seated.js moves its groups into it), how to play, and settings. -->
-      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
+      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="region" aria-label="Ember Den" hidden>
         <header class="panel-title">
           <h2><span data-sign>Ember Den</span></h2>
         </header>
@@ -605,15 +569,12 @@
           <div class="den-group"><label class="den-set"><span>Table sounds</span><input type="checkbox" data-poker-option="sound"></label><label class="den-set"><span>Table volume</span><input type="range" min="0" max="100" step="5" data-den-level="poker"></label><label class="den-set"><span>Music volume</span><input type="range" min="0" max="100" step="5" data-den-level="music"></label><label class="den-set"><span>Hear spectators nearby</span><input type="checkbox" data-poker-option="rail" checked></label></div>
         </div>
       </section>
-      <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
-        <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
+      <section class="panel" data-panel="roster" id="roster-panel" role="region" aria-label="Contributing Oogas">
+        <!-- The title, Sort by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot" id="account" hidden>
           <div class="reactions" id="cloud-reactions" hidden></div>
           <div class="reactions" id="cloud-chat-reactions" hidden></div>
           <div class="cloud-foot">
-            <!-- Classic has no Menu and loses its banner account button on small screens. -->
-            <button type="button" class="panel-primary" data-action="account-login" id="account-login" hidden>Sign in with GitHub</button>
-            <button type="button" class="foot-button" data-action="account-logout" id="account-logout" hidden>Sign out</button>
             <button type="button" class="foot-button foot-primary" data-action="account-rejoin" id="account-rejoin" hidden>Play here</button>
             <span class="cloud-foot-actions" id="cloud-foot-actions">
               <button type="button" class="foot-button cloud-mute" id="account-mute" aria-pressed="false" data-mic="" disabled hidden>Unmute</button>
@@ -622,7 +583,7 @@
           </div>
         </div>
       </section>
-      <section class="panel" data-panel="players" id="players-panel" role="tabpanel" aria-labelledby="players-tab" hidden>
+      <section class="panel" data-panel="players" id="players-panel" role="region" aria-label="Online Oogas" hidden>
         <header class="panel-title">
           <h2><span data-sign>Online Oogas</span></h2>
           <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
@@ -636,25 +597,31 @@
               <output class="players-hearing-value" id="players-hearing-value" for="players-hearing-range">No limit</output>
               <span class="players-hearing-help" id="players-hearing-help">Voices at or beyond this range are automatically muted</span>
             </div>
+            <h3 class="section-head">Voice preferences</h3>
+            <label class="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
+            <label class="players-speak" id="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-speak-input"> Read joins aloud</label>
+            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" class="ui-setting" id="players-keys-input"> Keyboard noise filter</label>
+            <label class="players-speak"><input type="checkbox" class="ui-setting" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
+            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
             <div id="players-diagnostics" hidden>
+              <h3 class="section-head">Privacy</h3>
               <div class="diagnostics-label">
-                <label class="players-speak"><input type="checkbox" id="players-diagnostics-input" aria-describedby="players-diagnostics-help"> Report dropout diagnostics</label>
+                <label for="players-diagnostics-input">Report dropout diagnostics</label>
                 <button type="button" id="players-diagnostics-info" aria-label="About dropout diagnostics" aria-expanded="false" aria-controls="players-diagnostics-help" aria-describedby="players-diagnostics-help">?</button>
+                <input type="checkbox" class="ui-setting" id="players-diagnostics-input" aria-describedby="players-diagnostics-help">
               </div>
               <p class="help" id="players-diagnostics-help" role="tooltip" hidden>Optional: send notable connection dropouts to our Cloudflare service, linked to your signed-in account, for later analysis. No voice, chat, names or positions. Kept for up to 8 days; account deletion removes reports. Your choice is remembered for this account in this browser. Turning this off stops new reports.</p>
               <p class="help" id="players-diagnostics-status">Off</p>
             </div>
-            <label class="players-speak" id="players-speak" hidden><input type="checkbox" id="players-speak-input"> Read joins aloud</label>
-            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" id="players-keys-input"> Keyboard noise filter</label>
-            <label class="players-speak"><input type="checkbox" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
-            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
           </div>
         </details>
-        <div class="players slab" id="players-list"></div>
+        <div class="players slab" id="players-list">
+          <button type="button" class="foot-button" id="players-pause-links" hidden></button>
+        </div>
         <p class="help players-status" id="players-status" hidden></p>
       </section>
-      <section class="panel" data-panel="bananas" id="bananas-panel" role="tabpanel" aria-labelledby="sheet-bananas" hidden></section>
-      <section class="panel" data-panel="chat" id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
+      <section class="panel" data-panel="bananas" id="bananas-panel" role="region" aria-label="Bananas and top donors" hidden></section>
+      <section class="panel" data-panel="chat" id="chat-panel" role="region" aria-label="The Commons" hidden>
         <header class="panel-title">
           <h2><span data-sign>The Commons</span></h2>
           <details class="chat-about">
@@ -663,12 +630,25 @@
           </details>
           <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
           <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
-          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg><span class="chat-full-label">Back to game</span></button>
+          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
           <button type="button" class="pm-switch-button" data-pm-view="island" aria-pressed="true">Island</button>
           <button type="button" class="pm-switch-button" data-pm-view="private" aria-pressed="false"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path class="pm-shackle" fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM5 1h1v3H5z" /><path fill="currentColor" d="M0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="pm-switch-name">Private</span><span class="tab-count pm-count" id="pm-count" hidden></span></button>
+          <button type="button" class="pm-switch-button" data-pm-view="room" aria-pressed="false" hidden>Room</button>
         </div>
+        <section class="pm" id="bedroom-chat" aria-labelledby="bedroom-title">
+          <p class="pm-title"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M2 1h3v1H2zM1 2h1v2H1zM5 2h1v2H5zM0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="bedroom-title"></span></p>
+          <ol class="chat-log slab" id="bedroom-log" role="log" aria-live="polite" aria-label="Bedroom conversation" tabindex="0"></ol>
+          <p class="help pm-note">Only people in this room can read these messages. They clear when you leave or the room opens.</p>
+          <form class="chat-form" id="bedroom-form" autocomplete="off">
+            <span class="chat-field">
+              <input type="text" id="bedroom-input" data-own-escape aria-label="Message this bedroom" placeholder="Message room" maxlength="160" enterkeyhint="send" spellcheck="false" autocorrect="off" disabled>
+              <span class="chat-left" id="bedroom-left" title="Characters left">160</span>
+            </span>
+            <button type="submit" class="chat-send" disabled>Send</button>
+          </form>
+        </section>
         <section class="pm" id="pm" aria-labelledby="pm-title">
           <div class="pm-head">
             <p class="pm-title"><svg class="pm-lock" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true"><path class="pm-shackle" fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM5 1h1v3H5z" /><path fill="currentColor" d="M0 4h7v5H0z" /><path fill="#2b1b10" d="M3 5h1v2H3z" /></svg><span id="pm-title">Private</span></p>
@@ -692,8 +672,8 @@
             </span>
           </div>
           <div class="pm-actions" id="pm-confirm" hidden>
-            <button type="button" class="pm-button" id="pm-fresh">It's new: use it</button>
-            <button type="button" class="pm-button pm-quiet" id="pm-other">Choose another file</button>
+            <button type="button" class="pm-button" id="pm-fresh">Use this new file</button>
+            <button type="button" class="pm-button pm-quiet" id="pm-other">Choose another</button>
           </div>
           <p class="pm-print" id="pm-print-line" title="A digest of the whole pad file: the same digits on both sides mean the same file. Compare them outside Ooga." hidden>Check with <span id="pm-print-peer"></span>: <code id="pm-print"></code></p>
           <ol class="chat-log slab pm-log" id="pm-log" role="log" aria-live="polite" aria-label="Private conversation" tabindex="0"></ol>
@@ -711,6 +691,7 @@
             <label for="chat-display">Name</label>
             <input id="chat-display" type="text" minlength="3" maxlength="24" aria-describedby="chat-display-status">
             <button type="submit" class="chat-display-save" id="chat-display-save">Save</button>
+            <button type="button" class="link" id="chat-display-cancel">Cancel</button>
           </form>
           <p class="chat-display-status" id="chat-display-status" role="status" aria-live="polite"></p>
         </div>
@@ -726,7 +707,7 @@
           <button type="submit" class="chat-send" id="chat-send" disabled>Send</button>
         </form>
       </section>
-      <section class="panel" data-panel="cloud" id="cloud-panel" role="tabpanel" aria-labelledby="cloud-tab" hidden>
+      <section class="panel" data-panel="cloud" id="cloud-panel" role="region" aria-label="Ooga Chat" hidden>
         <header class="panel-title">
           <h2><span data-sign>Ooga Chat</span></h2>
           <span class="panel-chip" id="cloud-zone">Main Island</span>
@@ -760,36 +741,6 @@
 
     <div class="equipment-hud" id="equipment-hud">
       <div class="weapon-equipment-row">
-      <button type="button" class="mode-hud" id="destination-hud" data-action="mode-preset" data-selected="false"
-        aria-labelledby="detached-destination-name destination-hud-label" title="Map · choose a destination" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" hidden>
-        <img class="freeroam-icon" id="freeroam-icon" alt="" aria-hidden="true">
-        <svg class="dsb-island-icon" viewBox="0 0 64 48" aria-hidden="true">
-          <path fill="#195c78" d="m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"/>
-          <path fill="#d8bd7b" d="m7 28 12-10 7-12 13 4 7 11 11 7-6 8-21 7-20-7z"/>
-          <path fill="#7c8b54" d="m11 27 11-8 6-11 10 4 6 11 9 5-5 6-18 6-17-6z"/>
-          <path fill="#b1b38b" d="m18 22 10-14 10 4 3 8-11-3z"/>
-          <path fill="#f4eed6" d="M20 8h13v3H20zM21 11h3v10h-3zM29 11h3v10h-3zM35 23h8v8h-8zM44 27h7v7h-7zM29 29h7v7h-7z"/>
-          <path fill="#4388b7" d="M35 21h8v3h-8zM44 25h7v3h-7zM29 27h7v3h-7zM38 27h2v4h-2zM46 30h2v4h-2zM31 32h2v4h-2z"/>
-          <path fill="#526b3c" d="m15 23-3 8h6zm6 4-3 8h6z"/>
-          <path fill="#69b6c5" d="m8 39 22 6 22-7v2l-22 7-22-6z"/>
-        </svg>
-        <svg class="emberden-icon" viewBox="0 0 64 48" aria-hidden="true">
-          <g transform="translate(32 24) scale(1.28 1.24) translate(-32 -24)">
-            <path fill="#594331" d="M16 5h32l10 7 5 12-5 12-10 7H16L6 36 1 24l5-12z"/>
-            <path fill="#d3c5a5" d="M17 7h30l9 6 5 11-5 11-9 6H17l-9-6-5-11 5-11z"/>
-            <path fill="#9b8256" d="M18 11h28l8 5 4 8-4 8-8 5H18l-8-5-4-8 4-8z"/>
-            <path fill="#317459" d="M19 13h26l7 4 3 7-3 7-7 4H19l-7-4-3-7 3-7z"/>
-          </g>
-          <g transform="translate(-1 .5)">
-            <path fill="#245749" d="M15 19h35v12H15z"/>
-            <path fill="#f4eed6" d="M14 18h6v11h-6zM22 18h6v11h-6zM30 18h6v11h-6zM38 18h6v11h-6zM46 18h6v11h-6z"/>
-            <path fill="#b94f36" d="m17 21 2 3-2 3-2-3zm24 0 2 3-2 3-2-3z"/>
-            <path fill="#28342c" d="m25 21 2 3-1 1h-2l-1-1zm-1 4h2v2h-2zm9-4 2 3-1 1h-2l-1-1zm-1 4h2v2h-2zm17-4 2 3-1 1h-2l-1-1zm-1 4h2v2h-2z"/>
-          </g>
-        </svg>
-        <span class="detached-destination-name" id="detached-destination-name" aria-live="polite"></span>
-        <span id="destination-hud-label" hidden>Map. Choose a destination</span>
-      </button>
       <button type="button" class="mode-hud" id="mode-hud" data-action="mode-toggle" data-selected="false" data-shooter="false"
         aria-label="Character controls" title="Character controls" hidden>
         <svg class="mode-roster-icon" viewBox="0 0 7 9" shape-rendering="crispEdges" aria-hidden="true">
@@ -800,7 +751,6 @@
           <path fill="#f2efe4" d="M1 8h1v1H1zM5 8h1v1H5z" />
         </svg>
         <canvas class="mode-face-icon" id="mode-face-icon" width="48" height="48" aria-hidden="true" hidden></canvas>
-        <span class="mode-health" id="mode-health" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25" hidden><span id="mode-health-fill"></span></span>
       </button>
       <!-- On a touch screen, where there is no X key, the view's own button beside the face (hud.js): carry or combat. -->
       <button type="button" class="view-hud" id="view-hud" data-action="mode-toggle" aria-pressed="false" aria-label="Switch to combat" title="Switch to combat" hidden>
@@ -808,14 +758,6 @@
           <path fill="currentColor" d="M5 0h3v1H5zM3 1h2v1H3zM8 1h2v1H8zM2 2h1v1H2zM10 2h1v1h-1zM1 3h1v2H1zM11 3h1v2h-1zM0 5h1v3H0zM12 5h1v3h-1zM1 8h1v2H1zM11 8h1v2h-1zM2 10h1v1H2zM10 10h1v1h-1zM3 11h2v1H3zM8 11h2v1H8zM5 12h3v1H5z"/>
           <path fill="currentColor" d="M6 2h1v3H6zM6 8h1v3H6zM2 6h3v1H2zM8 6h3v1H8zM6 6h1v1H6z"/>
         </svg>
-      </button>
-      <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
-        <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
-          <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
-          <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
-        </svg>
-        <span class="chips-count" id="chips-count"></span>
-        <span class="chips-tip" id="chips-tip" aria-hidden="true"></span>
       </button>
       <button type="button" class="jetpack-hud" id="jetpack-hud" data-action="jetpack-toggle"
         data-equipped="false" aria-label="Put on jetpack" aria-pressed="false" hidden>
@@ -871,118 +813,93 @@
           </span>
         </span>
       </button>
-      <button type="button" class="primary-hud" id="primary-hud" data-action="weapon-primary" data-equipped="false" data-charging="false"
-        aria-label="Equip primary melee weapon" aria-pressed="false" title="Equip primary melee weapon (1)" hidden>
-        <span class="weapon-toggle"><canvas class="primary-icon" id="primary-icon" width="48" height="48" aria-hidden="true"></canvas></span>
-      </button>
-      <button type="button" class="weapon-hud" id="weapon-hud" data-action="weapon-secondary" data-equipped="false" data-reloading="false"
-        aria-label="Equip AK-47" aria-pressed="false" aria-expanded="false" aria-controls="weapon-readout" title="Equip AK-47 (2)" hidden>
-        <span class="weapon-toggle" id="weapon-toggle">
+      <button type="button" class="weapon-hud" id="weapon-hud" data-action="weapon-switch" data-weapon="melee"
+        aria-label="Switch weapon" hidden>
+        <span class="weapon-toggle">
+          <canvas class="primary-icon" id="primary-icon" width="48" height="48" aria-hidden="true"></canvas>
           <svg class="weapon-icon" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
-            <defs>
-              <g id="weapon-banana-glyph">
-                <path fill="#211b14" d="M0 0h1v5H0zM2 0h1v2H2zM3 2h1v2H3zM4 4h1v1H4zM1 5h1v2H1zM5 5h1v1H5zM6 6h1v1H6zM2 7h2v1H2zM7 7h1v1H7zM4 8h4v1H4z" />
-                <path fill="#ffd84a" d="M1 2h2v2H1zM1 4h3v1H1zM2 5h3v1H2zM2 6h4v1H2zM4 7h3v1H4z" />
-                <path fill="#789a3b" d="M1 0h1v2H1z" />
+            <!-- Side profile of models.js gunGeometry, in thousandths of an Ooga's height. -->
+            <g class="weapon-art-ak" transform="translate(16.8 15) scale(-.031 .031) rotate(-44) translate(-593 -90)" shape-rendering="geometricPrecision">
+              <!-- Barrel, raised tube and sights. -->
+              <path fill="#525c66" d="M858 55h328v44H858zM858 15h111l56 47h-47l-21-18h-99zM1100 12h32v84h-32zM1106-25h20v40h-20zM334-17h25V8h-25z" />
+              <path fill="#bdc7ca" d="M874 55h312v17H874zM874 15h95l48 40h-25l-30-24h-88zM1100 12h15v43h-15zM1106-25h20v16h-20z" />
+              <!-- Tapered stock, handguard and grip. -->
+              <path fill="#a56636" d="M16 40l288-2v84L16 170zM656 4h220v102l-220 20zM309 118h66v177h-66z" />
+              <path fill="#e6a762" d="M16 40l288-2v16L16 62zM656 4h220v18H656zM309 133h14v155h-14z" />
+              <path fill="#6b4126" d="M16 149l288-43v16L16 170zM656 107l220-17v16l-220 20zM359 130h16v165h-66v-15h50z" />
+              <path fill="#79838a" d="M0 35h22v140H0zM366 124h17v62h87v-62h17v80H366zM404 125h19v39h-19z" />
+              <!-- The AK and both spares share the shell and the window that hides the banana tips. -->
+              <g id="ak-magazine">
+                <path fill="#48515b" d="M499 120h144v68h5v35h9v36h8v34h11v26h11v41H544v-41h-11v-26h-11v-34h-9v-36h-9v-35h-5z" />
+                <path fill="#9ca8af" d="M629 125h14v63h5v35h9v36h8v34h11v26h11v41h-14v-41h-11v-26h-11v-34h-8v-36h-9v-35h-5z" />
+                <path id="ak-window" fill="#161a20" d="M536 145h70v43h5v35h9v36h8v34h11v26h11v23h-70v-23h-11v-26h-11v-34h-8v-36h-9v-35h-5z" />
               </g>
-            </defs>
-            <g class="weapon-art-ak" transform="translate(16 16) scale(-1 1) rotate(-48) translate(-15.5 -12)">
-              <path fill="#a76f3b" d="M1 8h4V7h3v3H5v1H1zM18 6h6v4h-6zM10 11h3v5h-3z" />
-              <path fill="#ca9657" d="M2 8h3v1H2zM5 7h3v1H5zM18 6h6v1h-6z" />
-              <path fill="#81898b" d="M8 6h10v5H8z" />
-              <path fill="#c7ccbe" d="M9 6h8v1H9z" />
-              <path fill="#333c3d" d="M0 8h1v3H0zM9 8h7v2H9zM12 11h1v2h2v-2h1v3h-4zM14 11h1v1h-1zM17 11h4v3h1v2h2v2h-4v-1h-2v-3h-1z" />
-              <path fill="#81898b" d="M24 8h7v2h-7zM29 7h1v1h-1z" />
-              <path fill="#748080" d="M18 12h1v2h1v2h1v1h-1v-1h-1v-2h-1zM20 12h1v2h1v2h-1v-2h-1z" />
+              <clipPath id="ak-clip"><use href="#ak-window" /></clipPath>
+              <g clip-path="url(#ak-clip)">
+                <g id="weapon-bananas" transform="translate(507 127) scale(8 5.75)">
+                  <use href="#magazine-banana-glyph" />
+                  <use href="#magazine-banana-glyph" y="4" />
+                  <use href="#magazine-banana-glyph" x=".35" y="8" />
+                  <use href="#magazine-banana-glyph" x=".8" y="12" />
+                  <use href="#magazine-banana-glyph" x="1.4" y="16" />
+                  <use href="#magazine-banana-glyph" x="2.2" y="20" />
+                  <use href="#magazine-banana-glyph" x="3.2" y="24" />
+                  <use href="#magazine-banana-glyph" x="4.3" y="28" />
+                  <use href="#magazine-banana-glyph" x="5.6" y="32" />
+                </g>
+              </g>
+              <!-- Beveled receiver and its two pins. -->
+              <path fill="#4c5560" d="M291 12l12-12h376l12 12v106l-12 12H303l-12-12z" />
+              <path fill="#30363e" d="M291 109h400v9l-12 12H303l-12-12z" />
+              <path fill="#aab6bc" d="M291 12l12-12h376l12 12-13 7H304z" />
+              <path fill="#818c94" d="M326 25h328v15H326z" />
+              <path fill="#c2c5c1" d="M344 68h22v22h-22zM607 68h22v22h-22z" />
             </g>
             <!-- HALLOWEEN: the ghost hunt gun (ghost-gear.js), shown by the weapon button data-skin. -->
             <g class="weapon-art-ghost" transform="translate(16 16) scale(-1 1) rotate(-48) translate(-15.5 -12)"><path fill="#aeb4bb" d="M3 5h16v1H3zM2 6h1v1H2zM19 6h6v1H19zM29 6h2v1H29zM2 7h1v1H2zM25 7h4v1H25zM31 7h1v1H31zM2 8h1v1H2zM31 8h1v1H31zM2 9h1v1H2zM31 9h1v1H31zM2 10h1v1H2zM25 10h4v1H25zM31 10h1v1H31zM2 11h1v1H2zM19 11h1v1H19zM23 11h2v1H23zM29 11h2v1H29zM3 12h3v1H3zM10 12h10v1H10zM23 12h1v1H23zM5 13h1v1H5zM10 13h1v1H10zM19 13h1v1H19zM23 13h1v1H23zM5 14h1v1H5zM10 14h1v1H10zM19 14h1v1H19zM23 14h1v1H23zM4 15h1v1H4zM9 15h1v1H9zM20 15h3v1H20zM4 16h1v1H4zM9 16h1v1H9zM4 17h1v1H4zM9 17h1v1H9zM5 18h4v1H5z" /><path fill="#0b0c0e" d="M3 6h1v1H3zM11 6h2v1H11zM14 6h1v1H14zM16 6h1v1H16zM18 6h1v1H18zM3 7h10v1H3zM14 7h1v1H14zM16 7h1v1H16zM18 7h7v1H18zM29 7h2v1H29zM3 8h10v1H3zM14 8h1v1H14zM16 8h1v1H16zM18 8h13v1H18zM3 9h10v1H3zM14 9h1v1H14zM16 9h1v1H16zM18 9h13v1H18zM3 10h10v1H3zM14 10h1v1H14zM16 10h1v1H16zM18 10h7v1H18zM29 10h2v1H29zM3 11h10v1H3zM14 11h1v1H14zM16 11h1v1H16zM18 11h1v1H18zM20 11h3v1H20zM6 12h4v1H6zM20 12h3v1H20zM6 13h4v1H6zM20 13h3v1H20zM6 14h4v1H6zM20 14h3v1H20zM5 15h4v1H5zM5 16h4v1H5zM5 17h4v1H5z" /><path fill="#4b4f56" d="M4 6h7v1H4zM13 6h1v1H13zM15 6h1v1H15zM17 6h1v1H17zM13 7h1v1H13zM15 7h1v1H15zM17 7h1v1H17zM13 8h1v1H13zM15 8h1v1H15zM17 8h1v1H17zM13 9h1v1H13zM15 9h1v1H15zM17 9h1v1H17zM13 10h1v1H13zM15 10h1v1H15zM17 10h1v1H17zM13 11h1v1H13zM15 11h1v1H15zM17 11h1v1H17z" /><path fill="#050506" d="M1 9h1v1H1zM0 10h2v1H0zM1 11h1v1H1zM0 12h2v1H0zM0 13h2v1H0zM1 14h1v1H1zM0 15h2v1H0z" /><path fill="#3f4349" d="M0 11h1v1H0zM0 14h1v1H0z" /></g>
           </svg>
         </span>
-        <span class="equipment-compact weapon-compact" id="weapon-ammo-compact" aria-hidden="true">0</span>
-        <span class="weapon-readout" id="weapon-readout" aria-hidden="true">
-          <span class="weapon-label"><span id="weapon-ammo-label">Ammo</span><span id="weapon-ammo-count">0 / 30</span></span>
-          <span class="weapon-magazine" id="weapon-magazine" role="meter" aria-label="AK-47 banana ammo"
-            aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" title="Each slot is 1 round. Press Space beside the pile to reload.">
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-            <svg class="weapon-banana banana-icon" viewBox="0 0 9 9" aria-hidden="true"><use class="weapon-banana-empty" href="#weapon-banana-glyph" /><use class="weapon-banana-fill" href="#weapon-banana-glyph" /></svg>
-          </span>
-        </span>
+        <span class="weapon-ammo" id="weapon-ammo-count" aria-hidden="true">0</span>
+        <span class="equipment-compact weapon-compact" aria-hidden="true">∞</span>
       </button>
       <button type="button" class="magazine-hud" id="magazine-hud" data-action="weapon-magazine" data-count="0" data-owned="false" data-reloading="false"
         aria-label="Spare magazines; 0 rounds" title="Equip the AK-47 to use the fullest spare magazine" hidden disabled>
-        <svg class="magazine-icon" viewBox="2 0 32 32" shape-rendering="crispEdges" aria-hidden="true">
+        <svg class="magazine-icon" viewBox="0 0 48 48" aria-hidden="true">
           <defs>
-            <clipPath id="magazine-window">
-              <path d="M5.5 4H11v6.4h0.5v4.2h0.9v4.2h1.2V23h1.7v4H10v-4H8.3v-4.2H7.1v-4.2H6.2v-4.2h-0.7z" />
-            </clipPath>
             <g id="magazine-banana-glyph">
               <path fill="#5a3a1a" d="M0 0h2v1H0zM14 0h2v1h-2z" />
               <path fill="#c9b23a" d="M1 1h2v1h2v1h6V2h2V1h2v2h-1v2h-2v1H4V5H2V3H1z" />
               <path fill="#f5c542" d="M3 2h2v1h6V2h2v2h-1v2H4V4H3z" />
               <path fill="#ffe078" d="M5 3h6v1H5z" />
             </g>
+            <!-- A spare has ten rows in the same window. Each row takes 20 units of the shell's height. -->
+            <g id="spare-bananas" clip-path="url(#ak-clip)">
+              <g transform="translate(507 128) scale(8 5)">
+                <use href="#magazine-banana-glyph" />
+                <use href="#magazine-banana-glyph" x=".07" y="4" />
+                <use href="#magazine-banana-glyph" x=".28" y="8" />
+                <use href="#magazine-banana-glyph" x=".63" y="12" />
+                <use href="#magazine-banana-glyph" x="1.1" y="16" />
+                <use href="#magazine-banana-glyph" x="1.75" y="20" />
+                <use href="#magazine-banana-glyph" x="2.5" y="24" />
+                <use href="#magazine-banana-glyph" x="3.4" y="28" />
+                <use href="#magazine-banana-glyph" x="4.45" y="32" />
+                <use href="#magazine-banana-glyph" x="5.6" y="36" />
+              </g>
+            </g>
+            <clipPath id="spare-front-clip"><rect id="magazine-fill" x="499" y="140" width="188" height="0" /></clipPath>
+            <clipPath id="spare-back-clip"><rect id="magazine-fill-low" x="499" y="140" width="188" height="0" /></clipPath>
           </defs>
-          <g id="magazine-back" transform="translate(18.75 16) scale(0.86) rotate(18) scale(-1 1) translate(-12 -17)">
-            <path fill="#3a3a3a" d="M1 2h14v5H1zM1.2 6.2h14v5h-14zM1.7 10.4h14v5h-14zM2.6 14.6h14v5h-14zM3.8 18.8h14v5h-14zM5.5 23h14v6h-14z" />
-            <path fill="#515151" d="M1 3h1.5v7.4h0.7v4.2h0.9v4.2h1.2V23H7v5H5.5v-4.2H3.8v-4.2H2.6v-4.2H1.7v-4.2H1z" />
-            <path fill="#292929" d="M13 3h2v7.4h0.7v4.2h0.9v4.2h1.2V23h1.7v5h-2v-4.2h-1.7v-4.2h-1.2v-4.2h-0.9v-4.2H13z" />
-            <path fill="#181818" d="M5.5 4H11v6.4h0.5v4.2h0.9v4.2h1.2V23h1.7v4H10v-4H8.3v-4.2H7.1v-4.2H6.2v-4.2h-0.7z" />
-            <g clip-path="url(#magazine-window)">
-              <svg class="magazine-banana" x="-1.75" y="-0.7" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="-1.15" y="3.9" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="-0.25" y="8.5" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="0.95" y="13.1" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="2.65" y="17.7" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-            </g>
-            <path fill="#2b2b2b" d="M0.5 1h15v3h-15zM5 27h15v3H5z" />
-            <path fill="#515151" d="M0.5 1h15v1h-15zM5 27h15v1H5z" />
+          <g id="magazine-front" transform="translate(13.5 30) scale(-.1 .1) rotate(-7) translate(-593 -240)">
+            <use href="#ak-magazine" />
+            <use href="#spare-bananas" clip-path="url(#spare-front-clip)" />
           </g>
-          <g id="magazine-front" transform="translate(16 16) scale(0.94) rotate(20) scale(-1 1) translate(-12 -17)">
-            <path fill="#3a3a3a" d="M1 2h14v5H1zM1.2 6.2h14v5h-14zM1.7 10.4h14v5h-14zM2.6 14.6h14v5h-14zM3.8 18.8h14v5h-14zM5.5 23h14v6h-14z" />
-            <path fill="#515151" d="M1 3h1.5v7.4h0.7v4.2h0.9v4.2h1.2V23H7v5H5.5v-4.2H3.8v-4.2H2.6v-4.2H1.7v-4.2H1z" />
-            <path fill="#292929" d="M13 3h2v7.4h0.7v4.2h0.9v4.2h1.2V23h1.7v5h-2v-4.2h-1.7v-4.2h-1.2v-4.2h-0.9v-4.2H13z" />
-            <path fill="#181818" d="M5.5 4H11v6.4h0.5v4.2h0.9v4.2h1.2V23h1.7v4H10v-4H8.3v-4.2H7.1v-4.2H6.2v-4.2h-0.7z" />
-            <g clip-path="url(#magazine-window)">
-              <svg class="magazine-banana" x="-1.75" y="-0.7" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="-1.15" y="3.9" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="-0.25" y="8.5" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="0.95" y="13.1" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-              <svg class="magazine-banana" x="2.65" y="17.7" width="20" height="9.4" viewBox="0 0 16 6" preserveAspectRatio="none"><use class="magazine-banana-empty" href="#magazine-banana-glyph" /><use class="magazine-banana-fill" href="#magazine-banana-glyph" /></svg>
-            </g>
-            <path fill="#2b2b2b" d="M0.5 1h15v3h-15zM5 27h15v3H5z" />
-            <path fill="#515151" d="M0.5 1h15v1h-15zM5 27h15v1H5z" />
+          <g id="magazine-back" transform="translate(34.5 30) scale(-.1 .1) rotate(-7) translate(-593 -240)">
+            <use href="#ak-magazine" />
+            <use href="#spare-bananas" clip-path="url(#spare-back-clip)" />
           </g>
         </svg>
-        <span class="equipment-compact magazine-readout" aria-hidden="true">
+        <span class="magazine-readout" aria-hidden="true">
           <span class="magazine-ammo" id="magazine-ammo">0</span>
           <span class="magazine-ammo-low" id="magazine-ammo-low">0</span>
         </span>
@@ -1003,7 +920,7 @@
       <div class="deep-way" id="deep-way" hidden>
         <svg id="deep-way-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 19 12 15 4 19Z" /></svg>
         <p><span id="deep-way-words" aria-live="polite"></span> <small id="deep-way-far"></small></p>
-        <button type="button" id="deep-way-close" aria-label="Hide the guide">✕</button>
+        <button type="button" id="deep-way-close" aria-label="Hide the guide">&times;</button>
       </div>
       <button type="button" class="deep-ride" id="deep-lift-action" data-action="deep-lift">Ride Bubble to Bridge</button>
       <div class="deep-lift">
@@ -1442,7 +1359,7 @@
       <div class="raid-call" id="raid-call" hidden aria-live="polite">&nbsp;</div>
       <section class="race-pause raid-pause" id="raid-pause" hidden aria-label="Paused">
         <h2><span data-sign>Paused</span></h2>
-        <p class="help raid-pause-help" data-coarse="Resume plays on. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
+        <p class="help raid-pause-help" data-coarse="Tap Resume to keep playing. Exit Game ends the run." data-pad="A or Start resumes. Exit Game ends the run.">P or Escape resumes. Exit Game ends the run.</p>
         <div class="actions">
           <button type="button" data-action="raid-resume">Resume</button>
           <button type="button" data-action="leave">Exit Game</button>
@@ -1494,7 +1411,7 @@
           <li><button type="button" class="raid-secret" data-action="raid-secret:stages" data-secret="stages" aria-pressed="false" data-name="Stage select" data-note="Pick the stage on the title card." data-locked-note="Clear stage 4 to learn it."><b>Stage select</b><small>Pick the stage on the title card.</small><i>Off</i></button></li>
           <li><button type="button" class="raid-secret" data-action="raid-secret:mirror" data-secret="mirror" aria-pressed="false" data-name="Mirror mode" data-note="The raid flipped left to right." data-locked-note="Finish the loop to learn it."><b>Mirror mode</b><small>The raid flipped left to right.</small><i>Off</i></button></li>
         </ul>
-        <p class="help raid-secrets-help" data-coarse="Tap a secret to turn it on or off.&#10;Secrets that ease the raid cost the best and tickets." data-pad="D-pad picks, A turns on or off, B closes.&#10;Secrets that ease the raid cost the best and tickets.">Up and down pick, Enter turns on or off, Escape closes.&#10;Secrets that ease the raid cost the best and tickets.</p>
+        <p class="help raid-secrets-help" data-coarse="Tap to switch.&#10;Assists and later starts disable best scores and tickets." data-pad="D-pad to choose, A to switch, B to close.&#10;Assists and later starts disable best scores and tickets.">↑ and ↓ to choose, Enter to switch, Escape to close.&#10;Assists and later starts disable best scores and tickets.</p>
         <div class="actions">
           <button type="button" data-action="raid-secrets-close">Done</button>
         </div>
@@ -1565,6 +1482,7 @@
         </div>
       </section>
       <section class="race-pause" id="carnival-pause" hidden aria-label="Paused">
+        <p class="game-intro-kicker" id="carnival-paused-game"></p>
         <h2><span data-sign>Paused</span></h2>
         <p class="help carnival-help" id="carnival-help">&nbsp;</p>
         <div class="actions">
@@ -1816,21 +1734,21 @@
         <div class="orbit-head">
           <button type="button" class="panel-fold" data-fold="orbit-build" aria-label="Hide the parts">&lsaquo;</button>
           <h2><span data-sign>Ooga Orbit</span> <span class="garage-medal garage-cup" id="orbit-medal" hidden></span></h2>
-          <p class="help">Stack from the engine up, pod on top.</p>
+          <p class="help">Engine first, pod on top.</p>
         </div>
         <nav class="orbit-tabs" id="orbit-tabs" aria-label="Part kinds"></nav>
         <div class="orbit-parts" id="orbit-parts"></div>
-        <p class="orbit-keys" id="orbit-help">Tap a part to add it</p>
+        <p class="orbit-keys" id="orbit-help"></p>
       </section>
       <button type="button" class="panel-edge panel-edge-left" data-fold="orbit-build">Parts</button>
       <section class="garage orbit-panel orbit-rocket fold-panel fold-right" id="orbit-rocket" aria-label="Your rocket">
         <div class="orbit-rocket-head">
-          <h3>Your rocket <small id="orbit-bill"></small></h3>
+          <h3><span class="wide">Your </span>rocket <small id="orbit-bill"></small></h3>
           <button type="button" class="panel-fold panel-fold-inline" data-fold="orbit-rocket" aria-label="Hide the rocket">&rsaquo;</button>
           <button type="button" class="orbit-pilot" id="orbit-pilot">Pilot <b id="orbit-pilot-name"></b></button>
         </div>
         <div class="orbit-ready-rockets">
-          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear">clear<span class="wide"> the pad</span></button></h4>
+          <h4 class="section-head">Ready<span class="wide"> rockets</span> <button type="button" class="orbit-clear" id="orbit-clear" aria-label="Clear the pad">Clear<span class="wide"> the pad</span></button></h4>
           <div class="orbit-presets" id="orbit-presets"></div>
         </div>
         <div class="orbit-ready">
@@ -1977,8 +1895,8 @@
           <p class="mine-hint">Load above heat. Tap a breaker or cooler.</p>
         </div>
         <div class="mine-actions">
-          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack">Crack rocks<small id="mine-crack-note"></small></button>
-          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-crack" id="mine-crack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 12-12M8 4c5-2 10 0 12 4l1 5-6-5z"/></svg>Crack rocks<small id="mine-crack-note"></small></button>
+          <button type="button" class="mine-act" data-action="mine-loan" id="mine-loan"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v11c0 4 16 4 16 0V6M4 11c0 4 16 4 16 0"/></svg><span id="mine-loan-label">Take a loan</span><small id="mine-loan-note"></small></button>
           <button type="button" class="mine-act mine-urgent" data-action="mine-on" id="mine-on" hidden>Everything back on</button>
           <button type="button" class="mine-act mine-quiet" data-action="mine-abandon" id="mine-abandon">Abandon shift<small>keep the score, end the run</small></button>
         </div>
@@ -2038,6 +1956,19 @@
         </div>
       </section>
     </div>
+    <section id="dsb-dive" aria-label="Olympus Bellyflop Classic" hidden>
+      <div><strong></strong><output></output></div>
+      <progress max="1" value="0" aria-label="Lift, turbo charge or airtime remaining"></progress>
+      <small></small>
+      <button type="button" data-action="dsb-skip-lift" hidden>Skip lift</button>
+      <button type="button" data-action="dsb-stop-slide">Exit ride</button>
+    </section>
+    <section id="dsb-ticket" aria-label="Olympus Bellyflop Classic" hidden>
+      <div aria-live="polite"><strong></strong><p></p></div>
+      <button type="button" data-action="dsb-board"></button>
+      <button type="button" data-action="dsb-dismiss">Continue Exploring</button>
+    </section>
+    <button id="dsb-dance" class="dsb-context" data-action="dsb-dance" type="button" hidden>Join the Dance</button>
     <button id="dsb-context" class="dsb-context" data-action="dsb-context" type="button" hidden>Use</button>
     <section id="dsb-panel" class="dsb-panel" data-scene="dsb" data-phase="entrance" aria-label="DSB Land" hidden>
       <div class="dsb-intro"><p>DSB LAND</p><h2>Follow the light.</h2><button type="button" id="dsb-start-audio" data-action="dsb-start-audio">Enter with sound</button><p>Hold W or ↑ · on touch, push the left stick forward</p><p>The music gets closer with every step.</p><button type="button" data-action="dsb-skip-entry">Skip</button><button type="button" data-action="dsb-mute">Mute sound</button><button type="button" data-action="leave">Back to ₿IFRÖST</button></div>
@@ -2064,21 +1995,27 @@
       <p id="zuzu-status" role="status"></p>
     </dialog>
     <dialog id="dsb-tv" aria-labelledby="dsb-tv-title">
-      <header><div><p class="dsb-eyebrow">DSB LAND BROADCASTING</p><h2 id="dsb-tv-title">DSB TV</h2></div><button type="button" id="dsb-tv-close" autofocus>Close TV</button></header>
-      <nav class="dsb-tv-routes" aria-label="Noderunner interfaces"><button id="dsb-tv-main-route" type="button">DSB TV / Main</button><button id="dsb-tv-radio-route" type="button">Noderunners Radio</button><button id="dsb-tv-request-route" type="button">Jukebox / Request</button></nav>
+      <header><div><p class="dsb-eyebrow">DSB TV &nbsp; / &nbsp; CHORA HARBOR</p><h2 id="dsb-tv-title">Noderunners Radio</h2></div><button type="button" id="dsb-tv-close">Close TV</button></header>
+      <nav class="dsb-tv-routes" aria-label="DSB TV"><button id="dsb-tv-main-route" type="button">Channels</button><button id="dsb-tv-radio-route" type="button">Playlist</button><button id="dsb-tv-request-route" type="button">Jukebox</button></nav>
       <div class="dsb-tv-glass">
+        <div class="dsb-tv-track">
+          <span class="dsb-vinyl" aria-hidden="true"></span>
+          <div><p class="dsb-eyebrow" id="dsb-tv-signal">TUNING IN</p><h3 id="dsb-tv-song">Waiting for song info</h3><p id="dsb-tv-artist"></p><p id="dsb-tv-note"></p></div>
+          <button type="button" id="dsb-tv-play">Play radio</button>
+        </div>
+        <p id="dsb-tv-status" role="status"></p>
         <nav aria-label="TV channels" id="dsb-tv-menu">
-          <button type="button" id="dsb-tv-channel" aria-expanded="false" aria-controls="dsb-tv-radio">1. Noderunners Radio</button>
-          <button type="button" disabled>2. Soon added</button><button type="button" disabled>3. Soon added</button><button type="button" disabled>4. Soon added</button><button type="button" disabled>5. Soon added</button>
+          <button type="button" id="dsb-tv-channel" aria-expanded="false" aria-controls="dsb-tv-radio">01 &nbsp; Noderunners Radio <span>View playlist &rsaquo;</span></button>
+          <button type="button" disabled>02 &nbsp; Soon</button><button type="button" disabled>03 &nbsp; Soon</button><button type="button" disabled>04 &nbsp; Soon</button><button type="button" disabled>05 &nbsp; Soon</button>
         </nav>
         <section id="dsb-tv-radio" hidden aria-label="Noderunners Radio">
-          <button type="button" id="dsb-tv-back">Back to TV menu</button>
-          <button type="button" id="dsb-tv-play">Play / enable radio</button>
-          <p id="dsb-tv-status" role="status">Connecting to the station</p>
-          <p class="dsb-eyebrow">NOW PLAYING</p><h3 id="dsb-tv-song">Waiting for song info</h3><p id="dsb-tv-artist"></p><p id="dsb-tv-note"></p>
+          <div class="dsb-tv-columns" id="dsb-tv-lists">
+            <div><h3>Up next</h3><ol id="dsb-tv-queue"></ol><button id="dsb-tv-pick" type="button" hidden>Request a song &rsaquo;</button></div>
+            <div><h3>Recently played</h3><ol id="dsb-tv-history"></ol></div>
+          </div>
           <section class="dsb-tv-jukebox" aria-label="Request a song">
-            <h3>Request a song</h3><label for="dsb-tv-query">Song or artist</label>
-            <div class="dsb-tv-search"><input id="dsb-tv-query" maxlength="100" placeholder="Search Noderunners"><button id="dsb-tv-search" type="button">Search</button></div>
+            <h3><label for="dsb-tv-query">Request a song</label></h3>
+            <div class="dsb-tv-search"><input id="dsb-tv-query" maxlength="100" placeholder="Search by song or artist"><button id="dsb-tv-search" type="button">Search</button></div>
             <p id="dsb-tv-request-status" role="status"></p><div id="dsb-tv-results"></div>
             <section id="dsb-tv-invoice" hidden aria-label="Lightning payment">
               <p>Invoice from Noderunners Radio. Scan or open your wallet to pay. No payment is made automatically.</p>
@@ -2087,9 +2024,13 @@
               <textarea id="dsb-tv-invoice-text" readonly aria-label="Lightning invoice"></textarea><p id="dsb-tv-payment-status" role="status"></p>
             </section>
           </section>
-          <div class="dsb-tv-columns"><div><h3>Up next</h3><ol id="dsb-tv-queue"></ol><h3>Recently played</h3><ol id="dsb-tv-history"></ol></div>
-          <div class="dsb-tv-request"><canvas id="dsb-tv-qr" role="img" aria-label="Scan to open the official Noderunners jukebox"></canvas><a href="https://noderunnersradio.com/?jukebox" target="_blank" rel="noopener noreferrer">Choose a song on Noderunners &#8599;</a><p>Scan or open the jukebox, choose a song, then pay its Lightning invoice. The station sets the price and confirms your place in the queue.</p></div></div>
-          <p class="dsb-tv-help">Broadcast audio can lag behind song information. The existing DSB Mute control silences radio and ambience. Closing this TV keeps the outdoor radio playing and stops invoice monitoring. Close invoice stops monitoring only; it does not cancel a Lightning invoice. No payment is made automatically.</p>
+          <div class="dsb-tv-request">
+            <canvas id="dsb-tv-qr" role="img" aria-label="Scan to open the official Noderunners jukebox"></canvas>
+            <div><a href="https://noderunnersradio.com/?jukebox" target="_blank" rel="noopener noreferrer">Open station jukebox &#8599;</a>
+            <p>Or scan to request a track on Noderunners. The station sets the price in sats and confirms the queue.</p></div>
+          </div>
+          <p class="dsb-tv-help">The broadcast can trail the playlist. Use Sound to mute the radio. Closing DSB TV keeps the radio playing. Closing an invoice stops tracking it without cancelling it. No payment is automatic.</p>
+          <button type="button" id="dsb-tv-back">Back to channels</button>
         </section>
         <p id="dsb-tv-welcome">Choose a channel. The island is listening.</p>
       </div>
@@ -2101,7 +2042,7 @@
           <div class="poker-held-ring" data-poker="held-ring" aria-hidden="true"><b data-poker="held-clock"></b></div>
           <div class="poker-held-text">
             <strong data-poker="held-title">Seat held</strong><small>Sitting out while you walk</small>
-            <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-poker-action="return">Sit back</button><button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up">Give up</button></div>
+            <div class="poker-held-buttons"><button type="button" class="poker-held-back" data-poker-action="return">Sit back</button><button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up">Give up seat</button></div>
           </div>
         </div>
       </div>
@@ -2229,10 +2170,10 @@
       </section>
       <dialog class="poker-leave" aria-labelledby="poker-leave-title" aria-describedby="poker-leave-detail">
         <h3 id="poker-leave-title">Leave this table?</h3><p id="poker-leave-detail"></p>
-        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="hold-leave" hidden>Sit out and walk around</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
+        <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="hold-leave" hidden>Sit out and keep seat</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules" data-poker="rules" aria-labelledby="poker-rules-title" aria-describedby="poker-rules-detail">
-        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up your table</h3></div></header>
+        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up poker</h3></div></header>
         <p id="poker-rules-detail" data-poker="rules-detail">You sat down first, so this table plays by your rules.</p>
         <fieldset data-rules-room hidden><legend>Game</legend><div role="group" aria-label="Game"><button type="button" data-rules-game="cash">Cash game</button><button type="button" data-rules-game="tourney">Tournament</button></div><p class="poker-rules-note" data-poker="rules-game-note" aria-live="polite"></p></fieldset>
         <fieldset data-rules-tourney hidden><legend>Start time</legend><div><input type="time" data-poker="rules-start" aria-label="Start time" required></div><p class="poker-rules-note" data-poker="rules-start-note" aria-live="polite"></p></fieldset>
@@ -2247,7 +2188,7 @@
         <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules" id="blackjack-rules" aria-labelledby="blackjack-rules-title" aria-describedby="blackjack-rules-detail">
-        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up your table</h3></div></header>
+        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up blackjack</h3></div></header>
         <p id="blackjack-rules-detail"></p>
         <fieldset><legend>Minimum bet</legend><div role="group" aria-label="Minimum bet"><button type="button" data-bj-rule="min" value="10">10</button><button type="button" data-bj-rule="min" value="20">20</button><button type="button" data-bj-rule="min" value="50">50</button><button type="button" data-bj-rule="min" value="100">100</button></div></fieldset>
         <fieldset><legend>Maximum bet</legend><div role="group" aria-label="Maximum bet"><button type="button" data-bj-rule="max" value="100">100</button><button type="button" data-bj-rule="max" value="500">500</button><button type="button" data-bj-rule="max" value="1000">1,000</button><button type="button" data-bj-rule="max" value="5000">5,000</button></div></fieldset>
@@ -2309,7 +2250,7 @@
       </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Return to ₿IFRÖST</h3><p id="poker-room-leave-detail">Walk through the entrance mirror to return to the chamber.</p>
-        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Got it</button></div>
+        <div><button type="button" data-poker="room-stay" autofocus>Stay here</button><button type="button" data-poker="room-confirm">Find the mirror</button></div>
       </dialog>
       <dialog class="poker-sheet" aria-labelledby="poker-sheet-title"><header><h3 id="poker-sheet-title"></h3><button type="button" data-poker="close-sheet" aria-label="Return to table" autofocus>×</button></header>
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>
@@ -2389,7 +2330,7 @@
       <p id="controls-help-note"></p>
       <div class="controls-list" id="controls-help-list" role="region" aria-label="Actions" tabindex="0"></div>
       <div class="controls-help-buttons">
-        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button>
+        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap</button>
         <button type="button" class="controls-help-pad" id="controls-help-pad" aria-haspopup="dialog" aria-controls="pad-settings">Controller settings</button>
       </div>
     </dialog>
@@ -2452,8 +2393,8 @@
         <section class="minimap-settings" aria-label="Map display">
           <div class="minimap-icons" role="group" aria-label="Show map icons">
             <b>Map icons</b>
-            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
-            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-players" checked>Players</label>
           </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
@@ -2495,7 +2436,7 @@
             <h3 class="section-head">Set up this controller</h3>
             <div class="pad-setup-step" id="pad-setup-step" role="status"></div>
             <div class="pad-setup-bar"><i id="pad-setup-bar"></i></div>
-            <p class="pad-note">Press the highlighted input. Hold nothing else. Skip anything your controller doesn't have.</p>
+            <p class="pad-note">Use only the highlighted input. Skip it if your controller doesn’t have one.</p>
             <div class="pad-buttons"><button type="button" id="pad-setup-skip">Skip this one</button><button type="button" id="pad-setup-cancel">Cancel setup</button></div>
           </div>
           <div class="pad-pages" role="group" aria-label="Controller settings">
@@ -2512,9 +2453,9 @@
             <div class="pad-field"><span class="pad-label">Run</span><div class="pad-seg" role="group" aria-label="Run"><button type="button" data-feel="runHold" data-value="true">Hold</button><button type="button" data-feel="runHold" data-value="false">Press once</button></div></div>
             <div class="pad-field"><span class="pad-label">Aim down sights</span><div class="pad-seg" role="group" aria-label="Aim down sights"><button type="button" data-feel="aimToggle" data-value="false">Hold</button><button type="button" data-feel="aimToggle" data-value="true">Toggle</button></div></div>
             <div class="pad-field">
-              <label class="pad-check"><input type="checkbox" id="pad-invertY"> Invert look up and down (Y)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-invertX"> Invert look left and right (X)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-swap"> Swap sticks (left-handed)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertY"> Invert look up and down (Y)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertX"> Invert look left and right (X)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-swap"> Swap sticks (left-handed)</label>
             </div>
             <div class="pad-field"><label for="pad-rumble">Vibration <output id="pad-rumble-out"></output></label><input type="range" id="pad-rumble" min="0" max="100" step="5"><button type="button" class="pad-small" id="pad-rumble-test">Test vibration</button></div>
           </div>
@@ -2560,7 +2501,7 @@
       </div>
       <div class="chalk-actions">
         <button type="button" class="chalk-keyboard" id="chalk-keyboard" aria-label="Type with keyboard" aria-pressed="false" title="Type with keyboard"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="2"/><path d="M4 5h2m2 0h2m2 0h2m2 0h2M4 9h2m2 0h2m2 0h2m2 0h2M6 13h12"/></svg></button>
-        <button type="button" id="chalk-clean">Clean board</button>
+        <button type="button" id="chalk-clean">Clear board</button>
         <button type="button" id="chalk-reset">Reset message</button>
       </div>
     </dialog>
@@ -2628,14 +2569,14 @@
       <div class="gs-words"><span class="gs-kicker" id="genesis-show-kicker"></span><p class="gs-caption" id="genesis-show-caption" aria-live="polite"></p></div>
       <button type="button" class="gs-who" id="genesis-show-who" hidden>VOICE: GEORGE</button>
       <button type="button" class="gs-voice" id="genesis-show-voice" aria-pressed="false" aria-label="Read the captions aloud" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path class="gs-waves" d="M15.5 8.6a5 5 0 0 1 0 6.8M18.2 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="gs-cross" d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="gs-voice-off">READ ALOUD</span><span class="gs-voice-on">READING ALOUD</span></button>
-      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>STOP</button>
+      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>Stop</button>
     </aside>
     <dialog class="wp-reader" id="wp-reader" aria-label="The Bitcoin whitepaper">
       <div class="wpr-panel">
         <div class="wpr-view" id="wp-reader-view" tabindex="0" aria-label="The pages: drag, swipe or scroll to read"><img class="wpr-strip" id="wp-reader-strip" alt="The whitepaper's nine pages, one below the other" draggable="false"><i class="wpr-thumb" id="wp-reader-thumb"></i></div>
         <button type="button" class="wpr-close" data-action="reader-close" aria-label="Close the reader">&times;</button>
       </div>
-      <div class="wpr-foot"><button type="button" class="wpr-about" id="wp-reader-about">ABOUT THIS PAPER</button><b class="wpr-page" id="wp-reader-page">PAGE 1 / 9</b><span class="wpr-credit">Source: bitcoin.org · MIT licence · <a class="wpr-site" href="https://bitcoin.org/en/bitcoin-paper" target="_blank" rel="noopener noreferrer">Read it on bitcoin.org</a></span></div>
+      <div class="wpr-foot"><button type="button" class="wpr-about" id="wp-reader-about">About this paper</button><b class="wpr-page" id="wp-reader-page">PAGE 1 / 9</b><span class="wpr-credit">bitcoin.org · MIT licence · <a class="wpr-site" href="https://bitcoin.org/en/bitcoin-paper" target="_blank" rel="noopener noreferrer">Open original ↗</a></span></div>
     </dialog>
     <dialog id="curve-stage" aria-label="Study the floating model">
       <header>
@@ -2761,10 +2702,10 @@
       <div class="panel-head">
         <h2 id="sphere-exit-title">Leave this room?</h2>
       </div>
-      <p class="help" id="sphere-exit-note">Your Ooga walks back out through the doors to the Timechain Sphere's bridge.</p>
+      <p class="help" id="sphere-exit-note">You’ll walk back to the Timechain Sphere bridge.</p>
       <div class="actions">
-        <button type="button" data-sphere-exit="stay">Stay</button>
-        <button type="button" data-sphere-exit="leave" autofocus>Leave</button>
+        <button type="button" data-sphere-exit="stay" autofocus>Stay</button>
+        <button type="button" data-sphere-exit="leave">Leave</button>
       </div>
     </dialog>
     <dialog class="modal" id="ooga-portal-menu" aria-labelledby="ooga-portal-title" aria-describedby="ooga-portal-status">
@@ -2794,7 +2735,7 @@
     <div class="duel-stack" id="duel-stack">
       <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
         <span class="duel-target-name"></span>
-        <button type="button" class="duel-button" data-duel="challenge">Duel</button>
+        <button type="button" class="duel-button" data-duel="challenge">Challenge</button>
         <button type="button" class="duel-close" data-duel="clear" aria-label="Clear target" title="Clear target">×</button>
       </div>
       <div class="duel-invite" id="duel-invite" role="alertdialog" aria-label="Duel challenge" hidden>
@@ -2870,13 +2811,13 @@
       </div>
       <div class="keep-map-view">
         <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
-        <div class="keep-map-tools">
-          <button type="button" id="keep-map-in" aria-label="Zoom in">+</button>
-          <button type="button" id="keep-map-out" aria-label="Zoom out">−</button>
-          <button type="button" id="keep-map-me" aria-label="Centre on me">◎</button>
-        </div>
       </div>
-      <p class="keep-shop-note">Drag to pan · scroll or pinch to zoom · ◎ finds you</p>
+      <div class="keep-map-tools">
+        <button type="button" id="keep-map-in">Zoom in</button>
+        <button type="button" id="keep-map-out">Zoom out</button>
+        <button type="button" id="keep-map-me">Locate me</button>
+      </div>
+      <p class="keep-shop-note">Drag to pan · Scroll or pinch to zoom</p>
     </dialog>
     <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
       <div class="keep-shop-head">
@@ -2990,11 +2931,11 @@
         <button type="button" class="ghost-spectate-next" id="ghost-spectate-next" aria-label="Next player">Next ▶</button>
       </div>
     </div>
-    <!-- The speaker button's panel (sound-panel.js): a level for all game sounds, all players' voices and each sound this place holds. -->
-    <section class="sound-mixer" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
+    <!-- Sound in Menu (sound-panel.js): a level for all game sounds, all players' voices and each sound this place holds. -->
+    <section class="sound-mixer menu-panel" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
       <div class="sound-mixer-head">
         <h2 id="sound-mixer-title">Sound</h2>
-        <button type="button" class="sound-mixer-toggle" id="sound-mixer-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="sound-mixer-toggle ui-switch" id="sound-mixer-toggle" aria-label="Game sound" aria-pressed="true"></button>
         <button type="button" class="sound-mixer-close" id="sound-mixer-close" aria-label="Close sound levels">&times;</button>
       </div>
       <div class="slab sound-mixer-slab">
@@ -3008,45 +2949,53 @@
         <button type="button" class="sound-mixer-reset" id="sound-mixer-reset">Reset all</button>
       </div>
     </section>
-    <!-- The new layout's menu (game-menu.js, only under ui=next): where the visitor is, then everything the banner held. -->
+    <!-- The game menu holds the current place, clock, controls and panel launchers. -->
     <section class="game-menu" id="game-menu" role="dialog" aria-labelledby="game-menu-place" tabindex="-1" hidden>
       <div class="game-menu-head">
         <div>
           <h2 class="game-menu-place" id="game-menu-place"></h2>
-          <p class="game-menu-time" id="game-menu-time"></p>
+          <p class="game-menu-time" id="game-menu-time">
+            <time id="world-clock"></time><span id="world-block" hidden> · Block <span id="world-block-height"></span></span>
+          </p>
         </div>
         <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
       </div>
       <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
       <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
-      <div class="game-menu-list">
-        <button type="button" data-menu="map" id="game-menu-map">
+      <div class="game-menu-list game-menu-shortcuts">
+        <button type="button" data-menu="map" id="destination-hud" data-action="mode-preset" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" aria-labelledby="detached-destination-name destination-hud-label" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
           <span>Map</span><small>Go anywhere</small>
+          <span id="detached-destination-name" hidden></span><span id="destination-hud-label" hidden>Map. Choose a destination</span>
         </button>
-        <button type="button" data-menu="controls">
+        <button type="button" data-menu="controls" id="controls-help-button" aria-haspopup="dialog" aria-controls="controls-help" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="4"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1"/><circle cx="18" cy="14" r="1"/></svg>
           <span>Controls</span><small>Keys, touch and controller</small>
         </button>
-        <button type="button" data-menu="sound">
+        <button type="button" data-menu="sound" id="environment-sound" aria-haspopup="dialog" aria-controls="sound-mixer" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
           <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
         </button>
+        <button type="button" data-menu="microphone" id="game-menu-microphone" aria-label="Choose microphone" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg>
+          <span>Mic</span>
+        </button>
       </div>
-      <!-- The panels (game-menu.js), each opening its window as its tab did, under Map, Controls and Sound; the place's own
-           (the Ember Den's) first. -->
-      <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden></div>
+      <div class="game-menu-list game-menu-panels" id="game-menu-panels" role="group" aria-label="Panels" hidden>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="bananas" aria-controls="bananas-panel"><i class="game-menu-panel-icon" data-native-icon="bananas" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="roster" aria-controls="roster-panel"><i class="game-menu-panel-icon" data-native-icon="roster" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="players" aria-controls="players-panel"><i class="game-menu-panel-icon" data-native-icon="players" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="chat" aria-controls="chat-panel"><i class="game-menu-panel-icon" data-native-icon="chat" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="cloud" aria-controls="cloud-panel"><i class="game-menu-panel-icon" data-native-icon="cloud" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="poker" aria-controls="poker-panel"><i class="game-menu-panel-icon" data-native-icon="poker" aria-hidden="true"></i></button>
+      </div>
       <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
       <div class="game-menu-account" id="game-menu-account" hidden>
         <p><small id="game-menu-account-label">Signed in as</small><b id="game-menu-account-name"></b></p>
         <button type="button" id="game-menu-account-button"></button>
       </div>
     </section>
-    <!-- The new layout's list of the panels (game-menu.js, only under ui=next), in place of the drawer's tabs, with no title: the
-         panels' button opens it under itself, a row opens its panel in the drawer, and each panel's back button comes back
-         to it. -->
-    <!-- The banner bell's list (notification-bell.js): the island's notices, then reviews on the visitor's pull requests. -->
-    <!-- New notifications as cards under the rail, on a desktop in the new layout (notification-bell.js `pop`). -->
+    <!-- New notifications as cards under the rail, on a desktop (notification-bell.js `pop`). -->
     <ol class="notification-pops" id="notification-pops" aria-label="New notifications"></ol>
     <!-- Asked of a visitor in voice nobody has seen or heard for a while (net.js, still-there.js). -->
     <section class="still-there" id="still-there" role="alertdialog" aria-labelledby="still-there-title" aria-describedby="still-there-text" hidden>
@@ -3084,13 +3033,13 @@
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
       <div class="hangar-sound-head">
         <h3>Sound</h3>
-        <button type="button" class="hangar-sound-toggle" id="hangar-sound-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="hangar-sound-toggle ui-switch" id="hangar-sound-toggle" aria-label="Hangar sound" aria-pressed="true"></button>
       </div>
       <div class="slab hangar-sound-slab">
-        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
-        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><span aria-hidden="true"></span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><span aria-hidden="true"></span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
       </div>
-      <p class="hangar-sound-note">Pad vibration: Chrome and Edge</p>
+      <p class="hangar-sound-note">Pad vibration works in Chrome and Edge.</p>
     </section>
     <dialog class="hangar-keypad" id="hangar-keypad" aria-label="Door keypad" data-state="idle" tabindex="-1">
       <div class="hangar-keypad-head">
@@ -3184,6 +3133,7 @@
   <script src="js/chalk-board.js"></script>
   <script src="js/chalkboard.js"></script>
   <script src="js/lifehash.js"></script>
+  <script src="js/bedroom-design.js"></script>
   <script src="js/ooga-sculpt.js"></script>
   <script src="js/ooga-rig.js"></script>
   <script src="js/contributor-identities.js"></script>
@@ -3193,19 +3143,39 @@
   <script src="js/jumbotron.js"></script>
   <script src="js/outlook-chairs.js"></script>
   <script src="js/headquarters-models.js"></script>
+  <script src="js/bedroom-window.js"></script>
+  <script src="js/bedroom-session.js"></script>
+  <script src="js/bedroom-use.js"></script>
+  <script src="js/bedroom-fire.js"></script>
+  <script src="js/bedroom-interiors.js"></script>
+  <script src="js/room-placement.js"></script>
+  <script src="js/bedroom-desk.js"></script>
+  <script src="js/bedroom-laptop.js"></script>
+  <script src="js/bedroom-projector.js"></script>
+  <script src="js/screen-share.js"></script>
+  <script src="js/bedroom-youtube.js"></script>
+  <script src="js/bedroom-media.js"></script>
+  <script src="js/room-data.js"></script>
+  <script src="js/room-art.js"></script>
   <script src="js/main-room.js"></script>
   <script src="js/headquarters-33-art.js" data-defer="hq-stone"></script>
   <script src="js/headquarters-33.js" data-defer="hq-stone"></script>
   <script src="js/hq21-flame.js"></script>
   <script src="js/hq21-door.js"></script>
+  <script src="js/bedroom-gates.js"></script>
   <script src="js/hq21.js"></script>
   <script src="js/hq21-art.js"></script>
   <script src="js/hq21-terminal.js" data-defer="hq-hearth"></script>
   <script src="js/hq21-model.js" data-defer="hq-hearth"></script>
+  <script src="js/bedroom-partition.js"></script>
+  <script src="js/bedroom-lights.js"></script>
+  <script src="js/bedroom-power.js"></script>
+  <script src="js/bedroom-architecture.js"></script>
   <script src="js/outlook-lounge.js"></script>
   <script src="js/headquarters-sleep.js"></script>
   <script src="js/headquarters-den.js" data-defer="hq-den"></script>
   <script src="js/headquarters-den-shell.js" data-defer="hq-den"></script>
+  <script src="js/den-preview.js" data-defer="hq-den"></script>
   <script src="js/headquarters-office.js" data-defer="hq-office"></script>
   <script src="js/headquarters-bedroom.js" data-defer="hq-bedroom"></script>
   <script src="js/hole-guides.js"></script>
@@ -3216,13 +3186,11 @@
   <script src="js/object-guides.js"></script>
   <script src="js/sight-guides.js"></script>
   <script src="js/caves.js"></script>
-  <script src="js/character-catalog-schema.js"></script>
   <script src="js/character-fits.js"></script>
   <script src="js/characters.js"></script>
   <script src="js/character-baked.js"></script>
   <script src="js/character-loads.js"></script>
   <script src="js/characters.gen.js"></script>
-  <script src="js/character-catalog.js"></script>
   <script src="js/roster-panel.js"></script>
   <script src="js/contributors.js"></script>
   <script src="js/equipment-hats.js"></script>
@@ -3242,6 +3210,7 @@
   <script src="js/repo-feed.js"></script>
     <script src="js/chain.js"></script>
   <script src="js/weapon-targets.js"></script>
+  <script src="js/room-editor.js"></script>
   <script src="js/interact.js"></script>
   <script src="js/gamepad.js"></script>
   <script src="js/controls.js"></script>
@@ -3260,6 +3229,7 @@
   <script src="js/zone-map.js"></script>
   <script src="js/banana-panel.js"></script>
   <script src="js/microphone-picker.js"></script>
+  <script src="js/character-portrait.js"></script>
   <script src="js/hud.js"></script>
   <script src="js/chat-policy.js"></script>
   <script src="js/emoji-data.js"></script>
@@ -3275,6 +3245,7 @@
   <script src="js/arcade-popular.js"></script>
   <script src="js/duel-rules.js"></script>
   <script src="js/duel-listening.js"></script>
+  <script src="js/site-roster.js"></script>
   <script src="js/still-there.js"></script>
   <script src="js/net.js"></script>
   <script src="js/room-feeds.js"></script>
@@ -3290,6 +3261,7 @@
   <script src="js/voice-handoff.js"></script>
   <script src="js/voice-switch.js"></script>
   <script src="js/studio-catalogue.js" data-defer="dsb"></script>
+  <script src="js/studio-stage.js" data-defer="dsb"></script>
   <script src="js/studio-session.js" data-defer="dsb"></script>
   <script src="js/commons-log.js"></script>
   <script src="js/chat.js"></script>
@@ -3311,6 +3283,7 @@
   <script src="js/character-preview.js" data-defer="character-preview"></script>
   <script src="js/character-profile.js"></script>
   <script src="js/pet-presence.js"></script>
+  <script src="js/bedroom-access.js"></script>
   <script src="js/profile-island.js"></script>
   <script src="js/broadcast-wire.js"></script>
   <script src="js/operator-gaze.js"></script>
@@ -3368,6 +3341,7 @@
   <script src="js/clanker-model.js"></script>
   <script src="js/clanker-body.js"></script>
   <script src="js/clanker-dress.js"></script>
+  <script src="js/remote-crowd.js"></script>
   <script src="js/remote-players.js"></script>
   <script src="js/duel.js"></script>
   <script src="js/npc-sync.js"></script>
@@ -3462,6 +3436,8 @@
   <script src="js/cleanroom-checklist.js" data-defer="cleanroom-scene"></script>
   <script src="js/cleanroom-stations.js" data-defer="cleanroom-scene"></script>
   <script src="js/cleanroom-audio.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-sweep.js" data-defer="cleanroom-scene"></script>
+  <script src="js/cleanroom-guess.js" data-defer="cleanroom-scene"></script>
   <script src="js/cleanroom-staff.js" data-defer="cleanroom-scene"></script>
   <script src="js/scene-cleanroom.js" data-defer="cleanroom-scene"></script>
   <script src="js/ghost-gear.js" data-defer="arcade"></script>
@@ -3542,6 +3518,7 @@
   <script src="js/scene-orbit.js" data-defer="orbit-scene"></script>
   <script src="js/scene-studio.js" data-defer="studio-scene"></script>
   <script src="js/dsb-coast.js" data-defer="dsb"></script>
+  <script src="js/dsb-harbor.js" data-defer="dsb"></script>
   <script src="js/dsb-geography.js" data-defer="dsb"></script>
   <script src="js/dsb-models.js" data-defer="dsb"></script>
   <script src="js/dsb-data.js" data-defer="dsb"></script>
@@ -3570,6 +3547,7 @@
   <script src="js/dsb-studio.js" data-defer="dsb"></script>
   <script src="js/maxis-models.js" data-defer="dsb"></script>
   <script src="js/maxis-snacks.js" data-defer="dsb"></script>
+  <script src="js/maxis-gallery.js" data-defer="dsb"></script>
   <script src="js/maxis-club.js" data-defer="dsb"></script>
   <script src="js/maxis-events.js" data-defer="dsb"></script>
   <script src="js/maxis-stage.js" data-defer="dsb"></script>
@@ -3621,7 +3599,15 @@
   <script src="js/farmer-menu.js" data-defer="dsb"></script>
   <script src="js/dsb-interiors.js" data-defer="dsb"></script>
   <script src="js/dsb-radio.js" data-defer="dsb"></script>
+  <script src="js/dsb-performance.js" data-defer="dsb"></script>
   <script src="js/dsb-noderunner.js" data-defer="dsb"></script>
+  <script src="js/dsb-slide-models.js" data-defer="dsb"></script>
+  <script src="js/dsb-slide.js" data-defer="dsb"></script>
+  <script src="js/dressing-beach.js" data-defer="dsb"></script>
+  <script src="js/dsb-beach.js" data-defer="dsb"></script>
+  <script src="js/dsb-life-models.js" data-defer="dsb"></script>
+  <script src="js/dsb-island-life.js" data-defer="dsb"></script>
+  <script src="js/dsb-island-audio.js" data-defer="dsb"></script>
   <script src="js/dsb-collision.js" data-defer="dsb"></script>
   <script src="js/scene-dsb.js" data-defer="dsb"></script>
   <script src="js/bifrost-models.js"></script>

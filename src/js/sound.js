@@ -6,7 +6,7 @@
   // `gates`: each context's way out and its context, kept until that context is seen closed.
   // `uses`: how many channels play straight into a context's way out, so the last to let go takes it down.
   const listeners = new Set(), watchers = new Set(), outputs = new WeakMap(), gates = new Map(), uses = new WeakMap();
-  // Every sound a visitor can turn up or down by itself (the speaker button's panel, sound-panel.js), in the
+  // Every sound a visitor can turn up or down by itself (Menu → Sound, sound-panel.js), in the
   // panel's order. A module holds its channel while it lives, so the panel lists only what this place can sound.
   // `music` is every place's and game's music at once (a radio, a game's score, a room's tune): its row stands with the
   // level of everything, so it is never on the place's list.

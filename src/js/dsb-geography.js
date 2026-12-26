@@ -7,7 +7,7 @@
   const STEP = 1.5, MIN = -99, N = 133, C = BL.dsbCoast;
   // Authored marine decks share their exact footprints/top with rendering and walking support.
   // heightAt remains the terrain/seabed query, including beneath these structures.
-  const HARBOR_DECKS=[{id:"quay",x:-39,z:41.5,w:22,d:3,top:1.35},{id:"west",x:-43,z:49,w:2.4,d:19,top:1.35},{id:"east",x:-34,z:49,w:2.4,d:19,top:1.35}];
+  const HARBOR_DECKS=BL.dsbHarbor.decks;
   const coast = [[-89,-70],[-72,-80],[-54,-88],[-31,-83],[-15,-73],[1,-69],[14,-55],[32,-53],[39,-40],[55,-45],[69,-30],[65,-12],[82,-5],[87,14],[77,25],[78,39],[69,49],[57,70],[42,74],[31,70],[20,76],[3,70],[-2,63],[-20,60],[-30,43],[-47,43],[-56,61],[-68,59],[-77,46],[-73,31],[-86,18],[-82,1],[-94,-19],[-88,-39]];
   // Start five metres in front of Portara; descend the inhabited face, then
   // round only its eastern shoulder. The trail stops at the side clearing.
@@ -202,6 +202,7 @@
     // changes. Chamfered plaster, a dressed-stone base on the voxel grid, and a roof form per lot.
     const WHITE="#fdfbf4",DOME="#2c6cb4",rgb=BL.math.hexToRgb,shells=new Map();
     const STYLE={32:"vault",34:"dome",35:"upper",36:"vault",37:"upper",38:"dome",40:"vault",41:"upper",43:"dome",8:"dome",12:"dome",19:"dome",23:"dome",3:"vault",7:"vault",11:"vault",14:"vault",16:"vault",22:"vault",24:"vault",26:"vault",27:"vault",2:"upper",6:"upper",18:"upper",29:"upper",31:"upper"};
+    const roofStyle=index=>STYLE[index]||"flat";
     const shell=(w,h,d,style)=>{
       const key=`${w}|${h}|${d}|${style}`;if(shells.has(key))return shells.get(key);
       const flat=[M.bevelBox({w,h,d,color:WHITE,bevel:.16,offset:{x:0,y:h/2,z:0}})],round=[];
@@ -240,7 +241,7 @@
       const yaw=Math.atan2(front.x-x,front.z-z),c=Math.cos(yaw),s=Math.sin(yaw);
       let floor=-Infinity;
       for(const dx of [-w/2,w/2])for(const dz of [-d/2,d/2])floor=Math.max(floor,heightAt(x+c*dx+s*dz,z-s*dx+c*dz));
-      const low=heightAt(x,z)-2,style=name==="Noderunner waterfront"?"flat":STYLE[buildings.length]||"flat";
+      const low=heightAt(x,z)-2,style=roofStyle(buildings.length);
       S.addChild(root,S.createNode({geometry:base(w+.5,Math.ceil((floor-low)/.25)*.25,d+.5),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       S.addChild(root,S.createNode({geometry:shell(w,h,d,style),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       put("#2f6aa0",x+s*(d/2+.035),floor+1.1,z+c*(d/2+.035),1.1,2.2,.08,yaw);
@@ -252,11 +253,10 @@
     place(["Harbor workshop",-35,26,8,6,4.5],[waterfront]);
     place(["Harbor office",-68,38,6,6,4],[waterfront]);
     for(const row of hillside){ yield* pause(slice); place(row,[HILL_LANES[row[6]]]); }
-    // The existing quay and two piers: geometry is unchanged; support is separate from the seabed.
-    for(const d of HARBOR_DECKS){ put("#b7a98d",d.x,d.top-.35,d.z,d.w,.7,d.d); }
+    const harbor=yield* BL.dsbHarbor.createSteps(root,slice);
     const groundAt=(x,z)=>{
       let h=heightAt(x,z);
-      for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
+      if(z>=40&&x<0)for(const d of HARBOR_DECKS)if(Math.abs(x-d.x)<=d.w/2&&Math.abs(z-d.z)<=d.d/2)h=Math.max(h,d.top);
       return h;
     };
     const marks={summit:{x:-45,z:-48},clearing:{x:-13,z:5},chora:{x:32,z:40},harbor:{x:-39,z:51},berth:{x:-38,z:54},choraSign:{x:-10,z:7}};
@@ -295,7 +295,7 @@
         if(Math.abs(h-last)>.55)return false;last=h;
       }return true;
     };
-    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harborDecks:HARBOR_DECKS,buildings,marks,trail,waterfront,lanes,coast};
+    return {root,sea,heightAt,supportAt:groundAt,groundAt,clearAt,walkable,harbor,harborDecks:HARBOR_DECKS,buildings,roofStyle,marks,trail,waterfront,lanes,coast};
   };
   const build = () => {
     const steps = buildSteps();

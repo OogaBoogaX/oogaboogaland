@@ -395,4 +395,23 @@
       }
     ]
   ]);
+  BL.characterLegacy = new Map([
+    ["2140data",{"fit":{"signatureKey":"c"}}],
+    ["Bitclank-Bill",{"reviewedHead":true,"reviewedBody":true,"fit":{"hat":{"height":9,"lift":2,"except":"bitcoin-bill-mail-helm"}}}],
+    ["Global-DSB",{"reviewedHead":true}],
+    ["hodldee",{"fit":{"visor":"hood"}}],
+    ["hotpixelgroup",{"reviewedHead":true,"fit":{"visor":"integrated"}}],
+    ["johnstackton21m",{"reviewedHead":true,"fit":{"visor":"space-helmet"}}],
+    ["LiranCohen",{"reviewedHead":true}],
+    ["midy-machete",{"reviewedHead":true,"reviewedBody":true,"fit":{"hat":{"height":5.8,"scale":0.85,"neck":0.7}}}],
+    ["MrHodlX",{"fit":{"club":{"carry":10,"upright":13,"slingX":-0.29,"slingY":0.21}}}],
+    ["natalievarty",{"reviewedBody":true}],
+    ["ottoz0r",{"reviewedHead":true}],
+    ["reardencode",{"fit":{"visor":"hood"}}],
+    ["rules-without-rulers",{"reviewedHead":true,"reviewedBody":true,"fit":{"visor":"shell"}}],
+    ["tiffanyvarty",{"reviewedBody":true}],
+    ["timechainb",{"reviewedHead":true,"fit":{"tallIcon":true}}],
+    ["YellowBrokeIt",{"reviewedBody":true}]
+  ]);
+  for (const [handle, entry] of BL.characterLegacy) BL.characterFits.set(handle.toLowerCase(), entry);
 })();

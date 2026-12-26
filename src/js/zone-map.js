@@ -1,6 +1,5 @@
 // The zones signed-in players report (docs/auth-and-presence.md, Zones), as the panels read them: the land each
-// stands in (the Ooga Boogas roster's drop-down), the heading its group goes under in the live players tab, the banner's
-// line under its title, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
+// stands in (the Ooga Boogas roster's drop-down), its heading in Online Oogas, its name in Menu, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
 // parent, so the first step from one zone toward another is down toward it when it lies beneath, else up toward the
 // island. `next` names that step as a zone; the scene the visitor is in knows where its door stands.
 // Plain data and pure functions, loaded in Node by the suite.
@@ -38,7 +37,7 @@
     "dsb-farmer.shop": "DSB · Farmer Bill’s", "dsb-farmer.ranch": "DSB · Florida Ranch"
   };
   const heading = (group) => Object.hasOwn(HEADINGS, group) ? HEADINGS[group] : landOf(group);
-  // The banner's line under its title: where a player is, named as the tab's headings are, the main island's own line
+  // The name in Menu follows the headings in Online Oogas, the main island's own line
   // at home and while nowhere has been reported yet.
   const line = (zone) => zone === "none" || groupOf(zone) === ROOT ? "The Island of Caves" : heading(groupOf(zone));
   // Each zone's way back toward the island. A bridge is the land between (`zoneOf` in scene-hub.js), so a bridged land

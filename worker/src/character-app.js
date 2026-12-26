@@ -38,13 +38,14 @@ const signingKey = (pem) => {
   return key;
 };
 
-// The App's own JWT (RS256), good for nine minutes, back-dated a minute for GitHub's clock.
-export const appJwt = async (env, now = Math.floor(Date.now() / 1000)) => {
+// Both Apps sign the same JWT format. Each caller supplies its own App ID and private key.
+export const signAppJwt = async (id, pem, now = Math.floor(Date.now() / 1000)) => {
   const head = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
-  const body = b64url(new TextEncoder().encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: String(env.CHARACTER_APP_ID) })));
-  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await signingKey(env.CHARACTER_APP_KEY.replace(/\\n/g, "\n")), new TextEncoder().encode(`${head}.${body}`));
+  const body = b64url(new TextEncoder().encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: String(id) })));
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await signingKey(pem.replace(/\\n/g, "\n")), new TextEncoder().encode(`${head}.${body}`));
   return `${head}.${body}.${b64url(signature)}`;
 };
+export const appJwt = (env, now) => signAppJwt(env.CHARACTER_APP_ID, env.CHARACTER_APP_KEY, now);
 
 const call = async (path, token, init = {}) => fetch(`https://api.github.com/${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS),
   headers: { accept: "application/vnd.github+json", "user-agent": AGENT, "x-github-api-version": "2022-11-28", authorization: `Bearer ${token}`,

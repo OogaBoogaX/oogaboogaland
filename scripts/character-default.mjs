@@ -12,7 +12,10 @@ export const characterSource = (row) => `// Default Ooga from Oogatron; customiz
 `;
 
 // Read just the dates needed to reproduce the file. Compare the entire source.
-export const generatedDefault = (source, handle) => {
+export const generatedRow = (source, handle) => {
   const dates = /\n    joined: (\d+),\n    lastCommit: (\d+)\n/.exec(source);
-  return !!dates && source === characterSource({ handle, joined: Number(dates[1]), lastCommit: Number(dates[2]) });
+  if (!dates) return null;
+  const row = { handle, joined: Number(dates[1]), lastCommit: Number(dates[2]) };
+  return source === characterSource(row) ? row : null;
 };
+export const generatedDefault = (source, handle) => !!generatedRow(source, handle);

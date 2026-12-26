@@ -9,7 +9,7 @@
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
-  // The sayings feed the character's idle lines as its file's `voice.idle` does (character-catalog-schema.js: 24 at
+  // The sayings feed the character's idle lines as its file's `voice.idle` does (24 at
   // most, 160 characters each), and a bubble shows them a bubble at a time (fx.say).
   const SAYINGS_MAX = 24, SAYING_MAX = 160, BIO_MAX = 280, LINKS_MAX = 4, LABEL_MAX = 24, URL_MAX = 200;
   // The island's display name rule, shared by every page and both Workers (worker/src/db.js `sanitizeDisplay`): any

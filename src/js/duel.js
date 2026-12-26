@@ -148,7 +148,7 @@
       targetBox.hidden = !on;
       if (!on) return;
       targetName.textContent = nameOf(target);
-      challengeButton.textContent = challenging === target ? "Challenge sent…" : "Duel";
+      challengeButton.textContent = challenging === target ? "Challenge sent…" : "Challenge";
       challengeButton.disabled = challenging === target;
       BL.hud.placeMic();
     };
@@ -219,8 +219,13 @@
     };
 
     const placeFlag = (d) => {
-      const f = flags.find((x) => !x.duel);
+      // Keep a finished fight's flag only until a live pair needs its slot.
+      const f = flags.find(x => !x.duel) || flags.find(x => x.duel.endT);
       if (!f) return;
+      if (f.duel) {
+        duels.delete(f.duel.id);
+        f.duel.flag = null;
+      }
       const a = feet(d.a), b = feet(d.b);
       const ay = a && Number.isFinite(a.y) ? a.y : NaN, by = b && Number.isFinite(b.y) ? b.y : NaN;
       const y = Number.isFinite(ay) && Number.isFinite(by) ? (ay + by) / 2 : Number.isFinite(ay) ? ay : Number.isFinite(by) ? by : 0;
@@ -245,6 +250,7 @@
       // boot threw off cannot move the countdown.
       const ahead = Number.isFinite(msg.now) ? msg.at - msg.now : msg.at - net.serverNow();
       const d = { id: msg.id, a: msg.a, b: msg.b, x: msg.x, z: msg.z, hp, shown: hp.slice(), chip: hp.slice(), chipFrom: hp.slice(), chipT: [0, 0], fightAt: performance.now() + ahead, endT: 0, flag: null, outAt: 0 };
+      d.shared = msg.shared === true;
       duels.set(d.id, d);
       placeFlag(d);
       const me = selfId();
@@ -302,10 +308,19 @@
       stopShows();
     };
 
+    // A recovered final can follow an already displayed end if its acknowledgement
+    // was lost. A reconnect may have no flag left. Report the outcome without
+    // replaying a hit, changing equipment or stunning anyone again.
+    const endedShared = new Set();
     const heard = (msg) => {
       const op = msg.op;
       if (op === "lost") return lostAll();
       if (op === "start") return begin(msg);
+      if (op === "unwatch") {
+        const d = duels.get(msg.id);
+        if (d && d !== mine) { freeFlag(d); duels.delete(d.id); }
+        return;
+      }
       if (op === "list") { if (Array.isArray(msg.duels)) for (const d of msg.duels) if (d && typeof d === "object") begin(d); return; }
       if (op === "hp") {
         const d = duels.get(msg.id);
@@ -324,6 +339,18 @@
         return;
       }
       if (op === "end") {
+        if (msg.shared && Number.isSafeInteger(msg.id)) {
+          // A missed start leaves no flag on which to show the live end.
+          // Leave the result available for the recovery toast.
+          if (endedShared.has(msg.id) || !msg.recovered && !duels.has(msg.id)) return;
+          if (endedShared.size >= 64) endedShared.delete(endedShared.values().next().value);
+          endedShared.add(msg.id);
+          if (msg.recovered && !duels.has(msg.id)) {
+            BL.hud.toast(!msg.winner ? "Your duel ended in a draw" :
+              msg.winner === selfId() ? "You won your duel" : "You lost your duel");
+            return;
+          }
+        }
         if (msg.id === 0) { if (mine) { const d = mine; finish(d, 0, "lost"); } return; }
         return finish(duels.get(msg.id), Number.isSafeInteger(msg.winner) ? msg.winner : 0, msg.reason);
       }
@@ -423,6 +450,7 @@
     // The driven Ooga's banana from `from` to `to`: through the opponent's body, a hit (on the head, a harder one);
     // through another player's with no duel under way, a challenge.
     const shot = (cave, from, to) => {
+      if (mine && net.state.movementAuthority && net.state.zone === "outside") return;
       if (cave !== pilot.player || (mine ? !fighting() : !mayProvoke())) return;
       const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
       if (len < 1e-3 || !remotes.target(HIT, from.x, from.y, from.z, dx / len, dy / len, dz / len, len + 0.3, clear)) return;
@@ -455,6 +483,7 @@
         if (best) provoke(best);
         return;
       }
+      if (net.state.movementAuthority && net.state.zone === "outside") return;
       if (!fighting() || within(cave, remotes.body(opponent())) === Infinity) return;
       net.sendDuel("hit", 0, charge < 0 ? "bash" : charge >= 0.5 ? "charged" : "swing");
     };
@@ -652,7 +681,12 @@
       document.removeEventListener("click", onClick);
       for (const f of flags) if (f.added) { removeChild(root, f.node); f.added = false; }
     };
-    const api = { update, draw, tap, shot, swing, challenge, select, dispose, destroy,
+    // A shared fight measures elapsed hold time on its socket. No client
+    // clock or claimed duration crosses the wire.
+    const charge = (cave, held) => {
+      if (mine?.shared && cave === pilot.player) net.sendDuel(held ? "wind" : "relax");
+    };
+    const api = { update, draw, tap, shot, swing, charge, challenge, select, dispose, destroy,
       // For a check: a room's duel frame as if heard, and what shows.
       debug: { heard, get arrows() { let n = 0; for (const a of arrows) if (a.life > 0) n++; return n; }, get stunned() { let n = 0; for (const s of stuns) if (s.left) n++; return n; } },
       get target() { return target; }, get duel() { return mine; }, get flags() { return duels.size; } };

@@ -26,6 +26,8 @@ import { allowed, clientIp, fromSite, getSessionFromRequest, json, text } from "
 import { inspectorAllowed, inspectorOn, INSPECTOR_NAME } from "./inspect-report.js";
 import { CPU_MODEL, cpuMs } from "./cpu-model.js";
 import { WORLD_NAME } from "./world-report.js";
+import { occupiedRooms, worldOf } from "./world-homes.js";
+import { splitIsland } from "./socket-home.js";
 
 const ISLAND = "island";
 export const REFRESH_MS = 2000, LIVE_MS = 1000, EMPTY_MS = 5000, RETRY_S = 20;
@@ -74,7 +76,7 @@ export const answerFor = (value, at, tier, objects = []) => {
     }
   }
   if (tier === "inspector") {
-    answer.room = { cls: "Room", name: value.name || ISLAND, sockets: value.sockets, players: value.players, held: value.held, maxPlayers: value.maxPlayers, commons: value.commons, closing: value.closing };
+    answer.room = { cls: "Room", name: value.name || ISLAND, sockets: value.sockets, players: value.physicalPlayers ?? value.players, held: value.held, maxPlayers: value.maxPlayers, commons: value.commons, closing: value.closing };
     answer.objects = objects.map((o) => ({ ...o, cpuMs: cpuMs(o.rates) }));
   }
   return answer;
@@ -92,10 +94,10 @@ export const createWorldHandler = (sessionFor = getSessionFromRequest, cacheFor 
   const origin = new URL(request.url).origin, cache = cacheFor();
   let room;
   try {
-    room = await shared(origin, "rooms", cache, ctx, async () => {
-      const [island, aquarium] = await Promise.all([env.ROOM.getByName(ISLAND).worldView(), env.ROOM.getByName("emberden-aquarium").worldView()]);
-      return { ...island, aquarium };
-    }, (v) => v.players || v.aquarium.players ? LIVE_MS : EMPTY_MS);
+    room = await shared(origin, splitIsland(env) ? "homes" : "rooms", cache, ctx, async () => {
+      const names = await occupiedRooms(env);
+      return worldOf(new Map(await Promise.all(names.map(async name => [name, await env.ROOM.getByName(name).worldView()]))));
+    }, (v) => v.players || v.aquarium?.players ? LIVE_MS : EMPTY_MS);
   } catch {
     return json({ error: "unavailable" }, 503, NO_STORE);
   }

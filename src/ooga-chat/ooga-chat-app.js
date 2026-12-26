@@ -356,6 +356,7 @@
           feeding?.receive(donation, bananas);
         }, { onSeen: (id, sats, due, left, pricing) => feeding?.seen(id, sats, due, left, pricing) });
       });
+      if (!fixture) BL.oogaChatPortraits.enable(page.signal);
       set({ mode: "live", boot });
       const once = returned;
       returned = null;
@@ -407,13 +408,14 @@
       });
       feeding.open(mode === "demo");
     };
-    BL.oogaChatPortraits?.configure(() => adapter.contributors());
     // Renamed elsewhere (on the island, or in another of this account's tabs or devices: the Room's `renamed`, through
     // the Commons): the account controller takes the name at once and has the server ask the island for it, so this
     // account's chosen name here follows the island's (ooga-chat-auth.js `renamed`). Never written back: the island's own
     // save is the only one.
     town.subscribe((kind) => {
       if (kind === "renamed" && town.state.you) auth.renamed(town.state.you.display);
+      // Posting permission arrives after the socket goes live, and can change on a later welcome.
+      if (kind === "welcome" && state.audience.status === "unavailable") shell.update(state);
     });
     // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
     // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the
@@ -430,6 +432,7 @@
         badge: profileControls.badge,
         volume: profileControls.volume,
         load: (who) => adapter.profile(who),
+        closed: () => BL.oogaChatPortraits.profile(null),
         save: async (body) => {
           const answer = await adapter.saveProfile(body);
           if (answer.status === 200 && body.display) auth.check("rename");
@@ -437,15 +440,19 @@
         },
         mine: () => state.mode === "live" && state.session ? state.session.character : null,
         lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
-        // The cast as published now (ooga-chat-catalog.js), for character portraits.
-        preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
+        preview: async () => { await BL.oogaChatChunks.load("live"); return !!BL.characterPreview; },
         // X is connected on the island alone (worker/src/x-link.js).
         x: () => state.boot && state.boot.island ? { href: state.boot.island } : null,
         // The tips' QR codes draw with qr.js, which comes with the `bananas` chunk.
         qr: () => BL.oogaChatChunks.load("bananas"),
       });
+      BL.oogaChatPortraits.profile(null);
       return profiles.open(handle, options);
     };
+    const offPortrait = BL.oogaChatPortraits.onChange(handle => {
+      if (handle && profiles?.node?.open) profiles.refresh(handle);
+    });
+    page.signal.addEventListener("abort", offPortrait, { once: true });
     BL.profileOpen = openProfile;
     const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
       demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),

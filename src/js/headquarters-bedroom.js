@@ -682,7 +682,7 @@
 
     // A low, three-panel charcoal leather bench on two black steel sleds.
     // Dressing only: no seat or solid. Its open-side edge is x = 1.0, outside the sleep route.
-    const benchX = 1.65, benchZ = 1.025, benchW = 1.30, benchD = 0.45;
+    const benchX = bed.x + 0.025, benchZ = 1.025, benchW = 1.30, benchD = 0.45;
     for (const sign of [-1, 1]) {
       const x = benchX + sign * 0.55;
       still.push(

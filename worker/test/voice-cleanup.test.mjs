@@ -18,7 +18,7 @@ const roomClass = () => {
   runInNewContext(source, context);
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, context.CAST_ROWS, protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex(context.CAST_ROWS);
   return context.Room;
 };
 const room = (sfu) => {

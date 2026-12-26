@@ -59,7 +59,7 @@ export const deliverHighscores = async (db, publish, game = null) => {
   for (const pending of results) {
     if (!rules.get(pending.game_id)) continue;
     const board = await readHighscores(db, pending.game_id);
-    if (board.revision < pending.revision || !publish(board)) continue;
+    if (board.revision < pending.revision || !await publish(board)) continue;
     await db.prepare("DELETE FROM highscore_notifications WHERE game_id = ? AND revision <= ?").bind(board.game, board.revision).run();
   }
 };

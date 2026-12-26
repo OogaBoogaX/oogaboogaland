@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
+import { sitePrivate } from "../src/site-private.js";
+import { Directory } from "../src/site-directory.js";
+import { roomRoster } from "../src/room-roster.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
@@ -45,13 +48,14 @@ const harness = () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sitePrivate, sha256Hex, getPlayer, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
   };
   runInNewContext(source, context);
   const ctx = {
+    waitUntil: work => void work.catch(err => assert.fail(err)),
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => fn(), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: { get: async (key) => Array.isArray(key) ? new Map() : undefined, put: async (key, value) => { stored.push(JSON.stringify([key, value])); }, getAlarm: async () => null, setAlarm: async () => {} },
@@ -70,6 +74,80 @@ const harness = () => {
 };
 const pm = (ws) => ws.sent.filter((m) => m.t === "pm");
 const last = (ws) => pm(ws).at(-1);
+
+test("contract: private conversations between live roster endpoints require current consent on both sockets", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 100000 });
+  const left = harness(), right = harness(), a = await left.join(1, "a"), b = await right.join(2, "b"), c = await left.join(3, "c");
+  const rooms = new Map([["island:1", left.room], ["timechain-sphere", right.room]]);
+  const ROOM = { getByName: name => rooms.get(name) };
+  const directory = new Directory(ROOM, 1, [...rooms.keys()]);
+  const env = { SITE_ROSTER_ENABLED: "1", SITE_PM: "1", ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned",
+    DESTINATION_ADMISSION: "1", DESTINATION_SPHERE: "1", ROOM, ROSTER: { getByName: () => directory } };
+  for (const [name, room] of rooms) {
+    room.ctx.id = { name };
+    room.env = env;
+    room.roster = roomRoster(room);
+  }
+  await directory.flush();
+  assert.ok(directory.rows.get(2).mailbox);
+  assert.doesNotMatch(JSON.stringify(a.sent), /mailbox|ticket/);
+  const invite = () => left.send(a, { t: "pm", op: "invite", to: 2 });
+  const accept = () => right.send(b, { t: "pm", op: "accept", to: 1 });
+  const data = () => left.send(a, { t: "pm", op: "data", to: 2, n: 7, d: FRAME });
+  await invite();
+  assert.deepEqual(last(b), { t: "pm", op: "invite", from: 1 });
+  await data();
+  assert.equal(last(a).reason, "closed");
+  t.mock.timers.tick(60001);
+  await accept();
+  assert.equal(last(b).reason, "withdrawn");
+  await invite();
+  await accept();
+  assert.deepEqual(last(b), { t: "pm", op: "open", with: 1, login: "a" });
+  assert.deepEqual(last(a), { t: "pm", op: "open", with: 2, login: "b" });
+  await data();
+  assert.deepEqual(last(b), { t: "pm", op: "data", from: 1, d: FRAME });
+  assert.deepEqual(last(a), { t: "pm", op: "ok", to: 2, n: 7 });
+  assert.equal(pm(c).length, 0);
+  assert.ok(!JSON.stringify([a.store, b.store, directory.summary(), ...left.stored, ...right.stored]).includes(FRAME));
+  let delayed;
+  const receive = right.room.sitePrivateReceive.bind(right.room);
+  right.room.sitePrivateReceive = q => {
+    if (q.op === "data") { delayed = q; return null; }
+    return receive(q);
+  };
+  await data();
+  assert.equal(last(a).op, "refused");
+  assert.equal(last(b).op, "closed");
+  const p = right.room.players.get(2);
+  right.room.privateLeave(p);
+  directory.invalidate("timechain-sphere");
+  await directory.flush();
+  assert.notEqual(delayed.target, directory.rows.get(2).mailbox);
+  assert.equal(await receive(delayed), null);
+  await right.send(b, { t: "pm", op: "invite", to: 1 });
+  await left.send(a, { t: "pm", op: "accept", to: 2 });
+  assert.equal(last(b).op, "open");
+  p.roomLock = { room: 1 };
+  assert.equal(right.room.siteMailbox(p), null);
+  assert.deepEqual(last(b), { t: "pm", op: "closed", from: 1, reason: "left" });
+  assert.equal(last(a).op, "closed");
+  p.roomLock = null;
+  directory.invalidate("timechain-sphere");
+  await directory.flush();
+  await invite();
+  await right.send(b, { t: "pm", op: "block", to: 1 });
+  assert.equal(last(a).op, "declined");
+  assert.ok(directory.blocks.get(2).has(1));
+  assert.equal(directory.privateRoute({ id: 1, source: "island:1", mailbox: directory.rows.get(1).mailbox, to: 2 }), null);
+  assert.ok(p.pm.blocked.includes(1));
+  right.room.socketHome = {};
+  p.seat = { source: "timechain-sphere", until: Date.now() };
+  assert.equal(right.room.siteMailbox(p), null, "a delayed delivery cannot use an expired home");
+  p.seat.until += 10000;
+  p.seat.source = "arcade";
+  assert.equal(right.room.siteMailbox(p), null, "an old socket cannot speak for the new destination");
+});
 
 test("room: an invite and its accept open one conversation, whose frames reach the other end alone and are never kept", async () => {
   const h = harness();

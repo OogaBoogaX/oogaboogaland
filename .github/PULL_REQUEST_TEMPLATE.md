@@ -17,6 +17,7 @@ agents read it to see what you are working on.
   agreed with them; "None found" once you have looked (AGENTS.md, Before you build).
 -->
 
+- Starting rock SHA (or parent PR for a stack):
 - Systems:
 - Files:
 - Overlaps:
@@ -31,6 +32,8 @@ agents read it to see what you are working on.
 <!-- What they understand or can do that they could not before. Skip for a fix. -->
 
 ## Checked
+
+<!-- For UI changes, name the shared controls reused and what you verified on the shared desktop and phone HUD. List play-tests still needed below. -->
 
 <!-- What you ran or played, and what you did not. -->
 

@@ -6,16 +6,20 @@
 //
 // This is the app's view, not Cloudflare's: an object that never reports is not here, sleep is inferred from a
 // constructor running, and CPU, memory and billing are on the dashboard. It costs one request per report and nothing
-// between them: viewers' pings are answered without waking it, the only timer is a quarter-second batch of updates
-// for viewers after a report, and its alarm runs only to mark rows stale and age the log.
+// between them: viewers' pings are answered without waking it. Timers batch reports for a quarter second and
+// limit optional staging owner reads. Its alarm runs only to mark rows stale and age the log.
 import { DurableObject } from "cloudflare:workers";
 import { inspectorAllowed } from "./inspect-report.js";
+import { canInspectOwners, deliverUsage, inspectOwners } from "./inspect-owners.js";
 import { LIMITS, RECENT_MS, WATCH_MS, absorb, cleanReport, nextAlarm, expiredEvents, sweep } from "./inspector-logic.js";
 
 const BATCH_MS = 250;
 const CLOSE_KICK = 4000;
 
 export class Inspector extends DurableObject {
+  // Private binding only. This method has no browser frame or public route.
+  reportIslandUsage(window) { return deliverUsage(this.env, window); }
+
   constructor(ctx, env) {
     super(ctx, env);
     this.rows = new Map();
@@ -24,6 +28,7 @@ export class Inspector extends DurableObject {
     this.added = [];
     this.removals = new Set();
     this.flushing = 0;
+    this.ownerReaders = new WeakSet();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
@@ -81,7 +86,8 @@ export class Inspector extends DurableObject {
     server.serializeAttachment({ id, login });
     const now = Date.now();
     this.prune(now);
-    server.send(JSON.stringify({ t: "snapshot", now, you: { id, login }, limits: LIMITS, objects: [...this.rows.values()], events: this.events }));
+    server.send(JSON.stringify({ t: "snapshot", now, you: { id, login }, limits: LIMITS, objects: [...this.rows.values()], events: this.events,
+      ...(canInspectOwners(this.env) ? { ownerCounts: true } : {}) }));
     // Ask every object heard from lately for its detail now, rather than at its next report.
     for (const row of this.rows.values()) {
       if (now - row.lastSeen > RECENT_MS) continue;
@@ -101,8 +107,22 @@ export class Inspector extends DurableObject {
       rates: { in: rate(row.rates && row.rates.in), out: rate(row.rates && row.rates.out) } }));
   }
 
-  // Viewers only listen; their pings are answered without waking this.
-  webSocketMessage() {}
+  // One optional command. Share the same in-flight read and reuse its answer briefly across viewers.
+  async webSocketMessage(ws, message) {
+    if (message !== "owner-counts" || !canInspectOwners(this.env) || this.ownerReaders.has(ws)) return;
+    const allowed = () => inspectorAllowed(this.env, ws.deserializeAttachment()?.id);
+    if (!allowed()) { ws.close(CLOSE_KICK, "not allowed"); return; }
+    this.ownerReaders.add(ws);
+    try {
+      if (!this.ownerRead || this.ownerExpires <= Date.now()) {
+        this.ownerExpires = Infinity;
+        this.ownerRead = inspectOwners(this.env).finally(() => { this.ownerExpires = Date.now() + 5000; });
+      }
+      const counts = await this.ownerRead;
+      if (!allowed()) { ws.close(CLOSE_KICK, "not allowed"); return; }
+      try { ws.send(JSON.stringify({ t: "owner-counts", now: Date.now(), counts })); } catch { /* viewer left */ }
+    } finally { this.ownerReaders.delete(ws); }
+  }
 
   queueFlush() {
     if (this.flushing) return;

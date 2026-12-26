@@ -2,10 +2,11 @@
 // Relay live audio only between mutual links. No audio history or movie data.
 import { randomUUID } from "node:crypto";
 
+export const MAXIS_SEATS = 46;
 export const maxisRoom = ({ empty = false } = {}) => {
-  const visitors = new Map(), seats = Array(50).fill(null);
+  const visitors = new Map(), seats = Array(MAXIS_SEATS).fill(null);
   // A few seated extras make the auditorium legible even for a solo rehearsal.
-  const extras = [2,5,7,9,10,14,17,21,23,26,28,30,32,35,38,40,44,47];
+  const extras = [2,5,7,9,10,14,17,21,23,26,28,30,32,35,38,40,44,45];
   if (!empty) for (const i of extras) seats[i] = { id: 0, seat: i };
   let serial = 0;
   const linked = (a, b) => a.wants.has(b.id) && b.wants.has(a.id);

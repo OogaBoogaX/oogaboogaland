@@ -46,6 +46,11 @@
       tail.push(t);
     }
     const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false, perched: false, idle: 0, rested: false };
+    const jaw = spine?.[2].children[0];
+    rig.jaw = jaw?.crocJaw ? jaw : null;
+    rig.neckZ = spine?.[2].position.z;
+    rig.bask = rig.look = rig.alert = rig.cooldown = 0;
+    rig.snap = rig.lunge = 0; rig.crowded = false;
     measure(rig);
     return rig;
   };
@@ -111,6 +116,7 @@
     for (const l of rig.legs) l.hip.quaternion = l.knee.quaternion = l.foot.quaternion = null;
     for (const t of rig.tail) t.rotation.y = 0;
     if (rig.spine) for (const joint of rig.spine) joint.rotation.y = 0;
+    if (rig.bask) clearWatch(rig);
     rig.tailYaw.fill(0); rig.steering = rig.motion = rig.idle = 0;
     for (const l of rig.legs) l.settle = -1;
     rig.warm = rig.rested = false;
@@ -124,7 +130,56 @@
       l.yaw += deck.turn; l.fyaw += deck.turn;
     }
   };
-  const pose = (cave, distance, dt) => {
+  const clearWatch = rig => {
+    rig.bask = rig.look = rig.alert = rig.cooldown = rig.snap = rig.lunge = 0;
+    rig.crowded = false;
+    rig.spine[2].rotation.x = 0;
+    rig.spine[2].position.z = rig.neckZ;
+    if (rig.jaw) rig.jaw.rotation.x = 0;
+  };
+  // The body stays along the rug. Turn the shoulders a little and let the
+  // neck do the rest. Only an approach to the muzzle gets a warning.
+  const SNAP_TIME = .36;
+  const watch = (cave, rig, dt, rug, visitor) => {
+    const pet = cave.pet, h = pet.heading, scale = pet.node.scale.z;
+    const chest = rig.spine[1], head = rig.spine[2];
+    rig.bask = clamp(rig.bask + (rug ? 1.1 : -3) * dt, 0, 1);
+    if (!rig.bask) { clearWatch(rig); return 0; }
+    const k = rig.bask * rig.bask * (3 - 2 * rig.bask);
+    const shoulder = h + rig.look * .18;
+    const x = pet.x + (Math.sin(h) * chest.position.z + Math.sin(shoulder) * head.position.z) * scale;
+    const z = pet.z + (Math.cos(h) * chest.position.z + Math.cos(shoulder) * head.position.z) * scale;
+    const mx = x + Math.sin(h + rig.look) * 1.13 * scale, mz = z + Math.cos(h + rig.look) * 1.13 * scale;
+    const guest = rug && visitor(cave, rug, mx, mz), target = guest || rug?.door;
+    const angle = target ? Math.atan2(target.x - x, target.z - z) - h : 0;
+    const yaw = clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -.83, .83);
+    rig.look += (yaw * k - rig.look) * (1 - Math.exp(-6 * dt));
+    rig.alert += ((guest ? 1 : 0) - rig.alert) * (1 - Math.exp(-5 * dt));
+    const gap = guest ? Math.hypot(guest.x - mx, guest.z - mz) : Infinity;
+    rig.cooldown = Math.max(0, rig.cooldown - dt);
+    if (gap > 1.25) rig.crowded = false;
+    if (gap < .85 && k > .8 && !rig.crowded && !rig.cooldown) {
+      rig.crowded = true; rig.snap = SNAP_TIME; rig.cooldown = 2;
+    }
+    // Raise the snout before dropping the jaw, shut it quickly, then
+    // lower it again. No hit, damage or change to the visitor's movement.
+    rig.snap = Math.max(0, rig.snap - (rug ? dt : 2 * dt));
+    const t = SNAP_TIME - rig.snap;
+    const open = clamp(Math.min((t - .02) / .07, (.15 - t) / .045), 0, 1);
+    const lift = clamp(Math.min(t / .09, rig.snap / .21), 0, 1);
+    // Push forward as the jaws shut, then ease back over the planted feet.
+    const push = clamp(Math.min((t - .04) / .11, rig.snap / .21), 0, 1);
+    rig.lunge = k * push * push * (3 - 2 * push);
+    chest.rotation.y += rig.look * .18;
+    head.rotation.y += rig.look * .82;
+    const breath = Math.sin(1.8 * pet.wag);
+    head.rotation.x = k * (.135 - .22 * rig.alert - .41 * lift + .006 * breath);
+    // The joint is at ground level. Keep the throat over the shoulders as the snout lifts.
+    head.position.z = rig.neckZ - .36 * Math.sin(head.rotation.x);
+    if (rig.jaw) rig.jaw.rotation.x = .46 * open;
+    return k * (.144 + .004 * breath) - .05 * rig.lunge;
+  };
+  const pose = (cave, distance, dt, rug = null, visitor = null) => {
     const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
     const run = pet.runMix, large = node.petSize === "large", h = pet.heading;
     rig.sprawl = large && !!rig.spine;
@@ -151,9 +206,17 @@
       neck.rotation.y = -0.77 * chest.rotation.y;
       shift = -reach * (large ? 0.05 : 0.105) * rig.motion * Math.cos(beat + 0.18);
     }
-    const height = reach * (0.11 * run - 0.15 * pet.down);
-    node.position.x = pet.x + ch * shift * scale.x;
-    node.position.z = pet.z - sh * shift * scale.x;
+    // Lower the belly to the rug. The leg solver keeps all four
+    // soles planted through the descent, breathing and rise.
+    const rest = rig.sprawl && (rug || rig.bask) ? watch(cave, rig, dt, rug, visitor) : 0;
+    const height = reach * 0.11 * run - Math.max(reach * 0.15 * pet.down, rest);
+    let forward = 0;
+    if (rig.lunge) {
+      shift += .22 * rig.lunge * Math.sin(rig.look);
+      forward = .22 * rig.lunge * Math.cos(rig.look);
+    }
+    node.position.x = pet.x + ch * shift * scale.x + sh * forward * scale.z;
+    node.position.z = pet.z - sh * shift * scale.x + ch * forward * scale.z;
     node.position.y = floor + height * scale.y;
     node.rotation.x = node.rotation.z = 0;
     // Resting once nothing has moved for a moment; a swing frozen mid-air carries on from where the foot is.
@@ -212,7 +275,7 @@
       }
       const dx = l.x-pet.x, dz = l.z-pet.z;
       const yaw = l.girdle?.rotation.y || 0, cos = Math.cos(yaw), sin = Math.sin(yaw);
-      const x = (ch*dx-sh*dz)/scale.x - shift - gx, z = (sh*dx+ch*dz)/scale.z - gz;
+      const x = (ch*dx-sh*dz)/scale.x - shift - gx, z = (sh*dx+ch*dz)/scale.z - forward - gz;
       solve(rig, l, cos*x - sin*z - hip.x,
         -gy-hip.y-l.sole + (l.y-pet.feet)/scale.y - height + l.lift, sin*x + cos*z - hip.z);
       if (rig.spine) {

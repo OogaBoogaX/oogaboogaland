@@ -301,10 +301,10 @@
     };
     const fitVisor = (cave, suit) => {
       const { head, nativeHat, face } = cave.parts, { height: h, gasMask, dress } = cave.traits;
-      const name = cave.traits.name.toLowerCase(), gear = [], hat = BL.characterEquipment.selection(cave);
+      const visor = BL.characterFits.get(cave.traits.name.toLowerCase())?.fit?.visor, gear = [], hat = BL.characterEquipment.selection(cave);
       const profile = hat && BL.equipmentHats.get(hat.item, hat.version)?.profile;
-      const raisedHelmet = hat ? profile === "space-helmet" : name === "johnstackton21m";
-      const hood = hat ? profile === "hood" : gasMask || name === "reardencode" || name === "hodldee";
+      const raisedHelmet = hat ? profile === "space-helmet" : visor === "space-helmet";
+      const hood = hat ? profile === "hood" : gasMask || visor === "hood";
       const covers = [];
       suit.head = cave.headOpen;
       suit.hat = cave.equipmentHatNode;
@@ -327,14 +327,14 @@
       const outer = covers.length ? BL.characterEquipment.headMeshes(suit.open, covers) : [];
       for (const { node, geometry } of outer) if (node) suit.shells.push({ node, mesh: twin(geometry, "shell") });
       // Calle's orange head and Boatface's cowling are their faces. Both wear clear glass.
-      const integrated = name === "hotpixelgroup";
+      const integrated = visor === "integrated";
       const mask = gasMask && gear.length > 0 || meshes.some(({ node, v }) => node && shell(v, h));
       suit.covered = integrated || mask;
       if (integrated) {
         suit.open = twin(suit.open, "shell"); suit.closed = twin(suit.closed, "shell");
       }
       if (mask) for (const { node, geometry, v } of meshes) {
-        if (node && (gasMask || shell(v, h) || name === "rules-without-rulers")) suit.shells.push({ node, mesh: twin(geometry, "shell") });
+        if (node && (gasMask || shell(v, h) || visor === "shell")) suit.shells.push({ node, mesh: twin(geometry, "shell") });
       }
       if (suit.covered) {
         suit.glass.geometry = suit.frame.geometry = null;
@@ -376,7 +376,12 @@
       }
       suit.nodes[HEAD] = parts.head; suit.nodes[ROOT] = cave.root;
       suit.body.add(parts.head);
+      // The visor is sized once over all that is on the head, so an axolotl's gills are measured as built and then go
+      // back to where they had swayed.
+      const gills = parts.gills, turns = gills && gills.map((node) => ({ ...node.rotation }));
+      BL.characterAura.restGills(cave);
       fitVisor(cave, suit);
+      if (gills) for (let i = 0; i < gills.length; i++) Object.assign(gills[i].rotation, turns[i]);
     };
     const hide = (node) => {
       if (node.visible) { node.visible = false; stripped.push(node); }

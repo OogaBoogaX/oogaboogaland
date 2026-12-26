@@ -8,11 +8,11 @@
     const C={cream:"#ebddd0",plaster:"#d9c6c1",flush:"#cfb6b5",stone:"#a89fae",ink:"#29365d",indigo:"#334575",blue:"#556c9b",teal:"#477f94",rose:"#d67fb3",cyan:"#5acedb",violet:"#9c7dba",timber:"#9d7875",darkWood:"#53485e",amber:"#ffe0a2"};
     const W=48,Z0=-25.6,Z1=25.6,ceiling=15.65;
     const stepHeight=.2;
-    const stageEdge=x=>-9.4-Math.max(0,Math.abs(x-4.5)-14.5)*.4;
+    const stageEdge=BL.studioStage.edge;
     const lowerFloor=(x,z)=>{
       if(z>=16)return 1.4;
       if(Math.abs(x)<3.45&&z>=10.8)return Math.min(7,Math.ceil((z-10.8)/(5.2/7)))*stepHeight;
-      if(x>=-12.5&&x<=21.5&&z<=stageEdge(x)&&z>=-24.8)return .6;
+      if(BL.studioStage.onDeck(x,z))return .6;
       if(Math.abs(x)<3&&z<-7.6&&z>=-9.4)return Math.min(3,Math.ceil((-z-7.6)/.6))*stepHeight;
       return 0;
     };
@@ -2770,6 +2770,37 @@
        9,  3.8, 6.3, 10, 1.22,.59,.24,0
     ]);
     const lighting={clear:[.048,.043,.105],sky:[.40,.38,.54],ground:[.32,.25,.28],direct:[.84,.79,.96],directStrength:.16,ambientFloor:.25,sun:{x:.65,y:.85,z:.25},shadowCenter:{x:0,y:4.5,z:0},shadowExtent:38,shadowStrength:.30,bloomStrength:.72,fog:[.048,.043,.105],fogNear:70,fogFar:125,lights,lightCount:13};
+    // Build the steward and the tally light once, only for a live show.
+    let guard=null,tally=null;
+    const security=(dt,time,live,toss)=>{
+      if(!live){
+        if(guard)guard.root.visible=tally.visible=false;
+        return;
+      }
+      if(!guard){
+        guard=BL.agent.create({groundAt:()=>.6,managed:true,form:"ape",scale:.94});
+        addChild(root,guard.root);
+        tally=createNode({position:{x:0,y:7.85,z:-19.42}});
+        addChild(root,tally);
+        block(tally,C.darkWood,0,0,0,4.94,.85,.14);
+        block(tally,"#a21332",0,0,.08,4.83,.74,.08,.74);
+        sign(tally,"ON AIR",.1,-.16,.14,.76,"#fff2ce");
+        for(const x of [-1.93,1.93])block(tally,"#ffbc65",x,0,.15,.12,.12,.06,1);
+      }
+      guard.root.visible=tally.visible=true;
+      const phase=time*.42,still=motion?.matches;
+      const target=still?2.4:4.4*Math.sin(phase);
+      // Scoop under the visitor, release at the top of the swing, then
+      // ease back into patrol while they fly over the audience.
+      const back=toss?Math.min(1,Math.max(0,(toss.t-.32)/.68)):1;
+      const blend=back*back*(3-2*back);
+      const x=toss?toss.x+(target-toss.x)*blend:target,dx=still?0:1.85*Math.cos(phase)*blend;
+      guard.poseManaged(dt,x,.6,-10.65,Math.atan2(dx,1),Math.abs(dx),false,true);
+      if(toss&&toss.t<.36){
+        const lift=toss.t<.15?toss.t/.15:1-(toss.t-.15)/.21;
+        guard.parts.armL.rotation.x=guard.parts.armR.rotation.x=-2.3*lift;
+      }
+    };
     let neonLevel=1;
     const updateNeon=time=>{
       // Mostly stable; asymmetrical slow current drift and infrequent soft dips, not a periodic strobe.
@@ -2863,8 +2894,9 @@
     const upperNav={stairBottom:{x:-21.25,y:0,z:11.5},stairTop:{x:-21.25,y:upperY,z:-11.0},walkway:[{x:-21.25,y:upperY,z:-20.9},{x:-21.25,y:upperY,z:-23.50},{x:-6,y:upperY,z:-23.50},{x:7,y:upperY,z:-23.50},{x:19.1,y:upperY,z:-23.50}],under:{x:-18.5,y:0,z:-13.0}};
     const reviews={"studio-entry":{position:{x:5.2,y:1.4,z:20.55},yaw:-.80,pitch:.10,dist:3},"studio-mic":{position:{x:16,y:.6,z:-10.7},yaw:0,pitch:.09,dist:4},"studio-reveal":{position:{x:-.45,y:1.4,z:16.4},yaw:-.047,pitch:-.099,dist:6},"studio-records":{position:{x:-18.34,y:0,z:-10.18},yaw:-1.22,pitch:-.158,dist:1.9},"studio-harbour":{position:{x:21.6,y:0,z:-6.8},yaw:-1.28,pitch:-.06,dist:3.5},"studio-balcony":{position:{x:-13.5,y:0,z:9.5},yaw:-.54,pitch:.12,dist:4},"studio-stage":{position:{x:0,y:0,z:-5.2},yaw:0,pitch:-.10,dist:5},"studio-jukebox":{position:{x:-9.2,y:1.4,z:22.35},yaw:Math.PI,pitch:.1,dist:3},"studio-upstairs":{position:{x:-17.35,y:upperY,z:-15.3},yaw:-.95,pitch:.12,dist:2.4},"studio-private-desk":{position:{x:-17.10,y:upperY,z:-13.65},yaw:-2.28,pitch:.12,dist:2.4},"studio-private-bed":{position:{x:-17.45,y:upperY,z:-18.64},yaw:-1.84,pitch:.16,dist:2.3},"studio-gallery":{position:{x:18.8,y:upperY,z:-23.1},yaw:Math.PI,pitch:.08,dist:3},"studio-stairs":{position:{x:-21.25,y:stairTop(4.0),z:4.0},yaw:0,pitch:.1,dist:3}};
     // Keep a full follow view on the upper landing before the rear wall clamps the camera.
-    return {id:"dsb-studio",root,exitDoor,seats,privateSeats,privateBed,screen,hostSeat,stageSeats,solids,surfaces,lighting,updateNeon,pictureNodes,groundAt:floor,walkable,flyable,ceilingAt,clampCamera,layered:true,upperNav,ceiling,spawnYaw:0,followDistance:5,previewStandby:imageQuad("lastFerry",7,3.5).imageSurface,reviews,
-      zuzu,dispose:zuzu.dispose,spawn:{x:0,y:1.4,z:19.5},exit:{x:0,y:1.4,z:24.0},jukeboxAt:{x:-9.2,y:1.4,z:22.35},bounds,
+    return {id:"dsb-studio",root,exitDoor,seats,privateSeats,privateBed,screen,hostSeat,stageSeats,solids,surfaces,lighting,updateNeon,security,pictureNodes,groundAt:floor,walkable,flyable,ceilingAt,clampCamera,layered:true,upperNav,ceiling,spawnYaw:0,followDistance:5,previewStandby:imageQuad("lastFerry",7,3.5).imageSurface,reviews,
+      get reducedMotion(){return motion?.matches;},
+      zuzu,dispose:()=>{guard?.dispose();zuzu.dispose();},spawn:{x:0,y:1.4,z:19.5},exit:{x:0,y:1.4,z:24.0},jukeboxAt:{x:-9.2,y:1.4,z:22.35},bounds,
       tomatoContact:(ax,ay,az,p,seat)=>{const steps=Math.max(1,Math.ceil(Math.hypot(p.x-ax,p.y-ay,p.z-az)/.15));
         for(let i=1;i<=steps;i++){const k=i/steps,x=ax+(p.x-ax)*k,y=ay+(p.y-ay)*k,z=az+(p.z-az)*k;const base=lowerFloor(x,z);let hit=x<=bounds.minX||x>=bounds.maxX||z<=bounds.minZ||z>=bounds.maxZ||y>=roofAt(x)||y<=base+.12;
           if(!hit)for(const s of solids){if(seat&&contains(s,seat.x,seat.z)&&seat.floor>=low(s)-.1&&seat.floor<high(s))continue;

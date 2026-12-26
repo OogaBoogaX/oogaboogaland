@@ -12,14 +12,14 @@ export function externalizeAudio(html, root, out) {
   const context = { window: {} };
   vm.runInNewContext(source, context);
   const data = context.window.BL.dsbAudioData;
-  if (!Array.isArray(data.voices) || data.voices.length !== 4 || typeof data.music !== "string") throw new Error("distribution: invalid DSB recordings");
+  if (!Array.isArray(data.voices) || data.voices.length !== 4) throw new Error("distribution: invalid DSB recordings");
   mkdirSync(join(out, "audio"), { recursive: true });
   const asset = (encoded) => {
     const bytes = Buffer.from(encoded, "base64"), name = `dsb-${hash(bytes, "hex")}.mp3`;
     writeFileSync(join(out, "audio", name), bytes);
     return `/audio/${name}`;
   };
-  const descriptor = { external: true, voices: data.voices.map(asset), music: asset(data.music) };
+  const descriptor = { external: true, voices: data.voices.map(asset) };
   const replacement = `window.BL.dsbAudioData = ${JSON.stringify(descriptor)};`;
   const updated = script[1].replace(source, replacement);
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;

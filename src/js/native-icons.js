@@ -1,6 +1,6 @@
-// The sheet's tab icons as pixel paths, shared by the island's panel tabs and the Ooga Chat app (src/ooga-chat/), so
+// Pixel icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
 // neither redraws them. `svg(name)` returns a fresh element; an element carrying `data-native-icon="<name>"` gets one
-// prepended by `fill(root)` (hud.js fills the island's tabs at load). `cloud` is Ooga Chat's mark, which its build also
+// prepended by `fill(root)` (hud.js fills the island's menu at load). `cloud` is Ooga Chat's mark, which its build also
 // draws as the app's favicons and icons (scripts/ooga-chat.mjs), and `dsb` DSB Land's destination mark; `voice()` is the roster's voice mark (the microphone, `mic`, and `drawMic` on a canvas), which hud.js and Ooga Chat both draw, and `link()` with `LINK_WORDS` the voice link's.
 (() => {
   "use strict";
@@ -8,8 +8,15 @@
   const NS = "http://www.w3.org/2000/svg";
   // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
   // native.css uses the same SVG for the select arrow and the button mask.
-  const caret = `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`;
-  window.document?.documentElement?.style?.setProperty?.("--dropdown-caret", `url("data:image/svg+xml,${encodeURIComponent(caret)}")`);
+  const mask = (name, svg) => window.document?.documentElement?.style?.setProperty?.(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
+  mask("--dropdown-caret", `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`);
+  const action = (name, d) => mask(`--voice-${name}`, `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+  action("input", "M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6");
+  action("join", "M13 3h7v18h-7M3 12h12m-5-5 5 5-5 5");
+  action("listen", "M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z");
+  action("ask", "M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6q-1-3 2-2l2 2");
+  action("leave", "M10 3H4v18h6M9 12h12l-5-5m5 5-5 5");
+  action("end", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9h6v6H9z");
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [
@@ -29,22 +36,18 @@
       ["#f3efe4", "M1 1h7v5H4v1H3v1H2V6H1z"],
       ["#5c4425", "M2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6z"]]],
     // Ooga Chat's mark: the outlined cloud under three dots in the purple of its speakers, the middle one a pixel higher.
-    // A part's third entry is its class: on a side-docked panel's tab the outer two dots stand a pixel nearer the middle
-    // (`cloud-near`, shown there by native.css in place of `cloud-wide`); the app's favicons draw the wide ones alone.
     cloud: ["cloud-icon", "0 0 11 11", true, [
       ["#2b1b10", "M5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6zM5 3h1v1H5zM4 5h3v1H4zM2 6h2v1H2zM7 6h2v1H7zM1 7h1v2H1zM9 7h1v2H9zM2 9h7v1H2z"],
-      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z", "cloud-wide"],
-      ["#2b1b10", "M2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM2 4h1v1H2zM8 2h1v1H8zM7 3h1v1H7zM9 3h1v1H9zM8 4h1v1H8z", "cloud-near"],
+      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z"],
       ["#f3efe4", "M4 6h3v1H4zM2 7h7v2H2z"],
       ["#b18aff", "M5 2h1v1H5z"],
-      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z", "cloud-wide"],
-      ["#b18aff", "M2 3h1v1H2zM8 3h1v1H8z", "cloud-near"]]],
+      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z"]]],
     // The Ember Den's seat: a playing card with a black spade.
     poker: ["poker-icon", "0 0 9 10", true, [
       ["#2b1b10", "M1 0h7v1H1zM0 1h1v8H0zM8 1h1v8H8zM1 9h7v1H1z"],
       ["#f3efe4", "M1 1h7v8H1z"],
       ["#151312", "M4 2h1v1H4zM3 3h3v1H3zM2 4h5v2H2zM4 6h1v1H4zM3 7h3v1H3z"]]],
-    // DSB Land's destination mark, the same paths as the island's `dsb-island-icon` (the suite holds them equal).
+    // DSB Land's destination mark.
     dsb: ["dsb-island-icon", "0 0 64 48", false, [
       ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],
       ["#d8bd7b", "m7 28 12-10 7-12 13 4 7 11 11 7-6 8-21 7-20-7z"],
@@ -98,9 +101,8 @@
     el.setAttribute("viewBox", viewBox);
     if (crisp) el.setAttribute("shape-rendering", "crispEdges");
     el.setAttribute("aria-hidden", "true");
-    for (const [fill, shape, partClass] of parts) {
+    for (const [fill, shape] of parts) {
       const part = document.createElementNS(NS, typeof shape === "number" ? "circle" : "path");
-      if (partClass) part.setAttribute("class", partClass);
       if (typeof shape === "number") {
         part.setAttribute("cx", "4.5"); part.setAttribute("cy", "4.5"); part.setAttribute("r", String(shape));
       } else part.setAttribute("d", shape);

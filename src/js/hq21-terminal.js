@@ -65,7 +65,8 @@
     return {starts, keys};
   };
   let program, bookmark;
-  BL.hq21Terminal = (reduced, model, sections) => {
+  BL.hq21Terminal = (reduced, model, sections, shift) => {
+    const screenX = -2.431-shift, scale = 51/(3+shift);
     const atlas = document.createElement("canvas");
     atlas.width = 460; atlas.height = 40 + page * 20;
     const g = atlas.getContext("2d");
@@ -86,14 +87,14 @@
       g.fillStyle = "#205046"; g.fillRect(320,48,2,202);
       g.fillStyle = "#97ceba"; g.fillText("FLOOR PLAN",343,67);
       g.lineWidth = 2;
-      g.strokeStyle = "#629583"; g.strokeRect(339,79,102,153);
-      g.fillStyle = "#071512"; g.fillRect(378,230,24,4);
+      g.strokeStyle = "#629583"; g.strokeRect(339,155.5-4.5*scale,102,9*scale);
+      g.fillStyle = "#071512"; g.fillRect(390-.7*scale,153.5+4.5*scale,1.4*scale,4);
       // Same local x,z and half-extents as the room's visibility pass.
       for (const group of plan) {
         const on = group.area===active.area;
-        const w = Math.max(3,(group.w-group.pad)*17), d = Math.max(3,(group.d-group.pad)*17);
+        const w = Math.max(3,(group.w-group.pad)*scale), d = Math.max(3,(group.d-group.pad)*scale);
         // Mark the entrance on the plan even though its panel sits down the passage.
-        const x = 390+group.x*17-w, y = 155.5+Math.min(group.z,4.5)*17-d;
+        const x = 390+group.x*scale-w, y = 155.5+Math.min(group.z,4.5)*scale-d;
         g.fillStyle = on ? "#42e899" : group.name==="Rug" ? "#0b2520" : "#20473d";
         g.strokeStyle = on ? "#c3ffe1" : "#407565";
         g.fillRect(x,y,2*w,2*d); g.strokeRect(x,y,2*w,2*d);
@@ -162,7 +163,7 @@
       const arm = side > 0 ? actor.parts.armL : actor.parts.armR;
       const bounds = BL.scene.boundsOf(arm.geometry);
       const width = Math.abs(arm.position.x) + (side > 0 ? bounds.max[0] : -bounds.min[0])*arm.scale.x;
-      const depth = (fromX+2.431)*sx, offset = Math.abs(fromZ-1.826)*sz;
+      const depth = (fromX-screenX)*sx, offset = Math.abs(fromZ-1.826)*sz;
       // Extend the sightline from the bezel past the shoulder by 48 cm.
       // A centred reader needs extra clearance for the oblique view.
       const edge = .24 + .3*Math.max(0,.7-offset)/depth;
@@ -202,7 +203,7 @@
       }
       place(camera.position,fromX+.57,1.84,fromZ+side*.77,turn);
       place(camera.position,eyeX,eyeY,eyeZ,push);
-      place(camera.target,-2.431,1.148,1.826-side*.056,turn);
+      place(camera.target,screenX,1.148,1.826-side*.056,turn);
       // Fit the whole glass on portrait and landscape screens.
       const half = Math.max(.25,.4*size.height/size.width);
       camera.fov = lerp(camera.fov,2*Math.atan(half/distance),push);

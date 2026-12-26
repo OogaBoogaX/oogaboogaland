@@ -307,7 +307,7 @@
   // Leave a metre on the rim and below the cap, keeping the existing 30 m working depth on smaller islands.
   const SURFACE = Math.max(30 / UNIT, Math.ceil((DEPTH + 1) / UNIT));
   const SX = 2 * Math.ceil((RADIUS + 1) / UNIT), SY = SURFACE + 9 / UNIT, SZ = SX;
-  const SNAPSHOT = Object.freeze({ version: 5, SX, SY, SZ, UNIT, SURFACE });
+  const SNAPSHOT = Object.freeze({ version: 6, SX, SY, SZ, UNIT, SURFACE });
   // Paths use a grid twice as fine as the voxels, so their edges step at half a voxel.
   const PX = SX * 2, PZ = SZ * 2;
   const ORIGIN = { x: -SX / 2 * UNIT, y: -SURFACE * UNIT, z: -SZ / 2 * UNIT };
@@ -1203,30 +1203,28 @@
       floor, ceiling: floor + HEADQUARTERS_HEIGHT
     }));
     // Angles run clockwise from north. The lower HQ bays widen past the B1 ramp bends.
-    const outlooks = (floor, start, end, radius, throat = start, turn = 0) => [-1, 1].map(side => ({
-      floor, radius, turn, throat: throat * degree,
+    const outlooks = (floor, start, end, throat = start, turn = 0) => [-1, 1].map(side => ({
+      floor, radius: undersideRadiusAt(floor), turn, throat: throat * degree,
       startAngle: (side < 0 ? -end : start) * degree, endAngle: (side < 0 ? -start : end) * degree
     }));
-    const headquartersGallery = { floor: -7, startAngle: -16.875 * degree, endAngle: 16.875 * degree, radius: 39 };
-    const headquartersOutlooks = [headquartersGallery, ...outlooks(-7, 146, 155.5, 41), ...outlooks(HEADQUARTERS_FLOOR, 126, 153, 37.5, 145.5, 33)];
+    const headquartersGallery = { floor: -7, startAngle: -15 * degree, endAngle: 15 * degree, radius: undersideRadiusAt(-7) };
+    const headquartersOutlooks = [headquartersGallery, ...outlooks(-7, 146, 155.5), ...outlooks(HEADQUARTERS_FLOOR, 126, 153, 145.5, 33)];
     const headquartersBalconies = platforms(75, 88, -7);
     const basement = { floor: -23.5, ceiling: -13.75, balconyFloor: -18, innerRadius: 12.5, height: HEADQUARTERS_HEIGHT,
       rockCover: HEADQUARTERS_ROCK, room: { x: 0, z: 0, radius: 16 }, balconies: platforms(69.5, 83.5, -18),
       ramps: headquartersFrames.map((f, i) => passage(f, i, true)) };
-    basement.outlooks = [...outlooks(basement.floor, 56.25, 78.75, 24.5),
-      ...outlooks(basement.floor, 103, 154, 24.5), ...outlooks(basement.balconyFloor, 146, 162, 32.5)];
+    basement.outlooks = [...outlooks(basement.floor, 58.5, 74),
+      ...outlooks(basement.floor, 106, 150), ...outlooks(basement.balconyFloor, 146, 159)];
     const basementHole = basement.hole = { x: 0, z: 0, radius: 4, mouthRadius: 4.5, rimDepth: 0.5, floor: basement.floor, bottom: -Math.ceil(undersideDepthAt(0) / UNIT) * UNIT };
-    // The old coordinate keys are permanent contributor identities. Keep the
-    // original indices first, including B1's furnished Den (6) and Office (8).
+    // Each bearing carries its permanent door number. A legacy coordinate is a key, never a position.
     const bedrooms = (deep, legacy, tiers) => {
-      const width = 6, depth = 9;
+      const width = 7.5, depth = 9;
       const rooms = [], walk = deep ? basement.room.radius : HEADQUARTERS_ROOM.radius;
-      let next = deep ? 10 : 11;
       for (const [floor, radius, bearings] of tiers) {
-        for (const bearing of bearings) {
+        for (const [index, bearing] of bearings) {
           const angle = bearing * degree, at = r => ({ x: r * Math.sin(angle), z: -r * Math.cos(angle) });
-          const old = legacy[rooms.length], index = old ? old[0] : next++;
-          rooms.push({ index, roomKey: old ? old[1] : (deep ? "B1-" : "HQ-") + index, legacy: !!old,
+          const old = legacy[index];
+          rooms.push({ index, roomKey: old ?? (deep ? "B1-" : "HQ-") + index, legacy: !!old,
             basement: deep, balcony: floor === (deep ? basement.balconyFloor : -7), angle, radius, ...at(radius),
             width, depth, corridorWidth: 2.6, height: HEADQUARTERS_HEIGHT, window: true, floor,
             ceiling: floor + HEADQUARTERS_HEIGHT, approach: at(walk - 1.25), entrance: at(walk + 0.25), back: at(radius + depth / 2 - 0.2) });
@@ -1234,33 +1232,24 @@
       }
       return rooms;
     };
-    const headquartersRooms = bedrooms(false, [
-      [2, "10.915214,-7,20.528532"],
-      [3, "5.624684,-7,22.559376"],
-      [4, "0,-7,23.25"],
-      [5, "-5.624684,-7,22.559376"],
-      [6, "-10.915214,-7,20.528532"],
-      [9, "-16.371673,-7,-14.043533"],
-      [10, "16.371673,-7,-14.043533"]
-    ], [
-      [-12.5, 33, [91, 160, 173.5, -173.5, -160, -37, 37, -91, 10, -10, 23.5, -23.5, 50.5, -50.5, 64, -64, 77.5, -77.5]],
-      [-7, 37, [22.75, -22.75, 34.25, -34.25, 45.75, -45.75, 57.25, -57.25, 68.75, -68.75, 162, -162, 174, -174]]
+    const headquartersRooms = bedrooms(false, {
+      2: "10.915214,-7,20.528532", 3: "5.624684,-7,22.559376", 4: "0,-7,23.25", 6: "-10.915214,-7,20.528532",
+      9: "-16.371673,-7,-14.043533", 10: "16.371673,-7,-14.043533"
+    }, [
+      [-12.5, 33, [[2, 90.97], [3, 163.25], [4, 180], [6, -163.25], [9, -41.35], [10, 41.35], [11, -90.97],
+        [12, 8.27], [13, -8.27], [14, 24.81], [15, -24.81], [18, 57.89], [19, -57.89], [20, 74.43], [21, -74.43]]],
+      [-7, 36.75, [[22, 23.04], [23, -23.04], [24, 37.68], [25, -37.68], [28, 52.32], [29, -52.32],
+        [30, 66.96], [31, -66.96], [32, 164.5], [33, -164.5], [34, 180]]]
     ]);
-    basement.rooms = bedrooms(true, [
-      [0, "-13.7888,-12.5,-11.570177"],
-      [1, "-9,-12.5,-15.588457"],
-      [2, "-3.125667,-12.5,-17.72654"],
-      [3, "3.125667,-12.5,-17.72654"],
-      [4, "9,-12.5,-15.588457"],
-      [5, "13.7888,-12.5,-11.570177"],
-      [6, "10.065472,-12.5,14.922676"],
-      [7, "3.434562,-12.5,17.669289"],
-      [8, "-3.434562,-12.5,17.669289"],
-      [9, "-10.065472,-12.5,14.922676"]
-    ], [
-      [-18, 28.25, [-43, -27, -11, 11, 27, 43]],
-      [-23.5, 21, [167.5, 90, -167.5, -90, 19, -19, 43, -43]],
-      [-18, 28.25, [59, -59, 172, -172]]
+    basement.rooms = bedrooms(true, {
+      0: "-13.7888,-12.5,-11.570177", 1: "-9,-12.5,-15.588457", 2: "-3.125667,-12.5,-17.72654",
+      3: "3.125667,-12.5,-17.72654", 4: "9,-12.5,-15.588457", 5: "13.7888,-12.5,-11.570177",
+      6: "10.065472,-12.5,14.922676", 7: "3.434562,-12.5,17.669289",
+      8: "-3.434562,-12.5,17.669289", 9: "-10.065472,-12.5,14.922676"
+    }, [
+      [-18, 28, [[0, -52.25], [1, -31.25], [2, -10.25], [3, 10.25], [4, 31.25], [5, 52.25]]],
+      [-23.5, 21, [[6, 165.75], [7, 90], [8, -165.75], [9, -90], [10, 14.25], [11, -14.25], [12, 42.75], [13, -42.75]]],
+      [-18, 28, [[16, 169.95], [17, -169.95]]]
     ]);
     const carveHeadquartersColumn = (gx, gz, floor, ceiling, deep = false, ceilingMaterial = P.inner) => {
       const floorGy = SURFACE - 1 + Math.round(floor / UNIT);
@@ -1582,14 +1571,10 @@
       const sill = room.floor + 1, height = 2, at = room.windowAt || room.back;
       headquartersWindows.push({ kind: "room", roomIndex: room.index, basement: !!room.basement, x: at.x, z: at.z, floor: room.floor, y: sill + height / 2, sill, angle: room.windowAngle ?? room.angle, width: 3.5, height });
     }
-    for (const deep of [false, true]) for (const gallery of deep ? basement.outlooks : headquartersOutlooks) {
-      const floor = gallery.floor;
-      // Give the narrowest bays a half-metre jamb on either side.
-      const jamb = gallery.endAngle - gallery.startAngle < 12 * degree ? 0.8 * degree : 2 * degree;
-      const startAngle = gallery.startAngle + jamb, endAngle = gallery.endAngle - jamb;
-      const angle = (startAngle + endAngle) / 2, radius = gallery.radius - UNIT;
-      headquartersWindows.push({ kind: "panorama", basement: deep, x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius,
-        floor, y: floor + 2.125, sill: floor + 1, angle, startAngle, endAngle, radius, width: radius * (endAngle - startAngle), height: 2.25 });
+    // Continue past the floor lip through the full overhang, including the last rock cell.
+    for (const bay of [...headquartersOutlooks, ...basement.outlooks]) {
+      const ceiling = bay.floor + HEADQUARTERS_HEIGHT;
+      carveBalconyOpening({ ...bay, ceiling, openingRadius: undersideRadiusAt(ceiling) + 1 });
     }
     const windowCuts = new Map(), windowColumns = new Array(SX * SZ), windowGeometry = { verts: [], faces: [], lines: [] };
     let windowCutawayChannels = new Uint8Array(SX * SZ), windowCutawayStations = new Float32Array(SX * SZ), windowCutawayBottoms = new Float32Array(SX * SZ);

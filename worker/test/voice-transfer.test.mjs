@@ -67,11 +67,14 @@ test("contract: only the next committed seat receives the existing sessions and 
 });
 
 test("rule: stale consent, publisher replacement, stage takeover and lost confirmations fail closed", async () => {
-  for (const reason of ["consent", "publisher", "stage", "ack"]) {
+  for (const reason of ["consent", "publisher", "listener paused", "speaker paused", "late pause", "stage", "ack"]) {
     const f = pair();
     f.reserve();
     if (reason === "consent") f.linked.length = 0;
+    if (reason === "listener paused") f.b.p.linksPaused = true;
+    if (reason === "speaker paused") f.a.room.siteVersions = () => [{ id: 2, gen: 4, paused: true }];
     if (reason === "publisher") f.a.room.siteVersions = () => [{ id: 2, gen: 5 }];
+    if (reason === "late pause") f.a.room.siteVersions = () => { f.b.p.linksPaused = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "stage") f.a.room.siteVersions = () => { f.b.p.call = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "ack") {
       const finish = f.a.room.finishVoiceTransfer;
@@ -116,5 +119,11 @@ test("contract: the browser silences floor tracks synchronously and keeps connec
   assert.ok(context.crossing(new Set([2])));
   assert.equal(context.subs.get(3).on, false);
   assert.equal(context.subs.get(2).on, true);
+  context.resumed();
+  context.BL.bedroomSession = { paused: id => id === 2 };
+  assert.ok(context.crossing(new Set([2])));
+  assert.equal(context.subs.get(2).on, false, "a paused partner is silent throughout admission");
+  assert.equal(context.desired.length, 0);
+  assert.equal(context.wantedGen.size, 0);
   context.resumed();
 });

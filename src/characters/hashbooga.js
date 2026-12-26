@@ -4,8 +4,7 @@
   const { makeVox, geometry, pushVert, face, box, merge, bevelBox, lathe, noShadow } = BL.models;
   const { createNode, addChild } = BL.scene;
   const { hexToRgb } = BL.math;
-  const twins = new Map();
-  let slots = null;
+  // OBL helper twins 08a0201289a7b4a9b492b8ef1eac298ec583df61f7293b1e3726eb0969155943
   const colors = (k) => {
     if (slots) return slots;
     const pair = (from, to) => {

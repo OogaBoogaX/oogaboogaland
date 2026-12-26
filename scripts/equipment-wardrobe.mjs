@@ -4,6 +4,7 @@
 // (the build) only checks the committed pieces against their hashes and writes the generated files the page and the
 // Worker load; it never runs a character's code. A piece no character makes any more stays in the catalog, retired,
 // for whoever wears it.
+import { expandCast } from "./character-helpers.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -122,7 +123,7 @@ const EXTRACT = `(() => {
 // Every character's pieces, and the stock outfit's (a file-less Ooga in each build).
 const readDesigns = (base, brokenHats) => {
   const context = sandbox(base, true), files = readdirSync(join(base, "src/characters")).filter((f) => f.endsWith(".js")).sort();
-  for (const file of files) vm.runInContext(read(join(base, "src/characters", file)), context, { timeout: 5000, filename: file });
+  for (const file of files) vm.runInContext(expandCast(read(join(base, "src/characters", file))), context, { timeout: 5000, filename: file });
   for (const name of ["contributor-identities", "activity-repos", "roster-panel", "contributors"]) vm.runInContext(read(join(base, "src/js", name + ".js")), context, { timeout: 5000, filename: name + ".js" });
   const handles = vm.runInContext("JSON.stringify(BL.characters.all().map((c) => c.handle))", context);
   const names = [["zz-wardrobe-stock", false], ["zz-wardrobe-stock", true], ...JSON.parse(handles).map((h) => [h, undefined])];

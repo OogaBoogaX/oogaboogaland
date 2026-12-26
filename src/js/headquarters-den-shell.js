@@ -12,8 +12,8 @@
 // scene gives the room no lamp, so its light is painted on the canvases: dim along the floor, into the corners and
 // under the cornice, warm round the lantern, daylight in from the window, and a soft shadow behind and under what
 // the den's `lights()` lists. `build()` returns `walls` (four `{ geometry, rotation }`, turned into place by a
-// node's yaw), `ceiling` and `floor` (one each, pitched to face down and up), `trim` (every coral, stone, wood and
-// iron part, merged, no collision) and `lantern` (its own node). `build.steps(slice)` is the same a canvas at a time.
+// node's yaw), `ceiling` and `floor` (one each, pitched to face down and up), `trim` (the fixed coral, stone and
+// iron parts, merged), `doors` (fitted per passage), `cutaway` and `lantern`. `build.steps(slice)` is the same a canvas at a time.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -96,12 +96,11 @@
   // tunnel's trim, the grille). `paint.rect` takes metres along the wall from its middle and up from the floor. The
   // room's light is painted on last, over whatever is there: dim along the floor, under the cornice and into the
   // corners at `span` each side, warm round the lantern's height, then `lit(paint)` for what stands at this wall.
-  let laid = 0;
-  const wallCanvas = (width, span, extra, lit) => {
+  const wallCanvas = (width, span, extra, lit, side) => {
     const w = Math.round(width * PX), h = Math.round(HEIGHT * PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
     const row = (y) => Math.round((HEIGHT - y) * PX), col = (x) => Math.round((x + width / 2) * PX);
     const band = (y0, y1, fill) => { ctx.fillStyle = fill; ctx.fillRect(0, row(y1), w, row(y0) - row(y1)); };
-    const { cream, marigold } = tiles(), n = PX / 4, rand = mulberry32(4801 + laid++);
+    const { cream, marigold } = tiles(), n = PX / 4, rand = mulberry32(4801 + side);
     for (let ty = 0; ty * n < h; ty++) for (let tx = 0; tx * n < w; tx++) {
       ctx.drawImage(HEIGHT - ty * TILE < ZONE.dado + 0.01 ? marigold : cream, tx * n, ty * n);
       const v = rand();
@@ -166,16 +165,38 @@
       geo.verts.push(x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z);
       geo.faces.push({ i: [i, i + 1, i + 2, i + 3], color: [255, 255, 255], emissive: LAMP });
     };
-    return { geo, quad, finish: () => {
-      geo.imageSurface = { canvas: wallCanvas(width, span, extra, lit), version: 1, rect: [-width / 2, 0, width, HEIGHT], background: null, tessellated: false, smooth: true };
+    return { geo, quad, finish: side => {
+      geo.imageSurface = { canvas: wallCanvas(width, span, extra, lit, side), version: 1, rect: [-width / 2, 0, width, HEIGHT], background: null, tessellated: false, smooth: true };
       return geo;
     } };
   };
 
+  // Only the folded wooden doors follow the length of the passage.
+  const doors = (curtain, half, z1, top) => {
+    const parts = [];
+    const room = (x0, y0, z0, x1, y1, z1, color, emissive = 0) => parts.push(box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, emissive, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } }));
+    // The doors, folded back flat to the corridor's walls just past the jambs: warm planks, a square grid of
+    // battens and a round boss where they cross.
+    for (const s of [-1, 1]) {
+      const face = s * (half - 0.03), back = face + s * 0.06, z0 = curtain - 0.18;
+      room(Math.min(face, back), 0.02, z0, Math.max(face, back), top, z1, WOOD);
+      const proud = (depth) => [Math.min(face, face - s * depth), Math.max(face, face - s * depth)];
+      const [bx0, bx1] = proud(0.018), cols = [z0 + 0.06, (z0 + z1) / 2, z1 - 0.06], rows = 7;
+      for (const z of cols) room(bx0, 0.02, z - 0.025, bx1, top, z + 0.025, WOOD_DARK);
+      for (let r = 0; r < rows; r++) {
+        const y = 0.12 + r * (top - 0.24) / (rows - 1);
+        room(bx0, y - 0.025, z0, bx1, y + 0.025, z1, WOOD_DARK);
+        const [sx0, sx1] = proud(0.04);
+        for (const z of cols) {
+          room(sx0, y - 0.03, z - 0.02, sx1, y + 0.03, z + 0.02, BOSS);
+          room(sx0, y - 0.02, z - 0.03, sx1, y + 0.02, z + 0.03, BOSS);
+        }
+      }
+    }
+    return BL.headquartersDen.lamplit(noShadow(merge(...parts)));
+  };
   const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
   const build = BL.models.cachedSteps(function* (slice = null) {
-    // Every build lays the same tiles, a rebuild after the island was released included.
-    laid = 0;
     const D = BL.headquartersDen, { FIT, SWAP, HOLE, SURROUND } = D, dw = FIT.dw, dz = FIT.depth / 2 - 2.5, half = FIT.corridor / 2 - 0.05;
     // Where the panels stand, measured off the carved rock: the side walls' nearest faces, the back and the door's.
     const SIDE = 2.375 + dw, BACK = 2.4 + dz, FRONT = BACK - 0.005;
@@ -287,13 +308,13 @@
 
     tiles();
     yield* pause(slice);
-    const left = sideWall(1).finish();
+    const left = sideWall(1).finish(0);
     yield* pause(slice);
-    const right = sideWall(-1).finish();
+    const right = sideWall(-1).finish(1);
     yield* pause(slice);
-    const back = backWall().finish();
+    const back = backWall().finish(2);
     yield* pause(slice);
-    const door = frontWall().finish();
+    const door = frontWall().finish(3);
     yield* pause(slice);
     // A plane's local +z faces into the room once the node yaws it: the bed's wall turns -90 degrees, the right +90,
     // the window's 180.
@@ -404,11 +425,15 @@
       moved(g, sx * dw + ux * along, 0, sz * dz + uz * along);
       parts.push(g);
     };
+    const corners = [];
     for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const start = parts.length;
       diagonal(sx, sz, 0, HEIGHT, 0.95, 0, 0.6, CORAL);
       for (const y of [0.0, ZONE.dado - 0.02, 2.2]) diagonal(sx, sz, y, y + 0.07, 0.95, 0.025, 0.6, CORAL_LIGHT);
       [[3.2, 3.3, 0.04], [3.3, 3.4, 0.08], [3.4, 3.5, 0.12]].forEach(([y0, y1, p], k) => diagonal(sx, sz, y0, y1, 0.95, p, 0.6, k === 1 ? CORAL_LIGHT : CORAL_DARK));
+      corners.push({ sx, sz, geometry: D.lamplit(noShadow(merge(...parts.slice(start)))) });
     }
+    const entryStart = parts.length;
     // The doorway: coral jambs over the carved reveal, coral backs to the arch's tiled steps, and stepped corbels
     // carrying it at the shoulders.
     for (const s of [-1, 1]) {
@@ -424,24 +449,7 @@
       room(-x, y, -FRONT - 0.07, -inner, HEIGHT, -FRONT - 0.004, CORAL);
       room(inner, y, -FRONT - 0.07, x, HEIGHT, -FRONT - 0.004, CORAL);
     }
-    // The doors, folded back flat to the corridor's walls just past the jambs: warm planks, a square grid of
-    // battens and a round boss where they cross.
-    for (const s of [-1, 1]) {
-      const face = s * (half - 0.03), back = face + s * 0.06, z0 = D.AT.curtain.z - 0.18, z1 = -FRONT - 0.4, top = ARCH[0][1] - 0.02;
-      room(Math.min(face, back), 0.02, z0, Math.max(face, back), top, z1, WOOD);
-      const proud = (depth) => [Math.min(face, face - s * depth), Math.max(face, face - s * depth)];
-      const [bx0, bx1] = proud(0.018), cols = [z0 + 0.06, (z0 + z1) / 2, z1 - 0.06], rows = 7;
-      for (const z of cols) room(bx0, 0.02, z - 0.025, bx1, top, z + 0.025, WOOD_DARK);
-      for (let r = 0; r < rows; r++) {
-        const y = 0.12 + r * (top - 0.24) / (rows - 1);
-        room(bx0, y - 0.025, z0, bx1, y + 0.025, z1, WOOD_DARK);
-        const [sx0, sx1] = proud(0.04);
-        for (const z of cols) {
-          room(sx0, y - 0.03, z - 0.02, sx1, y + 0.03, z + 0.02, BOSS);
-          room(sx0, y - 0.02, z - 0.03, sx1, y + 0.02, z + 0.03, BOSS);
-        }
-      }
-    }
+    const sillStart = parts.length;
     // The window: coral jambs over the carved reveal, a coral lintel stepping down at its corners, and a pale stone
     // sill with a lip.
     for (const s of [-1, 1]) {
@@ -452,6 +460,8 @@
     room(-WINDOW.x - 0.2, WINDOW.head, BACK - 0.02, WINDOW.x + 0.2, WINDOW.head + 0.12, BACK + 0.45, CORAL_DARK);
     room(-WINDOW.x - 0.16, WINDOW.sill - 0.1, BACK - 0.14, WINDOW.x + 0.16, WINDOW.sill, BACK + 0.4, STONE);
     room(-WINDOW.x - 0.18, WINDOW.sill - 0.13, BACK - 0.17, WINDOW.x + 0.18, WINDOW.sill - 0.08, BACK - 0.12, STONE_SHADE);
+    const cutaway = { corners, arch: D.lamplit(noShadow(merge(...parts.slice(entryStart, sillStart)))),
+      sill: D.lamplit(noShadow(merge(...parts.slice(sillStart)))) };
     // The poster pilaster's coral cap.
     const capX0 = surroundSide > 0 ? front : -SIDE, capX1 = surroundSide > 0 ? SIDE : -front;
     room(capX0, SURROUND.y1, SURROUND.z0 - 0.02, capX1, SURROUND.y1 + 0.06, SURROUND.z1 + 0.02, CORAL);
@@ -481,7 +491,8 @@
       moved(turn([[L.r - 0.012, 0], [L.r - 0.012, L.h * 0.3], [L.r - 0.012, L.h * 0.7], [L.r - 0.012, L.h]], 6, (t) => t > 0.33 && t < 0.67 ? "#ffd98a" : "#f7a83e", 1), 0, L.y, 0));
     for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; flat.push(box({ w: 0.016, h: L.h, d: 0.016, color: IRON, offset: { x: Math.cos(a) * L.r, y: L.y + L.h / 2, z: Math.sin(a) * L.r } })); }
     const lantern = noShadow(shaded(round, flat));
-    return { walls, ceiling, floor, trim, lantern };
+    return { walls, ceiling, floor, trim, lantern, cutaway,
+      doors: curtain => doors(curtain, half, -FRONT - 0.4, ARCH[0][1] - 0.02) };
   });
   BL.headquartersDenShell = { build, ZONE, TIERS };
 })();

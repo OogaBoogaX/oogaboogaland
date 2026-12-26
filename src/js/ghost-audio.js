@@ -30,8 +30,7 @@
     if (loading) loading.catch(() => {});
     return loading;
   };
-  const CLIPS = ["wave", "kaboom", "screech", "freeze", "apples", "double", "banana", "ooga", "landing", "network", "fiatRush", "tessZap", "tessScream", "monkeyGet", "choir", "gameOver1", "gameOver2", "gameOver3", "gameOver4", "gameOverLast"];
-  const DOWN_CLIPS = ["gameOver1", "gameOver2", "gameOver3", "gameOver4"];
+  const CLIPS = ["wave", "kaboom", "screech", "freeze", "apples", "double", "banana", "ooga", "landing", "network", "fiatRush", "tessZap", "tessScream"];
 
   const decode = (ctx, data) => {
     // Web Audio detaches its input. Keep the compressed recording for repeat plays.
@@ -186,13 +185,31 @@
         burst(w, t + 0.08, 2.6, 520, 60, 0.45, 2.4);
         tone(w, t + 0.05, "sine", 55, 30, 2.4, 0.9, 0.15, 2.6);
       },
-      // An elixir taken from a totem: a choir (`choir`, see ghost-audio-data.js).
-      elixir: () => clip("choir", 1.3),
-      // A player goes down: one of four lines from "Game over, man!" at random, or with nobody left standing
-      // (`last`) the one for the end (`gameOver1` to `gameOver4`, `gameOverLast`, see ghost-audio-data.js).
-      down: (last) => clip(last ? "gameOverLast" : DOWN_CLIPS[Math.random() * DOWN_CLIPS.length | 0], 1.6),
+      // An elixir taken from a totem: a choir's open fifth swelling, its upper voices joining one after another.
+      elixir: (loud = 1) => {
+        const t = ctx.currentTime;
+        [146.83, 220, 293.66, 329.63, 440].forEach((f, i) => {
+          const v = voice(), at = t + i * 0.35;
+          tone(v, at, "sawtooth", f, f, 0, 0.95 * loud, 0.2, 5.5 - i * 0.35, "bandpass", 620 + i * 90, 1.1);
+          v.lfo.frequency.setValueAtTime(4.6 + i * 0.3, at);
+          v.wobble.gain.setValueAtTime(f * 0.006, at);
+        });
+      },
+      // A player goes down: three drooping notes on a muted horn, at one of four pitches; with nobody left standing
+      // (`last`), five of them, lower, the last one held as it sinks, over a deep toll.
+      down: (last) => {
+        const t = ctx.currentTime, root = last ? 196 : 233 * Math.pow(2, (Math.random() * 4 | 0) / 12), step = last ? 0.42 : 0.3;
+        const fall = last ? [1, 0.89, 0.8, 0.67, 0.5] : [1, 0.84, 0.63];
+        fall.forEach((k, i) => {
+          const v = voice(), at = t + i * step, end = i === fall.length - 1, f = root * k, dur = end ? step * 3.4 : step * 0.95;
+          tone(v, at, "sawtooth", f, f * (end ? 0.8 : 0.97), dur, 0.75, 0.03, dur, "lowpass", 1100, 3);
+          v.lfo.frequency.setValueAtTime(6, at);
+          v.wobble.gain.setValueAtTime(end ? f * 0.025 : 0, at);
+        });
+        if (last) tone(voice(), t, "sine", 73.4, 55, 2.6, 0.5, 0.02, 3);
+      },
       // An elixir spent bringing someone back: the same choir, a fifth louder.
-      revived: () => clip("choir", 1.3 * 1.2),
+      revived: () => cues.elixir(1.2),
       // A skeleton lunges and bites: breath rushing up as it rises, then its teeth snapping shut twice, bright clacks of
       // bone on bone, over a dry crunch.
       bite: () => {
@@ -246,8 +263,18 @@
         tone(a, t, "triangle", 150, 55, 0.1, 0.9, 0.003, 0.15);
         burst(b, t + 0.06, 0.7, 5200, 7600, 4, 0.45);
       },
-      // The monkeys join you: a children's Spanish lesson saying "monkey" (`monkeyGet`, see ghost-audio-data.js).
-      monkeys: () => clip("monkeyGet", 1.6),
+      // The monkeys join you: a troop's whoops climbing, two monkeys answering each other, into a quick chatter.
+      monkeys: () => {
+        const t = ctx.currentTime;
+        for (let i = 0; i < 6; i++) {
+          const v = voice(), at = t + i * 0.2, f = (i % 2 ? 430 : 340) * (1 + i * 0.09);
+          tone(v, at, "triangle", f, f * 1.7, 0.1, 2.6, 0.02, 0.19, "bandpass", 900 + i * 60, 0.9);
+        }
+        for (let i = 0; i < 5; i++) {
+          const v = voice(), at = t + 1.25 + i * 0.095;
+          tone(v, at, "sawtooth", 1250 - i * 70, 780, 0.06, 1.3, 0.006, 0.085, "bandpass", 1700, 1.6);
+        }
+      },
       // A hit takes the monkeys away, the lab's shriek: a squeal that leaps up and breaks, with a rough edge (a saw
       // with fast vibrato through a band-pass, a little noise under it).
       shriek: () => {

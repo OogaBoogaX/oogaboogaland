@@ -1,16 +1,18 @@
 // HQ 21. Metres, +y up, +z toward the door. Static geometry is built once.
-window.BL.hq21Model = doorZ => {
+window.BL.hq21Model = (doorZ, shift) => {
   "use strict";
   const {models:M, math:{mulberry32, hexToRgb}}=BL;
   const rand=mulberry32(21), pi=Math.PI, sin=Math.sin, cos=Math.cos;
   const wood=1, brick=2, cloth=3, iron=4, brass=5, fur=6, iris=7, fire=8, glass=9, paper=10, sky=11, screen=12, trim=13, clay=14, leather=15, tile=16, aluminium=17;
   const oak="#96552d", walnut="#643622", honey="#b5743e", dark="#351f19", gold="#d7984a", metal="#362d2a", cream="#ffe7c1", moss="#606039";
+  // Author moving parts in their original local frame. Move the whole group with its wall.
+  const halfWidth=3+shift;
   const parts=[], hits=[], colors=new Map(), sections=[];
   // The terminal reads these same labels from the running builder. Both
   // chairs belong to one step even though they have separate culling bounds.
-  const section=(name="",pad=0)=>{
+  const section=(name="",pad=0,side=0)=>{
     const prior=name && sections.find(g=>g.name===name);
-    sections.push({start:parts.length,pad,name,area:name ? prior?.area ?? sections.length+1 : 0});
+    sections.push({start:parts.length,hit:hits.length,pad,name,dx:side*shift,area:name ? prior?.area ?? sections.length+1 : side ? sections.length+1 : 0});
   };
   const ink=c=>{if(!colors.has(c)) colors.set(c,hexToRgb(c)); return colors.get(c);};
   const put=(g,m)=>parts.push({g,m});
@@ -61,20 +63,22 @@ window.BL.hq21Model = doorZ => {
   section();
   // Mortar goes behind the panels.
   for(const s of [-1,1]){
-    if(s<0)box(0,2.12,s*4.535,6.05,4.25,.06,"#906d56",brick);
-    box(s*3.035,2.12,0,.06,4.25,9.1,"#87614a",brick);
+    if(s<0)box(0,2.12,s*4.535,2*halfWidth+.05,4.25,.06,"#906d56",brick);
+    box(s*(halfWidth+.035),2.12,0,.06,4.25,9.1,"#87614a",brick);
   }
   section();
   // Reclaimed brick, mortar, timber framing and pegged plank floor.
-  box(0,-.04,0,6,.05,9,dark);
+  box(0,-.04,0,2*halfWidth,.05,9,dark);
 
-  for(let i=0;i<29;i++){
-    const x=(i-14)*6/29;
+  const boards=2*Math.round(halfWidth/.207)+1, pitch=2*halfWidth/boards;
+  for(let i=0;i<boards;i++){
+    const x=(i-(boards-1)/2)*pitch;
     const end=Math.abs(x)<1.5 ? doorZ : 4.5;
     for(let z=-4.5;z<end-.001;){
       let len=z>=4.499 ? end-z : Math.min(4.5-z,z===-4.5?.7+rand()*2.6:2.8+rand()*1.4);
-      if(end>4.5 && z<4.499 && z+len>=4.499)len+=(4-len)*.45;
-      box(x,-.027,z+len/2,.205,.054,len-.003,["#855032","#9e603a","#875035","#995838","#a26540"][i%5],wood,.003);
+      // A short B1 landing can end before the first projecting board.
+      if(end>4.5 && z<4.499 && z+len>=4.499)len=Math.min(end-z,len+(4-len)*.45);
+      box(x,-.027,z+len/2,pitch-.002,.054,len-.003,["#855032","#9e603a","#875035","#995838","#a26540"][i%5],wood,.003);
       for(const s of [-1,1])box(x+s*.063,.001,z+.04,.009,.002,.009,metal,iron);
       z+=len;
     }
@@ -83,7 +87,7 @@ window.BL.hq21Model = doorZ => {
     // Retain the seeded pattern and group instances by wall.
     const walls=[[],[]];
     for(let j=0;j<32;j++) for(const side of [false,true]){
-      const edge=side?4.5:3;
+      const edge=side?4.5:halfWidth;
       for(let u=-edge;u<edge-.002;){
         const len=Math.min(edge-u,(u===-edge&&j%2?.17:.34)+rand()*.045);
         const c=["#9b5038","#a45338","#844130","#aa5a3f","#904930","#a25233","#753827","#98523a"][Math.floor(rand()*8)];
@@ -96,11 +100,11 @@ window.BL.hq21Model = doorZ => {
       }
     }
     for(let side=0;side<2;side++){
-      masonry.push({x:side?3*s:0,y:2.13,z:side?0:4.5*s,w:side?.03:3.02,h:2.16,d:side?4.52:.03,instances:walls[side]});
+      masonry.push({x:side?halfWidth*s:0,y:2.13,z:side?0:4.5*s,w:side?.03:halfWidth+.02,h:2.16,d:side?4.52:.03,instances:walls[side]});
     }
     section();
     for(let i=-1;i<=1;i++) {
-      const x=s*2.852,z=i*4.33;
+      const x=s*(halfWidth-.148),z=i*4.33;
       box(x,2.1,z,.24,4.25,.255,walnut,wood,.015);
       for(const y of [.33,3.43,3.68]){
         box(x,y,z,.258,.099,.275,metal,iron,.006);
@@ -108,22 +112,23 @@ window.BL.hq21Model = doorZ => {
       }
       for(const d of [-1,1])if(Math.abs(i+d)<2)beam([x,3.05,z],[x,4.04,z+d*.94],.14,oak);
     }
-    box(s*2.87,3.99,0,.27,.3,9,walnut,wood,.014);
-    box(s*2.93,.09,0,.14,.18,9,walnut,wood,.01);
-    if(s<0)box(0,.09,s*4.43,6,.18,.14,walnut,wood,.01);
+    box(s*(halfWidth-.13),3.99,0,.27,.3,9,walnut,wood,.014);
+    box(s*(halfWidth-.07),.09,0,.14,.18,9,walnut,wood,.01);
+    if(s<0)box(0,.09,s*4.43,2*halfWidth,.18,.14,walnut,wood,.01);
   }
   section();
-  box(0,4.31,0,6.1,.14,9.1,"#563220");
-  for(let n=-2;n<=2;n++)box(0,4.04,n*2.11,6,.34,.24,oak,wood,.015);
-  for(let i=0;i<20;i++)box(-2.85+i*.3,4.23,0,.296,.06,9,i%2?walnut:"#6b412c");
+  box(0,4.31,0,2*halfWidth+.1,.14,9.1,"#563220");
+  for(let n=-2;n<=2;n++)box(0,4.04,n*2.11,2*halfWidth,.34,.24,oak,wood,.015);
+  const planks=Math.round(2*halfWidth/.3), step=2*halfWidth/planks;
+  for(let i=0;i<planks;i++)box(-halfWidth+(i+.5)*step,4.23,0,step-.004,.06,9,i%2?walnut:"#6b412c");
   section();
   for(const side of [-1,1]){
     box(side*1.385,1.61,4.34,.175,3.22,.19,oak,wood,.012);
-    box(side*2.155,1.58,4.515,1.7,3.18,.06,"#906d56",brick);
-    box(side*2.155,.09,4.43,1.7,.18,.14,walnut,wood,.01);
+    box(side*(2.155+shift/2),1.58,4.515,1.7+shift,3.18,.06,"#906d56",brick);
+    box(side*(2.155+shift/2),.09,4.43,1.7+shift,.18,.14,walnut,wood,.01);
   }
   box(0,3.22,4.33,2.96,.22,.24,oak,wood,.015);
-  box(0,3.75,4.515,6,1.08,.06,"#906d56",brick);
+  box(0,3.75,4.515,2*halfWidth,1.08,.06,"#906d56",brick);
   // The timber-lined walk to the door uses the same brick module as the room.
   // Keep its own seed so the cat, furniture and surrounding walls stay unchanged.
   section();
@@ -180,7 +185,7 @@ window.BL.hq21Model = doorZ => {
   }
   box(X,1.457,-4.295,4.59,.095,.25,oak,wood,.016);
   box(X,3.36,-4.32,4.68,.14,.2,walnut,wood,.012);
-  section("Bed");
+  section("Bed",0,-1);
   // Extend toward the window, keeping the left rail fixed.
   const half=1.45,bx=-2.35+half,bz=-2.625,throwWidth=2*half+.37;
   obstacle(bx,bz,2*half+.13,2.63);
@@ -231,7 +236,7 @@ window.BL.hq21Model = doorZ => {
     const [x,y,z]=blanket(.5+(i/71-.5)*2*half/throwWidth,1);
     beam([x,y,z],[x+rand()*.016,y-.06-rand()*.033,z+.01],.009,"#a59561",cloth);
   }
-  section("Cat",.4);
+  section("Cat",.4,-1);
   const tail={first:21,joints:[]},catHead={x:-2.084,y:.239,z:-1.87,u:.0155,tilt:-.135,yaw:.23};
   // Resting cat on the throw.
   {
@@ -369,7 +374,7 @@ window.BL.hq21Model = doorZ => {
     }
     put(moved(M.turnedY(mesh(paws),.23),x0,y0,z0),fur);
   }
-  section("Nightstand");
+  section("Nightstand",0,-1);
   // Lantern, stitched journal and miniature arched bridge.
   const nx=bx+half+.59,nz=-3.564;
   obstacle(nx,nz,.867,.73);
@@ -399,7 +404,7 @@ window.BL.hq21Model = doorZ => {
   }
   for(const s of [-1,1])rope(t=>[nx-.002+.36*t,.917+.062*sin(pi*t),-3.462+s*.055],.0055,honey,wood);
 
-  section("Bay window");
+  section("Bay window",0,1);
   // Bay window looking across the Stone Arch Bridge toward Minneapolis.
   box(2.938,2.08,-2.24,.098,2.62,3.63,"#6e8ba3",sky);
   for(const s of [-1,1]){
@@ -412,7 +417,7 @@ window.BL.hq21Model = doorZ => {
   box(2.439,.595,-2.32,.816,.16,3.02,"#c19668",cloth,.056);
   obstacle(2.49,-2.32,.87,3.04);
   for(let i=0;i<3;i++)oval(2.679,.838,-3.48+.535*i,.155,.256,.265,i===1?cream:moss,cloth,-.16,24,.54);
-  section("Fireplace",.18);
+  section("Fireplace",.18,1);
   // Cream earthenware arch, limewashed hood and a hand-painted tile frieze.
   const hearth=2.34,ivory="#f7e6c9",buff="#e1bf97",sienna="#ae5837";
   // Recess the arch and grate against the brick face at x=2.98. Keep a deeper shelf for the mantel pieces.
@@ -479,7 +484,7 @@ window.BL.hq21Model = doorZ => {
     const base=adult ? 1.02 : a;
     const seatY=.028+.539*base;
     let top=0;
-    section("Chairs");
+    section("Chairs",0,1);
     const first=parts.length,camel="#d59659";
     for(const s of [-1,1]){
       const side=s*.421;
@@ -523,7 +528,7 @@ window.BL.hq21Model = doorZ => {
   // Keep the walking gap in front of each chair and pull the rug out of the aisle.
   chair(fireFront-1.51,hearth-1.05,1.16,true);
   chair(fireFront-1.45,hearth+.94,.578,false);
-  section("Rug");
+  section("Rug",0,1);
   const rugHalf=1.87,rugX=1.636,rugWidth=2.36;
   box(rugX,.018,hearth,rugWidth,.023,2*rugHalf,"#803731",cloth,.006);
   for(const s of [-1,1])for(const v of [.045,.1,.21]){
@@ -532,7 +537,7 @@ window.BL.hq21Model = doorZ => {
   }
   for(let i=0;i<5;i++)for(const s of [-1,1])for(const t of [-1,1])
     beam([rugX+s*(.23+i*.16),.034,hearth],[rugX,.034,hearth+t*(.21+i*.15)],.009,"#cca16b",cloth);
-  section("Desk");
+  section("Desk",0,-1);
   // Writing desk. A framed sunset hangs on the right post.
   box(-2.445,.783,1.857,.881,.092,2.426,honey,wood,.016);
   obstacle(-2.445,1.857,.91,2.445);
@@ -565,7 +570,7 @@ window.BL.hq21Model = doorZ => {
   }
   oval(-2.192,.846,1.506,.057,.018,.032,"#f2f3ef",aluminium,0,24,.71);
   lantern(-2.465,.83,2.674);
-  section();
+  section("",0,-1);
   sections[sections.length-1].shelf=true;
   box(-2.569,2.217,1.868,.706,.094,2.455,walnut,wood,.01);
   for(let i=0;i<19;i++){
@@ -573,7 +578,7 @@ window.BL.hq21Model = doorZ => {
     box(-2.548,2.264+h/2,1.315+.086*i,.311,h,.083,[moss,oak,"#772924","#374547",walnut][i%5],cloth,.006);
     for(const y of [.068,.117])box(-2.391,2.264+y,1.315+.086*i,.005,.012,.081,gold,brass);
   }
-  section();
+  section("",0,-1);
   // Stitch this door’s LifeHash onto a cloth-bound journal.
   const patch=BL.lifehash.make("room:HQ-21:sheet");
   box(-2.31,.858,1.216,.426,.054,.327,"#303e32",cloth,.007);
@@ -581,7 +586,7 @@ window.BL.hq21Model = doorZ => {
   box(-2.758,1.627,.617,.042,.472,.712,walnut,wood,.009);
   box(-2.735,1.627,.617,.009,.42,.66,gold,brass,.003);
   box(-2.728,1.627,.617,.006,.40,.64,cream,paper);
-  section("Bookcase");
+  section("Bookcase",0,-1);
   // A low bookcase, keepsakes, and a pot of wildflowers.
   box(-2.79,.482,-.724,.38,.947,1.23,walnut,wood,.014);
   box(-2.728,.937,-.724,.513,.036,1.31,oak,wood,.007);
@@ -596,13 +601,25 @@ window.BL.hq21Model = doorZ => {
     for(let k=0;k<5;k++)oval(x+.022*sin(k*1.257),y+.021*cos(k*1.257),z,.019,.017,.016,cream,cloth,k,8);
   }
   obstacle(-2.715,-.724,.53,1.244);
+  // The walk blocks and seats share the translation of their mesh groups.
+  for(let i=0;i<sections.length;i++){
+    const group=sections[i], end=sections[i+1]?.hit ?? hits.length;
+    for(let j=group.hit;j<end;j++){
+      hits[j][0]+=group.dx;
+      hits[j][1]+=group.dx;
+    }
+  }
+  for(const seat of chairs){seat.x+=shift;seat.aisle+=shift;}
   // Match the solid sides to the two posts either side of the clear aisle.
   for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
-  return {parts,hits,door,hearth,fireX,lanternX,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
+  return {parts,hits,door,hearth,halfWidth,shift,fireX:fireX+shift,lanternX:lanternX+shift,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
 };
-window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
+window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld,cutaway) => {
   "use strict";
 const {parts,door,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {clamp}=BL.math;
+const {shift,halfWidth}=model;
+// The cat joints, duvet and moving fire are evaluated before translating the section.
+const wallParts=side=>[...new Set(sections.filter(s=>s.dx*side>0).map(s=>"part=="+s.area))].join("||")||"false";
 const vs=`#version 300 es
 layout(location=0)in vec3 pos;
 layout(location=1)in vec3 color;
@@ -631,7 +648,7 @@ void main(){
    float direction=sign(brick.w);
    p.x+=brick.x+sign(p.x)*(brick.z-.5);
    p.y+=brick.y;
-   p.z=direction*(p.z+(abs(brick.w)>2.?${model.jamb}:side?3.:4.5));
+   p.z=direction*(p.z+(abs(brick.w)>2.?${model.jamb}:side?${halfWidth}:4.5));
    n.z*=direction;
    if(side){p=p.zyx;n=n.zyx;}
    c=clay*(color.r/230.);m=2;
@@ -672,6 +689,8 @@ void main(){
    vec2 d=p.xz-tip.xz;
    p.y-=.011*tip.w*exp(-dot(d,d)*172.);
  }
+ if(${wallParts(1)})p.x+=${shift};
+ if(${wallParts(-1)})p.x-=${shift};
  gl_Position = uViewProj * vec4(fromEye(room, p), 1.0);
 }`;
 const fs=`#version 300 es
@@ -922,9 +941,12 @@ vec3 bay(vec3 ray){
 }
 void main(){
  bright=vec4(0.,0.,0.,1.);
+ ${cutaway ? `// Keep the threshold and a short landing under the detached camera.
+ if(p.z>5.4 || p.y>3.84 || (p.y>.012 && p.z>4.19 && (eye.z>0. || p.z>4.55)))discard;
+ if(part==0 && p.y>.18 && p.x*sign(eye.x)>${halfWidth-.32})discard;` : ""}
  if(part==${door.area} && abs(p.x+build.z)>${model.jamb})discard;
  // Allow an orbiting camera to look in through the near wall.
- if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>2.93&&p.x*sign(eye.x)>2.73)||
+ if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>${halfWidth-.07}&&p.x*sign(eye.x)>${halfWidth-.27})||
     (eye.z< -4.38&&p.z< -4.2)||(eye.z>4.4&&p.z>4.23&&p.y>.01&&abs(eye.x)>1.3&&p.x*sign(eye.x)>1.2))discard;
  if(m>=7&&m<=12){
    vec3 col=c*1.13;
@@ -973,31 +995,31 @@ void main(){
  }else if(m==2)base*=.57+.27*g+.35*noise(uv*38.)+.16*noise(uv*8.);
  else if(m==3||m==6)base*=.82+.34*g;
  vec3 warm=vec3(1.,.58,.27);
- float fires=lamp(vec3(${model.fireX-.13},.68,${hearth}),N,1.6)*2.14+lamp(vec3(-2.46,1.12,2.67),N,5.)*1.63
-   +lamp(vec3(.915,1.02,-3.65),N,4.5)*2.14+lamp(vec3(${model.lanternX},2.26,3.25),N,6.)*1.6;
+ float fires=lamp(vec3(${model.fireX-.13},.68,${hearth}),N,1.6)*2.14+lamp(vec3(${-2.46-shift},1.12,2.67),N,5.)*1.63
+   +lamp(vec3(${.915-shift},1.02,-3.65),N,4.5)*2.14+lamp(vec3(${model.lanternX},2.26,3.25),N,6.)*1.6;
  float sun=lamp(vec3(0.,2.41,-3.95),N,.26);
- float lake=lamp(vec3(2.52,2.31,-2.18),N,.28);
+ float lake=lamp(vec3(${2.52+shift},2.31,-2.18),N,.28);
  vec3 light=vec3(.36,.307,.278)+vec3(.23,.214,.179)*day+max(N.y,0.)*.16
     +warm*(fires*flick+sun*(.38+.85*day))+vec3(.7,.76,.78)*lake*(.23+.48*day);
- float wallGap=min(3.-abs(p.x),4.5-abs(p.z));
+ float wallGap=min(${halfWidth}-abs(p.x),4.5-abs(p.z));
  if(p.z>4. && p.y<.07)wallGap=max(wallGap,1.3-abs(p.x));
  float occ=.69+.31*smoothstep(0.,.47,wallGap);
  if(a.y<.7)occ*=.68+.32*smoothstep(0.,.38,p.y);
  if(p.y<.07){
-   occ*=.4+.6*smoothstep(0.,.47,length(max(abs(p.xz-vec2(-.9,-2.625))-vec2(1.415,1.17),0.)));
+   occ*=.4+.6*smoothstep(0.,.47,length(max(abs(p.xz-vec2(${-.9-shift},-2.625))-vec2(1.415,1.17),0.)));
    float seat=length(p.xz-vec2(${chairs[0].x},${chairs[0].z}))*.74;
    float smallSeat=length(p.xz-vec2(${chairs[1].x},${chairs[1].z}))*1.48;
    occ*=.43+.57*smoothstep(.21,.63,min(seat,smallSeat));
    occ*=.55+.45*smoothstep(0.,.5,wallGap);
  }
- if(p.y<.353&&p.y>.235)occ*=1.-.87*exp(-sq((p.xz-vec2(-2.065,-1.99))/vec2(.215,.39)));
- if(m==3&&p.y<.35&&p.y>.24)occ*=1.-.55*exp(-sq((p.xz-tip.xz)/.075)-12.*max(0.,tip.y-p.y-.025));
+ if(p.y<.353&&p.y>.235)occ*=1.-.87*exp(-sq((p.xz-vec2(${-2.065-shift},-1.99))/vec2(.215,.39)));
+ if(m==3&&p.y<.35&&p.y>.24)occ*=1.-.55*exp(-sq((p.xz-tip.xz+vec2(${shift},0.))/.075)-12.*max(0.,tip.y-p.y-.025));
  if(p.z< -4.43)occ*=.43+.57*smoothstep(0.,.21,min(.21,abs(p.y-1.48)));
  if(p.y<.065){
-   occ*=.51+.49*smoothstep(0.,.33,length(max(abs(p.xz-vec2(1.14,-3.564))-vec2(.398,.3),0.)));
-   occ*=.51+.49*smoothstep(0.,.43,length(max(abs(p.xz-vec2(2.49,-2.32))-vec2(.4,1.49),0.)));
+   occ*=.51+.49*smoothstep(0.,.33,length(max(abs(p.xz-vec2(${1.14-shift},-3.564))-vec2(.398,.3),0.)));
+   occ*=.51+.49*smoothstep(0.,.43,length(max(abs(p.xz-vec2(${2.49+shift},-2.32))-vec2(.4,1.49),0.)));
  }
- if(p.y>.71&&p.y<.732)occ*=1.-.63*exp(-sq((p.xz-vec2(.915,-3.65))/.17));
+ if(p.y>.71&&p.y<.732)occ*=1.-.63*exp(-sq((p.xz-vec2(${.915-shift},-3.65))/.17));
  vec3 col=base*light*occ;
  if(m==14||m==16){
    vec3 finish=base;
@@ -1032,7 +1054,7 @@ void main(){
    col*=1.+line*.084;
  }
  if(m==13){
-   vec2 st=clamp((p.zx-vec2(1.09225,-2.43375))/.24,.001,.999);
+   vec2 st=clamp((p.zx-vec2(1.09225,${-2.43375-shift}))/.24,.001,.999);
    col*=texture(stitch,st).rgb*(.8+.19*g);
  }
  // The island's 4 by 6 Matrix masks, projected on the material itself.
@@ -1134,7 +1156,7 @@ function bake(){
      // Smooth surfaces have one material and colour across their shared grid.
      if(norm)for(let j=0;j<v.length;j+=3)vertex(v,j,g.faces[0].color,m,norm[j],norm[j+1],norm[j+2]);
    }
-   group.x=(x0+x1)*.5;group.y=(y0+y1)*.5;group.z=(z0+z1)*.5;
+   group.x=(x0+x1)*.5+group.dx;group.y=(y0+y1)*.5;group.z=(z0+z1)*.5;
    group.w=(x1-x0)*.5+group.pad;group.h=(y1-y0)*.5+group.pad;group.d=(z1-z0)*.5+group.pad;
    group.end=offset;end=group.start;
  }
@@ -1184,7 +1206,7 @@ function collectRanges(matrix,eye,terminal,slide){
    const g=sections[i];
    if(g===door && (terminal?.area!==door.area || -slide>g.w+model.jamb))continue;
    if(!visible(g,matrix))continue;
-   if(g.shelf && eye.x< -2.06 && eye.y>1.86 && eye.z>0 && eye.z<3.7)continue;
+   if(g.shelf && eye.x< -2.06-shift && eye.y>1.86 && eye.z>0 && eye.z<3.7)continue;
    if(g.name==="Desk")showDesk=true;
    if(rangeCount&&ranges[rangeCount-1]===g.first)rangeCount--;
    else ranges[rangeCount++]=g.first;
@@ -1232,7 +1254,7 @@ const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const cursor=uniform("cursor"),build=uniform("build");
 let desktop=null,displayRevision=0;
 function enter(){
- if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld,sections);
+ if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld,sections,shift);
  desktop.resume();
  return desktop;
 }

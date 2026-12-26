@@ -6,15 +6,16 @@
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
 // served straight from _site.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { handleAvatar } from "./avatar.js";
-import { handleCharacterCatalog } from "./character-catalog-http.js";
-import { handleCharacterPortrait } from "./character-portraits.js";
+import * as hunts from "./hunt-matches.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
 import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
+import { syncRevisionModerators } from "./revision-moderators.js";
 import { syncChatHosts } from "./chat-host-roster.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
@@ -28,10 +29,12 @@ import { handleArcadePlays } from "./arcade-plays.js";
 import { handlePokerChips } from "./poker-chips.js";
 import { handleCloudHopperReplays } from "./cloud-hopper-replays.js";
 import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
-import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
+import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, retiredCharacterAsset, serviceSession, text } from "./http.js";
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
+import { handleDsbTiming } from "./dsb-timing.js";
 import { handleWorld, handleWorldLive } from "./world.js";
+import { routeUpgrade, accountRoom, splitIsland, openVenues, voiceVenue } from "./socket-home.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
@@ -48,14 +51,13 @@ export { Room } from "./room.js";
 export { GameHost } from "./game-host.js";
 export { Inspector } from "./inspector.js";
 export { WorldWatch } from "./world-watch.js";
+export { SiteRoster } from "./site-roster.js";
 // Ooga Chat's private door (docs/ooga-chat-backend.md): reachable only through a service binding that names it.
 export { ChatBridge } from "./chat-bridge.js";
 // Ooga Chat's audience (#665): both outdoor zones' listeners and speakers, apart from the Room's 32 players.
 export { Audience } from "./audience.js";
 // Hosted chats (docs/ooga-chat-hosts.md): the directory of live chats; each chat is an Audience object of its own.
 export { ChatDirectory } from "./chat-directory.js";
-
-const ROOM_NAME = "island";
 
 // Identity is decided here, once, from the session; the room trusts only the headers set below.
 const handleRoom = async (request, env, ctx) => {
@@ -68,9 +70,18 @@ const handleRoom = async (request, env, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "room" });
     return text("Too many reconnects", 429);
   }
-  // The island orders upgrades by account and forwards aquarium upgrades intact.
-  return env.ROOM.getByName(ROOM_NAME).fetch(asPlayer(request, found,
-    env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
+  // Only the authenticated account selects a stable socket home. A failed
+  // placement must never create an independent connection on the legacy Room.
+  if (splitIsland(env)) {
+    const query = new URL(request.url).searchParams;
+    const dest = query.get("room");
+    if ((query.get("zone") === "emberden-aquarium" || dest) && (env.DESTINATION_ADMISSION !== "1" ||
+        dest && !openVenues(env).includes(dest))) return text("Destination unavailable", 503);
+  }
+  const route = await routeUpgrade(env, found.player);
+  if (!route.name) return text(route.code === "full" ? "Island full" : "Admission unavailable", 503);
+  if (env.EQUIPMENT_ENABLED === "1") route.headers["x-player-equipment-session"] = found.session.token_hash;
+  return env.ROOM.getByName(route.name).fetch(asPlayer(request, found, route.headers));
 };
 
 // A hosted game's socket, `/game/<kind>/<venue>` (game-host.js): only a game and venue the registry names (games.js)
@@ -98,6 +109,13 @@ const handleGame = async (request, env, url, ctx) => {
     return text("Too many reconnects", 429);
   }
   const extra = { "x-game-name": name };
+  if (kind === "ghost-hunt" && env.HUNT_MATCHES === "1" && hunts.enabled(env)) {
+    const ticket = await env.ROOM.getByName("arcade").huntOffer(found.player.id, name);
+    if (!ticket) return text("Enter the arena first", 403);
+    extra["x-game-hunt"] = ticket.token;
+    const match = env.GAMES.get(env.GAMES.idFromName(ticket.match), hint ? { locationHint: hint } : undefined);
+    return match.fetch(asPlayer(request, found, extra));
+  }
   if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
   return object().fetch(asPlayer(request, found, extra));
 };
@@ -119,14 +137,17 @@ const handleVoice = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: ice ? "voice-ice" : "voice" });
     return text("Too many voice requests", 429);
   }
-  // Read here, and bounded, so a huge body can never reach the island's only room.
-  const body = await readBody(request, VOICE_BODY_MAX);
+  // Large receive answers carry one media section per negotiated track.
+  const wide = op === "renegotiate" && multiplayerRuntime(env) && env.VOICE_WIDE === "1";
+  const body = await readBody(request, wide ? 2 * 1024 * 1024 : VOICE_BODY_MAX);
   if (body === null) return text("Too large", 413);
   const headers = new Headers({ "content-type": "application/json", "x-player-id": String(found.player.id) });
   headers.set("x-room-token", request.headers.get("x-room-token") || "");
   // Keep delayed cleanup on the issuing object. It verifies the entire token against the signed-in player.
-  const aquarium = headers.get("x-room-token").startsWith("aquarium:");
-  return env.ROOM.getByName(aquarium ? "emberden-aquarium" : ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
+  const token = headers.get("x-room-token");
+  const name = voiceVenue(env, token) || await accountRoom(env, found.player.id, false, true);
+  if (!name) return text("Connection unavailable", 409);
+  return env.ROOM.getByName(name).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
 };
 
 export default {
@@ -155,10 +176,10 @@ export default {
     if (url.pathname === "/api/equipment/catalog") return handleEquipmentCatalog(request);
     if (url.pathname === "/api/equipment/wardrobe/catalog") return handleWardrobeCatalog(request);
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
-    if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
-    if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
+    if (url.pathname === "/api/characters/catalog" || url.pathname.startsWith("/api/characters/portraits/")) return retiredCharacterAsset(request);
     if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
+    if (url.pathname === "/api/dsb/timing") return handleDsbTiming(request, env);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
@@ -179,12 +200,15 @@ export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === "3,13,23,33,43,53 * * * *") {
       ctx.waitUntil(syncChatHosts(env));
+      ctx.waitUntil(syncRevisionModerators(env, controller.scheduledTime));
       return;
     }
     if (controller.cron === "*/2 * * * *") {
       ctx.waitUntil(scanInstallations(env));
       return;
     }
+    // Expire private cooldowns even if the preview has since been turned off.
+    if (env.DB) ctx.waitUntil(env.DB.prepare("DELETE FROM bedroom_knocks WHERE at <= unixepoch() - 300").run());
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));

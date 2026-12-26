@@ -124,7 +124,7 @@
     const board = named(make("section", "banana-board",
       make("div", "banana-board-head", part("boardTitle", make("h3", "slab-head", sign("Top donors"))), units),
       labels, leaders, part("empty", make("p", "banana-empty", "No donations yet. Feed the first Ooga!"))), "boardTitle", "Top donors");
-    const bar = part("bar", make("input", ""));
+    const bar = part("bar", make("input", "ui-setting"));
     bar.type = "checkbox";
     const recentList = part("recent", make("ol", "banana-recent-list"));
     recentList.setAttribute("aria-label", "Most recent donations");

@@ -127,11 +127,12 @@ export const block = {
     const still = room.blockMatch;
     if (still && still.phase === "countdown" && now >= still.start) { block.play(still); block.tell(room, still); }
   },
-  // A host whose page went hidden stops stepping the game: hand over at once if another seated page is on show.
+  // A host whose page went hidden stops stepping the game: hand over at once if another seated page is on show, or as
+  // soon as one comes back.
   visibility(room, p) {
     const m = room.blockMatch;
-    if (!m || m.phase !== "play" || m.host !== p.id || p.visible) return;
-    if (!m.seats.some(id => id && id !== p.id && room.players.get(id)?.visible)) return;
+    if (!m || m.phase !== "play" || room.players.get(m.host)?.visible) return;
+    if (!m.seats.some(id => id && room.players.get(id)?.visible)) return;
     block.elect(room, m);
     block.tell(room, m);
   },

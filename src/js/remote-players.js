@@ -141,7 +141,7 @@
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
   // An interior can present the same shared seat in a different layout. Apply
   // its translation before easing so body, collisions and nameplate agree.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, localOffset = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, localOffset = null, worldY = null, visible = sameZone, shortlist = null, overflowVisible = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -149,6 +149,8 @@
       (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(measurePlate, { timeout: 3000 });
     }
     const bodies = new Map();
+    let crowd = null;
+    const origin = { x: 0, y: 0, z: 0 };
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
     // The chat subscription, taken on the first update and again after a kept hub's suspend disposed it; the
     // shot and strike subscriptions the same way.
@@ -232,12 +234,14 @@
     };
     const restoreLocal = (entry) => {
       if (entry.gorilla) {
+        if (bodies.get(entry.id)?.body === entry.body && bodies.get(entry.id) !== entry) return;
         if (hideGorilla) hideGorilla(entry.name, false);
         return;
       }
       if (hide) hide(entry.name, false);
       // Another body here still owns this Ooga (a cloud and a driven body at once): it stays a ghost for that one.
       if (entry.ghosted) for (const other of bodies.values()) if (other !== entry && other.ghosted === entry.ghosted) { entry.ghosted = null; return; }
+      if (entry.ghosted && crowd?.owns(entry.name)) { entry.ghosted = null; return; }
       if (entry.ghosted) {
         // Solid again where its track has it; nothing else about it changed.
         const ghosted = entry.ghosted;
@@ -271,6 +275,7 @@
       cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.visualHeight = height; cave.bodyHeight = BL.crew.PLAY_BODY.height; cave.bodyRadius = BODY_RADIUS; cave.jetFuel = 1; cave.hopV = 0;
+      cave.flightOffset = { x: 0, y: 0, z: 0 };
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
         cave.hop = 0;
@@ -502,8 +507,9 @@
       parts.head.quaternion = null;
       const headEase = 1 - Math.exp(-EASE * dt);
       parts.head.rotation.x += ((v ? v[0] / 100 : 0) - parts.head.rotation.x) * headEase;
-      // Settled in the hammock, the head turns as its owner looks round (hub-hammock.js `poseRemote` keeps it through the bed's pose).
-      parts.head.rotation.y += ((v && rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2 ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
+      // The hammock and study beanbags use aim yaw for a head turn over fixed hips.
+      const looking = cave.restEquipment?.beanbag || rec.rest && rec.rest[0] === 0 && rec.rest[1] === 2;
+      parts.head.rotation.y += ((v && looking ? v[2] / 100 : 0) - parts.head.rotation.y) * headEase;
       w.aimPitch = v ? v[1] / 100 : parts.head.rotation.x;
       w.aimYaw = v ? v[2] / 100 : 0;
       w.recoil = held === 2 ? Math.max(v ? v[4] / 1000 - age : 0, 0.24 - (now - entry.shotAt) / 1000, 0) : 0;
@@ -706,7 +712,16 @@
       if (cloudSeat && !unaudience && net.subscribeAudience) unaudience = net.subscribeAudience(cloudReacted);
       // A packed casino chooses bodies before admitting anyone. Free old
       // slots first so the nearest arrivals can be shown on this same frame.
-      const selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
+      let selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
+      // Retain the venue's own near selection, including camera and floor
+      // preferences. The same visibility predicate applies to both tiers.
+      if (net.remotes.size > MAX) {
+        crowd ||= BL.remoteCrowd.create(root, MAX, hideLocal, restoreLocal, worldY, overflowVisible, localOffset);
+        const self = net.state.self;
+        const eye = player?.()?.root.position || crew?.player?.root.position || (Number.isFinite(self?.x) ? self : origin);
+        selected ||= crowd.select(net.remotes, bodies, visible, eye, cloudSeat ? net.state.clouds.length : 0,
+          net.state.interactions?.encounters, BL.duel?.active?.duel);
+      }
       for (const entry of bodies.values()) {
         if (entry.cloud) {
           const c = cloudOf(entry.id);
@@ -724,6 +739,7 @@
         let entry = bodies.get(rec.id);
         if (!entry) {
           if (bodies.size >= MAX) continue;
+          crowd?.promote(rec.id);
           entry = build(rec);
         }
         if (entry.broadcast) entry.broadcast.restore();
@@ -737,8 +753,9 @@
           if (BL.crew.stretches(cave)) {
             const long = !!(rec.signature & 1);
             const before = cave.baseY;
-            // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
-            BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);
+            // A beanbag sleeper keeps the leg length it sat down with.
+            const bag = rec.rest && rec.rest[0] > 0 && cave.bedroll?.interior?.sleepSeat;
+            BL.appleLegs.remote(cave, long && (!rec.rest || !!bag), seated || !!rec.rest, dt);
             // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
             if (seated && entry.legSeated) entry.y += before - cave.baseY;
             entry.legSeated = seated;
@@ -760,7 +777,8 @@
         const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
         const rx = rec.x + o.x - (shift ? shift.x : 0), rz = rec.z + o.z - (shift ? shift.z : 0);
         const y = rec.y - (shift ? shift.y : 0), ry = worldY ? worldY(rx, y, rz) : y;
-        const far = Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
+        const far = entry.generation !== rec.outsideGeneration || Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
+        entry.generation = rec.outsideGeneration;
         const t = far ? 1 : k;
         entry.dx = (rx - entry.x) * t;
         entry.dz = (rz - entry.z) * t;
@@ -792,13 +810,17 @@
           if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud);
           }
-          if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud, (rec.jet >> 1) > 0);
+          if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.parts.gills || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud, (rec.jet >> 1) > 0);
           if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt, crew ? crew.headCeiling(entry.cave) : Infinity);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
             const pet = entry.cave.pet;
-            if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
+            if (pet.remote && !rec.pet) {
+              pet.node.rotation.x = pet.restPitch;
+              const spaceAt = BL.mainRoom?.spaceAt;
+              if (spaceAt && spaceAt(pet.node.position) !== spaceAt(p)) pet.warm = false;
+            }
             pet.remote = rec.pet;
             // Reported from its area's own middle, as its Ooga is.
             if (rec.pet && (o.x || o.z)) {
@@ -808,6 +830,7 @@
             if (rec.pet || pet.remoteRide || pet.remoteFlight) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual, t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
+          if (entry.cave.jet || entry.cave.root.poseOffset === entry.cave.flightOffset) crew?.fitFlight?.(entry.cave);
         }
         if (rec.camera || entry.broadcast) {
           const rig = entry.broadcast ||= BL.broadcastGear.observer(root);
@@ -828,6 +851,7 @@
       actorList.length = 0;
       for (let i = 0; i < n; i++) actorList.push(actorPool[i]);
       if (cloudSeat) seatClouds(dt);
+      if (crowd) crowd.draw(net.remotes, bodies, visible, crew?.player?.traits.name, k);
     };
     // The cloud speakers, seated where the scene says this frame, or hidden where it can't (its clouds are put away).
     // `cloudsShown()` hears whenever a cloud body comes into view or goes out of it (a crosshair aimed at it can work).
@@ -1034,6 +1058,10 @@
         entry.plateLeft = NaN;
         const rec = entry.cloud ? cloudOf(entry.id) : net.remotes.get(entry.id);
         if (!rec || !entry.cave.root.visible) continue;
+        if (!entry.cloud && BL.mainRoom?.labelsVisible && !BL.mainRoom.labelsVisible(entry)) {
+          entry.cave.speechLift = 0;
+          continue;
+        }
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
         projectHead(entry.cave.visualHead || entry.cave.parts.head, project);
         if (headTop === Infinity) continue;
@@ -1132,9 +1160,11 @@
         if (entry.gorilla) entry.cave.liveGeometry(set);
         else set.add(entry.cave.headOpen).add(entry.cave.headClosed);
       }
+      if (crowd) crowd.liveGeometry(set);
     };
 
-    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size });
+    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size,
+      ...crowd?.counts, visiblePlayers: actorList.length + (crowd?.counts.simplifiedPlayers || 0) });
 
     const dispose = () => {
       if (activePool === pool) activePool = null;
@@ -1146,6 +1176,7 @@
       selfReact = ""; selfReactT = 0;
       if (lifted) { lifted.speechLift = 0; lifted = null; }
       for (const entry of [...bodies.values()]) drop(entry);
+      if (crowd) { crowd.dispose(); crowd = null; }
       actorList.length = 0;
     };
 

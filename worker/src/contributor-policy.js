@@ -123,18 +123,21 @@ export const createOwnedCharacterLookup = (cast, lookup = createContributorLooku
       lastCommit: Math.floor(Date.parse(row.last_commit_at) / 1000),
     });
   }
-  const owned = async (login, id, via) => {
-    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return null;
-    if (excludedContributor(login, id)) return null;
+  // Only a valid login with no reserved name or pinned account can join as a newcomer.
+  // A missing contribution snapshot leaves that decision open without denying a bundled owner.
+  const check = async (login, id, via) => {
+    if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--") || excludedContributor(login, id))
+      return { character: null, fresh: true };
     const account = globalThis.BL.accountIdentities.accountForId(id);
-    if (account) {
-      return owners.get(account.handle.toLowerCase()) || null;
-    }
+    if (account) return { character: owners.get(account.handle.toLowerCase()) || null, fresh: true };
     const key = login.toLowerCase(), own = owners.get(key);
-    if (own) return globalThis.BL.accountIdentities.accountForHandle(key) ? null : own;
-    if (handles.has(key)) return null;
-    return lookup(login, via);
+    if (own) return { character: globalThis.BL.accountIdentities.accountForHandle(key) ? null : own, fresh: true };
+    if (handles.has(key)) return { character: null, fresh: true };
+    const character = await lookup(login, via);
+    return character ? { character, fresh: true } : { character: null, fresh: owned.fresh(), open: true };
   };
+  const owned = async (login, id, via) => (await check(login, id, via)).character;
+  owned.check = check;
   // Ooga Chat's capability answer (worker/src/chat-capability.js) tells "ineligible" from "unknown" by this.
   owned.fresh = () => typeof lookup.fresh === "function" ? lookup.fresh() : true;
   return owned;

@@ -33,7 +33,7 @@
     for (const side of [-1, 1]) H.poly(geo, [[side * 0.216, 2.5, -0.22], [side * 0.216, 2.5, 0.22], [side * 0.186, 9.5, 0.15], [side * 0.186, 9.5, -0.15]], groove, [side, 0, 0]);
     return Object.assign(H.scaled(geo, h / 16), { slingTurn: Math.PI / 2, slingHiltUp: true });
   };
-  const modelled = () => BL.models.STYLE === "R";
+  // OBL helper modelled b4982d8b993b9458ef1dd383fda8a8dfae751e3f3e7b64b01165f03776ea263d
   BL.characters.add({
     handle: "l0n0",
     joined: 1791577993,

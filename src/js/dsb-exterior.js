@@ -78,7 +78,7 @@
     };
     for(let index=0;index<land.buildings.length;index++){
       const b=land.buildings[index];if(b.name==="Noderunner waterfront")continue;
-      const brand=VENUES.find(v=>v[0]===b.name),h=brand?brand[1]:b.name==="Harbor workshop"?4.5:b.name.startsWith("Harbor")?4:([4,4.6,4.8,4.4,4,5,4.5,5.5,4.5,5,4.5,5,5.5,4.5,4,5,4.5,4,4,4.5,4][index-7]??b.h);
+      const brand=VENUES.find(v=>v[0]===b.name),h=b.h;
       const g=S.createNode({position:{x:b.x,y:b.floor,z:b.z},rotation:{x:0,y:b.yaw,z:0},sightHidden:true});S.addChild(group,g);
       const theater=b.name==="Maxis Club Theater";
       const blue=brand?brand[4]:index%3===0?"#507e99":"#346e9c",front=b.d/2;
@@ -96,9 +96,11 @@
         node(g,BL.dressing.chora("window"),side*(b.w/2+.08),h*.6,0,side*Math.PI/2,.8);
       }
       if(!brand&&b.w>=5&&index%3===0){node(g,BL.dressing.chora("window"),0,h-.9,front+.09,0,.7);node(g,BL.dressing.chora("balcony"),0,h-1.65,front+.02);}
-      if(index%5===0&&b.w>=5){
-        const top=h+1.65;
-        for(const x of [-b.w*.32,b.w*.32])for(const z of [-b.d*.28,b.d*.28])block(g,"#9c815e",x,h+.8,z,.1,1.6,.1);
+      // The other terrace kit occupies every fourth eligible roof. Keep the
+      // slats off those tables, vaults, domes and second storeys.
+      if(index%5===0&&index%4!==1&&b.w>=5&&land.roofStyle(index)==="flat"){
+        const top=h+2.47;
+        for(const x of [-b.w*.32,b.w*.32])for(const z of [-b.d*.28,b.d*.28])block(g,"#9c815e",x,h+1.21,z,.1,2.42,.1);
         for(let j=0;j<6;j++)block(g,"#9c815e",(j-2.5)*b.w*.13,top,0,.12,.12,b.d*.65);
         for(const z of [-b.d*.28,b.d*.28])block(g,blue,0,top-.12,z,b.w*.72,.13,.12);
       }
@@ -139,11 +141,6 @@
     // Search a few quiet pockets at a time, retaining wide circulation and existing planting.
     for(const [kind,cx,cz,region] of [["bench",26,28,"chora"],["bench",58,18,"chora"],["pot",35,38,"chora"],["crate",-46,21,"harbor"],["barrel",-36,20,"harbor"],["bench",-50,25,"harbor"]]){
       let placed=false;for(let ring=0;ring<4&&!placed;ring++)for(let j=0;j<12&&!placed;j++){const a=j*Math.PI/6;placed=ground(kind,cx+Math.cos(a)*ring,cz+Math.sin(a)*ring,kind==="bench"?1.1:.75,0,1,region);}
-    }
-    // Keep the bollards flush with the 1.2 m deck edge: their 0.24 m
-    // half-width must leave the centre lane clear for the canonical body.
-    for(const x of [-43,-34])for(const z of [45,51,57]){
-      node(group,BL.dressing.chora("bollard"),x+.96,1.35,z);placements.push({kind:"bollard",x:x+.96,y:1.35,z,r:.25,low:1.35,high:1.35,region:"pier"});
     }
     for(const b of land.buildings.filter(b=>b.name.startsWith("Harbor"))){
       const c=Math.cos(b.yaw),s=Math.sin(b.yaw),x=b.x+s*(b.d/2+.06),z=b.z+c*(b.d/2+.06);

@@ -64,6 +64,17 @@
     const k = seatAt(tables, seats, remote.x, remote.y, remote.z);
     return k < 0 ? 0 : owner[k] === remote ? 1 : 2;
   };
+  // Beyond the full rig pool only a chair with a figure of its own can
+  // replace the sitter. Practice and a late summary can leave it empty.
+  const overflowVisible = (input, owner, rec, places, models) => {
+    const n = input.seats.length, k = seatAt(input.tables, input.seats, rec.x, rec.y, rec.z);
+    if (k >= 0) return owner[k] === rec && !input.seatOf((k / n) | 0, k % n);
+    const chair = BL.blackjackTable.nearChair(places, rec.x, rec.z, .3, rec.y);
+    if (chair < 0) return true;
+    const seats = BL.blackjackRules.SEATS, i = (chair / seats) | 0;
+    const feet = rec.y - (places[i].y || 0);
+    return feet < MIN_CHAIR_Y || feet > CHAIR_Y + BAND || !models[i].occupied(chair % seats);
+  };
   // Spend the finite body pool on the visible bank, nearest first. Give an
   // incumbent two metres of slack so neighbours at the cutoff keep their rigs.
   const nearby = (limit, listener, camera = null, worldY = null) => {
@@ -95,5 +106,5 @@
       return people;
     };
   };
-  BL.pokerPresence = Object.freeze({ nearby, CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf });
+  BL.pokerPresence = Object.freeze({ nearby, CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf, overflowVisible });
 })();

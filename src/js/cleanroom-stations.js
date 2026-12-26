@@ -2056,5 +2056,5 @@
   };
   /** Every station's boxes for the floor: what its equipment keeps walkers off. */
   const blocks = () => { const out = [], made = build(); for (const id in made) for (const b of made[id].blocks) out.push(b); return out; };
-  BL.cleanroomStations = { build, blocks, create, frameOf };
+  BL.cleanroomStations = { build, blocks, create, frameOf, DIE };
 })();

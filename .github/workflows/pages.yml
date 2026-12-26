@@ -4,11 +4,6 @@ on:
   push:
     branches: [rock]
   workflow_dispatch:
-    inputs:
-      merge_sha:
-        description: 'Merged character bundle SHA (the bot explicitly dispatches after its merge)'
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -24,26 +19,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
       - name: Count who has contributed since
-        if: github.event_name == 'push' || inputs.merge_sha != ''
+        if: github.event_name == 'push'
         run: node scripts/contributor-players.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Reconcile contributor files on OBL merges
-        if: github.event_name == 'push' || inputs.merge_sha != ''
+        if: github.event_name == 'push'
         run: node scripts/sync-characters.mjs --merge
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
-          CHARACTER_MERGE_SHA: ${{ inputs.merge_sha }}
       - name: Refresh Oogatron activity snapshot
         run: node scripts/jumbotron-data.mjs "$OOGATRON_STATS_URL"
         env:
@@ -51,21 +44,24 @@ jobs:
       - name: Build the portable page
         run: node scripts/build.mjs
       - name: Upload the built page for the artifact job
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: oogaboogaland-page
+          path: oogaboogaland.html
+      - name: Upload the reconciliation inputs separately
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: reconciliation-data
           path: |
-            oogaboogaland.html
             src/js/jumbotron-data.js
             untracked/contributor-lists.json
-            untracked/new-characters/
+            untracked/new-characters/manifest.json
 
   artifact:
     name: Artifact · commit the data and publish the page after merge
-    if: github.ref == 'refs/heads/rock' && (github.event_name == 'push' || inputs.merge_sha != '')
+    if: github.ref == 'refs/heads/rock' && github.event_name == 'push'
     needs: [build]
-    # Recheck queued identities while bundle mutations are excluded. Keep every
-    # pending writer so a later intake event cannot cancel its artifact commit.
+    # Keep every pending writer so a later event cannot cancel an artifact commit.
     concurrency:
       group: character-bundles
       cancel-in-progress: false

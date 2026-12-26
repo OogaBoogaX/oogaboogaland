@@ -637,8 +637,8 @@
       leaveDetail.textContent = sealed ? "Your browser will finish its card shares and release your seat when the hand settles." :
         (actual.result && !snapshot.result ? "The pot has already been awarded. " : "") + leaveWarning(mine, active, live?.setup?.private !== undefined, !!event);
       if (event) leaveDetail.textContent += event.started ? " You leave the tournament, and your chips go to its winner." : " You can join again before it starts.";
-      if (!holdButton.hidden) leaveDetail.textContent += " To hold your seat for 10 minutes, choose Sit out and walk around.";
-      by("confirm-leave").textContent = active && !sealed && mine?.inHand && !mine.folded ? "Fold and leave" : "Leave table";
+      if (!holdButton.hidden) leaveDetail.textContent += " Sitting out holds your seat for 10 minutes while you walk around.";
+      by("confirm-leave").textContent = active && !sealed && mine?.inHand && !mine.folded ? "Fold and leave" : holdButton.hidden && leaveAction !== "give-up" ? "Leave table" : "Leave and give up seat";
     };
     const requestWalk = (explicit = false) => {
       closeEmoteMenu();

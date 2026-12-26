@@ -1,5 +1,5 @@
-// The emoji bar, the island's and Ooga Chat's alike (#655, #656), on X Spaces' pattern: a dark card of ten emoji (one row
-// where the panel is wide enough, else one row that scrolls, by drag or under an edge chevron at each end: style.css `.reactions`) and, past a divider, the raised hand
+// The emoji bar on the island and in Ooga Chat (#655, #656) has ten shortcuts, wrapping in narrow
+// footers (native.css). Other scrollers keep drag and edge chevrons. Past a divider is the raised hand
 // pinned beside them. Nothing here reads anything at load but window.BL (the policy and emoji-data.js), so Ooga Chat
 // shares it; `create(net)` makes one set of bars over one connection, the island's net.js (reactions.js) or a page's
 // own of the same shape: `state` ({ me, reactions, room,
@@ -331,7 +331,6 @@
       document.body.append(root);
       head.className = "reaction-picker-head";
       title.className = "reaction-picker-title"; current.className = "reaction-picker-current";
-      title.append("Replace ", current);
       closeButton.type = "button"; closeButton.className = "reaction-picker-close"; closeButton.setAttribute("aria-label", "Close"); closeButton.textContent = "×";
       head.append(title, closeButton);
       tools.className = "reaction-picker-tools";
@@ -398,7 +397,7 @@
       }
       foot.className = "reaction-picker-foot";
       reset.type = "button"; reset.className = "link reaction-picker-reset"; reset.textContent = "Reset to defaults";
-      foot.append(reset);
+      foot.append(current, reset);
       root.append(head, tools, colours, nav, grid, foot);
       const p = { root, title, current, search, grid, all, toneable, sections, colours, foot, nav };
       // "Replace" the slot's emoji, or "Replace or colour" it where it comes in colours, with the row of them.
@@ -412,7 +411,7 @@
         const slot = !inserting && pickSlot >= 0 ? coloursOf(selected(pickSlot)) : null;
         const c = held ? coloursOf(held) : slot;
         const list = c && c.list, words = c && c.words, now = c ? c.now : "";
-        if (!inserting && pickSlot >= 0) title.replaceChildren(slot ? "Replace or colour " : "Replace ", current);
+        if (!inserting && pickSlot >= 0) title.textContent = slot ? "Replace or colour" : "Replace reaction";
         if (c) colours.setAttribute("aria-label", c.label);
         colours.hidden = !list;
         colourButtons.forEach((b, i) => {

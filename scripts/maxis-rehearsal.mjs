@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
-import { maxisRoom } from "./maxis-room.mjs";
+import { maxisRoom, MAXIS_SEATS } from "./maxis-room.mjs";
 
 const room = maxisRoom({ empty: true });
 const server = createServer(room.serve);
@@ -69,35 +69,35 @@ const settled = async (count, arrived = false) => {
 };
 try {
   const started = performance.now();
-  const clients = await Promise.all(Array.from({ length: 50 }, () => join()));
+  const clients = await Promise.all(Array.from({ length: MAXIS_SEATS }, () => join()));
   const race = await Promise.all(clients.map(g => g.act("reserve", { seat: 0 })));
   assert.equal(race.filter(code => code === 200).length, 1);
-  assert.equal(race.filter(code => code === 409).length, 49);
+  assert.equal(race.filter(code => code === 409).length, MAXIS_SEATS - 1);
   const winner = race.indexOf(200);
   [clients[0], clients[winner]] = [clients[winner], clients[0]];
   await Promise.all(clients.slice(1).map(async (g, i) => assert.equal(await g.act("reserve", { seat: i + 1 }), 200)));
   await Promise.all(clients.map(async g => assert.equal(await g.act("arrived"), 200)));
-  await settled(50, true);
+  await settled(MAXIS_SEATS, true);
   const filled = performance.now();
   // Drop ten guests at a time. A returning guest must get a fresh identity and consent.
-  for (let first = 0; first < 50; first += 10) {
-    const lost = clients.slice(first, first + 10), peer = clients[(first + 10) % 50];
+  for (let first = 0; first < MAXIS_SEATS; first += 10) {
+    const lost = clients.slice(first, first + 10), peer = clients[(first + 10) % MAXIS_SEATS];
     assert.equal(await lost[0].act("link", { peer: peer.id }), 200);
     assert.equal(await peer.act("link", { peer: lost[0].id }), 200);
     await until("mutual link", () => peer.state.mutual.includes(lost[0].id));
     await Promise.all(lost.map(g => g.leave()));
-    await settled(40, true);
+    await settled(MAXIS_SEATS - lost.length, true);
     assert.equal(peer.state.mutual.length, 0);
     assert.equal(await lost[0].act("arrived"), 401);
     const back = await Promise.all(lost.map((_, i) => join({ seat: first + i, arrived: true })));
-    clients.splice(first, 10, ...back);
-    await settled(50, true);
+    clients.splice(first, lost.length, ...back);
+    await settled(MAXIS_SEATS, true);
     for (const [seat, g] of clients.entries()) {
       assert.equal(g.state.occupied[seat].id, g.id);
       assert.deepEqual(g.state.mutual, []);
     }
   }
-  console.log("50 guests, one reservation winner, 49 conflicts, five waves of ten reconnects. All maps agree.");
+  console.log("%d guests, one winner, %d conflicts. All maps agree after reconnects.", MAXIS_SEATS, MAXIS_SEATS - 1);
   console.log("Full house in %d ms, reconnects in %d ms.", Math.round(filled - started), Math.round(performance.now() - filled));
 } finally {
   await Promise.allSettled([...guests].map(g => g.leave()));

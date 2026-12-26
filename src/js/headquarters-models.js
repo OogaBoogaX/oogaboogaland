@@ -114,8 +114,8 @@
   };
   // Share the bedding print and the Ooga's full 32 x 32 cut on both faces.
   // The two grids straddle the wood. One child follows the board's hinge.
-  const roomStone = (sign, pattern) => {
-    const { x, y, z, radius, halfDepth, relief } = sign.geometry.roomLifehashSign.stone;
+  const roomStone = (sign, pattern, mount = sign.geometry.roomLifehashSign.stone) => {
+    const { x, y, z, radius, halfDepth, relief } = mount;
     const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: halfDepth / relief });
     const v = geometry.verts;
     let low = Infinity, high = -Infinity;

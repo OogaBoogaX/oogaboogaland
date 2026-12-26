@@ -19,13 +19,20 @@
 // Live pages use ?revisions=1 to verify notices and the current decision, including an extras-only change.
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
-import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
+import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
+import "../../src/js/math.js";
+import "../../src/js/room-data.js";
+import { personalArt } from "./bedroom-features.js";
+import { mediaDesk, pilot } from "./bedroom-laptop.js";
+import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
+import { occupiedRooms } from "./world-homes.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
+import fallbackPins from "../../src/character-fallbacks.json" with { type: "json" };
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { accountDecision, openJoining, paused, publishingBlocked } from "./open-joining.js";
@@ -37,7 +44,7 @@ const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]
 export { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest } from "./ooga-manifest.js";
 export const REPO_NAME = "ooga", READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
   SWEEP_EVERY_S = 55, SWEEP_MAX = 4, SWEEP_BUDGET_MS = 20000, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10,
-  PUBLISH_PER_DAY = 20, ASK_MAX = 40;
+  PUBLISH_PER_DAY = 20, CHECKS_PER_DAY = 100, ASK_MAX = 40;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
 const MOVEMENT_LIST = LIST_KEY + "?movements=1";
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
@@ -72,9 +79,25 @@ const deleteFiles = async (env, digests) => {
 };
 // One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
 export const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
-// One put for a row that was then not written (a block, an account deleted meanwhile), unless a row names it after all.
+// Uploads of identical bytes may overlap. Hold a short reservation from
+// before put through commit. Removal is exclusive and starts only if D1
+// names neither a current character nor an upload for this key.
+const fileWork = async (db, digest, token, removing) => {
+  const result = await db.prepare(`INSERT INTO character_file_work (digest, token, removing, expires_at)
+    SELECT ?1, ?2, ?3, unixepoch() + 300
+    WHERE NOT EXISTS (SELECT 1 FROM character_file_work WHERE digest = ?1 AND expires_at > unixepoch()
+      AND (?3 OR removing))
+    AND (NOT ?3 OR NOT EXISTS (SELECT 1 FROM character_published WHERE digest = ?1))`)
+    .bind(digest, token, removing ? 1 : 0).run();
+  return !!result.meta.changes;
+};
+const releaseFile = (db, digest, token) => db.prepare("DELETE FROM character_file_work WHERE digest = ? AND token = ?")
+  .bind(digest, token);
 const dropUnnamed = async (env, digest) => {
-  if (!await env.DB.prepare("SELECT 1 FROM character_published WHERE digest = ?").bind(digest).first()) await dropFiles(env, [digest]);
+  const token = crypto.randomUUID();
+  if (!await fileWork(env.DB, digest, token, true)) return;
+  try { await dropFiles(env, [digest]); }
+  finally { await releaseFile(env.DB, digest, token).run(); }
 };
 /** The statement that lists an account's files' digests. */
 export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId);
@@ -104,6 +127,24 @@ const file = async (full, sha, path, limit) => {
   return text;
 };
 
+// Only this fixed sibling at the very same verified commit can supply
+// the variation. Never follow an owner URL or run a repository builder.
+const readDesigns = async (env, full, sha, claimed) => {
+  const text = await file(full, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES);
+  if (!editing(env)) return { primary: parseMainRoom(text) };
+  const designs = parseDesigns(text, personalArt(env));
+  const slot = designs.alternatives.find(s => s.base.interior);
+  if (slot) {
+    if (!claimed) throw refusal(MAIN_ROOM_PATH + ": publish Home and claim your door before adding an interior.");
+    const { MAX_ART, publication } = globalThis.BL.roomData;
+    const art = await file(full, sha, "main-room/room-data.json", MAX_ART);
+    try { slot.art = JSON.stringify(publication(art)); }
+    catch { throw refusal(MAIN_ROOM_PATH + ": check room-data.json with the OBL interior preview and publication limits."); }
+    slot.base.interior = await digestOf(slot.art);
+  }
+  return designs;
+};
+
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const digestOf = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 const gzip = async (data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
@@ -118,14 +159,14 @@ const castName = (handle, login) => handle === globalThis.BL.contributorIdentiti
 
 // What an account published under its Ooga's other name, the former one or the new one a deploy has not brought the
 // cast to yet, moves to the name the cast has now, so a rename never leaves a published look unworn.
-const moveToCast = async (env, player) => {
+const moveToCast = async (env, player, guard, args) => {
   const former = globalThis.BL.contributorIdentities.formerOf(player.login), now = former && castHandleOf(player.login);
   if (!now) return [];
   const changes = [];
   for (const other of [former, player.login]) if (other !== now) {
     const row = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(other, player.id).first();
     if (!row) continue;
-    const moved = await env.DB.prepare("UPDATE OR IGNORE character_published SET handle = ? WHERE handle = ? AND player_id = ?").bind(now, other, player.id).run();
+    const moved = await env.DB.prepare("UPDATE OR IGNORE character_published SET handle = ? WHERE handle = ? AND player_id = ? AND " + guard).bind(now, other, player.id, ...args).run();
     if (moved.meta?.changes) changes.push({ handle: now, digest: row.digest });
   }
   return changes;
@@ -159,18 +200,23 @@ export const checkCharacter = (text, handle, login, open = false) => {
 
 const tellRoom = (env, changes) => {
   if (!changes.length || !env.ROOM) return Promise.resolve();
-  return Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).charactersPublished(changes)));
+  return occupiedRooms(env).then(names => Promise.allSettled(names.map(async name =>
+    env.ROOM.getByName(name).charactersPublished(changes)))).catch(() => []);
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
-export const withdrawAll = async (env, playerId) => {
-  await env.DB.prepare("DELETE FROM main_room_backups WHERE player_id = ?").bind(playerId).run();
-  await env.DB.prepare("UPDATE main_room_claims SET layout = NULL WHERE player_id = ? AND layout IS NOT NULL").bind(playerId).run();
-  await env.DB.prepare("UPDATE character_repos SET outfits = NULL WHERE player_id = ? AND outfits IS NOT NULL").bind(playerId).run();
-  const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId).all();
-  if (results.length) await env.DB.prepare("DELETE FROM character_published WHERE player_id = ?").bind(playerId).run();
-  await dropFiles(env, results.map((r) => r.digest));
-  return results.map(({ handle }) => ({ handle, digest: null }));
+export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
+  const where = " WHERE player_id = ?1 AND " + guard;
+  const statement = sql => env.DB.prepare(sql + where).bind(playerId, ...args);
+  const [gone] = await env.DB.batch([
+    statement("SELECT handle, digest FROM character_published"),
+    statement("DELETE FROM main_room_backups"),
+    statement("UPDATE main_room_claims SET layout = NULL"),
+    statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
+    statement("DELETE FROM character_published"),
+  ]);
+  await Promise.all(gone.results.map(r => dropUnnamed(env, r.digest)));
+  return gone.results.map(({ handle }) => ({ handle, digest: null }));
 };
 
 /** A signed-in account's characters under a login it no longer holds, withdrawn (auth.js): the cast's handles are kept
@@ -195,9 +241,11 @@ const today = () => Math.floor(Date.now() / 86400000), BLOCKED = "A moderator ha
 const heldBack = async (env, playerId) => {
   if (await publishingBlocked(env, playerId)) return BLOCKED;
   if (await paused(env, "publishing")) return "Publishing is paused on the island for now; your newest is read once it resumes";
-  const row = await env.DB.prepare("SELECT publish_day, publish_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  const row = await env.DB.prepare("SELECT publish_day, publish_count, check_day, check_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
   if (row && row.publish_day === today() && row.publish_count >= PUBLISH_PER_DAY)
     return `Published ${PUBLISH_PER_DAY} times today, the most a day; your newest is read after midnight UTC`;
+  if (row && row.check_day === today() && row.check_count >= CHECKS_PER_DAY)
+    return "Daily file check limit reached; trying again after midnight UTC";
   return null;
 };
 
@@ -262,24 +310,48 @@ const discover = async (env, player) => {
 // (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
 export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom, selected = null } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
-  const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key, w.installation_id, p.last_login_at
-    FROM players p LEFT JOIN character_repos r ON r.player_id = p.id
-    LEFT JOIN character_installations w ON w.player_id = p.id
-    LEFT JOIN main_room_claims m ON m.player_id = p.id
-    WHERE p.id = ?`).bind(playerId).first() || {};
-  if (selected && (link.installation_id !== selected.installation || link.repo_id && link.repo_id !== selected.body.id)) return;
-  if (!selected && !link.last_login_at) return;
-  // A file read can outlive the grant. Each publication transaction must
-  // still have the exact installation, or its independent signed-in path.
-  const grant = selected?.installation ?? null;
-  const authority = (player, installation) => `EXISTS (SELECT 1 FROM players p WHERE p.id = ${player} AND
-    ((${installation} IS NULL AND p.last_login_at > 0) OR EXISTS
-      (SELECT 1 FROM character_installations WHERE player_id = p.id AND installation_id = ${installation})))`;
+  // Take a new generation before fetching GitHub. Compare the generation
+  // observed before App discovery too, since it can supply a prefetched head.
+  const grant = selected?.installation ?? null, sync = crypto.randomUUID();
+  const owns = (id, app) => `EXISTS (SELECT 1 FROM players p WHERE p.id = ${id} AND p.banned_at IS NULL AND
+    ((${app} IS NULL AND p.last_login_at > 0) OR EXISTS
+      (SELECT 1 FROM character_installations WHERE player_id = p.id AND installation_id = ${app})))`;
+  const [started, snapshot] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO character_repos (player_id, sync_id, forced_until)
+      SELECT ?1, ?2, ?6 WHERE ${owns("?1", "?3")}
+      ON CONFLICT(player_id) DO UPDATE SET sync_id = excluded.sync_id, forced_until = excluded.forced_until
+      WHERE (?6 > 0 OR forced_until <= unixepoch())
+        AND (?3 IS NULL OR ((repo_id IS NULL OR repo_id = ?4) AND sync_id IS ?5))`)
+      .bind(playerId, sync, grant, selected?.body.id ?? null, selected?.generation ?? null, force ? now + 120 : 0),
+    env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key,
+        EXISTS (SELECT 1 FROM bedroom_layouts l WHERE l.player_id = r.player_id) AS has_library
+      FROM character_repos r LEFT JOIN main_room_claims m USING(player_id) WHERE r.player_id = ?`).bind(playerId),
+  ]);
+  if (!started.meta.changes) return { error: "Repository access changed", changes: [] };
+  const link = snapshot.results[0];
+  const current = (id, app, token, limit = false) => `${owns(id, app)} AND EXISTS
+    (SELECT 1 FROM character_repos r WHERE r.player_id = ${id} AND r.sync_id = ${token}
+      ${limit ? `AND (r.publish_day <> unixepoch() / 86400 OR r.publish_count < ${PUBLISH_PER_DAY})` : ""})`;
+  const allowedNow = id => `NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ${id})
+    AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')`;
+  const publish = (id, app, token) => `${current(id, app, token, true)} AND ${allowedNow(id)}`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
-  let outfits, decoration;
-  const changes = await moveToCast(env, player), notices = [];
-  const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = outfits = null; verified = 0; };
+  let outfits, decoration, alternatives, checkedFiles = false, checkedHead = null;
+  const changes = await moveToCast(env, player, current("?3", "?4", "?5"), [grant, sync]), notices = [];
+  // Record every committed step, even if a later step for this handle
+  // never runs. A replacement or removal updates the one pending hint.
+  const changed = (handle, digest) => {
+    const pending = changes.find(row => row.handle === handle);
+    if (pending) pending.digest = digest;
+    else changes.push({ handle, digest });
+  };
+  const forget = async () => {
+    const gone = await withdrawAll(env, playerId, current("?1", "?2", "?3"), [grant, sync]);
+    for (const row of gone) changed(row.handle, null);
+    repoId = repo = head = outfits = null;
+    verified = 0;
+  };
   try {
     let sha = null, missing = false, settled = false;
     if (repoId && !force && !selected && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
@@ -307,19 +379,29 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         }
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
-          // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
-          // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
+          // A limit on publishing never keeps a withdrawn character up.
+          // Only mark the head current once this pass can finish.
           let held = await heldBack(env, playerId);
           const { standard, characters: handles, wardrobe, mainRoom, movements, pets } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+          head = null;
           const problems = [], kept = new Set();
-          let presets, layout, collection = null;
+          let presets, layout, collection = null, skipped = false;
+          // One bounded validation pass per changed manifest or forced
+          // check, even if all its files are rejected. Keep removals free.
+          if (!held && (handles.length || mainRoom)) {
+            const counted = await env.DB.prepare(`UPDATE character_repos SET
+              check_count = CASE WHEN check_day = ?2 THEN check_count + 1 ELSE 1 END, check_day = ?2
+              WHERE player_id = ?1 AND ${current("?1", "?3", "?4")}
+              AND (check_day <> ?2 OR check_count < ?5)`).bind(playerId, today(), grant, sync, CHECKS_PER_DAY).run();
+            if (!counted.meta.changes) held = "Daily file check limit reached; trying again after midnight UTC";
+          }
           // Opting out is a withdrawal even while a publication limit is in force.
           if (!movements || !pets) {
             const cleared = await env.DB.prepare(`UPDATE character_published SET
               movements = CASE WHEN ?2 THEN movements END, pets = CASE WHEN ?3 THEN pets END
-              WHERE player_id = ?1 AND ((NOT ?2 AND movements IS NOT NULL) OR (NOT ?3 AND pets IS NOT NULL))
-              RETURNING handle, digest`).bind(playerId, movements ? 1 : 0, pets ? 1 : 0).all();
-            for (const row of cleared.results) if (handles.some(name => castName(name, info.owner.login) === row.handle)) changes.push(row);
+              WHERE player_id = ?1 AND ${current("?1", "?4", "?5")} AND ((NOT ?2 AND movements IS NOT NULL) OR (NOT ?3 AND pets IS NOT NULL))
+              RETURNING handle, digest`).bind(playerId, movements ? 1 : 0, pets ? 1 : 0, grant, sync).all();
+            for (const row of cleared.results) changed(row.handle, row.digest);
           }
           if (pets && handles.length && !held) {
             try { collection = await readPets(info.full_name, sha); }
@@ -328,7 +410,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           if (!mainRoom) decoration = null;
           else if (!held) {
             try {
-              layout = parseMainRoom(await file(info.full_name, sha, MAIN_ROOM_PATH, MAIN_ROOM_BYTES));
+              // main_room_relink keeps this player's door across a repository
+              // replacement. Read the same files Studio will see after relink.
+              ({ primary: layout, alternatives } = await readDesigns(env, info.full_name, sha, link.room_key));
             } catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
           }
           if (!wardrobe || !handles.length) outfits = null;
@@ -340,7 +424,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
-            if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { kept.add(handle.toLowerCase()); continue; }
+            if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { skipped = true; kept.add(handle.toLowerCase()); continue; }
             try {
               const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
@@ -353,13 +437,13 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 // Changing companions or loops leaves the immutable body, its receipt and its pet timestamp alone.
                 const [written] = await env.DB.batch([
                   env.DB.prepare(`UPDATE character_published SET movements = ?1, pets = ?7 WHERE player_id = ?2 AND handle = ?3
-                    AND digest = ?4 AND movements IS ?5 AND pets IS ?8 AND ${authority("?2", "?6")}
-                    AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)`)
-                    .bind(motion, playerId, handle, digest, old.movements, grant, collection, old.pets),
-                  env.DB.prepare(`UPDATE character_repos SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END,
+                    AND digest = ?4 AND movements IS ?5 AND pets IS ?8 AND ${publish("?2", "?6", "?9")}`)
+                    .bind(motion, playerId, handle, digest, old.movements, grant, collection, old.pets, sync),
+                  env.DB.prepare(`UPDATE character_repos SET head = NULL, publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END,
                     publish_day = ?2 WHERE player_id = ?1 AND changes() > 0`).bind(playerId, today()),
                 ]);
-                if (written.meta.changes && !changes.some(row => row.handle === handle)) changes.push({ handle, digest });
+                if (!written.meta.changes) held = await heldBack(env, playerId) || "Repository changed during publication";
+                else changed(handle, digest);
                 continue;
               }
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
@@ -370,37 +454,45 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               const packed = await gzip(text);
               const prior = old && env.CHARACTERS ? await env.CHARACTERS.get(fileKey(old.digest)) : null;
               const bytes = prior && new Uint8Array(await prior.arrayBuffer());
-              if (env.CHARACTERS) await env.CHARACTERS.put(fileKey(digest), packed);
+              if (env.CHARACTERS) {
+                if (!await fileWork(env.DB, digest, sync, false)) throw new Error("File cleanup in progress");
+                try { await env.CHARACTERS.put(fileKey(digest), packed); }
+                catch (e) { await releaseFile(env.DB, digest, sync).run(); throw e; }
+              }
               const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
+              const stored = (key, token) => env.CHARACTERS ? `AND EXISTS (SELECT 1 FROM character_file_work
+                WHERE digest = ${key} AND token = ${token} AND removing = 0 AND expires_at > unixepoch())` : "";
               const result = await env.DB.batch([
                 env.DB.prepare(`INSERT OR IGNORE INTO character_update_notices (player_id, created_at, handle, commit_sha, digest, url)
                   SELECT ?1, ?2, ?3, ?4, ?5, ?6
                   WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0 AND banned_at IS NULL)
                     AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))
-                    AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
-                  .bind(playerId, now, handle, sha, digest, url),
+                    AND ${publish("?1", "?7", "?8")} ${stored("?5", "?8")}`)
+                  .bind(playerId, now, handle, sha, digest, url, grant, sync),
                 env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at, movements, pets) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10
-                  WHERE ${authority("?2", "?8")} AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
+                  WHERE ${publish("?2", "?8", "?11")} ${stored("?3", "?11")}
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at, movements = excluded.movements, pets = excluded.pets
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
-                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant, motion, collection),
+                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant, motion, collection, sync),
                 env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count)
                   SELECT ?1, ?2, 1 WHERE changes() > 0 ON CONFLICT(player_id) DO UPDATE
-                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
+                  SET head = NULL, publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
                 ...retainNoticeStatements(env.DB, playerId, now),
                 ...(!bytes || bytes.length > 1900000 ? [] : [env.DB.prepare(`UPDATE appearance_previous SET data = ?1
                   WHERE kind = 'character' AND subject = ?2 AND player_id = ?3 AND digest = ?4 AND length(data) = 0`)
                   .bind(bytes, handle, playerId, old.digest)]),
-              ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
+                ...(env.CHARACTERS ? [releaseFile(env.DB, digest, sync)] : []),
+              ]).catch(async e => {
+                if (env.CHARACTERS) await releaseFile(env.DB, digest, sync).run().catch(() => {});
+                await dropUnnamed(env, digest).catch(() => {});
+                throw e;
+              });
               if (result[1].meta.changes) {
-                // A withdrawal and a replacement body in one push need one notice.
-                const pending = changes.find(row => row.handle === handle);
-                if (pending) pending.digest = digest;
-                else changes.push({ handle, digest });
-                if (old) await dropFiles(env, [old.digest]);
+                changed(handle, digest);
+                if (old) await dropUnnamed(env, old.digest);
               } else {
                 await dropUnnamed(env, digest);
-                if (await publishingBlocked(env, playerId)) held = BLOCKED;
+                held = await heldBack(env, playerId) || "Repository changed during publication";
               }
               if (result[0].meta.changes) {
                 const row = await env.DB.prepare(`SELECT id, handle, url, created_at FROM character_update_notices
@@ -418,13 +510,21 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           // A character the manifest no longer names goes back to the island's own copy.
           const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId).all();
           for (const { handle, digest } of results) if (!kept.has(handle.toLowerCase())) {
-            await env.DB.prepare("DELETE FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, playerId).run();
-            await dropFiles(env, [digest]);
-            changes.push({ handle, digest: null });
+            const removed = await env.DB.prepare(`DELETE FROM character_published WHERE handle = ?1 AND player_id = ?2
+              AND digest = ?3 AND ${current("?2", "?4", "?5")}`).bind(handle, playerId, digest, grant, sync).run();
+            if (!removed.meta.changes) continue;
+            changed(handle, null);
+            await dropUnnamed(env, digest);
           }
           if (layout && !held && !problems.length) decoration = layout;
           if (presets && !held && !problems.length) outfits = JSON.stringify(presets);
-          if (!held) head = sha;
+          if (!held) {
+            head = sha;
+            checkedFiles = true;
+            // Only this read can attest that the body pass ran. A rejected
+            // body is repairable, a skipped one has not been compared.
+            if (!skipped) checkedHead = sha;
+          }
           error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
@@ -432,27 +532,64 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   } catch (e) {
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
-  const update = env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${authority("?1", "?9")}
-    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
-    head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
-    checked_at = excluded.checked_at, error = excluded.error,
-    outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL
-      WHEN ? THEN excluded.outfits ELSE character_repos.outfits END`)
-    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1);
-  if (decoration !== undefined && repoId) {
-    const key = decoration?.room;
-    const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
-    const result = await env.DB.batch([update, ...publishRoom(env.DB, playerId, repoId, decoration, replacing?.id)]);
-    if (decoration && !result[2].meta.changes && !result[4].meta.changes) {
-      error = "This door is taken or you already have a room or a pending claim.";
-      await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND head = ?").bind(error, playerId, head).run();
+  // The final transaction can consume this generation only once. Pass
+  // the new token to the door writes so a failed comparison authorizes
+  // neither a claim nor a withdrawal. An intervening pause allows removals.
+  // An unchanged response must not restore a cached head invalidated
+  // by backup settlement while the request was in flight.
+  const committed = crypto.randomUUID(), permitted = allowedNow("?1");
+  const update = env.DB.prepare(`UPDATE character_repos SET repo_id = ?2, repo = ?3, forced_until = 0,
+    head = CASE WHEN ${permitted} AND (?16 OR head IS NOT NULL) THEN ?4 END, verified_at = ?5, checked_at = ?6,
+    error = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN ?12
+      WHEN NOT (${permitted}) AND ?7 IS NULL THEN ?13 ELSE ?7 END,
+    outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1) THEN NULL
+      WHEN ?10 AND (?8 IS NULL OR (${permitted})) THEN ?8 ELSE outfits END,
+    sync_id = CASE WHEN ?14 OR (${permitted}) THEN ?15 ELSE sync_id END
+    WHERE player_id = ?1 AND ${current("?1", "?9", "?11")}`)
+    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1,
+      sync, BLOCKED, "Publishing is paused on the island for now; your newest is read once it resumes", decoration ? 0 : 1, committed, checkedFiles ? 1 : 0);
+  // Relinking clears the previous decor, but never changes the assigned door.
+  if (editing(env) && decoration && link.room_key) decoration.room = link.room_key;
+  const key = decoration?.room;
+  const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
+  // An established assignment wins over the file's key. Recheck the
+  // assignment in the same batch as the generation that read this file.
+  const following = editing(env) && link.room_key && decoration && repoId === link.repo_id;
+  const room = following ? await publication(env.DB, playerId, repoId, link.room_key, decoration, committed, alternatives) :
+    decoration !== undefined && repoId ? publishRoom(env.DB, playerId, repoId, decoration, replacing?.id, committed) : [];
+  // A library can outlive its door. A refused push (undefined) preserves
+  // it intact unless the repository itself was detached. Only an accepted
+  // replacement or withdrawal may retire the artwork outside publication.
+  if (!following && link.has_library && (link.repo_id !== repoId || decoration !== undefined))
+    room.push(...detachArt(env.DB, "SELECT player_id FROM character_repos WHERE player_id = ? AND sync_id = ?", playerId, committed));
+  if (!following && decoration && alternatives?.length && repoId)
+    room.push(...provision(env.DB, playerId, repoId, decoration, alternatives, committed));
+  const result = await env.DB.batch([update, ...(room || []),
+    env.DB.prepare("SELECT error, head FROM character_repos WHERE player_id = ?").bind(playerId)]);
+  // Earlier handle transactions stand even when another read finished
+  // the link. Still invalidate lists and send their revision hints.
+  const superseded = !result[0].meta.changes;
+  if (superseded) {
+    error = "Repository changed during publication";
+    // A newer read may already have restored a withdrawn handle. Do not
+    // send a late removal over its current revision.
+    for (const change of changes) {
+      const latest = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ?").bind(change.handle).first();
+      change.digest = latest?.digest ?? null;
     }
-  } else await update.run();
+  } else ({ error, head } = result.at(-1).results[0]);
+  if (!superseded && decoration && !error && (following ? !room || !result[1].meta.changes : !result[2].meta.changes && !result[4].meta.changes)) {
+    error = following ? "Room changed during publication. Check again." : "This door is taken or you already have a room or a pending claim.";
+    await env.DB.prepare("UPDATE character_repos SET error = ?, head = CASE WHEN ? THEN NULL ELSE head END WHERE player_id = ? AND sync_id = ?")
+      .bind(error, following ? 1 : 0, playerId, committed).run();
+  }
   if (changes.length) await clearLists();
+  // Room-driven sweeps use their in-object charactersPublished callback.
+  if (tell === tellRoom && room?.length && !changes.length && result.slice(1, -1).some(r => r.meta.changes))
+    await refreshBedroomAccess(env);
   await tell(env, changes);
   for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
-  return { repo, head, error, checkedAt: now, changes };
+  return { repo, head, error, checkedAt: now, changes, checkedHead: superseded ? null : checkedHead };
 };
 
 // Claims an account's next read: true when it was last read at or before `before`, so two callers at once read it once.
@@ -509,12 +646,17 @@ const candidate = async (env, jwt, installation, repoId) => {
 const stopWatching = async (env, id) => {
   const db = env.DB;
   const only = "SELECT p.id FROM character_installations w JOIN players p ON p.id = w.player_id WHERE w.installation_id = ? AND p.last_login_at = 0";
-  const [gone] = await db.batch([
+  const [door, gone] = await db.batch([
+    db.prepare("SELECT room_key FROM main_room_claims WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare(`INSERT OR REPLACE INTO character_detached_budget
       SELECT player_id, publish_day, publish_count FROM character_repos
       WHERE publish_day = unixepoch() / 86400 AND publish_count > 0 AND player_id IN (${only})`).bind(id),
+    db.prepare(`INSERT OR REPLACE INTO character_detached_checks
+      SELECT player_id, check_day, check_count FROM character_repos
+      WHERE check_day = unixepoch() / 86400 AND check_count > 0 AND player_id IN (${only})`).bind(id),
+    ...detachArt(db, only, id),
     db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
     db.prepare(`DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (${only})
       AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = players.id)
@@ -524,7 +666,7 @@ const stopWatching = async (env, id) => {
   if (gone.results.length) {
     await dropFiles(env, gone.results.map(row => row.digest));
     await announce(env, gone.results.map(row => ({ handle: row.handle, digest: null })));
-  }
+  } else if (door.results.length) await refreshBedroomAccess(env);
 };
 
 const watchInstallation = async (env, jwt, id, installation) => {
@@ -543,7 +685,7 @@ const watchInstallation = async (env, jwt, id, installation) => {
     await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(id).run();
     return;
   }
-  const row = await db.prepare(`SELECT p.login, p.banned_at, p.last_login_at, r.repo_id FROM players p
+  const row = await db.prepare(`SELECT p.login, p.banned_at, p.last_login_at, r.repo_id, r.sync_id FROM players p
     LEFT JOIN character_repos r ON r.player_id = p.id
     WHERE p.id = ?`).bind(owner.id).first();
   if (row?.banned_at != null || await publishingBlocked(env, owner.id)) {
@@ -587,7 +729,7 @@ const watchInstallation = async (env, jwt, id, installation) => {
   if (!result[1].meta.changes) return;
   if (row && row.login !== owner.login) await dropRenamed(env, owner);
   if (await claim(env, owner.id, now, now - NUDGE_GAP_S))
-    await syncRepository(env, owner, { selected: found });
+    await syncRepository(env, owner, { selected: { ...found, generation: row?.sync_id } });
 };
 
 // If an account was erased before its first scan, turn the temporary
@@ -618,6 +760,9 @@ export const scanInstallations = async env => {
   if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
   const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
   await db.prepare("DELETE FROM character_detached_budget WHERE publish_day < unixepoch() / 86400").run();
+  await db.prepare("DELETE FROM character_file_work WHERE expires_at <= unixepoch()").run();
+  await db.prepare("DELETE FROM character_detached_checks WHERE check_day < unixepoch() / 86400").run();
+  await db.prepare("DELETE FROM character_app_deliveries WHERE received_at <= unixepoch() - 86400").run();
   const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
   const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
   if (pending) jobs.push(settleErasure(env, jwt, pending));
@@ -639,6 +784,29 @@ const nudgeInstallation = async (env, id) => {
   if (slot.meta.changes) await watchInstallation(env, await appJwt(env), id);
 };
 
+// GitHub signs the payload, not the delivery or event headers. Deduplicate
+// by authenticated content so a different header cannot replay the same work.
+const appDelivery = async (env, request, payload) => {
+  const signature = request.headers.get("x-hub-signature-256");
+  if (payload === null || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(env.CHARACTER_APP_WEBHOOK_SECRET),
+    { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const mac = Uint8Array.from(signature.slice(7).match(/../g), pair => parseInt(pair, 16));
+  return crypto.subtle.verify("HMAC", key, mac, payload);
+};
+
+const firstDelivery = async (db, payload) => {
+  const [added] = await db.batch([
+    db.prepare(`INSERT INTO character_app_deliveries (fingerprint) VALUES (?)
+      ON CONFLICT(fingerprint) DO UPDATE SET received_at = unixepoch() WHERE received_at <= unixepoch() - 86400`)
+      .bind(hex(await crypto.subtle.digest("SHA-256", payload))),
+    db.prepare(`DELETE FROM character_app_deliveries WHERE rowid IN
+      (SELECT rowid FROM character_app_deliveries ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET 4096)`),
+  ]);
+  return added.meta.changes > 0;
+};
+
 // An unsigned nudge can request a fresh read, never supply a login, a
 // repository path or a revision. Unknown App hints share one global limit.
 const handlePush = async (request, env, ctx) => {
@@ -651,18 +819,27 @@ const handlePush = async (request, env, ctx) => {
   if (event === "ping") return json({ ok: true });
   if (event !== "push" && event !== "installation" && event !== "installation_repositories") return json({ ignored: true }, 202);
   const target = Number(request.headers.get("x-github-hook-installation-target-id"));
+  const signed = env.CHARACTER_APP_WEBHOOK_SECRET && (event !== "push" ||
+    target === Number(env.CHARACTER_APP_ID) || request.headers.has("x-hub-signature-256"));
+  let text;
+  if (signed) {
+    const payload = await readBody(request, PUSH_BYTES, true);
+    if (!await appDelivery(env, request, payload)) return json({ error: "Invalid delivery" }, 401);
+    if (!await firstDelivery(env.DB, payload)) return json({ ignored: true }, 202);
+    text = new TextDecoder().decode(payload);
+  }
   const known = id => positive(id) ? env.DB.prepare(`SELECT p.id, p.login, p.last_login_at, w.installation_id
     FROM character_repos r JOIN players p ON p.id = r.player_id LEFT JOIN character_installations w ON w.player_id = p.id
     WHERE r.repo_id = ?`).bind(id).first() : null;
-  let row = event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
+  let row = !signed && event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
   if (!row) {
-    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Ignore malformed hints. */ }
+    try { body = JSON.parse((text ?? await readBody(request, PUSH_BYTES)) || "null"); } catch { /* Ignore malformed hints. */ }
     if (event === "push") row = await known(body?.repository?.id);
   }
   if (row?.last_login_at) {
     const now = Math.floor(Date.now() / 1000);
     if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
-  } else if (ctx) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
+  } else if (ctx && (signed || !env.CHARACTER_APP_WEBHOOK_SECRET)) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
   return json({ ok: true }, 202);
 };
 
@@ -686,6 +863,55 @@ const status = async (env, playerId) => {
     characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at, ...(r.pets ? { pets: JSON.parse(r.pets) } : null) })),
     outfits: link?.outfits && results.length ? JSON.parse(link.outfits) : null, outfitLimit: OUTFITS_MAX,
     save: { available: appConfigured(env), install: installUrl(env) } };
+};
+
+// The bell alone asks about the layout. Use the last successful manifest head, which can be newer
+// than an unchanged body's publication. Never download a builder or turn a failed read into a gap.
+const presentAt = async (base, path, signal) => {
+  try {
+    const reply = await fetch(base + path, { method: "HEAD", redirect: "manual", signal });
+    return reply.status === 200 ? true : reply.status === 404 ? false : null;
+  } catch { return null; }
+};
+
+// Only confirm the publication that is actually visible, still under
+// this owner at the checked head. A restored revision may share a digest.
+// A reviewed OBL backup says nothing about the bytes behind repo headers.
+const migrationProgress = async (db, player, handle, state) => {
+  const body = state.characters.find(c => c.handle.toLowerCase() === handle.toLowerCase());
+  if (!body || !state.migration?.named) return null;
+  const row = await db.prepare(`SELECT 'character' AS kind, c.handle AS subject, c.digest, c.movements, c.pets, o.token
+    FROM character_published c JOIN appearance_owners o USING(player_id) JOIN character_repos r USING(player_id)
+    WHERE c.player_id = ? AND c.handle = ? AND c.digest = ? AND r.repo_id = ? AND r.head = ? AND r.error IS NULL`)
+    .bind(player.id, body.handle, body.digest, state.repositoryId, state.head).first();
+  if (!row) return null;
+  const [visible] = await visibleRevisions(db, [row]);
+  if (visible.revoked || visible.digest !== body.digest) return { live: false, reviewedBackup: false };
+  const pin = fallbackPins.characters[handle] || fallbackPins.archives?.[handle];
+  return { live: true, reviewedBackup: pin?.ownerId === player.id && pin.repositoryId === state.repositoryId };
+};
+
+const migrationStatus = async (env, player, handle, state) => {
+  const { head, repository, repositoryId, error, characters } = state;
+  if (!repositoryId || !repository || !SHA.test(head) || error) return null;
+  let layout = null;
+  try {
+    if (!await allowed(env.CHARACTER_READ_LIMITER, "migration:" + player.id)) return null;
+    const { standard, characters: names } = parseManifest(await file(repository, head, "ooga.json", MANIFEST_BYTES));
+    const own = handle.toLowerCase();
+    const named = names.find(h => h.toLowerCase() === own) ||
+      names.find(h => castName(h, player.login).toLowerCase() === own);
+    layout = { standard, named: named || null };
+    if (named && state.canExport && characters.some(c => c.handle.toLowerCase() === own)) {
+      const base = `https://raw.githubusercontent.com/${repository}/${head}/` + characterPath(standard, named).replace("character.json", "");
+      const files = CAST.get(own).migration_files, signal = AbortSignal.timeout(3000);
+      // At most five headers under one deadline. Keep source separate for older clients.
+      const [source, ...assets] = await Promise.all(["src/" + named + ".js", ...files].map(path => presentAt(base, path, signal)));
+      layout.source = source;
+      layout.files = Object.fromEntries(files.map((path, i) => [path, assets[i]]));
+    }
+  } catch { /* The owner can still see their last sync and retry. */ }
+  return layout;
 };
 
 // POST /api/characters/repo/save: the studio's Save for a character its owner publishes from their repository. The page
@@ -723,8 +949,9 @@ export const saveCharacter = async (request, env, player) => {
   const handle = body.handle, held = await heldBack(env, player.id);
   // Said before anything is committed to their repository.
   if (held) return json({ error: held }, 429, { "retry-after": "3600" });
-  let link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first();
-  if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
+  const linked = () => env.DB.prepare("SELECT repo_id, repo, head, error FROM character_repos WHERE player_id = ?").bind(player.id).first();
+  let link = await linked();
+  if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await linked(); }
   if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
   let token;
   try {
@@ -743,20 +970,35 @@ export const saveCharacter = async (request, env, player) => {
     if (!visible || owner !== player.id) return json({ error: "Your repository must still be public and belong to your account" }, 409);
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
-    if (head !== link.head) await syncRepository(env, player, { force: true });
-    const current = await env.DB.prepare("SELECT digest, pets FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
+    // A refused room can leave the head recorded but the body unread.
+    // Recheck it even at the same SHA after a feature or claim change.
+    const refreshed = head !== link.head || link.error ? await syncRepository(env, player, { force: true }) : null;
+    const verified = await env.DB.prepare(`SELECT r.head, c.digest, c.pets, m.room_key FROM character_repos r
+      LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
+      LEFT JOIN character_published c ON c.player_id = r.player_id AND c.handle = ?1
+      WHERE r.player_id = ?2 AND r.repo_id = ?3`).bind(handle, player.id, link.repo_id).first();
+    if (!verified) return json({ error: "Your repository changed. Check it again before saving." }, 409);
+    const current = verified.digest ? verified : null;
+    const stopped = await heldBack(env, player.id);
+    if (stopped) return json({ error: stopped }, 429, { "retry-after": "3600" });
     if (petEdit && (!current || head !== body.head)) return json({ error: "Your repository changed. Reload your pets before saving." }, 409);
     if (preset && (!current || head !== body.base)) return json({ error: "Your repository changed. Refresh the outfits and try again." }, 409);
     if (!preset && (current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
     // Choose the path from this commit before writing either file. Never
     // repair a malformed or newer manifest by replacing the player's work.
     const manifest = await readFile(token, full, "ooga.json", head);
+    // A README-only legacy repository has no manifest to sync. Its first
+    // save creates both files exclusively. Never edit an unverified head.
+    if (verified.head !== head && (manifest || current || body.base !== null || !full.toLowerCase().endsWith("/ooga-characters")))
+      return json({ error: "Your repository changed. Check it again before saving." }, 409);
     let layout;
     if (manifest) {
       try { layout = parseManifest(manifest.text); }
       catch { return json({ error: "Check ooga.json before saving. No files changed." }, 409); }
     } else if (full.toLowerCase().endsWith("/ooga-characters")) layout = { standard: 1, characters: [] };
     else return json({ error: "Create ooga.json before saving to this repository" }, 409);
+    if (manifest && refreshed && refreshed.checkedHead !== head)
+      return json({ error: refreshed.error || "Check the latest repository files before saving." }, 409);
     const { standard, characters: handles } = layout;
     const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (layout.movements) {
@@ -774,7 +1016,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
-      try { parseMainRoom(await file(full, head, MAIN_ROOM_PATH, MAIN_ROOM_BYTES)); }
+      try { await readDesigns(env, full, head, verified.room_key); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     const author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
@@ -871,31 +1113,61 @@ const handleRepo = async (request, env, url) => {
   catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   if (!found) return json({ error: "unauthenticated" }, 401);
   const player = found.player;
+  const report = async () => {
+    const state = await status(env, player.id);
+    if (url.searchParams.get("migration") === "1") {
+      const cast = CAST.get(found.character.handle.toLowerCase());
+      state.ownerId = player.id;
+      state.canExport = !!cast?.migration_files;
+      state.migration = await migrationStatus(env, player, found.character.handle, state);
+      if (state.canExport) state.migrationProgress = await migrationProgress(env.DB, player, found.character.handle, state);
+    }
+    return json(state);
+  };
   if (url.pathname === "/api/characters/repo") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
-    return json(await status(env, player.id));
+    return report();
   }
   const room = url.pathname === "/api/characters/repo/room";
   const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
   if (room && request.method === "GET") {
-    const published = await env.DB.prepare("SELECT 1 FROM character_published WHERE player_id = ?").bind(player.id).first();
-    const backup = await env.DB.prepare("SELECT room_key FROM main_room_backups WHERE player_id = ?").bind(player.id).first();
-    return json({ custom: custom || !!published, backup: backup?.room_key || null });
+    const account = await roomAccount(env.DB, player.id, custom);
+    if (editing(env) && account.home) account.library = await ownerLayouts(env.DB, player.id, personalArt(env) && url.searchParams.get("art") === "1");
+    return json(account);
   }
   if (!room && url.pathname !== "/api/characters/repo/sync" && url.pathname !== "/api/characters/repo/save") return json({ error: "not found" }, 404);
   const release = room && request.method === "DELETE";
-  if (!release && request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: room ? "GET, POST, DELETE" : "POST" });
+  const changing = room && request.method === "PUT";
+  if (!release && !changing && request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: room ? "GET, POST, PUT, DELETE" : "POST" });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (room) {
     if (!await allowed(env.ROOM_LIMITER, "reserve:" + player.id)) return json({ error: "Try again in a minute." }, 429);
     let body;
-    try { body = JSON.parse(await readBody(request, 128)); } catch { /* checked below */ }
+    try {
+      // Only a whole furniture draft needs more space than a single placement.
+      const bytes = await readBody(request, changing ? editing(env) ? 2048 : 256 : 128, true);
+      if (bytes) {
+        body = JSON.parse(new TextDecoder().decode(bytes));
+        if (bytes.length > 512 && (body?.action !== "layout" || body.operation !== "arrange")) body = null;
+      }
+    } catch { /* checked below */ }
     const key = body?.room;
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
+    if (changing) {
+      if (editing(env) && body.action === "layout") {
+        const library = await env.ROOM.getByName("island").commitBedroom(player.id, body);
+        return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
+      }
+      const transfer = editing(env) && (body.action === "move" || body.action === "accept");
+      if (!(transfer ? await env.ROOM.getByName("island").commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
+        return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
+      return json({ changed: true });
+    }
     if (release) {
       if (!Number.isSafeInteger(body.expiresAt)) return json({ error: "Choose a current reservation." }, 400);
       if (!await releaseRoom(env.DB, player.id, key, body.expiresAt))
         return json({ error: "This reservation is no longer yours to release." }, 409);
+      await refreshBedroomAccess(env);
       return json({ released: true });
     }
     const held = await heldBack(env, player.id);
@@ -903,6 +1175,7 @@ const handleRepo = async (request, env, url) => {
     const replacing = (await inactiveRooms(env, key, player.id)).get(key);
     if (!await reserveRoom(env.DB, player.id, key, custom, replacing?.id))
       return json({ error: "Only a custom Ooga can reserve one open room at a time." }, 409);
+    await refreshBedroomAccess(env);
     return json({ reserved: true });
   }
   if (url.pathname === "/api/characters/repo/save") return saveCharacter(request, env, player);
@@ -911,15 +1184,31 @@ const handleRepo = async (request, env, url) => {
     ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - CHECK_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Checked a moment ago; try again shortly" }, 429, { "retry-after": String(CHECK_EVERY_S) });
   await syncRepository(env, player, { force: true });
-  return json(await status(env, player.id));
+  return report();
 };
 
 // Recover a missed webhook even while the owner is away. Only already
 // assigned repositories can be checked, at most one per read, once per
 // interval across visitors. Keep the last snapshot on a network error.
 const ROOM_CHECK_S = 300;
-const roomList = async (env, ctx, revisions) => {
-  const results = await roomRows(env.DB);
+// Public artwork follows the exact same visibility decision as the door.
+// Only load it for this revision, never into the island-wide room feed.
+const roomArt = async (db, row, shown, digest) => {
+  const result = shown.revoked
+    ? await db.prepare(`SELECT CAST(data AS TEXT) AS art FROM appearance_previous
+        WHERE kind = 'room' AND subject = ? AND player_id = ? AND layout = ? AND expires > unixepoch()`)
+        .bind(row.room_key, row.id, shown.layout).first()
+    : await db.prepare(`SELECT json_extract(designs, '$.slots[' || json_extract(designs, '$.active') || '].art') AS art
+        FROM bedroom_layouts JOIN main_room_claims USING(player_id)
+        WHERE player_id = ? AND room_key = ? AND layout = ?`).bind(row.id, row.room_key, shown.layout).first();
+  if (result?.art && await digestOf(result.art) === digest)
+    return json({ revision: shown.revision, art: result.art }, 200, { "cache-control": "no-store" });
+  return json({}, 404, { "cache-control": "no-store" });
+};
+const roomList = async (env, ctx, revisions, requested) => {
+  if (requested !== null && (!personalArt(env) || !DIGEST.test(requested)))
+    return json({}, 404, { "cache-control": "no-store" });
+  const results = await roomRows(env.DB, env);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
     const refresh = async () => {
@@ -931,10 +1220,24 @@ const roomList = async (env, ctx, revisions) => {
   const layouts = await visibleRevisions(env.DB, results.filter(row => row.login && row.layout)
     .map(row => ({ kind: "room", subject: row.room_key, token: row.token, layout: row.layout })));
   const byDoor = new Map(layouts.map(row => [row.subject, row]));
+  const builds = editing(env) && new Map((await env.DB.prepare("SELECT player_id, kind FROM bedroom_builds").all())
+    .results.map(row => [row.player_id, row.kind]));
   const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
+    const interior = entry.layout?.interior;
+    if (interior) {
+      if (!personalArt(env) || row.expires_at || available?.get(row.room_key)?.id === row.id) delete entry.layout.interior;
+      else if (requested === shown.revision) return roomArt(env.DB, row, shown, interior);
+      else if (!revisions) delete entry.layout.interior;
+    }
+    const den = entry.layout?.builtIn === "den";
+    if (den) delete entry.layout.builtIn;
+    if (entry.layout?.placements) {
+      entry.placements = entry.layout.placements;
+      delete entry.layout.placements;
+    }
     if (revisions && shown) {
       entry.revision = shown.revision;
       entry.ownerKey = shown.token;
@@ -943,19 +1246,56 @@ const roomList = async (env, ctx, revisions) => {
     const vacant = available?.get(row.room_key);
     if (row.expires_at) Object.assign(entry, { expiresAt: row.expires_at, waiting: !!row.waiting, occupant: row.occupant });
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
+    if (builds) {
+      entry.portable = true;
+      if (!interior && entry.layout && !entry.expiresAt && !entry.daysAway && !shown.revoked) {
+        // The local pilot supplies the editor default for every saved slot,
+        // including while a different kind of furniture is on display.
+        if (pilot(env, row.id)) entry.laptop = true;
+        else if (mediaDesk(env, row.id, entry.key, entry.layout)) entry.screenShare = true;
+      }
+      if (!interior && entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
+        if (den && row.id === DEN_OWNER) entry.builtIn = "den";
+        else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
+      }
+    }
     rooms.push(entry);
   }
+  if (requested !== null) return json({}, 404, { "cache-control": "no-store" });
   const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
-  return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
+  // An unlisted incumbent may be eligible for replacement, but still owns the door.
+  const vacant = keys.filter(key => !results.some(row => row.room_key === key));
+  // Hide the original B1 set for the lifetime of the standard claim,
+  // including a hold or detached repository. Never publish saved choices.
+  const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
+  return json({ rooms, now, keys, vacant, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
 const FILE_CACHE = "private, no-cache, must-revalidate, immutable";
-const handlePublished = async (request, env, url, ctx) => {
+// Chat has already charged its public limiter. Construct only these public
+// reads here, never forward a caller's path, headers or account credentials.
+export const chatAppearance = async (env, { handles, format, digest, decisions, revalidate }, ctx) => {
+  if (!characterReposEnabled(env)) return null;
+  const url = new URL("https://island.invalid/api/characters/published");
+  if (decisions === true) url.search = "decisions=1";
+  else if (typeof handles === "string") {
+    url.search = "movements=1&revisions=1";
+    url.searchParams.set("handles", handles);
+  } else if ((format === "json" || format === "pack") && typeof digest === "string" && DIGEST.test(digest)) {
+    url.pathname += "/" + format + "/" + digest;
+  } else return null;
+  const request = new Request(url);
+  if (!url.search && revalidate === true) request.headers.set("if-none-match", '"' + digest + '"');
+  const response = await handlePublished(request, env, url, ctx, () => true);
+  return { status: response.status, packed: response.headers.get("content-type") === "application/octet-stream",
+    bytes: await response.arrayBuffer() };
+};
+
+const handlePublished = async (request, env, url, ctx, spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request))) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^(?:json|pack)\//, ""), packed = url.pathname.startsWith("/api/characters/published/pack/");
   // A public file still needs authority on an edge hit.
-  const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
   const revisions = url.searchParams.get("revisions") === "1";
   const decisions = () => env.DB.prepare("SELECT stamp FROM appearance_decisions WHERE id = 1").first();
   if (url.pathname === "/api/characters/published" && url.searchParams.get("decisions") === "1") {
@@ -964,7 +1304,7 @@ const handlePublished = async (request, env, url, ctx) => {
   }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1");
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"));
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.

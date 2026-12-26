@@ -1,6 +1,8 @@
 // Joining without a pull request (open-joining.js), over the migrations' own SQL: who may sign in, whose name is whose,
 // publishing from a newcomer's repository with its limits, the lists a page reads, reports, moderation and pauses.
 import { memoryD1 } from "./cloudflare-host.mjs";
+import { mayHost } from "../src/poker-hosting.js";
+import { syncRevisionModerators } from "../src/revision-moderators.js";
 import { routeFixture } from "./routes.mjs";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
@@ -9,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 const { deletePlayer } = await import("../src/db.js");
-const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY } = await import("../src/character-repos.js");
+const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY, CHECKS_PER_DAY } = await import("../src/character-repos.js");
 const SITE = "https://site.test", MIGRATIONS = new URL("../migrations/", import.meta.url);
 const CAST = [{ handle: "Cave-Name", github_login: "real-owner", display: "Grug", joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }];
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => false } };
@@ -291,6 +293,62 @@ test("rule: reporting and rolling back a room leaves its door and character alon
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
 });
 
+test("contract: a signed-in maintainer can act on a revision, never an account or the poker rooms, and loses access on demotion", async t => {
+  const { DB, env: base, me, state } = repository(t);
+  await syncRepository(base, me);
+  state.head++; state.text = character("newcomer", "replacement");
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900", REVISION_MODERATORS_TOKEN: "fixture" };
+  const team = await signIn(env, "keeper", 900), reviewer = await signIn(env, "reader", 502), player = await signIn(env, "guest", 503);
+  const path = "/api/characters/moderation";
+  const request = (action, fields) => action ? call(reviewer, env, path, "POST", { action, handle: me.login, ...fields }) : call(reviewer, env, path);
+  assert.equal((await request()).status, 404);
+  const at = Date.now() - 10000;
+  const refresh = (time, role) => syncRevisionModerators(env, time, async () =>
+    Response.json([{ type: "User", id: 502, role_name: role, permissions: { admin: false } }]));
+  await refresh(at, "maintain");
+  assert.equal((await call(reviewer, env, "/api/me")).body.moderator, undefined);
+  assert.equal(mayHost(env, 502), false);
+  assert.equal(mayHost(env, 900), true);
+  const { current, previous } = (await request("inspect")).body;
+  const target = { revision: current.revision, previous: previous.revision };
+  const report = (who, reason, revision) => call(who, env, "/api/characters/report", "POST", { handle: me.login, reason, revision });
+  assert.equal((await report(player, "look", current.revision)).status, 200);
+  assert.equal((await report(team, "behaviour", current.revision)).status, 200);
+  assert.equal((await report(reviewer, "words")).status, 200);
+  const overview = (await request()).body;
+  assert.deepEqual(Object.keys(overview).sort(), ["quarantine", "reports"]);
+  assert.equal(overview.reports.length, 1);
+  const [row] = overview.reports;
+  assert.deepEqual([row.revision, row.reasons, row.reporters, row.login], [target.revision, "look", 1, undefined]);
+  for (const action of ["ban", "unban", "block", "unblock", "dismiss", "pause", "resume"])
+    assert.equal((await request(action, { what: "publishing" })).status, 404, action);
+  const full = (await call(team, env, path)).body;
+  assert.ok(full.blocks && full.pauses && full.reports.some(r => r.revision === null));
+  for (const action of ["quarantine", "rollback", "release"]) {
+    const { status, body } = await request(action, target);
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(body).sort(), ["quarantine", "reports"]);
+    assert.deepEqual(body.reports, overview.reports);
+    assert.equal(body.quarantine.length, action === "release" ? 0 : 1);
+    if (action === "rollback") assert.equal(body.quarantine[0].replacement, previous.revision);
+  }
+  // The same session and even a request already reading its body must lose the grant.
+  const limit = { limit: async () => { await refresh(at + 1000, "push"); return { success: true }; } };
+  env.EQUIPMENT_LIMITER = limit;
+  assert.equal((await request("quarantine", target)).status, 409);
+  delete env.EQUIPMENT_LIMITER;
+  assert.equal((await request()).status, 404);
+  assert.equal((await request("inspect")).status, 404);
+  assert.equal((await request("quarantine", target)).status, 404);
+  assert.equal((await call(team, env, path)).body.quarantine.length, 0);
+  await refresh(at + 2000, "maintain");
+  assert.equal((await request()).status, 200);
+  delete env.REVISION_MODERATORS_TOKEN;
+  assert.equal((await request()).status, 404);
+  assert.equal((await call(team, env, path)).status, 200);
+});
+
 test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {
   const { DB, env: base, told, me } = repository(t);
   await syncRepository(base, me);
@@ -403,7 +461,21 @@ test("rule: an account whose files cannot be deleted stays, to be deleted again"
   assert.equal((await ask()).status, 503);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM players WHERE id = 501").get().n, 1);
   env.CHARACTERS.delete = remove;
-  assert.equal((await ask()).status, 204);
+  // After deletion commits, even a failed island refresh must leave the
+  // browser signed out and let the remaining account cleanup run.
+  const forgotten = [];
+  let attempted = false;
+  Object.assign(env, { ENVIRONMENT: "production", PERSONAL_BEDROOMS: "1" });
+  env.ROOM.getByName = name => ({
+    async refreshBedrooms() { attempted = true; throw new Error("island unavailable"); },
+    async charactersPublished() {},
+    async forgetVoiceLinks(id) { forgotten.push([name, id]); }
+  });
+  const result = await ask();
+  assert.equal(attempted, true);
+  assert.equal(result.status, 204);
+  assert.match(result.headers.get("set-cookie"), /Max-Age=0/i);
+  assert.deepEqual(forgotten, [["island", 501], ["emberden-aquarium", 501]]);
   assert.deepEqual([files.size, DB.raw.prepare("SELECT count(*) AS n FROM players WHERE id = 501").get().n], [0, 0]);
 });
 
@@ -529,7 +601,7 @@ test("contract: hosted bodies keep the last good revision and only live updates 
   let body = character("bitclank-bill");
   const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal, fetch: async () => new Response(body) });
   context.window = context;
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterBaked } = context.BL, handle = "bitclank-bill", first = hash(body);
   characters.add(JSON.parse(body).character);
@@ -594,7 +666,7 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads", "character-movements", "equipment-wardrobe", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = settleReads(context.BL);
   characters.meet("newcomer");
@@ -698,7 +770,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     let notice, connect, poll, reads = 0;
     const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-      setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
+      setTimeout: (fn, ms, ...args) => queueMicrotask(() => fn(...args)), setInterval: fn => { poll = fn; },
       fetch: async url => {
         if (url.includes("?")) {
           queries.push(url);
@@ -713,7 +785,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     context.BL = { models: { templateFor() {}, forgetBaked() {}, forgetCharacter() {} },
       net: { remotes: new Map(), ownCharacter: () => ({ handle: "wearer" }), subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
     const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
-    for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
+    for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"]) load(name);
     const { characters, characterBaked } = context.BL;
     if (!remote) characters.add(JSON.parse(body).character);
     const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
@@ -866,7 +938,7 @@ test("a published character whose first read fails is read again, and one withdr
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters } = context.BL, settle = settleReads(context.BL);
   const own = JSON.parse(file).character;
@@ -920,4 +992,182 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   assert.equal((await release(who)).status, 409, "a stale card cannot give up the new hour");
   const fresh = (await call(who, env, "/api/characters/published?rooms=1")).body;
   assert.ok(fresh.rooms[0].expiresAt > expiresAt && Math.abs(fresh.rooms[0].expiresAt - fresh.now - 3600) < 3);
+});
+
+test("contract: bedroom owners exchange only a live private offer and share the move cooldown", async () => {
+  const env = environment({ CHARACTER_REPOS: "1" }), db = env.DB.raw, path = "/api/characters/repo/room";
+  const alice = await signIn(env, "Alice", 501), bob = await signIn(env, "Bob", 502), visitor = await signIn(env, "Visitor", 503);
+  const state = async who => (await call(who, env, path)).body;
+  const source = "HQ-13", room = "B1-10", vacant = "HQ-14";
+  const act = async (who, action, extra = {}) => (await call(who, env, path, "PUT", { source, room, action, ...extra })).status;
+  const send = () => act(alice, "offer", { other: "Bob" });
+  const retry = () => db.exec("UPDATE main_room_limits SET offer_after = 0");
+  const claim = id => db.prepare("SELECT * FROM main_room_claims WHERE player_id = ?").get(id);
+  const { publishRoom } = await import("../src/main-room.js");
+  const original = { format: 1, room: source, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Hello" };
+  db.exec("INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(501,77,unixepoch()),(502,88,unixepoch())");
+  await env.DB.batch(publishRoom(env.DB, 501, 77, original));
+  await env.DB.batch(publishRoom(env.DB, 502, 88, { format: 1, room }));
+  assert.equal(await act(alice, "move"), 409, "an occupied room requires consent");
+  assert.equal(await act(visitor, "offer", { other: "Bob" }), 409);
+  assert.equal(await send(), 200);
+  assert.deepEqual((await state(visitor)).offers, []);
+  const [first] = (await state(bob)).offers;
+  assert.equal(first.other, "Alice");
+  assert.equal(first.token, (await state(alice)).offers[0].token);
+  assert.equal(JSON.stringify((await call(visitor, env, "/api/characters/published?rooms=1")).body).includes(first.token), false);
+  const respond = (who, action, token = first.token) => act(who, action, { token, other: "Alice" });
+  assert.equal(await respond(alice, "accept"), 409);
+  assert.equal(await respond(visitor, "decline"), 409);
+  assert.equal(await respond(alice, "withdraw"), 200);
+  assert.equal(await send(), 409, "cannot immediately repeat a request");
+  retry();
+  assert.equal(await send(), 200);
+  assert.equal(await respond(bob, "accept"), 409, "a replacement offer needs fresh consent");
+  const [second] = (await state(bob)).offers;
+  assert.equal(await respond(bob, "decline", second.token), 200);
+  retry();
+  assert.equal(await send(), 200);
+  const [expired] = (await state(bob)).offers;
+  db.exec("UPDATE main_room_offers SET expires_at = unixepoch()");
+  assert.equal(await respond(bob, "accept", expired.token), 409);
+  assert.equal(claim(501).room_key, source);
+  retry();
+  assert.equal(await send(), 200);
+  const [pending] = (await state(bob)).offers;
+  // A moderation decision between the ownership read and the final write
+  // must not let a held layout reappear under a new door's revision.
+  const feed = await call(alice, env, "/api/characters/published?rooms=1&revisions=1");
+  const revision = feed.body.rooms.find(row => row.key === source).revision, batch = env.DB.batch;
+  env.DB.batch = statements => {
+    if (statements.some(s => s.sql.includes("INSERT INTO main_room_transfers"))) {
+      env.DB.batch = batch;
+      db.prepare("INSERT INTO appearance_quarantine(revision,player_id,kind,subject,created_at) VALUES (?,501,'room',?,unixepoch())").run(revision, source);
+    }
+    return batch(statements);
+  };
+  assert.equal(await respond(bob, "accept", pending.token), 409);
+  assert.equal(claim(501).room_key, source);
+  db.prepare("DELETE FROM appearance_quarantine WHERE revision = ?").run(revision);
+  assert.equal(await respond(bob, "accept", pending.token), 200);
+  assert.equal(await respond(bob, "accept", pending.token), 409);
+  assert.equal(claim(502).room_key, source);
+  assert.equal(claim(501).repo_id, 77);
+  assert.deepEqual(JSON.parse(claim(501).layout), { ...original, room });
+  assert.deepEqual((await state(alice)).offers, []);
+  assert.ok((await state(alice)).moveAfter > Date.now() / 1000 + 86390);
+  assert.equal(await act(bob, "move", { room: vacant }), 409);
+  assert.equal(await act(alice, "move", { source: room, room: vacant }), 409);
+  await env.DB.batch(publishRoom(env.DB, 501, 77, original));
+  assert.equal(claim(502).room_key, source, "syncing the old key cannot take back a room");
+  db.exec("UPDATE main_room_limits SET move_after = 0");
+  assert.equal(await act(bob, "offer", { other: "Alice" }), 200);
+  db.prepare("INSERT INTO main_room_holds(room_key, player_id, expires_at) VALUES (?,503,unixepoch()+60)").run(vacant);
+  assert.equal(await act(bob, "move", { room: vacant }), 409);
+  assert.equal((await state(alice)).offers.length, 1);
+  db.exec("DELETE FROM main_room_holds");
+  assert.equal(await act(bob, "move", { room: vacant }), 200);
+  assert.equal((await state(bob)).home, vacant);
+  assert.deepEqual((await state(alice)).offers, []);
+  assert.equal(await act(bob, "offer", { source: vacant, other: "Alice" }), 409);
+  assert.equal(await act(alice, "move", { source: room, room: vacant }), 409);
+  assert.equal(await act(alice, "move", { source: room, room: source }), 200, "the old door is immediately open");
+});
+
+test("rule: a delayed sweep cannot replace a newer Studio read or spend a receipt or quota", async t => {
+  const { DB, env, state, files, told, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  let current;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    state.head = 2;
+    state.text = character("newcomer", "newer");
+    current = await syncRepository(env, me, { force: true });
+  };
+  const older = await syncRepository(env, me);
+  assert.deepEqual(older.changes, []);
+  assert.equal(current.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [current.changes[0].digest, current.changes[0].digest]);
+  assert.equal(files.size, 1);
+  const result = DB.raw.prepare(`SELECT r.head, r.publish_count, r.check_count, p.digest, n.commit_sha,
+    (SELECT count(*) FROM character_update_notices) AS receipts FROM character_repos r
+    JOIN character_published p USING(player_id) JOIN character_update_notices n USING(player_id)`).get();
+  assert.deepEqual({ ...result }, { head: current.head, publish_count: 1, check_count: 2, digest: current.changes[0].digest,
+    commit_sha: current.head, receipts: 1 });
+});
+
+test("rule: a pause during upload leaves no object or receipt and the same commit can retry", async t => {
+  const { DB, env, files, me } = repository(t, { bucket: true });
+  const store = env.CHARACTERS.put;
+  env.CHARACTERS.put = async (key, data) => {
+    await store(key, data);
+    env.CHARACTERS.put = store;
+    DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 900, unixepoch())");
+  };
+  assert.match((await syncRepository(env, me)).error, /paused/);
+  assert.equal(files.size, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_update_notices").get().n, 0);
+  DB.raw.exec("DELETE FROM island_pauses");
+  assert.equal((await syncRepository(env, me)).changes.length, 1);
+});
+
+test("rule: rejected files spend validation allowance and exhaustion still permits withdrawal", async t => {
+  const { DB, env, me, state } = repository(t);
+  await syncRepository(env, me);
+  DB.raw.prepare("UPDATE character_repos SET check_count = ?").run(CHECKS_PER_DAY - 1);
+  state.head++;
+  state.text = "broken";
+  assert.match((await syncRepository(env, me)).error, /JSON/);
+  state.head++;
+  state.text = character("newcomer", "later");
+  assert.match((await syncRepository(env, me)).error, /file check limit/);
+  const quota = DB.raw.prepare("SELECT publish_count, check_count FROM character_repos").get();
+  assert.deepEqual([quota.publish_count, quota.check_count], [1, CHECKS_PER_DAY]);
+  state.names = [];
+  state.head++;
+  assert.equal((await syncRepository(env, me)).changes[0].digest, null);
+});
+
+test("regression: a superseded sweep still announces its committed body and receipt", async t => {
+  const { DB, env, me, told } = repository(t);
+  const batch = DB.batch, notices = [];
+  DB.batch = async statements => {
+    if (statements[0].sql.includes("UPDATE character_repos SET repo_id")) {
+      DB.batch = batch;
+      await syncRepository(env, me, { force: true });
+    }
+    return batch(statements);
+  };
+  const result = await syncRepository(env, me, { notify: (_env, _id, notice) => notices.push(notice) });
+  assert.equal(result.changes.length, 1);
+  assert.deepEqual(told.map(row => row.digest), [result.changes[0].digest, result.changes[0].digest]);
+  assert.equal(notices.length, 1);
+});
+
+test("regression: shared uploads survive a losing sweep and a push cannot supersede the forced read", async t => {
+  const { DB, env, me, files } = repository(t, { bucket: true });
+  const stored = [Promise.withResolvers(), Promise.withResolvers()];
+  const resume = [Promise.withResolvers(), Promise.withResolvers()];
+  let count = 0;
+  env.CHARACTERS.put = async (key, value) => {
+    const i = count++;
+    files.set(key, value);
+    stored[i].resolve();
+    await resume[i].promise;
+  };
+  const sweep = syncRepository(env, me);
+  await stored[0].promise;
+  const studio = syncRepository(env, me, { force: true });
+  await stored[1].promise;
+  await syncRepository(env, me);
+  resume[0].resolve();
+  await sweep;
+  assert.equal(files.size, 1);
+  resume[1].resolve();
+  const saved = await studio;
+  assert.equal(saved.error, null);
+  assert.equal(saved.changes.length, 1);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_file_work").get().n, 0);
 });

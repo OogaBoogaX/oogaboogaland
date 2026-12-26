@@ -1096,6 +1096,7 @@
     build(world.pilot);
     const number = machine.scoreId.slice(machine.scoreId.lastIndexOf("-") + 1);
     text(el.title, KINDS[kind].spots.length > 1 ? `${play.name} · #${number}` : play.name);
+    text(document.getElementById("carnival-paused-game"), el.title.textContent);
     text(el.record, "New local best!");
     text(el.newBest, "New local best!");
     refreshScores();

@@ -45,7 +45,7 @@
       const p=oldFoam.list[i];if(C.beach(p.x,p.z)>0||p.x>-76&&p.x<-23&&p.z>29&&p.z<62)continue;
       contacts.push({node:add(ribbon()),x:p.x,z:p.z,yaw:p.yaw,length:Math.max(.5,p.sx),harbor:false});
     }
-    for(const x of [-44.3,-41.7,-35.3,-32.7])for(const z of [44,49,54,58])contacts.push({node:add(ring()),x,z,yaw:0,length:.32,harbor:true});
+    for(const {x,z} of land.harbor.contacts)contacts.push({node:add(ring()),x,z,yaw:0,length:.32,harbor:true});
     for(const impact of olympus.impacts){impact.foamNode.visible=false;impactFoam.push({node:add(ribbon()),impact});}
     // A few moving highlights also make downward flow legible in the Canvas fallback.
     for(const sheet of olympus.sheets)for(let j=0;j<6;j++)streaks.push({node:add(ribbon()),sheet,phase:j/6,side:(j%3-1)*.62});

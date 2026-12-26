@@ -12,7 +12,7 @@
   const BL = window.BL = window.BL || {};
   const WAIT_MS = 300, REFRESH_MS = 10000, SAVING_MS = 3000, FACE_PX = 96;
   const say = (n) => BL.pokerPrefs.chips(n).replace("-", "−");
-  // An Ooga's face is drawn once, on its own canvas, and kept while they are on the board.
+  // An Ooga's face is drawn once per revision, on its own canvas, and kept while they are on the board.
   const faces = new Map();
   const nameOf = (login) => BL.net.characterOf(login)?.handle || login;
   // `recount` asks the server for the visitor's chips again; `settle` asks it to settle them up.
@@ -39,6 +39,12 @@
       for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); due.push(e.target); }
       if (due.length && !frame) frame = requestAnimationFrame(paint);
     }, { root: list, rootMargin: "200px 0px" });
+    const offFaces = BL.characterLive.subscribe(handle => {
+      for (const [name, canvas] of faces) if (name.toLowerCase() === handle.toLowerCase()) {
+        delete canvas.dataset.drawn;
+        if (dialog.open) seen.observe(canvas);
+      }
+    });
     // The visitor's own row, in the middle of the list, once each time the board opens.
     const aimAt = () => {
       const row = aim && dialog.open && list.querySelector(".yours");
@@ -161,7 +167,7 @@
         showOwn();
         if (heard) { refresh(); again(request); }
       },
-      dispose() { if (dialog.open) close(); stop(); seen.disconnect(); faces.clear(); list.replaceChildren(); debt.replaceChildren(); dialog.removeEventListener("close", closed); dialog.removeEventListener("click", pressed); }
+      dispose() { if (dialog.open) close(); stop(); offFaces(); seen.disconnect(); faces.clear(); list.replaceChildren(); debt.replaceChildren(); dialog.removeEventListener("close", closed); dialog.removeEventListener("click", pressed); }
     };
   };
   BL.pokerChipsBoard = { create };

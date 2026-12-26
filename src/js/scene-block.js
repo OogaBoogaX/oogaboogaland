@@ -113,12 +113,16 @@
   let actors = null, blocks = null, shots = null, splats = null, splatNext = 0, ticks = null, pads = null, crates = null, caches = null, fpGun = null, fpGunL = null, fpFlash = null, fpFlashL = null, zipNear = false, zipLights = null, zipLit = [-1, -1], trampNodes = null, trampSeen = false, powerNodes = null;
   let mapRoot = null, fireNode = null, dancers = null, burnSeen = false, peelNodes = null, catapults = null, catNear = false;
   const iceNodes = {};
-  let tool = "paint", audio = null, unfeed = null;
+  let tool = "paint", audio = null, unfeed = null, stripWatch = null;
   // The live Bitcoin network's say: a block found resets the pads and caches.
-  const live = { block: 0 };
+  // `block` is one still to announce, `heard` the newest this page's own feed told it of.
+  const live = { block: 0, heard: 0 };
   const onFeed = (ev) => {
-    if (ev.type === "block") live.block = ev.height;
+    if (ev.type === "block") { live.block = live.heard = ev.height; }
   };
+  // The height to name for a `mined` event, or 0 for none. A guest names the host's only when its own feed has the same one.
+  // Every other page made the event itself, from its own feed: one playing alone beside a live round too.
+  const minedHeight = (e) => !round || round.role !== "guest" || e.x === live.heard ? e.x : 0;
   // The sniper scope: its zoom step (`ZOOMS`, degrees of view), and the view to go back to when the rifle is put away.
   const ZOOMS = [34, 20, 11, 6];
   // Holding the right button aims, as the island's precision aim: the view narrows to AIM_FOV degrees (turning slows
@@ -206,9 +210,15 @@
       const trolley = createNode({ geometry: BM.trolley(), position: { x: 0, y: C.ZIP_HANG + 0.15, z: 0 }, visible: false });
       // Keep the shared ride physics, but fit the hanging body and bar to this Ooga's shoulders and reach.
       const hip = cave ? cave.root.position.y : 0, armZ = cave ? cave.parts.armR.rotation.z : 0;
-      const hang = cave ? { angle: Math.atan2(-cave.elbow.z, cave.elbow.y - cave.elbow.length),
-        hip: C.ZIP_HANG - cave.parts.armR.position.y - Math.hypot(cave.elbow.y - cave.elbow.length, cave.elbow.z) * cave.armScale } : null;
-      if (cave) trolley.scale.x = Math.max(1, (Math.abs(cave.parts.armR.position.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      let hang = null;
+      if (cave) {
+        const shoulder = cave.parts.armR.position, dy = cave.elbow.y - cave.elbow.length;
+        const reach = Math.hypot(dy, cave.elbow.z) * cave.armScale;
+        // A forward shoulder reaches back to the cable, leaving less of the arm for the vertical drop.
+        const rise = Math.sqrt(Math.max(0, reach * reach - shoulder.z * shoulder.z));
+        hang = { angle: Math.atan2(-cave.elbow.z, dy) - Math.atan2(shoulder.z, rise), hip: C.ZIP_HANG - shoulder.y - rise };
+        trolley.scale.x = Math.max(1, (Math.abs(shoulder.x - cave.parts.armL.position.x) + 0.16) / 0.6);
+      }
       const chute = createNode({ geometry: BM.chute(0), visible: false });
       // Fit the team pack to the same body-relative back as the island's, including shorter/slim Oogas and ride poses.
       const jetGeometry = BM.jetpack(0);
@@ -662,7 +672,7 @@
     if ((!m || m.phase === "lobby" || m.phase === "countdown") && (onDeck() && !watchVisit || kept && phase === "play" && !liveRound() && !sim.over)) showBoard();
   };
   const openRound = () => {
-    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => notice("You're hosting this round now", 2400),
+    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => { live.block = 0; notice("You're hosting this round now", 2400); },
       onChairsFull: () => { chairsFull = true; if (doorVisit) { chairsBounce = true; return; } if (onDeck()) showBoard(); else renderLive(round.match); } });
     arrival = true;
     round.hello();
@@ -1002,7 +1012,13 @@
   // (or on the board) keeps it up until the next: a phone's way to it. A quiz card takes it down and holds it down.
   const onTallyKey = (e) => {
     if (e.type === "blur") setTally(false, tallyPinned);
-    else if (e.key === "z" || e.key === "Z") setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    else if (e.key === "z" || e.key === "Z") {
+      // Caught first, as B is: Z also rises in the shared controls, which jumped and jetted under the tally.
+      const t = e.target;
+      if (t && (t.isContentEditable || (t.closest && t.closest("input, textarea")))) return;
+      if (e.type === "keydown" && !panelLive()) e.stopImmediatePropagation();
+      setTally(e.type === "keydown" && inRound() && !quiz.open && !panelLive() && !e.metaKey && !e.ctrlKey && !e.altKey, tallyPinned);
+    }
   };
   const onTallyTap = (e) => { e.preventDefault(); if (phase === "play" && !quiz.open) setTally(tallyHeld, !tallyPinned); };
   const updateStrip = () => {
@@ -1210,6 +1226,7 @@
     let minedIt = false;
     for (let i = 0; i < sim.eventCount; i++) {
       const e = sim.events[i], mine = e.team === sim.team, me = e.actor === you;
+      if (e.type === "mined") e.x = minedHeight(e);
       hear(e, me, mine);
       log(e);
       if (e.type === "miss") stamp(e.team, e.x, e.y, e.z);
@@ -1958,6 +1975,10 @@
       if (!a.cave) continue;
       const p = a.cave.parts;
       a.cave.root.position.y = s.riding ? a.hang.hip : a.hip;
+      if (s.jetting && !s.grounded && !s.crouch) {
+        const roof = SIM.ceilingAt(s.x, s.z, s.y);
+        if (roof < Infinity) a.cave.root.position.y += BL.crew.flightLift(a.cave, roof - s.y, 0, C.HEIGHT, s.y - SIM.groundAt(s.x, s.z, s.y));
+      }
       p.armL.quaternion = null;
       p.armR.rotation.z = s.riding ? 0 : a.armZ; p.armL.rotation.z = -p.armR.rotation.z;
       p.forearmL.rotation.x = p.forearmR.rotation.x = -a.cave.elbow.rest;
@@ -2418,7 +2439,8 @@
       if (trigger && (tool === "ak" || (tool === "gold" && sim.actors[0].gold)) && !quiz.open && !sim.actors[0].grabbed && sim.actors[0].cooldown <= 0) paint();
       // The live feed, folded in before the step: a new block to its reset.
       const prepWas = sim.prep;
-      if (round && round.role === "guest") round.after(dt, move);
+      // A guest's host announces it, so none is left over for a round this page runs later.
+      if (round && round.role === "guest") { live.block = 0; round.after(dt, move); }
       else {
         if (live.block) { SIM.newBlock(sim, live.block); live.block = 0; }
         if (round && round.role === "host") round.hostStep();
@@ -3022,6 +3044,15 @@
     for (const id of ["board", "results", "strip", "center", "struggle", "struggle-fill", "struggle-left", "struggle-meter", "struggle-word", "notice", "best", "record", "score-blue", "score-red", "own", "theirs", "time", "drop", "summary", "stats", "result-title", "mirage", "rec-mined", "rec-home", "rec-splats", "rec-splatted", "rec-mvps", "trophy-stage", "final-blue", "final-red", "trophy-time", "side-blue", "side-red", "quiz", "quiz-q", "quiz-note", "quiz-fill"]) {
       el[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = document.getElementById(`block-${id}`);
     }
+    // On a phone the feed, map and tally start under these two panels, whose words can take a second line.
+    const hudBox = document.getElementById("block"), panels = el.strip.querySelectorAll(".race-hud");
+    stripWatch = new ResizeObserver(() => {
+      if (el.strip.hidden) return;
+      let y = 0;
+      for (const p of panels) y = Math.max(y, p.getBoundingClientRect().bottom);
+      hudBox.style.setProperty("--block-strip-bottom", `${Math.ceil(y - hudBox.getBoundingClientRect().top)}px`);
+    });
+    for (const p of panels) stripWatch.observe(p);
     el.struggleWord.textContent = COARSE ? "Tap fast!" : "Mash SPACE!";
     el.tallyOwn = document.getElementById("block-tally"); el.tallyBoard = document.getElementById("block-tally-board"); el.tallyCounts = el.tallyOwn.querySelectorAll("b");
     el.tallyLists = { blue: BL.hud.faceScores(document.getElementById("block-tally-blue")), red: BL.hud.faceScores(document.getElementById("block-tally-red")) };
@@ -3129,7 +3160,7 @@
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
-    window.addEventListener("keydown", onTallyKey);
+    window.addEventListener("keydown", onTallyKey, true);
     window.addEventListener("keyup", onTallyKey);
     window.addEventListener("blur", onTallyKey);
     el.onPaint = (e) => { e.preventDefault(); if (inRound()) { trigger = true; paint(); } };
@@ -3317,6 +3348,7 @@
     stopMirageUpdates?.(); stopMirageUpdates = null;
     unfeed();
     unfeed = null;
+    stripWatch.disconnect(); stripWatch = null;
     window.clearInterval(stateTimer);
     window.clearTimeout(hintTimer);
     window.clearTimeout(centerTimer);
@@ -3358,7 +3390,7 @@
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);
-    window.removeEventListener("keydown", onTallyKey);
+    window.removeEventListener("keydown", onTallyKey, true);
     window.removeEventListener("keyup", onTallyKey);
     window.removeEventListener("blur", onTallyKey);
     el.tallyOwn.removeEventListener("pointerdown", onTallyTap);

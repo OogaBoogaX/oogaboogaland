@@ -1,6 +1,8 @@
 // A scheduled island job reads the private OogaBoogaX membership for both kinds of chat.
 // Only a complete, newer snapshot replaces the previous one. Never put the token, the
 // response or an account in an error. See docs/ooga-chat-operations.md for provisioning.
+import { readAppRoster } from "./chat-members-app.js";
+
 const QUERY = `query ChatHosts($after: String) {
   organization(login: "OogaBoogaX") {
     viewerIsAMember
@@ -12,7 +14,7 @@ const QUERY = `query ChatHosts($after: String) {
 const MAX_PAGES = 20;
 export const ROSTER_MAX_AGE_MS = 60 * 60 * 1000;
 
-const readRoster = async (token, fetcher) => {
+const readPersonalRoster = async (token, fetcher) => {
   const headers = { authorization: "Bearer " + token, "user-agent": "OogaBoogaLand", accept: "application/vnd.github+json" };
   const signal = AbortSignal.timeout(30000);
   const read = async (path, options) => {
@@ -49,11 +51,18 @@ const readRoster = async (token, fetcher) => {
 
 export const syncChatHosts = async (env, fetcher = fetch) => {
   const at = Date.now();
-  const ids = env.CHAT_MEMBERS_TOKEN && await readRoster(env.CHAT_MEMBERS_TOKEN, fetcher).catch(() => null);
-  if (!ids) throw new Error("Chat host roster refresh failed");
-  await env.DB.prepare(`INSERT INTO chat_host_roster (singleton, checked_at, github_ids) VALUES (1, ?, ?)
-    ON CONFLICT (singleton) DO UPDATE SET checked_at = excluded.checked_at, github_ids = excluded.github_ids
-    WHERE excluded.checked_at > chat_host_roster.checked_at`).bind(at, JSON.stringify(ids)).run();
+  try {
+    // Roll out independently. Once the App binding exists, no failure can fall back to a personal token.
+    const ids = env.CHAT_MEMBERS_APP !== undefined ? await readAppRoster(env, fetcher)
+      : env.CHAT_MEMBERS_TOKEN && await readPersonalRoster(env.CHAT_MEMBERS_TOKEN, fetcher);
+    if (!ids) throw new Error("Unverified roster");
+    await env.DB.prepare(`INSERT INTO chat_host_roster (singleton, checked_at, github_ids) VALUES (1, ?, ?)
+      ON CONFLICT (singleton) DO UPDATE SET checked_at = excluded.checked_at, github_ids = excluded.github_ids
+      WHERE excluded.checked_at > chat_host_roster.checked_at`).bind(at, JSON.stringify(ids)).run();
+  } catch {
+    // A stable, redacted scheduled exception for the per-Worker failure monitor.
+    throw new Error("Chat host roster refresh failed");
+  }
 };
 
 // Manual grants and revocations win. The public cards seeded by 0038 are history only,

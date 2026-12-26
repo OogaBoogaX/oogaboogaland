@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { removeChild } = BL.scene;
-  let player = null, pool = null, count = 0, home = null, guest = null, pets = null, room = null, changed = false;
+  let player = null, pool = null, count = 0, home = null, guest = null, pets = null, installed = null, changed = false;
   const slots = Array.from({ length: 20 }, () => ({ time: 0 }));
   const beam = (pet, incoming) => {
     const node = pet.node;
@@ -56,7 +56,7 @@
   const drop = () => {
     const n = guest?.pet?.node;
     if (n?.parent) removeChild(n.parent, n);
-    guest = pets = room = null;
+    guest = pets = installed = null;
   };
   const receive = msg => {
     const next = msg.home;
@@ -68,8 +68,8 @@
     changed = !!next && next.trip === msg.move && home?.trip !== next.trip;
     home = next;
   };
-  // Place a detached copy of the same rig in the open strip between the bunk and desk.
-  // Only the pet enters the scene graph. A model revision rebuilds it without a second arrival.
+  // A pet sent home uses the same rug as a follower. Only the pet enters the scene graph.
+  // A new layout at the same door can move the rug, so follow the installed site.
   const visit = (root, site, visible) => {
     if (!home || !site || site.expiresAt || site.daysAway || site.owner !== home.owner) {
       if (guest) drop();
@@ -80,7 +80,7 @@
       guest.pet.node.visible = visible;
     }
     const r = site.room;
-    if (room !== r) {
+    if (installed !== site) {
       drop();
       const name = BL.characters.get(home.character)?.handle;
       if (!name) return;
@@ -88,16 +88,18 @@
       BL.crew.preparePresentation(body);
       body.baseY = body.root.position.y;
       BL.characterWardrobe.apply(body, BL.characterWardrobe.compose(body, home.pet ? { pet: home.pet } : null, BL.characterLive?.pet?.(body.traits.baked)));
-      room = r; guest = body;
+      installed = site; guest = body;
       if (!body.parts.dog) return;
-      pets = BL.crew.createPets({ groundAt: () => r.floor }, root);
+      // Rest facing the door. Only a following pet watches visitors with its owner.
+      const petRug = site.group?.interiors?.petRug;
+      pets = BL.crew.createPets({ groundAt: () => r.floor, petRug, rugVisitor: () => null }, root);
       pets.attach(body);
       const pet = body.pet;
       body.root.visible = true;
       body.root.position.x = r.x; body.root.position.z = r.z;
       body.root.position.y = r.floor + body.baseY;
       body.root.rotation.y = -r.angle;
-      pet.hold = { x: r.x, y: r.floor, z: r.z, yaw: -r.angle, sit: true };
+      if (!petRug?.(body)) pet.hold = { x: r.x, y: r.floor, z: r.z, yaw: -r.angle, sit: true };
       pets.update(body, 1 / 60, false);
       pet.node.sightHidden = !visible;
       pet.node.visible = visible;

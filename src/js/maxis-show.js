@@ -48,7 +48,7 @@
         return {arm,fore,q:BL.math.quat.create(),prior:arm.quaternion,bend:fore?.rotation.x,rest:arm.rotation.x,side:index?-1:1};
       });
       guests[i]={look,seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,
-        delay:(i*17%23)*.018,tempo:16+i*13%9,pace:3.04+(i*7%9)*.035,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55};
+        delay:(i*17%23)*.018,tempo:16+i*13%9,pace:3.04+(i*7%9)*.035,phase:i*2.4,turn:(seat.viewYaw-Math.atan2(seat.x,seat.z+14.25))*.55};
     };
     const gesture=g=>{
       const t=elapsed-g.delay;
@@ -94,7 +94,7 @@
         let distance=visitor?.id&&!visitor.arrived?Math.min(total,(now-visitor.since)*.00345):total;
         if(motion){
           g.leaving=motion<0;
-          const offset=motion>0?actor.id:49-actor.id;
+          const offset=motion>0?actor.id:room.seats.length-1-actor.id;
           const run=(travel-offset*.21)*g.pace;
           if(run<total)walking=true;
           distance=motion>0?run:total-run;
@@ -383,7 +383,7 @@
       if(loaded)video.currentTime=0;
       status.textContent="Show closed";react("ovation");
     };
-    const desk=BL.maxisEvents.desk({panel,plan,onOpen,pause,finish,react,stress,policy,crowd});
+    const desk=BL.maxisEvents.desk({capacity:room.seats.length,panel,plan,onOpen,pause,finish,react,stress,policy,crowd});
     const options=q(".mx-desk");
     const updateMap=BL.maxisStage.map(options,room,crowd,avatar,seat=>{
       desk.hide();pilot.endLook();return select(seat);

@@ -6,6 +6,8 @@ Only DSB Studio is added to the reusable DSB interior registry. The Meme Factory
 
 Use Space or the action button at the Studio door. The landing has a decorative jukebox to the left and an open passage to the right. Take the centre stairs to the flat audience floor, lounge and stage. The west stair leads up to the loft.
 
+When the red **ON AIR** light is on, the stage and its three chairs are reserved for Yellow. The gorilla returns other visitors to the rear landing. The audience, lounges and loft stay open. See [ON AIR controls](dsb-studio-session.md#on-air).
+
 Approach an open seat and use the same action to sit. The view comes forward, walking locks and looking around and throwing tomatoes remain available. Space or the single touch stand button returns the player to the aisle. The host stands to the right of the desk and the guests stand on the outside of their chairs. See [shared Studio seating](dsb-studio-session.md#user-behavior) for how a sitter appears across different versions of the room.
 
 ## DSB Spaces archive (removed)

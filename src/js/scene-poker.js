@@ -3667,6 +3667,14 @@
   // cast member, a live player's stand-in). The key changes only when the character does, so the panel paints only then.
   const faces = [];
   // The seat painters outlive a visit. Create them here so they cannot close over enterSteps and its HUD.
+  let nextFace = 0;
+  const picture = (f, cave, tag) => {
+    if (f.cave !== cave || f.tag !== tag || f.head !== cave.portraitHead || f.template !== cave.template) {
+      f.cave = cave; f.tag = tag; f.head = cave.portraitHead; f.template = cave.template;
+      f.key = ++nextFace;
+    }
+    return f;
+  };
   const seatFace = () => {
     const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) };
     return f;
@@ -3674,16 +3682,11 @@
   const faceFor = (i, p) => {
     if (!p) return null;
     const mine = p.id === HERO, rec = !mine && !p.bot ? owner[selected * 9 + i] : null, body = rec ? remotes.body(rec.id) : null;
-    if (body) {
-      const f = faces[i];
-      if (f.cave !== body || f.tag !== rec) { f.cave = body; f.tag = rec; f.key = "remote:" + rec.id + ":" + rec.body; }
-      return f;
-    }
+    if (body) return picture(faces[i], body, rec);
     const cave = mine ? avatar : gameTables[selected].actors[i] || (p.login && onFloor(p.login));
     if (!cave) return null;
     const f = faces[i], tag = mine ? HERO : p.bot ? "" : p.id;
-    if (f.cave !== cave || f.tag !== tag) { f.cave = cave; f.tag = tag; f.key = mine ? "me:" + cave.traits.name : p.bot ? "bot:" + cave.traits.name : "live:" + p.id; }
-    return f;
+    return picture(f, cave, tag);
   };
   // Whose own Ooga sits at seat j of the selected table, for the rail's voice marks: their id in the room, 0 the visitor,
   // -1 nobody's (an empty chair, a computer opponent or a stand-in).
@@ -5214,6 +5217,7 @@
     yield* BL.buildTasks.pause(slice);
     remotes = BL.remotePlayers.create({ root, crew: people, fx, worldY: BL.pokerBasement.worldY,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera, BL.pokerBasement.worldY),
+      overflowVisible: rec => BL.pokerPresence.overflowVisible(presenceInput, owner, rec, blackjackPlaces, blackjackModels),
       visible: rec => BL.remotePlayers.sameZone(rec) && (rec.zone==="emberden" || rec.poseZone===rec.zone) &&
         BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
@@ -6603,7 +6607,7 @@
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
     liftE = null;
     nearTable = lifted = plaqueShine = flatGeo = bentGeo = allInT = betIdle = remotePeek = remotePosed = remoteHead = markers = backGeo = lineTimer = null; peekK = 0; peekPosed = false;
-    for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
+    for (const f of faces) { f.cave = f.tag = f.head = f.template = null; f.key = ""; }
     return { targets: count };
   };
   const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of gameTables || room.tables) t.agent?.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); for (const cashier of room.cashiers) cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
@@ -6614,7 +6618,7 @@
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
   // The menu's Leave (game-menu.js): back to the ₿IFRÖST chamber, as the HUD's own `leave` goes, and only when it would.
   const wayOut = () => null;
-  // The menu's own items (game-menu.js `menuItems`) over the 2D table: the header's buttons, which the new layout keeps
+  // The menu's own items (game-menu.js `menuItems`) over the 2D table: the header's buttons, which the table view keeps
   // out of sight there (poker-panel.css) so only the bell and the menu stand at the top right. Seated, its Hand history,
   // Options and the 3D and 2D views side by side (`pair`); watching, its tools, Emote (where the status strip has none showing), Back to 3D and Walk the floor.
   const menuItems = () => {

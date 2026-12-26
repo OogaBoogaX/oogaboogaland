@@ -133,7 +133,9 @@
           b.className = "orbit-tile";
           b.dataset.id = p.id;
           b.title = `${p.note} · ${p.price} bananas`;
-          b.append(span(p.name, "orbit-tile-name"), span(keyStat(p), "orbit-tile-stat"), span(`${p.price}`, "orbit-price"));
+          const stat = keyStat(p);
+          b.setAttribute("aria-label", `Add ${p.name} for ${p.price} bananas. ${stat}`);
+          b.append(span(p.name, "orbit-tile-name"), span(stat, "orbit-tile-stat"), span(`${p.price}`, "orbit-price"));
           on(b, "click", () => {
             b.blur();
             onAdd(p.id);
@@ -217,14 +219,19 @@
         name.prepend(iconCopy(p.id, "orbit-mini"));
         const tools = document.createElement("span");
         tools.className = "orbit-tools";
-        tools.append(tool("↑", "orbit-tool", "up", i), tool("↓", "orbit-tool", "down", i), tool("×", "orbit-tool orbit-remove", "remove", i));
+        const up = tool("↑", "orbit-tool", "up", i), down = tool("↓", "orbit-tool", "down", i);
+        const remove = tool("×", "orbit-tool orbit-remove", "remove", i);
+        up.setAttribute("aria-label", "Move " + p.name + " up");
+        down.setAttribute("aria-label", "Move " + p.name + " down");
+        remove.setAttribute("aria-label", "Remove " + p.name);
+        tools.append(up, down, remove);
         li.append(name, tools);
         rows.push(li);
       }
       if (!rows.length) {
         const li = document.createElement("li");
         li.className = "orbit-empty";
-        li.textContent = "Empty pad. Pick a preset below, or tap an engine, fuel and a pod.";
+        li.textContent = "Empty pad. Pick a ready rocket or add an engine, fuel and a pod.";
         rows.push(li);
       }
       el.stack.replaceChildren(...rows);

@@ -377,16 +377,18 @@
       if (aliases.has(node)) owner = aliases.get(node);
       if (character < 0 && characterRoots.has(owner)) character = characterRoots.get(owner);
       if (node.geometry && !node.instanceData) {
-        const geometry = geometryOf(shapeOf(node));
+        const shape = shapeOf(node), geometry = geometryOf(shape);
         if (geometry) {
           let entry = entries.get(node);
+          // A pose can switch both geometry slots to another registered mesh (a fist opens).
+          // Keep the registration key so release also finds the original mesh after a lazy bake.
           if (!entry) {
             const group = groupOf(owner);
-            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: shapeOf(node), inverse: BL.math.mat4.create(), inverseDirty: true, world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, coarseStamp: -1, coarseBounds: new Float64Array(4), boundaryStamp: -1, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
+            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: shape, registeredShape: shape, inverse: BL.math.mat4.create(), inverseDirty: true, world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, coarseStamp: -1, coarseBounds: new Float64Array(4), boundaryStamp: -1, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
             registered.push(entry); entries.set(node, entry); group.push(entry);
             if (node.sightSolid) sightSolidEntries.push(entry);
             descriptorUsers.get(geometry)?.add(entry);
-          }
+          } else entry.registeredShape = shape;
           if (entry.geometry !== geometry) {
             setEntryGeometry(entry, "geometry", geometry); setEntryGeometry(entry, "boundsGeometry", null);
             entry.hitTriangle = -1; entry.boundaryHits.fill(-1);
@@ -515,13 +517,16 @@
       for (let i = 0; i < registered.length; i++) {
         const entry = registered[i];
         if (entry.owner === root) {
-          dropped.add(entry.geometry); dropped.add(entry.boundsGeometry);
+          dropped.add(geometries.get(entry.registeredShape)); dropped.add(entry.geometry); dropped.add(entry.boundsGeometry);
           setEntryGeometry(entry, "geometry", null); setEntryGeometry(entry, "boundsGeometry", null);
           entries.delete(entry.node); seen.delete(entry.node);
         } else registered[kept++] = entry;
       }
       registered.length = kept;
-      for (let i = 0; i < kept; i++) { dropped.delete(registered[i].geometry); dropped.delete(registered[i].boundsGeometry); }
+      for (let i = 0; i < kept; i++) {
+        const entry = registered[i];
+        dropped.delete(geometries.get(entry.registeredShape)); dropped.delete(entry.geometry); dropped.delete(entry.boundsGeometry);
+      }
       const keepHeads = (cave) => { dropped.delete(geometries.get(cave.headOpen)); dropped.delete(geometries.get(cave.headClosed)); };
       for (const cave of crew.cavemen.values()) keepHeads(cave);
       for (const other of bodies) if (other.headOpen) keepHeads(other);

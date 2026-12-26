@@ -9,7 +9,7 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const WORDS = { title: "Voice is on another device", body: "You're already speaking from another device. Switch your voice to this one? The other device stops speaking and keeps listening.",
+  const WORDS = { title: "Voice is on another device", body: "Switch your microphone to this device? The other device stops speaking. Hosting stays the same.",
     take: "Switch here", later: "Not now", moved: "Voice moved to your other device." };
   let cards = 0;
   const build = ({ onSwitch = () => {}, onDismiss = () => {} } = {}) => {

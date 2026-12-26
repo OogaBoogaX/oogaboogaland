@@ -217,7 +217,7 @@ do not insert a CONNECTING or blank frame. Initial startup still needs a first c
 The catalog in `observatory-cameras.js` covers the pile, lake, Merge Rock,
 Bifrost chamber, five cave entrances, Sphere exterior, Bifrost islet,
 public Timechain rooms, B.C.A. office, EntropyLab floor, HQ, B1, Mempool
-chamber, HQ window gallery and north pass, plus three Factory views,
+chamber, HQ open gallery and north pass, plus three Factory views,
 three Arcade views and two Hangar views. Views can share a protocol zone.
 The wall mixes single screens with 2×2 and 3×3 mosaics. Each mosaic divides one
 image across its panels, allowing for the bezel gaps and cropping without

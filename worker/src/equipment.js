@@ -5,6 +5,7 @@ import { equipmentCommand, equipmentEnabled } from "./equipment-model.js";
 import { equipmentHatArchive, equipmentHats } from "./equipment-hats.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { sha256Hex } from "./crypto.js";
+import { accountRoom } from "./socket-home.js";
 
 export const createEquipmentHandler = (session = getSessionFromRequest) => async (request, env) => {
   if (!equipmentEnabled(env)) return json({ error: "not found" }, 404);
@@ -22,7 +23,10 @@ export const createEquipmentHandler = (session = getSessionFromRequest) => async
     try { command = equipmentCommand(JSON.parse(raw)); } catch { return json({ error: "invalid equipment" }, 400); }
   }
   try {
-    const { status, ...body } = await env.ROOM.getByName("island").equipmentFor(found.player.id, found.session.token_hash, command);
+    // A wardrobe-only session has no island seat and must not consume one.
+    const home = await accountRoom(env, found.player.id, true);
+    if (!home) return json({ error: "reconnect" }, 409);
+    const { status, ...body } = await env.ROOM.getByName(home).equipmentFor(found.player.id, found.session.token_hash, command);
     if (status === 200 && command?.away !== undefined && Math.abs(body.equipment.trip) === body.equipment.revision) {
       // This room may have the active socket. Its sweep can still converge
       // after a failed notification; the authenticated write already committed.

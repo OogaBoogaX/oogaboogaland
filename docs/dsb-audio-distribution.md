@@ -2,9 +2,11 @@
 
 `npm run site`, `npm run serve`, and `npm run build:site` stage content-addressed, same-origin MP3 assets and replace the embedded recordings with their URLs. The standalone page from `npm run build` keeps the recordings embedded for direct-file playback. The staging transform verifies the original script hash and computes a new hash over the exact final script; CSP origins are unchanged.
 
-DSB fetches only after its audio context is activated. Five shared compressed-recording promises avoid duplicate requests across visits. Decoding uses a copy because Web Audio detaches its input. Failed requests leave the cache so a later visit retries; a 15-second timeout bounds requests, and disposal aborts unfinished requests with no remaining consumer. Decoded buffers belong to the visit and are released on leave. Partial failure settles all tracks before setting the entrance timing, so late successful recordings do not change a passage already underway.
+The four entrance voices are the recordings; the entrance music is composed in the page. Hosted voices can start fetching on arrival when sound and data settings allow, before audio activation. Shared compressed-recording promises avoid duplicate requests across visits. Decoding uses a copy because Web Audio detaches its input. Failed requests leave the cache so a later visit retries; a 15-second timeout bounds requests, and disposal aborts unfinished requests with no remaining consumer. Decoded buffers belong to the visit and are released on leave. Partial failure settles all voices before setting the entrance timing, so late successful recordings do not change a passage already underway. The score is rendered after the voices settle and does not determine passage timing.
 
-## Measurements
+## Historical measurements
+
+These measurements record the original five-recording implementation of #127, before the entrance music was synthesized and hosted voices were prefetched.
 
 [Raw evidence](dsb-audio-distribution-evidence.json) compares the portable page with the staged home page from the same modified source, including the staged page's route metadata. The uncompressed HTML decreases from 11,675,098 to 7,571,135 bytes (35.1%); gzip decreases from 5,269,574 to 2,192,699 bytes (58.4%). These are local build sizes, not production HTTP transfer measurements. All five emitted recordings compare byte-for-byte with the embedded MP3s.
 

@@ -34,13 +34,12 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
@@ -48,13 +47,13 @@ jobs:
         run: |
           node scripts/equipment-pieces.mjs --author untracked/equipment-pieces
           cat untracked/equipment-pieces/report.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         id: hats
         if: ${{ !cancelled() && hashFiles('untracked/equipment-pieces/hats.md') != '' }}
         with:
           name: hat-report
           path: untracked/equipment-pieces/hats.md
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: equipment-pieces
           path: |
@@ -71,7 +70,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: hat-report
           path: ${{ runner.temp }}/hat-report
@@ -105,21 +104,21 @@ jobs:
       - name: Repository-scoped token
         if: vars.CHARACTER_APP_CLIENT_ID != ''
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
-          token: ${{ steps.app.outputs.token || github.token }}
-      - uses: actions/setup-node@v6
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: equipment-pieces
           path: ${{ runner.temp }}/authored
@@ -142,6 +141,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "$title from ${GITHUB_SHA:0:8}"
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
           git push origin "HEAD:refs/heads/$branch"
           printf 'One %s item from `%s`. Revision `%s`.\n\nWatchtower checks this item before queueing it. Add `hold` to pause for a Studio preview. The next item is proposed after merge.\n' "$kind" "$GITHUB_SHA" "$version" > "$RUNNER_TEMP/body.md"
           gh pr create --base rock --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"

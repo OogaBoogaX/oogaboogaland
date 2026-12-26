@@ -5,7 +5,9 @@ import { STUDIO_ZONE, studioCanSpeak, studioHostAllowed } from "./studio-policy.
 
 const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
 const outside = p => p.zone === "outside" && !!p.body && !p.blendTo && !p.voice.passive;
-const hears = (p, q, links) => !p.call && (outside(p) && q.outside || voiceLinked(links, p.id, q.id));
+// A paused account's links carry nothing either way (bedroom-privacy.js). Sound outside stays public.
+const hears = (p, q, links) => !p.call && (outside(p) && q.outside ||
+  !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
 const bounded = async call => {
   let timer;
   try {
@@ -123,11 +125,11 @@ export function siteVoice(room) {
   function summary(p) {
     if (!publicPlayer(p) || !seated(p)) return null;
     return { audio: 1 | (inVoice(p) ? 2 : 0) | (p.muted ? 4 : 0) | (p.call ? 8 : 0),
-      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p) };
+      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p), paused: !!p.linksPaused };
   }
   function observe(p) {
     const v = summary(p);
-    const tag = v && [v.audio, v.listener, v.gen, v.outside].join("/");
+    const tag = v && [v.audio, v.listener, v.gen, v.outside, v.paused].join("/");
     if (tag !== p.siteVoiceTag) { p.siteVoiceTag = tag; room.roster.changed(); }
   }
   // Indoor listeners can hear remote accounts only by mutual link. Never
@@ -198,7 +200,7 @@ export function siteVoice(room) {
     for (const q of requests) {
       const p = room.players.get(q.id);
       if (!local(p) || !q.gen || sourceGen(p) !== q.gen ||
-          !(receiver.outside && outside(p) || confirmed?.linked.includes(q.id))) continue;
+          !(receiver.outside && outside(p) || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
       const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track };
       if (room.env.VOICE_VERIFY_ROOM === "1" && receiver.outside && outside(p)) {
         const lease = p.roomVoice;
@@ -213,7 +215,7 @@ export function siteVoice(room) {
   function versions() {
     const rows = [];
     for (const p of room.players.values()) if (local(p) && sourceGen(p)) {
-      rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p) });
+      rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
     }
     return rows;
   }

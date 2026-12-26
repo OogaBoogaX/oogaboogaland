@@ -27,12 +27,13 @@
       <div class="mx-recovery" role="status" hidden><span></span> <button data-retry hidden>Retry</button></div>
       <dialog data-confirm aria-labelledby="mx-exit-heading"><h2 id="mx-exit-heading">Leave screening?</h2>
       <p>Your seat will be released and private voice will disconnect.</p>
-      <button data-stay>Keep watching</button> <button data-out>Leave screening</button></dialog>
+      <div class="mx-choices"><button data-stay autofocus>Keep watching</button><button data-out>Leave screening</button></div></dialog>
       <div class="mx-aisle"><span></span><button data-skip>Skip to seat</button><progress aria-label="Walk to seat" max="1"></progress></div>
       <dialog aria-labelledby="mx-voice-heading"><button data-back aria-label="Close">×</button>
       <small>MAXIS CLUB &nbsp; / &nbsp; <b></b></small><h2 id="mx-voice-heading">Private voice</h2>
       <p>Both guests must agree to link. Nearby guests hear only the film. Links work on the way to your seat, too.</p>
-      <div data-people></div><button data-mic disabled aria-pressed="false">Turn on mic</button><output role="status">Mic off</output>
+      <div data-people></div>
+      <div class="mx-mic"><button data-mic disabled aria-pressed="false">Turn on mic</button><output role="status">Mic off</output></div>
       <button data-leave>Leave screening</button></dialog>`;
     document.body.append(card,bar);
     const el=s=>card.querySelector(s),get=s=>bar.querySelector(s);
@@ -49,7 +50,7 @@
       if(card.open)peek.focus();
     };
     peek.onclick=()=>view(!previewing);
-    const seats=[],places=Array(50).fill(null),listeners=life.signal;
+    const seats=[],places=Array(room.seats.length).fill(null),listeners=life.signal;
     let key="",id=0,choice=-1,own=null,walking=null,closed=false,connected=false,pending=false,started=false,requests=0;
     let connection=null,timer=0,attempt=0,restoring=false,collected=false;
     const post=(data,signal)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
@@ -114,13 +115,13 @@
         b.title=label(i)+(taken?" · Occupied":"");
         b.classList.toggle("mx-suggested",i===suggest);
       }
-      el("[data-count]").textContent=connected?free+" of 50 available":"Offline";
+      el("[data-count]").textContent=connected?free+" of "+places.length+" available":"Offline";
       best.disabled=!connected||!free||pending;
       best.textContent=suggest<0?"Best available":"Select "+label(suggest);
       peek.disabled=choice<0||pending||!connected;
       el(".mx-number").textContent=choice<0?"—":label(choice);
-      el(".mx-zone").textContent=choice<0?"Select an open chair":choice<40?"Main floor · Row "+label(choice)[0]:choice<46?(choice<43?"Left":"Right")+" gallery":"Bar lounge";
-      el("[data-hint]").textContent=choice<0?"Choose a spot or let us suggest a view.":choice>=46?"Raised seats at the back.":choice>=40?"A side view above the crowd.":choice<16?"Close to the screen.":choice<32?"A balanced view of the stage.":"A little higher, near the exit.";
+      el(".mx-zone").textContent=choice<0?"Select an open chair":choice<40?"Main floor · Row "+label(choice)[0]:(choice<43?"Left":"Right")+" gallery";
+      el("[data-hint]").textContent=choice<0?"Choose a spot or let us suggest a view.":choice>=40?"A side view above the crowd.":choice<16?"Close to the screen.":choice<32?"A balanced view of the stage.":"A little higher, near the exit.";
       claim.disabled=choice<0||pending||!connected;
       claim.textContent=pending?"Reserving…":choice<0?"Reserve seat":"Reserve "+label(choice);
     };
@@ -134,7 +135,7 @@
       map.append(div);
     };
     for(let i=0;i<40;i+=8)row([i+3,i+2,i+1,i,i+4,i+5,i+6,i+7],"Row "+label(i)[0]);
-    row([40,41,42,43,44,45],"Side galleries");row([46,47,48,49],"Bar lounge");
+    row([40,41,42,43,44,45],"Side galleries");
     const nearest=()=>{
       let score=Infinity,pick=-1;
       room.seats.forEach((s,i)=>{const d=Math.abs(s.x)+Math.abs(s.z+2);if(!places[i]&&d<score){score=d;pick=i;}});

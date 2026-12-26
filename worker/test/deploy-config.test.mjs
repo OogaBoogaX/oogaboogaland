@@ -16,6 +16,18 @@ test("staging and production move every Durable Object onto new code the moment 
   }
 });
 
+test("regression: staging keeps the v7 class its pilot made, or Cloudflare refuses every deploy from rock", () => {
+  const config = readJsonc(new URL("../../wrangler.staging.jsonc", import.meta.url));
+  assert.ok(config.migrations.some(({ tag, new_sqlite_classes: made }) => tag === "v7" && made.includes("SiteRoster")));
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8"), named = /^export (class SiteRoster\b|\{[^}]*\bSiteRoster\b)/m;
+  const real = named.test(read("../src/index.js"));
+  assert.equal(config.main, real ? "worker/src/index.js" : "worker/src/staging-entry.js");
+  if (real) return;
+  assert.match(read("../src/staging-entry.js"), named);
+  // Bound, the empty class would answer for the Room's own voice refresh (site-voice.js), and other rooms would miss it.
+  assert.ok(!config.durable_objects.bindings.some(({ class_name: name }) => name === "SiteRoster"));
+});
+
 test("no job with a deploy secret or the App's key builds the site or runs tests", () => {
   const dir = new URL("../../.github/workflows/", import.meta.url);
   let deploys = 0, builds = 0;
@@ -30,8 +42,30 @@ test("no job with a deploy secret or the App's key builds the site or runs tests
       if (job.includes("CLOUDFLARE_API_TOKEN")) deploys++;
     }
   }
-  assert.equal(builds, 5);
-  assert.equal(deploys, 5, "both Workers on staging and production, and the catalog release");
+  assert.equal(builds, 4);
+  assert.equal(deploys, 4, "both Workers on staging and production");
+});
+
+test("rule: island deployments serialize equipment retention, migrations and the Worker release", () => {
+  for (const env of ["staging", "production"]) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/cloudflare-${env}.yml`, import.meta.url), "utf8");
+    assert.ok(workflow.includes(`group: cloudflare-${env}`));
+    const [prepare, deploy] = workflow.split("\n  deploy:\n");
+    assert.equal(prepare.split("if: github.ref == 'refs/heads/rock'").length - 1, env === "production" ? 2 : 0);
+    assert.match(deploy, /needs: \[build, check\]/);
+    const config = `--config wrangler.${env}.jsonc`;
+    let index = -1;
+    for (const step of [`equipment-retention.mjs preflight ${env} .`, "id: multiplayer",
+      `if: vars.MULTIPLAYER_${env.toUpperCase()}_PROFILE != ''`, 'node scripts/multiplayer-release.mjs "$TARGET" prepare',
+      `d1 migrations apply DB --remote ${config}`,
+      "if: steps.equipment.outputs.enabled == 'true'", `d1 execute DB --remote ${config}`, "SELECT DISTINCT item, version FROM player_equipment",
+      `equipment-retention.mjs saved ${env} .`, "EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}",
+      "deploy --config .multiplayer-movement.json", "deploy --config .multiplayer-motion.json",
+      "command: deploy --config ${{ steps.multiplayer.outputs.config || 'wrangler." + env + ".jsonc' }}"]) {
+      index = deploy.indexOf(step, index + 1);
+      assert.ok(index >= 0, `${env} missing or out of order: ${step}`);
+    }
+  }
 });
 
 test("a deploy takes the built files and data, and no code", () => {

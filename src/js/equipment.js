@@ -1,4 +1,4 @@
-// Saved account equipment, independent of the page's pinned character catalog. Geometry is immutable; a creator's
+// Saved account equipment, independent of the built-in cast. Geometry is immutable; a creator's
 // new version is an offer, never a silent change to a wearer. Room messages carry appearance, never ownership.
 // Beside the hat, a record carries its wardrobe (equipment-wardrobe.js): a choice for each other slot, whose pieces
 // arrive in their own same-origin chunk (`wardrobe`, deferred.js) the first time a body on this page wears one.
@@ -104,7 +104,7 @@
       if (!explicit && entry.retryAt > Date.now()) return FAILED;
       if (explicit) entry.failures = 0;
     } else {
-      // The Room holds at most 32 peers. One timer retries only still-selected pins;
+      // One timer retries only still-selected pins;
       // waiting wearers stay cached, with no per-frame polling or promise allocation.
       if (loading.size >= 128) return FAILED;
       entry = { selection: s, promise: null, failures: 0, retryAt: 0 };
@@ -182,9 +182,12 @@
       return;
     }
     if (msg.kind === "snapshot") {
-      if (!Array.isArray(msg.rows) || msg.rows.length > 32) return;
+      if (!Array.isArray(msg.rows) || msg.rows.length > (msg.venue === true ? 1000 : 32)) return;
       const next = new Map();
       for (const row of msg.rows) {
+        // The shared snapshot includes the recipient. Only the private owner
+        // message may change this page's saved wardrobe.
+        if (msg.venue === true && row?.id === account) continue;
         if (!row || !Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.revision) || row.revision < 0 || !selection(row.selection) || sizeOf(row) === null) return;
         const old = remotes.get(row.id);
         next.set(row.id, old && old.revision > row.revision ? old : { ...row, size: sizeOf(row), wardrobe: wardrobeOf(row.wardrobe) });
@@ -267,7 +270,8 @@
         // The island's room reads them once for everyone in it (room-feeds.js). Without it this page asks, less often.
         let looks = await BL.roomFeeds?.read("worn", 22500);
         if (!looks) {
-          if (Date.now() < askAt) return;
+          // The room can take seconds to answer: ask the Worker only while the island is still up.
+          if (stopped || !enabled || Date.now() < askAt) return;
           const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
           if (!reply.ok) return;
           looks = await reply.json();

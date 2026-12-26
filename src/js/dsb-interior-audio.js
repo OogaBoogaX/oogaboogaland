@@ -84,9 +84,9 @@
     const wake=()=>{
       if(context||disposed||!active||!window.AudioContext||!navigator.userActivation?.hasBeenActive)return;
       context=new AudioContext();bus=context.createGain();bus.gain.value=.7;
-      humGain=context.createGain();humGain.gain.value=.028;humGain.connect(bus);
+      humGain=context.createGain();humGain.gain.value=kind==="studio"?0:.028;humGain.connect(bus);
       hum=context.createOscillator();hum.type="triangle";hum.frequency.value=46;hum.connect(humGain);hum.start();
-      buzzGain=context.createGain();buzzGain.gain.value=.007;buzzGain.connect(bus);
+      buzzGain=context.createGain();buzzGain.gain.value=kind==="studio"?0:.007;buzzGain.connect(bus);
       buzz=context.createOscillator();buzz.type="sawtooth";buzz.frequency.value=92;buzz.connect(buzzGain);buzz.start();
       const buffer=context.createBuffer(1,context.sampleRate*2,context.sampleRate),samples=buffer.getChannelData(0);
       let seed=48121;
@@ -166,23 +166,28 @@
     document.addEventListener("pointerdown",gesture);document.addEventListener("keydown",gesture);
     const offSound=window.BL.sound.subscribe(gate);
     return {
-      cue,crowd,screening,voiceLevel,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
+      cue,crowd,screening,voiceLevel,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;
+        // A previous venue may still have both tones running when the bus reconnects.
+        if(context&&kind==="studio"){humGain.gain.value=0;buzzGain.gain.value=0;}
+        wake();gate();if(active&&kind==="provisions")cue("bell");
+      },
       setDucked:on=>{duck=!!on;},
       update:on=>{
         if(muted!==!!on){muted=!!on;gate();}
         if(!active||!context)return;
         const t=context.currentTime;
-        bus.gain.setTargetAtTime((kind==="shop"||kind==="provisions"||kind==="ranch"?.12:kind==="studio"?.32:.7)*(duck?.2:1),t,.15);
+        bus.gain.setTargetAtTime((kind==="shop"||kind==="provisions"||kind==="ranch"?.12:kind==="studio"||kind==="cinema"?.32:.7)*(duck?.2:1),t,.15);
         if(crowded&&murmur){
           murmur.frequency.setTargetAtTime(390+80*Math.sin(t*2.16),t,.17);
           voices.gain.setTargetAtTime(.08+.03*Math.sin(t*3.7)*Math.sin(t*1.3),t,.15);
         }
-        const wind=kind==="ranch";
-        humGain.gain.setTargetAtTime(wind?0:.028,t,.12);
+        // Leave the Studio its soft room noise without the workshop's motor tones.
+        const wind=kind==="ranch",quiet=wind||kind==="studio";
+        humGain.gain.setTargetAtTime(quiet?0:.028,t,.12);
         filter.frequency.setTargetAtTime(wind?760:1100,t,.2);
         hum.frequency.setTargetAtTime(44+Math.sin(t*.8)*2,t,.08);
         buzz.frequency.setTargetAtTime(90+Math.sin(t*3.2)*7,t,.08);
-        buzzGain.gain.setTargetAtTime(wind?0:.006+.003*(.5+.5*Math.sin(t*1.7)),t,.12);
+        buzzGain.gain.setTargetAtTime(quiet?0:.006+.003*(.5+.5*Math.sin(t*1.7)),t,.12);
         noiseGain.gain.setTargetAtTime(wind?.046+.026*Math.sin(t*1.22):.008+.004*(.5+.5*Math.sin(t*2.3)),t,.12);
       },
       get stats(){return {active,connected,contexts:context?1:0,sources:context?3+(chime?1:0)+(chorus?2:0)+(projector?1:0):0,state:context?.state||"locked"};},
