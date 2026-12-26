@@ -897,6 +897,7 @@
     officePhone: ["Rotary phone", "dust", ["The dial spins. Nobody is on the line.", "Ring ring. It is a show, not a call."]],
     hodlWardrobe: ["Wardrobe · slide the panel", "dust", ["Seven vents. Ooga counts twice.", "That sash could wrap two Oogas."]],
     hodlPortrait: ["Dog portrait · swing the frame", "dust", ["Good dog. Very good guard dog.", "Ooga salutes the Santa hat."]],
+    hodlTv: ["TV · swing it round", "spark", ["Twenty-one to nothing. Good game.", "Who has the remote? The dog has the remote."]],
     hodlFlap: ["Split-flap board · block height", "spark", ["Clack clack. Another block on the chain.", "Ooga likes the clacking."]],
     hodlJersey: ["Hockey jersey · number 21", "dust", ["Ooga wants to play goalie.", "Two sticks. One jersey. No ice."]],
     hodlComputer: ["Computer · MrHodlX's profile", "spark", ["Ooga wrote the bio.", "Good dog added the last two words."]]
@@ -918,6 +919,7 @@
     if (o.bedroom) {
       if (o.piece === "hodlWardrobe") o.bedroom.wardrobeOpen = !o.bedroom.wardrobeOpen;
       else if (o.piece === "hodlPortrait") o.bedroom.portraitOpen = !o.bedroom.portraitOpen;
+      else if (o.piece === "hodlTv") o.bedroom.tvToBed = !o.bedroom.tvToBed;
     }
     const words = PIECES[o.piece];
     if (!words) return;
@@ -2314,12 +2316,12 @@
   // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
   // the room is the plain one it was, and stays usable throughout.
   // Each claim names its door and keeps a single LifeHash mattress. The sign is ready before
-  // the room's furnishings load, even when the player sees it from across the hall. `headboard` is how far in from the
-  // wall a headboard's face stands, where one is between the bed and its wall: a sleeper's gear leans on it instead.
+  // the room's furnishings load, even when the player sees it from across the hall. `gear` is for a bed built up to its
+  // headboard: a sleeper's club, rifle and jetpack stand this far across (`x`) past its open side, on the wall panel `inset`.
   const DEN_ROOMS = [
     { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den", owner: "Bitclank-Bill" },
     { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office", owner: "DickWhitmanBTC" },
-    { basement: false, index: 4, code: "hq-bedroom", kind: "bedroom", name: "MrHodlX's Bedroom", owner: "MrHodlX", headboard: 0.215 }
+    { basement: false, index: 4, code: "hq-bedroom", kind: "bedroom", name: "MrHodlX's Bedroom", owner: "MrHodlX", gear: { x: [1.62, 1.16, 2.02], inset: 0.2 } }
   ];
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
@@ -2530,7 +2532,7 @@
     }
     site.den = office;
   };
-  // HQ room 4. The wardrobe slides along the right wall and the portrait turns about its window-side edge.
+  // HQ room 4. The wardrobe slides along the right wall, the portrait turns about its window-side edge and the TV on its arm.
   // The room's own mattress, doorway and sleep routes are unchanged.
   const assembleBedroom = (B, room) => {
     const yaw = Math.PI - room.angle, c = Math.cos(yaw), s = Math.sin(yaw);
@@ -2548,12 +2550,16 @@
     part(B.floor.geometry, null, { rotation: B.floor.rotation, cut: true });
     part(B.furniture);
     const fine = part(B.fine);
-    for (const pic of B.canvases) part(pic.geometry, pic.at, { yaw: pic.yaw });
+    for (const pic of B.canvases) part(pic.geometry, pic.at, { yaw: pic.yaw, rotation: pic.rotation });
     const wardrobeDoor = part(B.wardrobeDoor, B.wardrobeAt, { yaw: B.wardrobeYaw });
     const portrait = part(B.portrait, B.portraitAt, { yaw: B.portraitYaw });
     const portraitArt = createNode({ geometry: B.portraitArt, sightHidden: true });
     addChild(portrait, portraitArt);
     nodes.push(portraitArt);
+    const tv = part(B.tv, B.tvAt, { yaw: B.tvYaw });
+    const tvArt = createNode({ geometry: B.tvArt, sightHidden: true });
+    addChild(tv, tvArt);
+    nodes.push(tvArt);
     const flap = part(B.flap.geometry, B.flap.at, { yaw: B.flap.yaw });
     const bedroom = {
       room, group, nodes, fine, c, s, shown: false, everShown: false, picks: [],
@@ -2561,10 +2567,11 @@
       wardrobeAxis: B.wardrobeAxis, wardrobeTravel: B.wardrobeTravel, wardrobePick: null,
       portrait, portraitArt, portraitOpen: false, portraitAmount: 0, portraitAt: B.portraitAt,
       portraitYaw: B.portraitYaw, portraitAngle: B.portraitAngle, portraitHalf: B.portraitHalf, portraitPick: null,
-      flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
+      tv, tvToBed: false, tvAmount: 0, tvAt: B.tvAt, tvYaw: B.tvYaw, tvTurn: B.tvTurn, tvPick: null, tvReach: 0,
+      seats: [], flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
     };
-    // The pick nodes stand off the graph in island coordinates. The two moving targets follow their panels
-    // so the same panel can be poked again after it opens.
+    // The pick nodes stand off the graph in island coordinates. The moving targets follow their panels
+    // so the same panel can be poked again after it moves.
     const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
     for (const pick of B.picks) {
       const at = toWorld(pick.at.x, pick.at.y, pick.at.z);
@@ -2576,7 +2583,17 @@
       bedroom.picks.push(sphere);
       if (pick.piece === "hodlWardrobe") bedroom.wardrobePick = sphere;
       else if (pick.piece === "hodlPortrait") bedroom.portraitPick = sphere;
+      else if (pick.piece === "hodlTv") {
+        bedroom.tvPick = sphere;
+        bedroom.tvReach = Math.hypot(pick.at.x - B.tvAt.x, pick.at.z - B.tvAt.z);
+      }
     }
+    for (const seat of B.seats) {
+      const at = toWorld(seat.x, headquartersModels.seatHeight, seat.z), stand = toWorld(seat.stand.x, 0, seat.stand.z);
+      bedroom.seats.push({ kind: "bench", hint: seat.hint, ...at, floor: room.floor, ry: yaw + seat.yaw, seatFront: seat.front, sitter: null,
+        remote: 0, busy: true, walkAt: { x: stand.x, z: stand.z } });
+    }
+    headquarters.seatLists.push(bedroom.seats);
     addChild(root, group);
     placed.push(group);
     BL.scene.updateWorld(group);
@@ -2668,6 +2685,7 @@
         site.warming = site.warming || working || site.ready.working;
         continue;
       }
+      if (site.kind === "bedroom") settleBedroomSeats(room, den.seats, p, p.y - feet);
       if (!viewed) continue;
       if (site.kind === "office") { animateOffice(den); continue; }
       if (site.kind === "bedroom") { animateBedroom(site, den, dt); continue; }
@@ -2690,6 +2708,33 @@
     p.x = pick.x = pick.target.x = room.x + bedroom.c * x + bedroom.s * z;
     p.z = pick.z = pick.target.z = room.z - bedroom.s * x + bedroom.c * z;
     BL.scene.updateWorld(pick.node);
+  };
+  // The room has no claim row, so the Worker keeps no occupancy for it. Every page reads the same thing from the poses
+  // it already gets: an Ooga drawn seated at a seat holds it. When two sit at once the lower id keeps the seat and the
+  // other stands up. A seat is offered only inside the room, and only to someone its door admits.
+  let settling = null;
+  const claimBedroomSeat = (rec) => {
+    const gait = rec.visual && rec.visualBody ? rec.visual[17] : 0;
+    if (!rec.body || !remoteShown(rec) || gait !== 1002 && gait !== 1003 && !(gait >= 1100 && gait <= 1199)) return;
+    for (const seat of settling) {
+      const dx = rec.x - seat.x, dz = rec.z - seat.z, s = Math.sin(seat.ry), c = Math.cos(seat.ry), ahead = dx * s + dz * c;
+      // The body's shape moves it forward on the cushion, never sideways.
+      if (Math.abs(dx * c - dz * s) < 0.3 && ahead > -0.3 && ahead < 0.7 && Math.abs(rec.y - seat.floor) < 1.5 && (!seat.remote || rec.id < seat.remote)) seat.remote = rec.id;
+    }
+  };
+  const settleBedroomSeats = (room, seats, p, feet) => {
+    const gate = BL.bedroomSession.gates.get(room.roomKey);
+    const open = denHolds(room, p.x, feet + 1, p.z, 0) && (!gate || gate.enter || gate.inside);
+    for (const seat of seats) seat.remote = 0;
+    if (open) {
+      settling = seats;
+      BL.net.remotes.forEach(claimBedroomSeat);
+    }
+    const self = BL.net.state.selfId;
+    for (const seat of seats) {
+      seat.busy = !open || !!seat.remote;
+      if (seat.sitter && seat.remote && self && seat.remote < self && crew.standPlayer(seat.sitter)) hud.toast("Someone got there first");
+    }
   };
   const animateBedroom = (site, bedroom, dt) => {
     const room = site.room;
@@ -2714,6 +2759,16 @@
       moveBedroomPick(bedroom, bedroom.portraitPick,
         hinge.x - c * bedroom.portraitHalf + s * 0.073,
         hinge.z + s * bedroom.portraitHalf + c * 0.073);
+    }
+
+    // The TV swings on its arm between the couch and the bed.
+    const tvGoal = bedroom.tvToBed ? 1 : 0;
+    if (bedroom.tvAmount !== tvGoal) {
+      const amount = tvGoal + (bedroom.tvAmount - tvGoal) * Math.exp(-5 * dt);
+      bedroom.tvAmount = Math.abs(amount - tvGoal) < 0.001 ? tvGoal : amount;
+      const yaw = bedroom.tvYaw + bedroom.tvTurn * bedroom.tvAmount;
+      bedroom.tv.rotation.y = yaw;
+      moveBedroomPick(bedroom, bedroom.tvPick, bedroom.tvAt.x + Math.sin(yaw) * bedroom.tvReach, bedroom.tvAt.z + Math.cos(yaw) * bedroom.tvReach);
     }
 
     // No queue of missed blocks. The first frame back in view reads the current tip, or the live notice
@@ -2896,7 +2951,7 @@
       mattresses.push({
         restId: (cave.basement ? basementBed : hqBed)[i], roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
         x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null,
-        sleep: claim?.headboard ? { ...dimensions, wallInset: dimensions.wallInset - claim.headboard } : dimensions,
+        sleep: claim?.gear ? { ...dimensions, wallInset: dimensions.wallInset - claim.gear.inset } : dimensions, weaponsX: claim?.gear?.x,
         collisionBoxes: new Float64Array([-dimensions.width / 2, 0, -dimensions.depth / 2, dimensions.width / 2, dimensions.surface, dimensions.depth / 2,
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
@@ -3048,7 +3103,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, bedsById, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, bedsById, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, seatLists: [seats], fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -7170,7 +7225,7 @@
       const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
       if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
-      for (const seat of headquarters.seats) {
+      for (const seats of headquarters.seatLists) for (const seat of seats) {
         if (seat.hearthChair) continue;
         const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
         if (!seat.busy && !seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
@@ -8009,7 +8064,7 @@
         hud.hint((COARSE ? "Tap SIT" : "Press Space") + " to sit in the " + action.hearthChair);
         hud.setAct("SIT");
       } else if (action.kind === "bench") {
-        hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");
+        hud.hint((COARSE ? "Tap SIT to sit " : "Press Space to sit ") + (action.hint || "facing the fire"));
         hud.setAct("SIT");
       } else if (action === HAMMOCK_FULL) {
         hud.hint("The hammock is occupied: one Ooga at a time");
