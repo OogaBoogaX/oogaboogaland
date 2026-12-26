@@ -50,9 +50,9 @@ const host = async (overrides = {}) => {
     return room;
   };
   const island = await start("island"), aquarium = await start("emberden-aquarium");
-  const dial = (id, url) => island.fetch({
+  const dial = (id, url, offer) => island.fetch({
     url,
-    headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1" })
+    headers: new Headers({ upgrade: "websocket", ...(offer ? { "sec-websocket-protocol": offer } : {}), "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1" })
   });
   const join = (id, below = false, resume = "") => dial(id,
     "https://island.invalid/room?zone=" + (below ? "emberden-aquarium" : "outside") + "&resume=" + resume);
@@ -65,7 +65,7 @@ const browser = () => {
   const sockets = [], timers = new Map();
   class Socket {
     static OPEN = 1;
-    constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
+    constructor(url, offer) { this.url = url; this.offer = offer; this.readyState = 1; sockets.push(this); }
     send() {}
     close(code) { this.closed = code; this.readyState = 3; }
     receive(frame) { this.onmessage({ data: typeof frame === "string" ? frame : JSON.stringify(frame) }); }
@@ -79,6 +79,8 @@ const browser = () => {
     window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
     navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
   });
+  window.dispatchEvent = () => {};
+  runInNewContext(readFileSync(new URL("../../src/js/bedroom-session.js", import.meta.url), "utf8"), { window, Event });
   BL.net.state.me = { id: 6, login: "player-6" };
   BL.net.rejoin();
   const fire = match => {
@@ -87,7 +89,7 @@ const browser = () => {
     timers.delete(next[0]);
     next[0]();
   };
-  return { sockets, net: BL.net, timers, fire };
+  return { sockets, net: BL.net, session: BL.bedroomSession, timers, fire };
 };
 
 test("rule: only configured physical destinations on partitioned staging can exceed the ordinary cap", async () => {
@@ -415,6 +417,65 @@ test("rule: the casino pilot rejects conflicting routes and retains a full floor
   assert.equal((await dial(6, address + "&arrival=" + key)).webSocket.peer.closed.reason, "full");
   assert.ok(aquarium.players.has(6));
   assert.equal(island.players.size, 0);
+});
+
+test("regression: a page carries a link pause across new records and can change it from the aquarium", async () => {
+  const { net, sockets, session, fire } = browser();
+  let site = await host({ DESTINATION_ADMISSION: "0" });
+  async function open() {
+    const socket = sockets.at(-1);
+    const response = await site.dial(6, socket.url, socket.offer);
+    if (socket.offer) assert.equal(new Headers(response.headers).get("sec-websocket-protocol"), socket.offer);
+    const server = response.webSocket.peer;
+    socket.receive(server.sent.find(m => m.t === "welcome"));
+    for (const m of server.sent) if (m.t === "bedrooms" || m.t === "link-pause") socket.receive(m);
+    return server;
+  }
+  await open();
+  // The original island confirmed both choices before the page changed rooms.
+  sockets[0].receive({ t: "bedrooms", gates: [["HQ-34", 0, false, false, false]], manual: true, auto: true, quiet: true, paused: [] });
+  net.setZone("emberden-aquarium");
+  const down = site.aquarium, ws = await open();
+  assert.equal(down.players.get(6).linksPaused, true);
+  assert.equal(session.gates.get("HQ-34")?.enter, false, "arriving below must retain the locked door");
+  assert.ok(!ws.sent.some(m => m.t === "bedrooms"), "older pages must not get an empty door list");
+  assert.ok(session.manual && session.quiet && session.automatic);
+  assert.equal(new URL(sockets[1].url).search, "?zone=emberden-aquarium");
+  const awake = await site.start("emberden-aquarium", [ws]);
+  assert.equal(awake.players.get(6).linksPaused, true);
+  awake.webSocketMessage(ws, JSON.stringify({ t: "bedroom", op: "pause", on: false }));
+  sockets[1].receive(ws.sent.findLast(m => m.t === "link-pause"));
+  assert.ok(!session.manual && !session.quiet && session.automatic);
+  sockets[1].receive({ t: "link-pause", manual: false, auto: true, quiet: false, paused: [7] });
+  sockets[1].receive({ t: "links", wants: [7], linked: [], mutual: [7] });
+  assert.equal(net.voiceLink(7), "linked", "a pause keeps the saved link on a current page");
+  assert.ok(session.paused(7));
+  sockets[1].receive({ t: "links", wants: [], linked: [] });
+  assert.equal(net.voiceLink(7), "none");
+  await awake.webSocketMessage(ws, JSON.stringify({ t: "bedroom", op: "pause", on: true }));
+  assert.ok(awake.players.get(6).linksPaused, "a quick new pause is never lost");
+  awake.players.get(6).nextPause = 0;
+  await awake.webSocketMessage(ws, JSON.stringify({ t: "bedroom", op: "pause", on: false }));
+  sockets[1].receive(ws.sent.findLast(m => m.t === "link-pause"));
+  net.setZone("emberden");
+  assert.equal(session.gates.get("HQ-34")?.enter, false, "the door stays shut until the island replies");
+  await open();
+  assert.ok(!session.manual && session.automatic);
+  // Lose the connection before the page receives the next pause acknowledgment.
+  net.bedroomCommand({ op: "pause", on: true });
+  sockets.at(-1).onclose({ code: 1006 });
+  fire(delay => delay < 1000);
+  site = await host({ DESTINATION_ADMISSION: "0" });
+  await open();
+  assert.equal(site.island.players.get(6).linksPaused, true);
+  assert.ok(session.manual && session.automatic);
+  assert.equal(session.linkProtocol(6, "hq"), "ooga-links-v1-7", "the page asks to wait for the first HQ pose");
+  session.disconnect(true);
+  assert.equal(session.linkProtocol(6, "hq"), undefined, "sign-out clears this account's choices");
+  session.requestPause({ op: "auto", on: true });
+  assert.equal(session.linkProtocol(6, "hq-basement"), "ooga-links-v1-6");
+  assert.equal(session.linkProtocol(7, "outside"), undefined);
+  assert.equal(session.linkProtocol(6, "outside"), undefined);
 });
 
 test("contract: the browser recovers a lost aquarium welcome after a wake even when pongs keep arriving", async () => {

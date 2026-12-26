@@ -813,7 +813,7 @@
       }
       if (keep) for (const id of remotes.keys()) if (!keep.has(id)) remotes.delete(id);
       setRoom("live");
-    } else if (msg.t === "bedrooms" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
+    } else if (msg.t === "bedrooms" || msg.t === "link-pause" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
     } else if (msg.t === "equipment") {
       BL.equipment?.receive(msg);
@@ -1329,7 +1329,7 @@
         if (!waitingVoice) hearVoice(list);
       }
     } else if (msg.t === "links") {
-      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked);
+      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.mutual ?? msg.linked);
       state.linkIncoming = linkIds(msg.incoming, LINK_ACCOUNTS_MAX); state.linkApp = linkApp(msg.app);
       if (msg.refused === "full") BL.hud.toast("Too many voice links: break one first");
       else if (msg.all === "linked" && msg.n > 0) BL.hud.toast(`Voices linked with ${msg.n} ${msg.n === 1 ? "player" : "players"}`);
@@ -1467,7 +1467,8 @@
     const path = aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
       venueSocket ? "/room?room=" + venueSocket : "/room";
     const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`,
+      BL.bedroomSession?.linkProtocol?.(state.me.id, zone));
     if (arrival) {
       const opening = ws;
       // Auto-pongs prove the transport is open even when the welcome was lost.
@@ -1671,7 +1672,7 @@
   const keepLinkedVoices = () => {
     const ids = [], gens = [];
     peersHeard.forEach((id, i) => {
-      if (!state.linked.has(id)) return;
+      if (!state.linked.has(id) || BL.bedroomSession?.paused(id)) return;
       ids.push(id); gens.push(gensHeard ? gensHeard[i] : 0);
     });
     peersHeard = ids; gensHeard = gens;
@@ -1938,7 +1939,9 @@
     return true;
   };
   const bedroomCommand = command => {
-    if (state.room === "live") send(JSON.stringify({ t: "bedroom", ...command }));
+    if (state.room !== "live") return;
+    BL.bedroomSession?.requestPause?.(command);
+    send(JSON.stringify({ t: "bedroom", ...command }));
   };
   const suiteCommand=(op,index,generation,arg)=>send(JSON.stringify({t:"suite",op,index,generation,arg}));
   const subscribeSuites=fn=>{
