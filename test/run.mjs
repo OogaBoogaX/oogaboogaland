@@ -45654,6 +45654,37 @@ scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=l
   record("chapel on a phone: a painting on the GPU gives up its canvas, and comes back whole after a lost context",
     result.rested.held < 8 && result.again.held < 8 && result.rested.widths.at(-1) >= 1024 && result.again.whole && result.again.widths.at(-1) >= 1024, JSON.stringify(result.rested) + JSON.stringify(result.again));
 } }] });
+// Pictures and visits a phone must not carry: each held tens of megabytes nobody was looking at.
+scene("poker", { label: "vault pictures", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{ name: "Vault pictures wait", why: "regression: every visit to Ember Den painted the vault's 21 block stacks and decoded the slot machines' sheets, 40 MB of canvases on a phone, for halls most visits never reach", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, P = D.poker, G = P.glacier, stacks = G.racks.map(rack => rack.deep);
+    for (let i = 0; i < 60; i++) __ooga.advance(1 / 30, 1 / 30);
+    const waiting = () => stacks.filter(stack => !stack.painted).length, before = waiting();
+    G.ready();
+    const one = before - waiting();
+    for (let i = 0; i < stacks.length; i++) G.ready();
+    return { stacks: stacks.length, before, one, after: waiting() };
+  })()`);
+  record("Ember Den on a phone: the vault's block stacks stay unpainted in the hall, then paint one a frame on the way down",
+    result.stacks > 0 && result.before > 0 && result.one === 1 && result.after === 0, JSON.stringify(result));
+} }] });
+scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{ name: "Hangar board pictures", why: "regression: the hangar painted its two boards again for a dialog nobody had opened and kept both walls' lettering after upload, 62 MB of canvases on a phone", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const view = BL.scenes.hangar.debug.hangar.scene.boardViews.stats, stale = view.stale === true, width = view.canvas.width;
+    return { stale, width, fresh: view.stale === false && view.canvas.width === width };
+  })()`);
+  record("hangar on a phone: a board's dialog picture is painted when it is opened", result.stale && result.width > 1000 && result.fresh, JSON.stringify(result));
+} }] });
+scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
+  await b.evaluate(`(() => { window.__island = new WeakRef(BL.scenes.hub.debug.pilot); __ooga.go("raid"); })()`);
+  const left = await untilPage(b, "__ooga.scene === 'raid' && !__ooga.transitioning");
+  let held = true;
+  for (let i = 0; i < 20 && held; i++) {
+    await b.sleep(500); await b.send("HeapProfiler.collectGarbage");
+    held = await b.evaluate("!!window.__island.deref()");
+  }
+  record("island on a phone: nothing keeps the visit once it is left", left && !held, JSON.stringify({ left, held }));
+} }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
