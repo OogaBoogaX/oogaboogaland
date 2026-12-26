@@ -59,9 +59,12 @@ export const ownerGuide = (row, record) => {
       lines.push("", "Optional files missing at the usual paths", ...checked.missing.map(path => "- `" + path + "`"));
       if (checked.missing.includes("src/" + named + ".js"))
         lines.push("", "Look for your original authoring source elsewhere. Never substitute a different cast builder.");
-      if (!row.offline && publication.source && checked.missing.includes("src/" + named + ".js"))
+      if (!row.offline && checked.missing.includes("src/" + named + ".js")) {
+        if (!publication.source) lines.push("", "No published source stamp. Set `fresh` to a separate stamped export from the original author. Keep the live file.");
         lines.push("", "After any layout upgrade, set `source` to a file from your history. Check its stamp without running it.", "",
-          "```sh", 'node scripts/personal-ooga.mjs recover-source ' + login + ' "$checkout" untracked/published.json "$source" untracked/' + handle + '-source', "```");
+          "```sh", 'node scripts/personal-ooga.mjs recover-source ' + login + ' "$checkout" untracked/published.json "$source" untracked/' + handle + '-source' +
+          (publication.source ? "" : ' "$fresh"'), "```");
+      }
       if (!row.offline) lines.push("", "After any move, review only missing additions. Keep your existing files.", "",
         "```sh", 'node scripts/personal-ooga.mjs complete ' + login + ' "$checkout" untracked/' + handle + '-review', "```");
     }

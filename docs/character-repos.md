@@ -246,8 +246,15 @@ The command checks shared references against your own reviewed fallback.
 Only a match stages the original bytes under the declared name, including a
 former name. It never executes the file. A stamp is supplied by the author.
 Review the source independently and only copy trusted work into a missing
-path. If there is no stamp or the file differs, keep the live body and
-consult your original authoring project. Recheck with `verify-migration`.
+path. Recheck with `verify-migration`.
+
+If the published body lacks a stamp, append the path to a separate fresh
+JSON bake supplied by the original author. The candidate must be unequipped
+and its entire validated body must match the publication after removing only
+the new `made` metadata. A fresh stamp cannot override an existing one or
+prove authorship. The published file stays unchanged and verification still
+reports the original source as unverified. If anything differs, compare the
+[two bakes](#compare-two-bakes-before-replacing-one) with the owner.
 
 The `complete` command leaves existing files in place, even in a partial archive. A
 different personal design can still produce a nonzero comparison result.

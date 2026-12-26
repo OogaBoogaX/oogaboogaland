@@ -152,9 +152,22 @@ test("contract: stage only a missing source matching the published stamp, keepin
   assert.equal(text(join(staged, "character", named, "src", named + ".js")), original);
   assert.ok(!existsSync(join(dir, "src")));
   await assert.rejects(check(staged), /EEXIST/);
+  const fresh = join(out, "fresh.json"), current = join(dir, "character.json");
+  writeFileSync(fresh, JSON.stringify(data));
+  const recover = () => recoverSource(handle, root, list, source, join(out, "older"), fresh);
+  await assert.rejects(recover(), /published stamp/);
+  const { made, ...unstamped } = data;
+  writeFileSync(current, JSON.stringify(unstamped));
+  declare(await digestOf(ownerCast(handle, root).personal));
+  await assert.rejects(check(join(out, "without")), /No published stamp/);
+  writeFileSync(fresh, JSON.stringify({ ...data, character: { ...data.character, lastCommit: 1234 } }));
+  await assert.rejects(recover(), /same body/);
+  writeFileSync(fresh, JSON.stringify({ ...unstamped, made }));
+  assert.match(await recover(), /remains unverified/);
+  assert.equal(JSON.parse(text(current)).made, undefined);
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src", named + ".js"), "unpublished");
-  await assert.rejects(check(join(out, "another")), /existing source/);
+  await assert.rejects(recover(), /existing source/);
   assert.equal(text(join(dir, "src", named + ".js")), "unpublished");
 });
 
