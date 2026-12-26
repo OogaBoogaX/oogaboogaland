@@ -1737,8 +1737,13 @@
     }
     return -Infinity;
   };
-  /** The bartizan's roof a body with its feet at `feet` stands on at (x, z), over the balcony it hangs above, or null. */
-  const bartizanAt = (x, z, feet, c = KEEP) => { const top = bartizanTop(x, z, 0, c); return top > 0 && feet >= top - STEP ? top : null; };
+  /** The bartizan's roof a body with its feet at `feet` stands on at (x, z), over the balcony it hangs above, or the
+   *  keep's slates where they come down over it; null off it. */
+  const bartizanAt = (x, z, feet, c = KEEP) => {
+    let top = bartizanTop(x, z, 0, c);
+    if (top > 0 && inKeep(x, z, 0, c)) top = Math.max(top, spireTop(SPIRES.keep, Math.hypot(x - c.x, z - c.z)));
+    return top > 0 && feet >= top - STEP ? top : null;
+  };
   /** Whether the sea stands over the ground at (x, z), out past either island's shore. */
   const seaAt = (x, z) => heightAt(x, z) < SEA + 0.25;
   /** The top of the terrain's blocks at (x, z): the sea's surface where it stands, else the ground a block over it. */
