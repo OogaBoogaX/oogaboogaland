@@ -836,7 +836,7 @@
           BL.net.state.characterRepos && !site.revoked && !site.expiresAt && Date.now() - site.checkedArt < 60000 &&
           !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (solo || BL.net.state.interiors &&
             BL.bedroomSession.connected && BL.bedroomSession.gates.get(site.key)?.inside);
-        const group = await BL.roomArt.load(site, controller.signal, allowed, solo);
+        const group = await BL.roomArt.load(site, controller.signal, allowed, solo, solo ? null : hq.solids.walkable);
         if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
         site.group = group;
         addChild(root, group);
@@ -1111,6 +1111,7 @@
             if (site.group || site.loadingArt) releaseArt(site);
           } else if (site.group) {
             site.group.visible = viewed(site.room);
+            site.group.artActions?.sync(dt);
             if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19, actors, p, feet);
           } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
         } else if (site.interior) stepInterior(site, now, p, feet);

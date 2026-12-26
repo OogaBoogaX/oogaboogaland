@@ -47,8 +47,8 @@ The WebGL visitor loads only nearby art for the visible revision. The
 standard room remains while loading or when the bytes fail validation.
 Static meshes, picture surfaces, day and night brightness and decorative
 sway use the shared preview code. Reduced motion disables sway. An admitted
-visitor can use Space or the existing touch action button near a turn or
-feed anchor. Both effects stay on that visitor’s device. The room lock
+visitor can use Space or the existing touch action button near a seat, turn
+or feed anchor. Turning and feeding stay on that visitor’s device. The room lock
 governs admission. No artwork can install a collision mesh, send messages,
 start media or change another player’s state.
 Selected artwork is public, just like the owner’s public source repository.
@@ -81,8 +81,8 @@ the design during a delayed download. Neither door needs to be vacant online.
 
 For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
 the two-second response, cooldown and rejection of stale actions after an
-update. Run `node --test worker/test/room-format.test.mjs` to check blocked
-turns, lost admission, local seating and the ineligible online seat case.
+update. Run `node --test worker/test/room-format.test.mjs worker/test/bedroom-interiors.test.mjs`
+to check blocked turns, lost admission, competing visitors and late grants.
 
 The editor compares one camera and canvas with the artwork hidden and
 shown. Each measurement omits five warm-up draws and reports the median
@@ -290,7 +290,7 @@ both directions, including every angle of a simultaneous turn, even
 with reduced motion. Seat reservations may not overlap one another
 or intersect moving parts.
 
-### Local interactions
+### Interactions
 
 Up to 16 anchors, each with a unique `id`, a `kind` and an `at` xyz
 point in the nominal frame. IDs and node names are 1–40 lowercase ASCII
@@ -339,8 +339,18 @@ distance again when acting. Replacing or hiding the art drops its state.
 The detached preview toggles a seat off on a second use. In a local
 offline rehearsal, seats 0.35–0.75 m high use the ordinary bench and
 stand controls. OBL checks occupancy, remembers the approach for standing
-and releases the seat on withdrawal. Online seats remain unavailable
-until the server can reserve those anchors for the correct room revision.
+and releases the seat on withdrawal.
+
+Online, the first four seats in that height range use the four existing
+chair reservations in document order. Additional seats are decorative.
+The island checks admission, distance, the active slot and the exact
+published artwork before granting a seat. The visitor checks the route
+against the island’s current obstacles and keeps the approach for standing.
+Walking away or blocking the route while waiting cancels the request.
+Standing, leaving, losing access or replacing the layout releases the
+reservation. A disconnected visitor cannot sit offline.
+The ordinary bed, door and walking paths keep their existing clearances.
+Artwork never supplies a solid mesh.
 
 ## Check a migration offline
 

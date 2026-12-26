@@ -49551,10 +49551,29 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       B.advance(.6, 1 / 30);
       const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
       result.stood = crew.standPlayer();
+      // A low personal bench must keep the same room on the wire, too.
+      B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: 0, pitch: .2, dist: 4 });
+      B.advance(.5, 1 / 30);
+      const data = { interactions: [{ id: "low", kind: "seat", at: [-1, .35, 0], yaw: 0 }] };
+      const visit = BL.roomArt.visitor(room, Math.PI - room.angle, data, BL.roomArt.actionsFor(data, new Map(), true), [], () => true, true);
+      const send = BL.net.sendPose;
+      try {
+        const p = player.root.position, action = visit.nearby(p.x, p.y - player.baseY, p.z, 1.5);
+        result.bench = action?.use(crew);
+        BL.net.sendPose = (x, y) => { result.feet = y; };
+        B.advance(.6, 1 / 30);
+        result.kept = !!player.camp.seat?.personalChair && net.zone === "hq" && net.blendTo === "hq";
+        result.floor = room.floor;
+      } finally {
+        BL.net.sendPose = send;
+        visit.dispose();
+      }
+      result.released = !player.camp.seat;
       return result;
     })()`);
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
-      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood, JSON.stringify(r));
+      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
+      r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
@@ -49738,8 +49757,14 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const signedInBells = await b.evaluate(bellState);
   record("join alerts: a signed-out arrival shows the notification bell closed with nothing counted, and signing in keeps it in the banner, closed, with none on any panel",
     bellReady(signedOutBells) && signedOutBells.count === "" && bellReady(signedInBells), JSON.stringify({ signedOutBells, signedInBells }));
-  // A narrow screen groups arrivals into one bottom message. A desktop shows a card per arrival.
-  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+  // The bell decides whether to show a card at delivery. Resizing later won't replay the notice.
+  const alertLayout = async (layout) => {
+    const desktop = layout === "desktop";
+    if (desktop) await b.send("Emulation.clearDeviceMetricsOverride");
+    else await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+    if (!await untilPage(b, `BL.notificationBell.popsUp() === ${desktop}`)) throw Error("Join alerts did not reach the " + layout + " layout");
+  };
+  await alertLayout("narrow");
   const joins = await b.evaluate(`(() => { const W = __joins, out = {};
     W.join(3, "<b>Bea</b>"); out.one = W.read();
     W.join(3, "<b>Bea</b>"); W.room({ t: "leave", id: 3 }); out.left = W.read(); W.join(3, "<b>Bea</b>"); out.again = W.read();
@@ -49750,7 +49775,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && joins.one.players === "1" && joins.one.total === "1" && joins.one.tabBadge === "" && joins.left.list.join("|") === "<b>Bea</b> signed out|<b>Bea</b> signed in" && joins.left.kinds === "out|in" && joins.left.total === "2"
       && joins.again.list.join("|") === "<b>Bea</b> signed in" && joins.again.total === "1" && joins.two.players === "2" && joins.two.toast === "<b>Bea</b> and Cy are online",
     JSON.stringify({ arrived, joins }));
-  await b.send("Emulation.clearDeviceMetricsOverride");
+  await alertLayout("desktop");
   const lines = await b.evaluate(`(() => { const W = __joins, out = {};
     W.line(11, "anna"); W.line(12, "Tester"); out.live = W.read();
     out.card = document.querySelector("#notification-pops .notification-pop .notification-text")?.textContent;
@@ -49820,8 +49845,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && viewed.chatViewed.chat === "" && viewed.chatViewed.players === "2" && viewed.typing.inPanel === "" && viewed.typing.away === "1" && viewed.playersViewed.players === "" && viewed.playersViewed.chat === "1",
     JSON.stringify(viewed));
   // Exercise the grouped message again with speech enabled.
-  await b.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
-  await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  await alertLayout("narrow");
   await untilPage(b, '!document.getElementById("players-panel").closest(".sheet").getAnimations().length');
   const settings = await b.evaluate(`(() => {
     const details = document.getElementById("players-settings"), summary = details.querySelector("summary"), r = summary.getBoundingClientRect(), range = document.getElementById("players-hearing-range");
@@ -49862,7 +49886,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     return { ...out, said: W.said.slice(), saved: localStorage.getItem("oogaboogaland.players.speak") };
   })()`);
   await b.focus(true);
-  await b.send("Emulation.clearDeviceMetricsOverride");
+  await alertLayout("desktop");
   const out = await b.evaluate(`(async () => {
     const W = __joins, unread = W.read().players;
     document.querySelector("#players-settings summary").focus(); W.join(24, "Pat"); W.join(25, "Quin");

@@ -1,9 +1,10 @@
 // The island serializes occupancy at the point of assignment. Only mechanism
 // positions outlive a connection. Neither a pose nor a door key grants access.
-import { interiors as enabled, privacy, editing } from "./bedroom-features.js";
+import { interiors as enabled, privacy, editing, personalArt } from "./bedroom-features.js";
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
 import { canHost, pilot } from "./bedroom-laptop.js";
 import { revisionOf } from "./appearance-revisions.js";
+import "../../src/js/room-data.js";
 
 export { enabled };
 
@@ -36,12 +37,13 @@ const anchors = {
 };
 const placement = (layout, key, id, simple) => layout.placements?.[id] ||
   globalThis.BL?.roomPlacement?.defaults?.(layout, key, simple)?.[id] || anchors[id];
-const reachable = (p, key, layout, i, simple) => {
+const reachable = (p, key, layout, i, simple, anchor) => {
   // Seat 18 and rest 20 share the rust beanbag in the study.
   if (simple && i !== 10 && i !== 17 && i !== 18 && i !== 20) return false;
   if (!present(p) || !insideBedroom(key, p)) return false;
   const f = bedroomFrame(key), y = p.y - f.floor;
   let x = -p.x * f.cos - p.z * f.sin, z = p.x * f.sin - p.z * f.cos - f.radius;
+  if (layout.interior) return !!anchor && y <= .35 && Math.hypot(x - anchor.x, z - anchor.z) <= 1.5;
   const id = simple && i === 18 ? "bed" : furniture(i);
   if (id) {
     const point = placement(layout, key, id, simple), a = point.yaw * Math.PI / 180;
@@ -77,11 +79,17 @@ const positions = {
 
 // Pin the same live publication, grant, layout slot and moderation status
 // again in the conditional write. Stage 1 excludes held rooms from its view.
-const query = env => {
+const query = (env, i) => {
   const editor = editing(env);
   const allowed = privacy(env) ? " AND NOT EXISTS (SELECT 1 FROM bedroom_privacy WHERE player_id = b.player_id AND dnd AND suspend)" : "";
   const slot = editor ? "coalesce(json_extract(d.designs, '$.active'), 0)" : "0";
+  // Only a chair request needs the published bytes. Renewals pin the same
+  // active digest without reading geometry into the island every five seconds.
+  const art = (i === -1 || chair(i)) && personalArt(env);
+  const path = field => `'$.slots[' || ${slot} || '].${field}'`;
+  const selected = art ? ` OR json_extract(d.designs, ${path("base.interior")}) = json_extract(m.layout, '$.interior')` : "";
   return `SELECT b.player_id AS owner, m.layout, o.token, ${slot} AS slot,
+    ${art && chair(i) ? `json_extract(d.designs, ${path("art")}) AS art,` : ""}
     a.id = b.player_id OR EXISTS (SELECT 1 FROM bedroom_guests WHERE owner = b.player_id AND guest = a.id${allowed}) AS operate,
     coalesce(s.bits, ${defaults}) AS bits, coalesce(s.version, 0) AS version
     FROM bedroom_owners b JOIN main_room_claims m USING(room_key, player_id)
@@ -90,12 +98,12 @@ const query = env => {
     ${editor ? "LEFT JOIN bedroom_layouts d ON d.player_id = b.player_id" : ""}
     LEFT JOIN bedroom_interiors s ON s.owner = b.player_id AND s.slot = ${slot}
     WHERE b.room_key = ?2 ${editor ? "AND coalesce(json_extract(d.designs, '$.retained'), 0) = 0" : ""}
-      AND json_extract(m.layout, '$.palette') IS NOT NULL
+      AND (json_extract(m.layout, '$.palette') IS NOT NULL${selected})
       AND a.banned_at IS NULL AND h.banned_at IS NULL AND a.last_login_at > 0
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (a.id,h.id))
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;
 };
-const read = (env, id, m) => env.DB.prepare(query(env)).bind(id, m.key, m.revision).first();
+const read = (env, id, m) => env.DB.prepare(query(env, m.i)).bind(id, m.key, m.revision).first();
 const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors (owner,slot,bits,version)
   SELECT owner, slot, (bits & ~?4) | ?5, version + 1 FROM (${query(env)})
   WHERE operate AND version = ?6 AND slot = ?7 AND owner = ?8 AND token = ?9 AND layout = ?10
@@ -226,6 +234,15 @@ export const command = async (room, p, m) => {
   try {
     const row = await read(room.env, p.id, m);
     const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
+    const i = m.i, layout = i >= 0 && row && JSON.parse(row.layout);
+    let anchor = null;
+    if (layout?.interior && revision === m.revision && row.slot === m.slot && admitted(room, p, m.key) &&
+        row.art && await globalThis.BL.roomData.digest(row.art) === layout.interior) {
+      // Publication already validated this exact document. A client supplies
+      // just the chair number, never coordinates or a furniture definition.
+      const seat = globalThis.BL.roomData.chairs(JSON.parse(row.art))[i - 16];
+      if (seat) anchor = { x: seat.at[0], z: seat.at[2] };
+    }
     if (!live()) return;
     const seat = p.interior;
     // A renewal can beat the roster refresh when an earlier slot goes
@@ -237,13 +254,11 @@ export const command = async (room, p, m) => {
       seat.until = Date.now() + 20000;
       room.saveAttachment(p);
     }
-    const i = m.i;
-    const layout = i >= 0 && JSON.parse(row.layout);
     const laptop = i >= 0 && pilot(room.env, row.owner);
     const bag = i >= 0 && globalThis.BL.roomPlacement.simpleStudy(layout, laptop);
     if (bag) layout.placements = globalThis.BL.roomPlacement.studyPlacements(layout, layout.placements, m.key);
     const granted = (!bag || i !== 20 || p.id === row.owner) && i >= 0 && !room.interiorEdits?.has(m.key) && admitted(room, p, m.key) && !p.interior && row.slot === m.slot && (row.operate || chair(i)) &&
-      reachable(p, m.key, layout, i, bag);
+      reachable(p, m.key, layout, i, bag, anchor);
     let ok = false;
     if (granted && i < 13) {
       const result = await write(room.env, p, m, row);
@@ -270,8 +285,8 @@ export const command = async (room, p, m) => {
         const f = bedroomFrame(m.key);
         // Both beanbags settle the player behind the interaction point.
         // Pin the reservation to the furniture, not the approach position.
-        const anchor = rest || bagSeat ? placement(layout, m.key, "bed", bag) :
-          bag && i === 17 && placement(layout, m.key, "sofa", true);
+        if (rest || bagSeat) anchor = placement(layout, m.key, "bed", bag);
+        else if (bag && i === 17) anchor = placement(layout, m.key, "sofa", true);
         const x = anchor ? -anchor.x * f.cos + (f.radius + anchor.z) * f.sin : p.x;
         const z = anchor ? -anchor.x * f.sin - (f.radius + anchor.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };

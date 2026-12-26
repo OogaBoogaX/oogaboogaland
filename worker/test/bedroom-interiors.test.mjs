@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "../../src/js/math.js";
 import { equipmentDatabase } from "./equipment-fixture.mjs";
 import { revisionOf } from "../src/appearance-revisions.js";
 import { bedroomFrame, parseMainRoom } from "../src/main-room.js";
@@ -123,6 +124,65 @@ test("rule: a visitor can sit but a revoked account or a stale layout cannot ope
   assert.equal((await act(owner, 10, { revision: empty })).denied, true);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM bedroom_interiors").get().n, 0);
   assert.equal(await interiors.withLayoutEdit(room, key, null, () => true), true);
+});
+
+test("contract: only the selected personal chairs can be reserved and a room change cancels a claim", async t => {
+  const { room, sql, act, move, guest, visitor } = await fixture(t);
+  Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_EDITOR: "1", BEDROOM_PRIVACY: "1" });
+  const door = { key, owner: 1, guests: new Set([guest.id]) };
+  room.bedrooms = { rooms: new Map([[key, door]]) };
+  const art = JSON.stringify({
+    format: "obl-interior-1", name: "Chairs", frame: { width: 7.5, depth: 9, height: 4.25 },
+    pictures: [], interactions: [1, .5, .35, .75, .6, .4].map((height, j) =>
+      ({ id: "seat-" + j, kind: "seat", at: [-2, height, j - 3], yaw: 0 })),
+    geometries: [{ verts: Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString("base64"),
+      index: Buffer.from(new Uint32Array([0, 1, 2]).buffer).toString("base64"), sizes: "Aw==", colors: "AAAA", emissive: "AAAAAAAAAAA=" }],
+    nodes: [{ name: "stone", geometry: 0, place: "room", position: [-3, 0, 1], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0 }]
+  });
+  const { publication, digest, chairs } = globalThis.BL.roomData;
+  assert.deepEqual(chairs(publication(art)).map(a => a.id), ["seat-1", "seat-2", "seat-3", "seat-4"]);
+  const base = { format: 1, room: null, interior: await digest(art) };
+  const layout = JSON.stringify({ ...base, room: key });
+  const revision = await revisionOf({ kind: "room", subject: key, token: "token", layout });
+  sql.prepare("UPDATE main_room_claims SET layout = ?").run(layout);
+  const select = (active, text = art) => sql.prepare("UPDATE bedroom_layouts SET designs = ?")
+    .run(JSON.stringify({ active, slots: [{}, { base, art: text }] }));
+  sql.exec("INSERT INTO bedroom_layouts VALUES (1, '{}')");
+  select(1);
+  const request = (p, i) => act(p, i, { revision, slot: 1 });
+  for (const p of [visitor, guest]) move(p, -1, -2);
+  assert.equal((await request(visitor, -1)).denied, true);
+  room.env.PERSONAL_ROOM_ART = "1";
+  assert.equal((await request(visitor, 16)).ok, false);
+  visitor.bedroom = guest.bedroom = door;
+  assert.equal((await request(guest, 5)).denied, true);
+  assert.equal((await request(guest, 20)).denied, true);
+  assert.equal((await request(guest, 19)).ok, false);
+  assert.equal((await act(guest, 16, { revision })).ok, false);
+  select(0);
+  assert.equal((await request(guest, 16)).denied, true);
+  select(1, art + " ");
+  assert.equal((await request(guest, 16)).ok, false);
+  select(1);
+  const players = [guest, visitor];
+  const replies = await Promise.all(players.map(p => request(p, 16)));
+  assert.equal(replies.filter(r => r.ok).length, 1);
+  const winner = players[replies.findIndex(r => r.ok)];
+  assert.equal(winner.saved.i, 16);
+  assert.deepEqual((await request(winner, -1)).taken, [[16, winner.id]]);
+  winner.bedroom = null;
+  interiors.pose(room, winner);
+  assert.equal(winner.saved, null);
+  winner.bedroom = door;
+  const pending = request(visitor, 16);
+  interiors.refreshLayout(room, key);
+  assert.equal(await pending, undefined);
+  assert.equal(interiors.occupied(room, key), false);
+  assert.equal((await request(visitor, 16)).ok, true);
+  interiors.refreshLayout(room, key);
+  assert.equal(visitor.saved, null);
+  sql.prepare("INSERT INTO appearance_quarantine VALUES (?)").run(revision);
+  assert.equal((await request(visitor, 16)).denied, true);
 });
 
 test("regression: retaining a saved design isolates its furnishings even during a pending write", async t => {

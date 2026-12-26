@@ -2637,7 +2637,8 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
-    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
+    const seat = player?.camp?.seat;
+    headquarters.mainRooms.step(now, p, seat?.beanbag || seat?.personalChair ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -8147,12 +8148,13 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
-  // Standing leg length can put a reclining Ooga's feet below the room.
+  // Standing leg length can put a seated Ooga's feet below the room.
   // A zone change releases the seat or bunk, so use the same floor as the pose.
   const presenceFeet = (player, gorilla = false) => {
     if (gorilla) return player.root.position.y;
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
-    if (player.camp?.seat?.beanbag) return Math.max(player.camp.seat.floor, feet);
+    const seat = player.camp?.seat;
+    if (seat?.beanbag || seat?.personalChair) return Math.max(seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
