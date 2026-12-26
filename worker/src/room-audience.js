@@ -43,7 +43,7 @@ const heard = (room) => {
 };
 // Accounts `id` holds a voice link with (both asked; protocol.js `voiceLinked`, kept here to stay out of its import).
 const partnersOf = (room, id) => {
-  const links = room.bedrooms?.audibleLinks || room.links;
+  const links = room.audibleLinks || room.bedrooms?.audibleLinks || room.links;
   const wants = links && links.get(id);
   return wants ? [...wants].filter((other) => !!links.get(other)?.has(id)) : [];
 };
