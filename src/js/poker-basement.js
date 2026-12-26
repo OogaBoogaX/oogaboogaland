@@ -1006,6 +1006,7 @@
     // A direct gallery arrival has no lift ride to build during. Drain the same
     // builders in entry slices, before the renderer walks the visible meshes.
     root.prepareArrival=function* (slice){
+      slotArt.load();
       while(nextScreen<root.slots.length){
         paintNext();
         if(slice)yield* BL.buildTasks.pause(slice);
@@ -1047,6 +1048,7 @@
     root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
       if(!lowerView && !vaultView && !nearLift && !nearVault)return;
       const lift=lowerView || nearLift;
+      if(lift)slotArt.load();
       if(root.waterReady && (!lift || !root.pendingUploads && nextScreen===root.slots.length))return;
       const until=performance.now()+(lowerView || vaultView?5:3);
       // Give the landing and its visibility queries the first frame. The

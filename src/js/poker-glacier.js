@@ -266,11 +266,17 @@
   };
   const painted=(w,h,width,height,paint,blend=null,emissive=.84,share=.5)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive});
-    const canvas=BL.pokerMarble.picture(width,height,share);
-    paint(canvas.getContext("2d"),width,height);
+    // Painted when a renderer or a sign writer first asks for it: most visits never come down to these halls.
+    let canvas=null;
+    const draw=()=>{
+      if(canvas)return canvas;
+      canvas=BL.pokerMarble.picture(width,height,share);
+      paint(canvas.getContext("2d"),width,height);
+      return canvas;
+    };
     g.castShadow=false;
-    g.imageSurface={canvas,version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
-    if(blend)Object.assign(g.imageSurface,{blend,soft:true,cutout:true,fallback:()=>canvas});
+    g.imageSurface={get canvas(){return draw();},version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
+    if(blend)Object.assign(g.imageSurface,{blend,soft:true,cutout:true,fallback:draw});
     return g;
   };
   const bloom=(c,x,y,r,color)=>{
@@ -345,7 +351,7 @@
       frost(c,BL.math.mulberry32(2109),1024,1024,1250,"#b4efff0c","#01182c0e");
       return canvas;
     };
-    let canvas=draw();
+    let canvas=null;
     const hub=ice(g,0,0,0);
     for(let i=0;i<segments;i++)rim.push(ice(g,radius*cos(i*tau/segments),radius*sin(i*tau/segments),0));
     for(let i=0;i<segments;i++)M.face(g,[hub,rim[i],rim[(i+1)%segments]],[255,255,255],{emissive:1});
@@ -527,7 +533,7 @@
       c.fillStyle="#c3faffaa";c.fillRect(0,0,32,5);c.fillRect(0,5,3,59);
     },"add");
     // The static picture pass mipmaps the bevel and blends the instance alpha.
-    facet.imageSurface.canvas=null;
+    delete facet.imageSurface.canvas;
     const data=new Float32Array(tiles.length*20),height=12*muralRadius/512;
     const batch=S.createNode({geometry:facet,instanceData:data,instanceCount:0,instanceVersion:0,
       fixedInstanceCapacity:true,sightHidden:true,cullSphere:[0,muralY,muralZ,outer]});
@@ -1523,11 +1529,10 @@
     }
     const foot=add(node,pack(M.merge(slab(0,-.104,0,w+.16,.208,d+.16,iron,.043),
       slab(0,-.064,0,w+.19,.045,d+.19,iceBlue,.012,.8),slab(0,-.227,0,w-.13,.046,d-.13,iceBlue,.012,.86))));
-    let count=-1,last=-1,surface;
+    let count=-1,last=-1,surface,picture=null;
     const row=47;
     const resize=n=>{
-      count=n;
-      const canvas=BL.pokerMarble.picture(120,row*n,2/3);
+      count=n;picture=null;
       const g=M.geometry(),h=tier*n;
       for(let i=0;i<n;i++){
         let left,right;
@@ -1537,23 +1542,15 @@
           left=a;right=b;
         }
       }
-      surface=g.imageSurface={canvas,version:0,rect:[-.5,-h,1,h],smooth:true};
+      surface=g.imageSurface={get canvas(){return picture || draw();},version:0,rect:[-.5,-h,1,h],smooth:true};
       g.castShadow=false;g.fogPierce=.74;
       for(const face of faces)face.geometry=g;
     };
-    const stamp=(start,size)=>{
-      // Only stored blocks count. With six packages the bottom plate
-      // sits directly below the last full model, with no strip at all.
-      const remaining=size-exposed-2,n=Math.min(limit,remaining);
-      node.visible=remaining>=0;
-      if(!node.visible)return;
-      foot.position.y=-n*tier;
-      for(const face of faces)face.visible=n>0;
-      const height=start+remaining-1;
-      if(!n || height===last && n===count)return;
-      last=height;
-      if(n!==count)resize(n);
-      const c=surface.canvas.getContext("2d");
+    // `last` is the top plate's height. Drawn when the stack first comes into view, then again as blocks arrive.
+    const draw=()=>{
+      const n=count,height=last;
+      picture ||= BL.pokerMarble.picture(120,row*n,2/3);
+      const c=picture.getContext("2d");
       const tones=["#579dbb","#8ad5e2","#4c91b0","#6dbbd3"];
       c.textAlign="center";c.font="bold 16px monospace";
       for(let i=0;i<n;i++){
@@ -1575,9 +1572,24 @@
         c.fillStyle="#071d30";c.fillRect(21,y+13,78,22);
         c.fillStyle="#ddfbff";c.fillText(String(height-i),60,y+30,68);
       }
+      return picture;
+    };
+    const stamp=(start,size)=>{
+      // Only stored blocks count. With six packages the bottom plate
+      // sits directly below the last full model, with no strip at all.
+      const remaining=size-exposed-2,n=Math.min(limit,remaining);
+      node.visible=remaining>=0;
+      if(!node.visible)return;
+      foot.position.y=-n*tier;
+      for(const face of faces)face.visible=n>0;
+      const height=start+remaining-1;
+      if(!n || height===last && n===count)return;
+      last=height;
+      if(n!==count)resize(n);
+      if(picture)draw();
       surface.version++;
     };
-    return {node,stamp};
+    return {node,stamp,get painted(){return !!picture || !node.visible || !count;},paint:draw};
   };
   const drawBanks=(hall,lite,rng,times)=>{
     const racks=[],submerged=S.createNode(),mount=socket();
@@ -1673,7 +1685,11 @@
       if(moved || lastSchedule!==scheduled)epochPlate(face.imageSurface,epoch,racks[0],chain.historical);
       lastSchedule=scheduled;
     };
-    return {racks,label,controls,submerged};
+    // One stack a frame on the way down, so the first view of all of them paints none.
+    const ready=()=>{
+      for(const rack of racks)if(!rack.deep.painted){rack.deep.paint();return;}
+    };
+    return {racks,label,controls,submerged,ready};
   };
   const directoryBoard=(chain,rack,level,times)=>BL.pokerVaultReader.archive(chain,rack,level,times,
     {period,exposed,countAt,changeInk,changeText,columnTrack,departTime,gripTime});
@@ -2050,7 +2066,7 @@
     const {plaque,seal}=genesis(root,lite,rng,collision);
     floor(root,lite,rng,underside);
     yield* BL.buildTasks.pause(slice);
-    const times=archiveTimes(),{racks,label,controls,submerged}=drawBanks(root,lite,rng,times);
+    const times=archiveTimes(),{racks,label,controls,submerged,ready}=drawBanks(root,lite,rng,times);
     // The gallery shell is a stand-in seen through the vault floor.
     // The numbered stacks themselves also belong to the aquarium view.
     const shell=add(root,null);
@@ -2081,7 +2097,7 @@
         next=t+17+11*rng();audio.cue(eye.z< -55?"song":"creak",eye.x+6,eye.z-4);
       }
     };
-    return {plaque,seal,racks,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
+    return {plaque,seal,racks,ready,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
       inspect(chain,action){return directoryBoard(chain,racks[action.rack],action.level||0,times);},
       ceilingAt(x,z,r){
         return Math.min(BL.pokerTreasury.headroom(x,z,r),collision.ceilingAt(x,z,.15,r));

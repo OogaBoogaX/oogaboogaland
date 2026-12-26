@@ -6095,7 +6095,9 @@
     const lifts=BL.pokerGalleryLifts;
     const nearLift=salon<0 && (galleryLifts.moving || pos.z<lifts.front+12 &&
       (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
-    basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
+    const nearVault=salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14;
+    basement.prepare(inLowerCore,vaultView,nearLift,nearVault);
+    if(inLowerCore || vaultView || nearLift || nearVault)treasury.glacier.ready();
     basement.exterior.visible=(inLowerCore || vaultView) && basement.waterReady;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
@@ -6131,7 +6133,6 @@
     if(viewGroups)viewGroups.update(journey.valley,under>7,under>3 && camera.position.x<30);
     renderOpts.viewGroups=viewGroups?.groups;
     if(floorMemory){
-      const nearVault=salon<0 && !inLowerCore && pos.z<BL.pokerTreasury.bounds.z1+14;
       floorMemory.update("ocean",dt,basement.exterior.visible,inLowerCore || vaultView || nearLift || nearVault);
       floorMemory.update("rooms",dt,inLowerCore,nearLift);
       floorMemory.update("casino",dt,!inLowerCore,nearLift);
