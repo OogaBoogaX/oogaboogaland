@@ -6,6 +6,10 @@ import { releaseConfigs, validateProfile } from "./multiplayer-release.mjs";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 import { multiplayerRuntime } from "../worker/src/multiplayer-runtime.js";
 import { privacy } from "../worker/src/bedroom-features.js";
+import { checkSource, withPause } from "./roster-cutover.mjs";
+import { paused, receipt, releasePlayers } from "../worker/src/roster-pause.js";
+import { createHash } from "node:crypto";
+import { SWEEP_MS } from "../worker/src/protocol.js";
 
 const sha = "9".repeat(40);
 const split = { mode: "partitioned", sha, siteLimit: 64, capacity: 200, owners: 64 };
@@ -123,6 +127,58 @@ test("rule: split bedrooms require an open HQ and the reviewed site limit, and a
     for (const mode of ["roster", "legacy"])
       assert.equal(privacy(releaseConfigs(target, { mode, sha }, { sha }).island.vars), true, mode);
   }
+});
+
+test("contract: the one-time switch requires a roster and two consecutive empty observations before admission", async () => {
+  const live = [{ percentage: 100 }];
+  const bindings = Object.entries({ ENVIRONMENT: "production", MOVEMENT_HOST: "off", SITE_ROSTER_ENABLED: "1", SITE_VOICE: "1" })
+    .map(([name, text]) => ({ type: "plain_text", name, text }));
+  checkSource(live, bindings);
+  assert.throws(() => checkSource([], bindings));
+  assert.throws(() => checkSource(live, bindings.slice(1)));
+  assert.throws(() => checkSource(live, bindings.filter(b => b.name !== "SITE_VOICE")));
+  for (const name of ["MOVEMENT_CONTROL", "MOTION_CONTROL", "ROSTER_PAUSE_DIGEST"])
+    assert.throws(() => checkSource(live, [...bindings, { name }]));
+  const log = [], publish = role => log.push(role), answers = [true, false, true, true];
+  await withPause(publish, async () => answers.shift(), async () => {});
+  assert.deepEqual(answers, []);
+  assert.deepEqual(log, ["pause"]);
+  // A lone listener can have an empty receiver. Its inspection period can
+  // end just after an alarm, leaving cleanup until the following sweep.
+  let elapsed = 0;
+  await withPause(publish, async () => elapsed >= 20000 + SWEEP_MS, async ms => { elapsed += ms; });
+  assert(elapsed > 20000 + SWEEP_MS);
+  assert.deepEqual(log, ["pause", "pause"]);
+  await assert.rejects(withPause(publish, async () => { throw new Error("offline"); }, async () => {}), /empty/);
+  assert.deepEqual(log, ["pause", "pause", "pause", "resume"]);
+});
+
+test("rule: the temporary island blocks entry but keeps chat and media cleanup and requires a private receipt", async () => {
+  for (const path of ["/room", "/api/voice/join"]) assert.equal(paused(path, "/api/voice/"), true);
+  for (const path of ["/community", "/voice/leave", "/voice/unpublish", "/voice/close"])
+    assert.equal(paused(path, "/voice/"), false);
+  const released = [], key = "Bearer test", digest = createHash("sha256").update(key).digest("hex");
+  const env = { ROSTER_PAUSE_DIGEST: digest, ROOM: { getByName: name => ({
+    releaseRosterPlayers() { released.push(name); return true; }
+  }) } };
+  const request = authorization => new Request("https://example.org/api/roster-pause",
+    { method: "POST", headers: { authorization } });
+  assert.equal((await receipt(request("wrong"), env)).status, 404);
+  assert.deepEqual(released, []);
+  const r = await receipt(request(key), env);
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get("x-roster-pause"), digest);
+  assert.deepEqual(released, ["island", "emberden-aquarium"]);
+  const chat = { readyState: 1, deserializeAttachment: () => ({ community: true }) };
+  const room = { ctx: { id: { name: "island" }, getWebSockets: () => [chat] }, env: { MOVEMENT_HOST: "off" },
+    players: new Map([[1, { id: 1, held: true }]]), sockets: new Map(), joins: new Map(), cleanupJobs: [{}],
+    pendingAdmissions: () => 0, evict(p, reason) { assert.equal(reason, "stale"); this.players.delete(p.id); } };
+  assert.equal(releasePlayers(room), false);
+  assert.equal(room.players.size, 0);
+  room.cleanupJobs.pop();
+  assert.equal(releasePlayers(room), true);
+  room.ctx.getWebSockets = () => [{ readyState: 1, deserializeAttachment: () => null }];
+  assert.equal(releasePlayers(room), false);
 });
 
 test("rule: rollback preserves the roster migration and current routes while refusing new transfers", () => {

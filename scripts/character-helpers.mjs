@@ -12,10 +12,22 @@ const marker = "// OBL helper ";
 // keep each property's trailing comma and leave the owner's skull in place.
 const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
   block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
-    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block);
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(suitParts);
+
+// The suit colours and upper sleeve belong to the owner. Only the cuff
+// through the shoes can be a reference. Never index a partial gear method.
+const suitParts = block => {
+  if (!block.startsWith("      gear(k) {") && !block.startsWith("  const suitLimbs = ")) return block;
+  const cuff = block.search(/^        sleeve\.fill\([^\n]+, shirt\);$/m);
+  if (cuff < 0) return block;
+  const end = block.search(/^      \},|^  \};/m);
+  return end > cuff ? [block.slice(0, cuff), block.slice(cuff, end), block.slice(end)] : block;
+};
 const keyOf = block => {
+  if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
   if (helpers.has(name)) return name + " " + sourceOf(block);
+  if (block.startsWith("      gear(k) {") && !/^      \},?$/m.test(block)) return null;
   const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
   return method ? method + " " + sourceOf(block) : null;
 };
@@ -35,7 +47,7 @@ export const sharedHelpers = sources => {
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
   if (!shared.has(key)) return block;
-  return (block.startsWith("      ") ? "      " : "  ") + marker + key + block.slice(block.trimEnd().length);
+  return block.match(/^ */)[0] + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
 export class HelperReferenceError extends Error {}

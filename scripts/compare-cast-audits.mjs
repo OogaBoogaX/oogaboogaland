@@ -42,7 +42,7 @@ const readAudit = dir => {
   return result;
 };
 
-export const compareAudits = (before, after, handles) => {
+export const compareAudits = (before, after, handles, followUp = false) => {
   const baseline = readAudit(before), current = readAudit(after);
   const expected = new Set(handles);
   const report = { cast: expected.size, images: 0, review: [], publications: [], maintenance: [] };
@@ -71,12 +71,76 @@ export const compareAudits = (before, after, handles) => {
     const fields = ["source", "kind", "helpers", "references", "checkout"].filter(k => !isDeepStrictEqual(a.row[k], b.row[k]));
     if (fields.length) report.maintenance.push({ handle, fields });
   }
+  if (followUp && !report.review.length) report.followUp = followUpList(baseline, current);
   return report;
 };
 
+// This is a private reading list. Only use checkout evidence tied to the
+// listed body. Never infer a withdrawal, ownership or intent to publish.
+const nextStep = ({ row, publication }) => {
+  if (!publication) return row.status === "unchecked" ? "supply a public snapshot" : "confirm intent with owner";
+  const check = row.checkout;
+  if (!check || (check.status === "not supplied" && check.standard === undefined)) return "inspect checkout";
+  if (check.status === "check publication" && check.standard === undefined) return "reconcile published body";
+  const { standard, named, missing, review } = check;
+  const paths = new Set(["src/" + publication.handle + ".js", "portrait.png", "legacy/voxel.js",
+    "legacy/fit.json", "legacy/shell.json", "legacy/portrait.png"]);
+  if (![1, 2].includes(standard) || named !== publication.handle || !Array.isArray(missing) || !Array.isArray(review) ||
+    ![...missing, ...review].every(path => paths.delete(path)))
+    throw new Error("Invalid checkout evidence for " + row.handle);
+  const status = standard === 1 ? "upgrade layout" : review.length ? "review files" : missing.length ? "optional files" : "files match";
+  if (status !== check.status) throw new Error("Inconsistent checkout status for " + row.handle);
+  if (standard === 1) return "upgrade to standard 2";
+  if (review.length) return "review existing files with owner";
+  if (missing.includes("src/" + named + ".js")) return "locate original source";
+  return missing.length ? "offer missing backups" : "checked files match";
+};
+
+const followUpList = (baseline, current) => {
+  const groups = new Map();
+  let listed = 0, unchecked = 0, changed = 0;
+  for (const [handle, entry] of current) {
+    const prior = baseline.get(handle), before = nextStep(prior), step = nextStep(entry);
+    const { publication, row } = entry;
+    if (publication) listed++;
+    if (row.status === "unchecked") unchecked++;
+    const item = { handle, guide: handle + "-review.md" };
+    if (before !== step) item.previous = before;
+    if (publication?.differences.length) item.reviewAppearance = true;
+    if (publication && !prior.publication) item.publication = prior.row.status === "unchecked" ? "first checked" : "newly listed";
+    else if (publication && publication.digest !== prior.publication.digest) item.publication = "updated";
+    else if (!publication && prior.publication) item.publication = row.status === "unchecked" ? "no snapshot" : "no longer listed";
+    if (publication && row.checkout?.standard) {
+      const { named, missing, review } = row.checkout;
+      if (named !== handle) item.folder = named;
+      if (missing.length) item.missing = missing;
+      if (review.length) item.review = review;
+      const old = prior.row.checkout;
+      if (prior.publication && old?.standard) {
+        if (old.named !== named) item.previousFolder = old.named;
+        else {
+          const changes = [];
+          const state = (check, path) => check.missing.includes(path) ? "missing" : check.review.includes(path) ? "review" : "clear";
+          for (const path of new Set([...old.missing, ...old.review, ...missing, ...review])) {
+            const from = state(old, path), to = state(row.checkout, path);
+            if (from !== to) changes.push({ path, from, to });
+          }
+          if (changes.length) item.files = changes;
+        }
+      }
+    }
+    if (item.previous || item.publication || item.files || item.previousFolder) changed++;
+    if (!groups.has(step)) groups.set(step, []);
+    groups.get(step).push(item);
+  }
+  return { listed, unchecked, changed, groups: Object.fromEntries(groups) };
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv.length !== 4) throw new Error("Expected <previous audit directory> <current audit directory>");
-  const result = compareAudits(process.argv[2], process.argv[3], (await auditRows()).map(row => row.handle));
+  const [before, after, option] = process.argv.slice(2);
+  if (!before || !after || process.argv.length > 5 || (option !== undefined && option !== "--follow-up"))
+    throw new Error("Expected <previous audit directory> <current audit directory> [--follow-up]");
+  const result = compareAudits(before, after, (await auditRows()).map(row => row.handle), !!option);
   console.log(JSON.stringify(result, null, 2));
   if (result.review.length) process.exitCode = 1;
 }

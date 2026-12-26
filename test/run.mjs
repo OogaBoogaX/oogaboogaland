@@ -41539,7 +41539,8 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
       !document.querySelector('[data-action="studio-blocks"]');
     const home = document.querySelector("#game-menu-here button"), reset = shown(home);
     home.click(); B.advance(0.3, 1 / 60);
-    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden;
+    const stays = reset && B.scene === "studio" && !B.transitioning && document.getElementById("game-menu").hidden
+      && document.activeElement !== menu;
     menu.click();
     const controls = document.querySelector('#game-menu [data-menu="controls"]'), help = shown(controls);
     controls.click();
@@ -44579,6 +44580,13 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const row = document.querySelector('[data-seated="emote-row"]'), pick = id => press(row.querySelector('[data-seated-emote="' + id + '"]'));
     const viewing = () => document.body.hasAttribute("data-poker-table-view");
     const shows = n => !n.hidden && n.getClientRects().length > 0;
+    const emote = () => {
+      if (shows(strip)) return press(strip);
+      press(document.getElementById("rail-menu"));
+      const item = [...document.querySelectorAll("#game-menu-here button")].find(b => b.textContent === "Emote");
+      if (!item || !shows(item)) throw Error("No visible Emote action");
+      press(item);
+    };
     const seatsNow = () => [...document.querySelectorAll(".poker-seat-emote")].map(n => n.hidden ? "" : n.textContent);
     const others = (list, j) => list.every((e, i) => i === j || e === "");
     const names = BL.contributors.activeRoster.filter(c => c.name !== "portlandhodl").map(c => c.name);
@@ -44594,11 +44602,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       // closes the menu; Walk the floor from the keyboard (a click with no pointerdown) takes the menu with the view, and
       // it is shut when the view reopens.
       P.select(4); frame();
-      press(head); const opened = shows(menu); esc(); frame();
+      emote(); const opened = shows(menu); esc(); frame();
       const once = { menu: shows(menu), view: viewing() }; esc(); frame();
       const second = { view: viewing() }; P.select(4); frame();
-      press(head); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
-      press(head); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
+      emote(); const reopened = shows(menu); down(document.querySelector('[data-poker="title"]')); const outside = { menu: shows(menu), view: viewing() };
+      emote(); const again = shows(menu); click("walk"); frame(); const walkedOut = { menu: !menu.hidden }; P.select(4); frame();
       const returned = { menu: !menu.hidden, view: viewing() };
       out.escape = { opened, once, second, reopened, outside, again, walkedOut, returned, ok: opened && !once.menu && once.view && !second.view && reopened && !outside.menu && outside.view
         && again && !walkedOut.menu && !returned.menu && returned.view };
@@ -44649,9 +44657,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       far.y = 0; frame(); frame(); const stoodUp = { ...turned(fb()), standIn: !!P.room.tables[2].actors[J], kind: P.tells.kind[fk] };
       far.y = BL.pokerPresence.CHAIR_Y; frame(); frame();
       out.tellStand = { gulping, stoodUp, ok: gulping.ry > 0 && gulping.ly < 0 && gulping.hx === 0 && stoodUp.ry === 0 && stoodUp.ly === 0 && stoodUp.hx === 0 && stoodUp.hy === 0 && stoodUp.standIn && stoodUp.kind === 0 };
-      P.select(2); frame(); press(head); const open = shows(menu); N.state.room = "connecting"; frame();
+      P.select(2); frame(); emote(); const open = shows(menu); N.state.room = "connecting"; frame();
       // The room going away leaves the Emote button up: without a live room an emote plays at the visitor's own seat.
-      out.off = { open, head: shows(head), strip: shows(strip), menu: shows(menu), ok: open && shows(head) };
+      const kept = shows(menu);
+      esc(); frame(); emote();
+      out.off = { open, kept, menu: shows(menu), ok: open && kept && shows(menu) };
     } finally {
       N.sendReaction = saved.send; N.state.reactions = saved.reactions; N.state.room = saved.room;
       delete P.session.live; N.remotes.delete(7311); N.remotes.delete(7312);
@@ -48585,10 +48595,11 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     third.view === "first" && third.inset === 2 && third.settled && third.result && third.others && third.noThird, JSON.stringify(third));
   const panel = await b.evaluate(`(() => { ${kit}
     document.querySelector('[data-seated-view="2d"]').click(); B.advance(1 / 30, 1 / 30);
-    const head = document.querySelector('.poker-head-seat [data-poker-action="seat-3d"]');
-    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: getComputedStyle(head).display !== "none" && getComputedStyle(head.parentElement).display !== "none",
+    document.getElementById("rail-menu").click();
+    const head = [...document.querySelectorAll("#game-menu-here button")].find(b => b.textContent === "3D view");
+    const open = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, saved: localStorage.getItem("ooga-poker-seat-view"), back: !!head?.getClientRects().length,
       actions: getComputedStyle(document.querySelector('.poker-dock')).display === "none" };
-    head.click(); B.advance(1 / 30, 1 / 30);
+    head?.click(); B.advance(1 / 30, 1 / 30);
     const closed = { focus: !document.querySelector('[data-poker="focus"]').hidden, hud: Q.ui.shown, view: Q.view, saved: localStorage.getItem("ooga-poker-seat-view") };
     return { open, closed };
   })()`);
@@ -49191,8 +49202,12 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
           const range=document.createRange(); range.selectNodeContents(name); const text=[...range.getClientRects()];
           const readable=text.length>0 && text.every(r=>inside(r,titleBox) && inside(r,head)) && inside(badge.getBoundingClientRect(),titleBox) && inside(badge.getBoundingClientRect(),head);
           const separate=titleBox.right+8<=statusBox.left && statusBox.right+8<=tools.left && inside(statusBox,head) && inside(tools,head);
-          const buttons=[...q('.poker-table-tools').querySelectorAll(':scope > button')].filter(n=>getComputedStyle(n).visibility!=='hidden' && n.getClientRects().length);
-          const reachable=buttons.every(n=>{const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && (hit===n || n.contains(hit));});
+          const hit=n=>{const r=n.getBoundingClientRect(), top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && n.contains(top);};
+          const opener=document.getElementById("rail-menu"), clear=statusBox.right+8<=opener.getBoundingClientRect().left && hit(opener);
+          opener.click();
+          const buttons=[...document.querySelectorAll("#game-menu-here button")];
+          const reachable=clear && buttons.some(b=>b.textContent==="Table tools") && buttons.every(hit);
+          document.getElementById("game-menu-close").click();
           if(!readable || !separate || !reachable) failures.push({name:name.textContent,live,readable,separate,reachable,title:[titleBox.left,titleBox.right,titleBox.top,titleBox.bottom],status:[statusBox.left,statusBox.right],tools:[tools.left,tools.right],head:[head.top,head.bottom]});
           cases++;
         }
@@ -49231,11 +49246,13 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   record("poker HUD: a mobile half-pot wager can be cancelled, then submitted for exactly the displayed amount",bet.cancelled && bet.restored && bet.closed && bet.amount>0 && bet.paid===bet.amount,JSON.stringify(bet));
   await b.send("Emulation.setTouchEmulationEnabled",{enabled:false});
   await b.send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  const opener = await b.evaluate(`(() => {
-    const r = document.querySelector('.poker-head-seat [data-sheet="history"]').getBoundingClientRect();
-    return [r.x+r.width/2,r.y+r.height/2];
-  })()`);
-  await b.click(...opener);
+  const historyFromMenu = async () => {
+    for (const target of ['document.getElementById("rail-menu")', '[...document.querySelectorAll("#game-menu-here button")].find(n => n.textContent === "Hand history")']) {
+      const point = await b.evaluate(`(() => { const r = ${target}.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]; })()`);
+      await b.click(...point);
+    }
+  };
+  await historyFromMenu();
   const tools = await b.evaluate(`(() => {
     const sheet = document.querySelector(".poker-sheet");
     const history = sheet.open && !!sheet.querySelector('[data-poker="log"]').offsetWidth;
@@ -49244,11 +49261,12 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   })()`);
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement===document.querySelector(".poker-head-seat [data-sheet=\\"history\\"]")');
+  const returned = await b.evaluate('!document.querySelector(".poker-sheet").open && !document.querySelector(".poker-leave").open && document.activeElement===document.getElementById("rail-menu")');
   record("poker HUD: desktop tools show one panel at a time and Escape returns focus to the hand",tools && returned,JSON.stringify({tools,returned}));
-  await b.click(...opener);
+  await historyFromMenu();
+  const toolsOpen = await b.evaluate('document.querySelector(".poker-sheet").open');
   await b.click(1,1);
-  const toolsClosed = await b.evaluate('!document.querySelector(".poker-sheet").open');
+  const toolsClosed = toolsOpen && await b.evaluate('!document.querySelector(".poker-sheet").open');
   const leaving = await b.evaluate(`(() => {
     document.querySelector('[data-poker-action="walk"]').click();
     return document.querySelector(".poker-leave").open;

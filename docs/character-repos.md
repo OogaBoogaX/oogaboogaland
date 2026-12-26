@@ -466,6 +466,35 @@ Keep it private with the audit directories.
 A match covers the recorded samples only. The report cannot certify
 ownership or authorize publication, removal or an archive pin.
 
+### Follow up with cast owners
+
+Use the two local audits above with each snapshot’s matching checkouts.
+For a first inventory, pass the same complete audit twice. To see progress,
+keep the earlier directory and compare it with a new audit.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after --follow-up > untracked/follow-up.json
+```
+
+Open `followUp.groups` and use each `guide` relative to the newer audit.
+A group gives the next step. For example, upgrade an older layout before
+offering optional files. Check for the original source in other locations
+before filling gaps. Keep a former folder name. Review appearance differences
+with the owner even when the checked files match.
+
+- `listed` counts published cast members. `unchecked` counts members without
+  a supplied public snapshot. Confirm intent before acting on an absent listing.
+- `changed` counts each owner once across changes of step, published body,
+  listing, folder or flagged files. File transitions compare the same folder
+  only. `clear` means the path has no missing or review flag in that audit.
+  Check the owner’s current files before drawing conclusions.
+- If the comparison needs island review, resolve it first. The command
+  withholds the follow-up list and keeps its failing exit status.
+
+Keep both audits and the follow-up list private. Share only the individual
+guidance the owner requests. The command sends no reminders and changes
+no repositories, permissions or offline copies.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the
@@ -532,7 +561,10 @@ each name and hash from that handle's reviewed island file before baking.
 Some island files use the same references for repeated declarations and
 individual `dress` properties in `scripts/character-parts.js`. For example,
 two characters can share gear, club, tint and accessories while keeping
-their own skulls and colours. The build restores those blocks before computing
+their own skulls and colours. The suit helper shares cuffs, hands, trousers
+and shoes while each builder keeps its sleeve length and palette. Existing
+`legacy/voxel.js` backups with the exact earlier inline suit remain valid.
+Keep those backups in place. The build restores shared blocks before computing
 source hashes, exporting builders or fitting equipment. A cast edit using a
 reference requires manual review. Personal builders still have access only
 to the helpers in their own reviewed fallback.

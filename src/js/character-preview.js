@@ -3,13 +3,9 @@
 // wardrobe put on by the island's own modules), drawn by the game's own
 // renderer under a fixed noon light. A drag or swipe turns the Ooga round, all the way and on, and tips the view over
 // its top or under its feet; the wheel or a pinch moves the view in and out; the arrow keys turn and tip it and + and -
-// zoom while the canvas has focus. Once let go, the view eases back to the Ooga face on at its own distance. A character
-// with a pet is shown three ways (`setView`): the two together, the Ooga alone and the pet alone, each framed by what
-// shows. Only the view moves: the canvas's events stop here, so nothing in the world (its player, its camera) hears
-// them. It draws only while something changes, never on an idle timer.
-// `create(canvas, changed)` returns `{ show(handle, display, equipment, again), setView(i), views, view, resize(), dispose() }`,
-// where `views` is how many ways the Ooga shown can be seen (1 without a pet) and `VIEWS` names them; `changed`, if
-// given, hears every reframing (a new Ooga, a view, a look put on late that may bring a wardrobe pet). Needs gl-renderer.js, scene.js,
+// zoom while the canvas has focus. Once let go, the view eases back to the Ooga face on at its own distance.
+// The canvas keeps its events to itself so the player and the world camera stay put. It draws only while something changes.
+// `create(canvas)` returns `{ show(handle, display, equipment, again), resize(), dispose() }`. Needs gl-renderer.js, scene.js,
 // models.js, characters.js and portrait-outfit.js loaded (Ooga Chat's `live` chunk).
 (() => {
   "use strict";
@@ -22,9 +18,24 @@
   // Let go, the view waits a beat, then eases back (a share of the way gone each second); a wheel counts as let go
   // once it has rested this long.
   const LINGER = 0.5, EASE = 4.5, WHEEL_REST = 0.35;
-  const VIEWS = ["With pet", "Ooga", "Pet"];
 
-  const create = (canvas, changed) => {
+  // The model starts standing with its right arm bent to grip its weapon. Use the free arms and open hands
+  // of the crew's standing pose, including a shell's own shoulder and elbow angles.
+  const stand = (cave) => {
+    const p = cave.parts;
+    for (const part of ["club", "chuk", "gun", "shield", "dog", "jetpack", "jetFlame"]) if (p[part]) p[part].visible = false;
+    if (!cave.modelled) return;
+    const pose = cave.traits.shell?.stance;
+    if (pose) {
+      p.armR.rotation.x = p.armL.rotation.x = pose.shoulder;
+      p.armR.rotation.z = -pose.spread;
+      p.armL.rotation.z = pose.spread;
+    }
+    p.forearmR.rotation.x = p.forearmL.rotation.x = -(pose?.elbow ?? cave.elbow.relaxed ?? cave.elbow.rest);
+    for (const hand of [p.fingersR, p.fingersL]) if (hand?.skins?.open) hand.geometry = hand.skins.open;
+  };
+
+  const create = (canvas) => {
     const { createNode, addChild, removeChild, createCamera } = BL.scene;
     const live = BL.portraitOutfit;
     const renderer = BL.glRenderer.createRenderer(canvas, { quality: "high" });
@@ -50,7 +61,7 @@
     const n = Math.hypot(opts.light.x, opts.light.y, opts.light.z);
     opts.light.x /= n; opts.light.y /= n; opts.light.z /= n;
 
-    let cave = null, shown = "", look = null, frame = 0, disposed = false, token = 0, view = 0;
+    let cave = null, shown = "", look = null, frame = 0, disposed = false, token = 0;
     let yaw = REST_YAW, pitch = REST_PITCH, zoom = REST_ZOOM, holds = 0, wheelAt = -1, freeAt = 0, last = 0;
     const box = { minY: 0, maxY: 0, reach: 0, fit: 1, mid: 1 };
     const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -87,8 +98,7 @@
     };
     const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
     const release = (now) => { freeAt = (now || performance.now()) + LINGER * 1000; redraw(); };
-    // The framing of what shows, its hat, weapon and pet included, by the bounds of what it is built of (measured once a
-    // build and a view, facing the camera), centred on the turn so the pet alone turns about itself.
+    // Centre the turn on the visible Ooga, including its hat, measured face on after dressing.
     const measure = () => {
       turn.rotation.y = 0;
       centre.position.x = centre.position.z = 0;
@@ -127,46 +137,21 @@
       opts.shadowExtent = Math.max(2, tall * 1.5);
       place();
     };
-    // The three ways a character with a pet is seen: everything; the Ooga with its pet hidden; and the pet alone, every
-    // other branch hidden and any body the pet hangs from drawn without its own mesh. Each change is put back before the
-    // next, so the build is never left changed.
-    const undone = [];
-    const restore = () => {
-      for (let i = undone.length - 3; i >= 0; i -= 3) undone[i][undone[i + 1]] = undone[i + 2];
-      undone.length = 0;
-    };
-    const set = (node, key, value) => { undone.push(node, key, node[key]); node[key] = value; };
-    const applyView = () => {
-      restore();
-      const pet = cave && cave.parts.dog;
-      if (!pet || !view) return;
-      if (view === 1) { set(pet, "visible", false); return; }
-      for (let node = pet; node !== cave.root && node.parent; node = node.parent) {
-        const up = node.parent;
-        for (const child of up.children) if (child !== node && child.visible) set(child, "visible", false);
-        if (up.geometry) set(up, "geometry", null);
-      }
-    };
+    // Apply the pose after dressing, including when the outfit arrives late.
     const reframe = () => {
-      if (view && !(cave && cave.parts.dog)) view = 0;
-      applyView(); measure(); frameOoga(); redraw();
-      if (changed) changed();
-    };
-    const setView = (i) => {
-      const n = cave && cave.parts.dog ? VIEWS.length : 1, next = ((i % n) + n) % n;
-      if (next === view) return;
-      view = next;
-      reframe();
+      stand(cave); measure(); frameOoga(); redraw();
     };
     // Dresses the Ooga from the saved appearance; what the page does not have yet is fetched, and the
-    // look is put on again once it is here. Empty-handed but for its own primary weapon, no jetpack.
+    // look is put on again once it is here.
     const dress = (built, outfit, ask) => {
       if (!outfit || !live) return;
       const wardrobe = live.wardrobeOf(outfit.wardrobe), hat = live.hatOf(outfit), size = Number.isInteger(outfit.size) ? outfit.size : 100;
+      // wardrobeOf returns a fresh selection. Skip building gear the preview never shows.
+      if (wardrobe) { delete wardrobe.pet; delete wardrobe.weapon; }
       const missing = !live.wardrobeReady(wardrobe) && !live.HERE.wardrobe() ? "wardrobe"
         : hat && hat.item !== "none" && !BL.equipmentHats.loaded(hat.item, hat.version) && !live.HERE.hats() ? "hats" : null;
       if (missing) {
-        live.fetchGroup(missing).then(() => { if (ask === token) { restore(); dress(built, outfit, ask); reframe(); } }, () => {});
+        live.fetchGroup(missing).then(() => { if (ask === token) { dress(built, outfit, ask); reframe(); } }, () => {});
         return;
       }
       if (BL.characterWardrobe) BL.characterWardrobe.apply(built, wardrobe);
@@ -185,15 +170,11 @@
       if (key === shown && !again) { redraw(); return; }
       const keepView = again && shown?.startsWith(handle + "\n");
       shown = key; look = outfit; token++;
-      restore();
       if (cave) { removeChild(centre, cave.root); cave = null; }
       cave = BL.models.caveman(BL.characters.traitsFor(handle, display || ""));
-      const p = cave.parts;
-      for (const part of ["gun", "jetpack", "jetFlame"]) if (p[part]) p[part].visible = false;
       addChild(centre, cave.root);
       dress(cave, look, token);
       if (!keepView) {
-        view = 0;
         yaw = REST_YAW; pitch = REST_PITCH; zoom = REST_ZOOM;
       }
       reframe();
@@ -307,12 +288,10 @@
       renderer.dispose();
     };
     return {
-      show, setView, resize, dispose,
-      get views() { return cave && cave.parts.dog ? VIEWS.length : 1; },
-      get view() { return view; },
+      show, resize, dispose,
       get yaw() { return yaw; }, get pitch() { return pitch; }, get zoom() { return zoom; },
       get ready() { return !!cave; }
     };
   };
-  BL.characterPreview = { create, VIEWS };
+  BL.characterPreview = { create };
 })();

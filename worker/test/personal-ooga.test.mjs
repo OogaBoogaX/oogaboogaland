@@ -1,5 +1,6 @@
 // Offline only. A source stamp detects stale local inputs, never ownership.
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,8 +35,38 @@ test("contract: cast comparisons distinguish publication updates from changed of
   }
   const compare = () => compareAudits(before, after, [handle]);
   assert.deepEqual(compare(), { cast: 1, images: 5, review: [], publications: [], maintenance: [] });
+  const list = () => compareAudits(before, after, [handle], true).followUp;
+  const check = { standard: 2, named: handle, missing: ["portrait.png", "legacy/voxel.js"], review: [], status: "optional files" };
+  const checkout = patch => write(after, [{ ...row, checkout: { ...check, ...patch } }]);
+  const owner = step => list().groups[step][0];
+  assert.equal(owner("inspect checkout").guide, "example-review.md");
+  write(before, [{ ...row, checkout: check }]);
+  checkout({ missing: ["legacy/voxel.js"] });
+  assert.deepEqual(owner("offer missing backups").files, [{ path: "portrait.png", from: "missing", to: "clear" }]);
+  assert.equal(list().changed, 1);
+  checkout({ missing: ["src/example.js"] });
+  assert.equal(owner("locate original source").previous, "offer missing backups");
+  checkout({ status: "upgrade layout", standard: 1 });
+  assert.equal(owner("upgrade to standard 2").handle, handle);
+  checkout({ status: "review files", missing: [], review: ["portrait.png"] });
+  assert.deepEqual(owner("review existing files with owner").review, ["portrait.png"]);
+  checkout({ status: "files match", missing: [] });
+  assert.equal(owner("checked files match").handle, handle);
+  checkout({ missing: ["../untrusted"] });
+  assert.throws(list, /Invalid checkout/);
+  checkout({ status: "files match" });
+  assert.throws(list, /Inconsistent checkout/);
+  write(after, [{ ...row, status: "unlisted", publication: null }]);
+  assert.equal(owner("confirm intent with owner").publication, "no longer listed");
+  assert.equal(list().listed, 0);
+  write(after, [{ ...row, status: "unchecked", publication: null }]);
+  assert.equal(owner("supply a public snapshot").publication, "no snapshot");
+  assert.equal(list().unchecked, 1);
+  write(before);
+  write(after);
   writeFileSync(join(after, "example-published.png"), "new owner design");
   assert.deepEqual(compare().review[0].fields, ["sheet"]);
+  assert.equal(list(), undefined);
   row.status = "review differences";
   row.publication.digest = "d".repeat(64);
   row.helpers.push("b");
@@ -99,6 +130,48 @@ test("contract: shared helpers stay in OBL and restore the exact authoring sourc
     const archive = personalSource(expanded[i], common);
     assert.equal(rebuildCast(archive, helperKeys(original)), original);
   }
+});
+
+test("regression: the shared suit preserves existing inline backups, custom sleeves and exact source stamps", t => {
+  const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
+  const picture = "data:image/png;base64,cGljdHVyZQ==";
+  const keys = new Set();
+  const suits = [
+    ["stacktoshi", "fe895aef54409a67666d51b9aed03af099d44c7ef1ed1cdcf117663365956523"],
+    ["jcarlasare2186", "31700474555975b42f9ac41d91a84eae2ce99b10d7e1ebd759ee88ed61b83b3d"]
+  ].map(([handle, hash]) => ({
+    handle, hash, original: expandCast(text(new URL("../../src/characters/" + handle + ".js", import.meta.url)))
+  }));
+  const shared = sharedHelpers(suits.map(suit => suit.original));
+  for (const { handle, hash, original } of suits) {
+    const repo = scratch(t), dir = join(repo, "character", handle);
+    const file = join(dir, "legacy", "voxel.js");
+    mkdirSync(join(dir, "legacy"), { recursive: true });
+    data.character.github = data.character.handle = handle;
+    writeFileSync(join(dir, "character.json"), JSON.stringify(data));
+    writeFileSync(join(repo, "ooga.json"), JSON.stringify({ standard: 2, characters: [handle] }));
+    const row = ownerCast(handle, repo);
+    const archived = row.migration_files.includes("legacy/portrait.png") ? picture : null;
+    if (archived) writeFileSync(join(dir, "legacy", "portrait.png"), "picture");
+    const compact = personalSource(original, shared);
+    assert.equal(expandCast(compact), original);
+    assert.equal(createHash("sha256").update(original).digest("hex"), hash);
+    const [key] = helperKeys(compact);
+    assert.match(key, /^suitLimbs /);
+    keys.add(key);
+    const legacy = () => checkLegacy(handle, repo, row, archived);
+    const inspect = () => verifyFiles(handle, repo, row, archived, picture).find(c => c.path === "legacy/voxel.js").status;
+    for (const version of [original, compact]) {
+      writeFileSync(file, version);
+      assert.equal(legacy().get("voxel.js").toString(), version);
+      assert.equal(inspect(), "match");
+      assert.ok(completion(handle, repo, row, "", archived, picture).notes.includes("Verified legacy/voxel.js"));
+    }
+    writeFileSync(file, original.replace("trouserDk : trouser", "shoe : trouser"));
+    assert.throws(legacy, /Review legacy/);
+    assert.equal(inspect(), "review");
+  }
+  assert.equal(keys.size, 1);
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {

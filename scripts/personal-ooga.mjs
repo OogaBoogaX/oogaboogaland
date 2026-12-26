@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { sourceOf } from "./character-bake.mjs";
-import { expandCast, expandHelpers, HelperReferenceError, helperKeys, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { expandCast, expandHelpers, HelperReferenceError, helperKeys, personalSource, rebuildCast, sharedHelpers } from "./character-helpers.mjs";
 import { digest, outside, read, stageMirror } from "./character-archive.mjs";
 import { archiveTile, checkArchiveOrigin } from "./character-fallbacks.mjs";
 import { compareCast } from "./character-migration.mjs";
@@ -103,6 +103,15 @@ const legacyFiles = (handle, builder, archived) => {
   return files;
 };
 
+// Previously exported suit archives kept the cuffs and legs inline. Accept
+// only that exact earlier spelling, reconstructed from the reviewed builder.
+const matchesFile = (path, actual, expected) => {
+  if (actual.equals(Buffer.from(expected))) return true;
+  if (path !== "legacy/voxel.js") return false;
+  const keys = helperKeys(expected), prior = keys.filter(key => !key.startsWith("suitLimbs "));
+  return prior.length !== keys.length && actual.equals(Buffer.from(rebuildCast(expected, prior)));
+};
+
 export const exportCast = (login, handle, bake, out, repo, compared, portrait, archived) => {
   if (!LOGIN.test(login) || !LOGIN.test(handle)) throw new Error("Expected a GitHub login and cast handle");
   castRow(handle);
@@ -172,7 +181,7 @@ export const checkLegacy = (login, repo, row, archived, out) => {
   const verified = new Map();
   for (const [file, bytes] of files) {
     const actual = read(join(dir, file), 1024 * 1024, null);
-    if (!actual.equals(Buffer.from(bytes))) throw new Error("Review legacy/" + file + " for " + handle);
+    if (!matchesFile("legacy/" + file, actual, bytes)) throw new Error("Review legacy/" + file + " for " + handle);
     verified.set(file, actual);
   }
   return verified;
@@ -283,7 +292,7 @@ export const completion = (login, repo, row, text, archived, portrait) => {
       additions.push([join(parent, path), bytes]);
       notes.push("Proposed addition to " + path);
     } else if (path.startsWith("legacy/")) {
-      const same = read(join(dir, path), 1024 * 1024, null).equals(Buffer.from(bytes));
+      const same = matchesFile(path, read(join(dir, path), 1024 * 1024, null), bytes);
       notes.push((same ? "Verified " : "Review separately. Your file differs at ") + path);
     } else notes.push("Keep your existing " + path);
   }
@@ -401,7 +410,7 @@ export const verifyFiles = (login, repo, row, archived, portrait) => {
     let same;
     if (path === source) same = sourceMatches(bytes, fallback, JSON.parse(row.personal).made?.source);
     else same = pin ? createHash("sha256").update(bytes).digest("hex") === expected.get(path)
-      : bytes.equals(Buffer.from(expected.get(path)));
+      : matchesFile(path, bytes, expected.get(path));
     checks.push({ path, status: same ? "match" : "review" });
   }
   if (present(dir, "legacy")) {

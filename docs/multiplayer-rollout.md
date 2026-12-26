@@ -78,6 +78,23 @@ describes admission, door ownership and voice restarts. A drain remains
 available for rollback. Keep the same routes and limits while draining.
 Check the original `island` Room for surviving connections as well.
 
+For the first production switch from roster to partitioned, choose
+`from_roster` in the production workflow with the approved split profile.
+The workflow runs `scripts/roster-cutover.mjs` to check the live source before
+publishing the private services and again before interrupting play. The
+temporary island (`worker/src/paused-island.js` and `worker/src/roster-pause.js`) pauses admissions
+and new voice sessions while keeping cleanup available. It disconnects
+players with the ordinary retry signal. Only this deployment accepts the
+job's private check for empty island and aquarium Rooms, including reconnect
+holds and Room media cleanup. Two consecutive passes open the way to the
+split. A timeout restores roster and fails the run. Check the live version
+and correct the pinned profile before retrying. If interrupted or the final
+publish is uncertain, inspect the live services first. If the temporary
+island is still serving and split admissions never opened, set
+`MULTIPLAYER_PRODUCTION_PROFILE` to `{"mode":"roster","sha":"<approved rock SHA>"}`
+and run the manual production workflow with `from_roster` off. Once split,
+use drain. Leave `from_roster` off for subsequent deployments.
+
 `siteLimit` defaults to 32. The directory checks `SITE_PLAYER_LIMIT` in the
 same transaction as the seat reservation. Pending arrivals, reconnect
 holds and travellers each take one seat. A return or replacement reuses

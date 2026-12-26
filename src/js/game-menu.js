@@ -217,9 +217,12 @@
     on(panel, "click", (e) => {
       const item = e.target.closest("[data-menu]");
       if (!item || item.disabled) return;
-      // Close before the button opens a dialog so focus returns to the rail.
-      close(false);
+      // A scene action can open a dialog. Give it a visible place to return focus.
+      const sceneAction = item.dataset.menu === "here";
+      close(sceneAction);
       items[item.dataset.menu]?.(item);
+      // Without a dialog, Space and Enter belong to the scene again.
+      if (sceneAction && document.activeElement === button) button.blur();
     }, true);
     return {
       open,

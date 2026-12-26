@@ -268,3 +268,20 @@
   const AXE = BL.models.STYLE === "R";
   const modelled = () => BL.models.STYLE === "R";
   const U = 1 / 16, P = 0.035;
+
+  const suitLimbs = (k, sleeve, shirt, trouser, trouserDk, shoe) => {
+        sleeve.fill(0, 2, 2, 2, 0, 2, shirt);
+        sleeve.fill(-1, 3, 0, 1, -1, 3, k.skinJ);
+        const sleeveGeo = k.vg(sleeve, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
+        k.parts.armR.geometry = k.parts.armL.geometry = sleeveGeo;
+        const leg = (side) => {
+          const v = makeVox();
+          v.fill(0, 3, 2, 4, 0, 3, (x, y) => y === 2 ? trouserDk : trouser);
+          v.fill(0, 3, 0, 1, 0, 5, shoe);
+          v.set(side < 0 ? 3 : 0, 0, 6, shoe);
+          v.set(side < 0 ? 1 : 2, 0, 6, shoe);
+          return v;
+        };
+        k.parts.legR.geometry = k.vg(leg(-1), { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
+        k.parts.legL.geometry = k.vg(leg(1), { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
+  };
