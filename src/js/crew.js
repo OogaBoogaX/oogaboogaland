@@ -4284,8 +4284,8 @@
       clearGunBashThrust(cave);
       if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
-      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
-      // swap, and the fresh build's go down there again after it.
+      // Return parked gear before the swap so the old weapons cannot come back when the Ooga stands.
+      if (cave.restEquipment) cave.restEquipment.release(cave);
       const atBed = cave.parts.gun.parent === cave.sleepWeapons;
       if (atBed) takeBedWeapons(cave);
       // A place's weapon is put by for the swap too, and goes into the fresh build's hand after it.
@@ -4299,6 +4299,8 @@
       if (oldPet) { oldPet.stopControl?.(); removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
       if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
       removeChild(flash.parent, flash);
+      // The club starts under the arm, outside modelNodes. Carrying the rifle moves it onto the root.
+      if (old.club.parent === root) removeChild(root, old.club);
       for (const node of cave.modelNodes) removeChild(root, node);
       cave.modelNodes = fresh.root.children.slice();
       for (const node of cave.modelNodes) { removeChild(fresh.root, node); addChild(root, node); }
