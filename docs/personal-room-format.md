@@ -63,7 +63,7 @@ The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX
 establish the following requirements for future versions of the shared
 format. They apply to all personal bedrooms, not just the first pilots.
 The checker uses the selected OBL layout for switches and accepts flat
-floor art. Grouped turns are still planned. The picture limit is unchanged.
+floor art and grouped turns. The picture limit is unchanged.
 These checks grant no live activation.
 
 - **Light switches:** reserve clear access to the switches actually installed
@@ -250,7 +250,23 @@ shared behavior. They confer no ability to move or occupy anything.
 | --- | --- | --- |
 | seat | yaw | One proposed seat facing an absolute heading |
 | turn | node, yaw | Turn a named part about its local vertical axis by this angle |
+| turn | nodes, pivot, yaw | Turn several parts together around one vertical axis |
 | feed | reach, eaters, treats, label, hint, seenBy | Local visual response only |
+
+For a picture and its frame, keep the interaction point separate from
+the hinge. Give two or more distinct names in `nodes` and one `pivot`
+in room coordinates. Omit `node`.
+
+```json
+{"kind":"turn","id":"picture","at":[2,1,-2],"nodes":["panel","frame"],"pivot":[2,1,-1],"yaw":1.5}
+```
+
+Each part keeps its offset and orientation relative to the others.
+Group members cannot sway or belong to another turn. Clearance includes
+every intermediate angle. Each member's swept box must also clear the
+swept faces of unrelated parts, including hidden ones. Conservative boxes
+can reject a close fit. Reduced motion jumps to the same final pose after
+the same clearance checks. These interactions run only in detached previews.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain

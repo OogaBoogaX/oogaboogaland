@@ -97,6 +97,51 @@ test("rule: turns must fit for the full arc, even if both ends fit", () => {
   assert.equal(inspect(data).preview, false);
 });
 
+test("contract: a picture and frame share one reversible pivot and clear the whole arc together", () => {
+  const data = screen();
+  const part = (name, x, z) => ({ ...node(name), position: [x, 1, z], scale: [0.1, 0.1, 0.1] });
+  const group = { kind: "turn", id: "picture", nodes: ["screen", "frame"], pivot: [2, 1, -1], at: [2, 1, -2], yaw: -Math.PI };
+  data.nodes = [part("screen", 2, -1), part("frame", 3, -1)];
+  data.interactions = [group];
+  assert.deepEqual(globalThis.BL.roomData.publication(JSON.stringify(data)), data);
+  const local = reduced => {
+    const nodes = new Map(data.nodes.map(n => [n.name, { position: { y: 1 }, rotation: {} }]));
+    const control = roomActions(data, nodes, reduced);
+    control.use("picture", 0, 1);
+    control.sample(0.3);
+    return { control, frame: nodes.get("frame"), panel: nodes.get("screen") };
+  };
+  const { control, frame, panel } = local(false);
+  assert.equal(frame.rotation.y, -Math.PI / 2);
+  assert.equal(panel.rotation.y, frame.rotation.y);
+  assert.deepEqual(frame.position, { x: 2, y: 1, z: 0 });
+  assert.deepEqual(panel.position, { x: 2, y: 1, z: -1 });
+  control.use("picture", 0.3, 1);
+  control.sample(0.3);
+  assert.equal(frame.position.z, 0);
+  control.sample(1);
+  assert.deepEqual(frame.position, { x: 3, y: 1, z: -1 });
+  assert.equal(local(true).frame.position.x, 1);
+
+  data.nodes.push({ ...part("post", 2, 0), visible: false });
+  assert.ok(inspect(data).issues.includes("frame: turn blocked by post"));
+  data.nodes.pop();
+  data.interactions.push({ kind: "seat", id: "seat", at: [2, 0.5, 0], yaw: 0 });
+  assert.ok(inspect(data).issues.includes("frame: moving through a seat"));
+  data.interactions.pop();
+  data.motions = [{ kind: "sway", node: "frame", move: [0.1, 0, 0], period: 4 }];
+  assert.throws(() => check(data), /turn group/);
+  delete data.motions;
+  for (const patch of [{ node: "screen" }, { nodes: ["frame", "frame"] }, { nodes: ["screen", "unknown"] },
+    { nodes: ["screen"] }, { pivot: [0, 1, 5] }, { pivot: undefined }]) {
+    data.interactions = [{ ...group, ...patch }];
+    assert.throws(() => check(data), /Invalid room/);
+  }
+  data.nodes = [part("screen", 3, -1), part("frame", 3, 0)];
+  data.interactions = [{ ...group, pivot: [3, 1, -1], yaw: Math.PI }];
+  assert.ok(inspect(data).issues.includes("frame: outside bedroom"));
+});
+
 test("rule: reject stale destinations, hidden obstructions, spanning faces and seats across a bed exit", () => {
   const data = screen(), panel = data.nodes[0];
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])

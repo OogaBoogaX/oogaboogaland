@@ -133,7 +133,8 @@
     const ids = new Set(), feeding = new Set();
     for (const a of actions) {
       const base = ["id", "kind", "at"];
-      const extra = a?.kind === "seat" ? ["yaw"] : a?.kind === "turn" ? ["node", "yaw"]
+      const grouped = !pilot && a?.kind === "turn" && a.nodes !== undefined;
+      const extra = a?.kind === "seat" ? ["yaw"] : grouped ? ["nodes", "pivot", "yaw"] : a?.kind === "turn" ? ["node", "yaw"]
         : ["reach", "label", "hint", "eaters", "treats", "seenBy"];
       fields(a, base.concat(extra), "interaction");
       requireField(id(a.id) && !ids.has(a.id) && anchor(a.at), "interaction anchor");
@@ -153,6 +154,10 @@
             targets.add(name);
           }
         }
+      } else if (grouped) {
+        requireField(list(a.nodes, names.size, "turn group").length >= 2 && new Set(a.nodes).size === a.nodes.length
+          && a.nodes.every(name => names.has(name) && !floor.has(name) && !moving.has(name))
+          && anchor(a.pivot) && range(a.yaw, -Math.PI, Math.PI), "turn group");
       } else {
         requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node) && !floor.has(a.node)))
           && range(a.yaw, -Math.PI, Math.PI), "interaction");
@@ -234,8 +239,10 @@
     };
     for (const action of data.interactions) {
       if (action.kind === "turn") {
-        if (turns.has(action.node)) issues.add(action.node + ": multiple turn requests");
-        turns.set(action.node, action.yaw);
+        for (const name of action.nodes || [action.node]) {
+          if (turns.has(name)) issues.add(name + ": multiple turn requests");
+          turns.set(name, action);
+        }
       }
       const [ax, ay, az] = action.at, radius = action.kind === "seat" ? 0.34 : 0;
       const bounds = [ax - radius, ay, az - radius, ax + radius, ay + (radius ? 1.5 : 0), az + radius];
@@ -252,19 +259,22 @@
     if (data.bed) nodes.push({ name: "bed decoration", geometry: data.bed.geometry,
       position: [bed.x, 0, bed.z], rotation: [0, Math.PI, 0], scale: [1, 1, 1] });
     const { mat4 } = BL.math, matrix = mat4.create(), p = [];
+    const groups = data.interactions.some(a => a.kind === "turn" && a.nodes);
+    const obstacles = [];
     let work = 0;
     for (const n of nodes) {
       const { verts, sizes, index } = geometry[n.geometry];
       work += verts.length / 3 + index.length;
       if (work > 400000) throw new Error("Excessive instanced bedroom geometry");
-      const position = triple(n.position), yaw = turns.get(n.name), move = motion.get(n.name);
+      const position = triple(n.position), action = turns.get(n.name), move = motion.get(n.name);
+      const pivot = action?.pivot ? triple(action.pivot) : position, yaw = action?.yaw;
       mat4.fromTRS(matrix, position, triple(n.rotation), triple(n.scale));
       const corners = [];
       for (let i = 0; i < verts.length; i += 3) {
         mat4.transformPoint(p, matrix, verts[i], verts[i + 1], verts[i + 2]);
         const b = box();
         include(b, ...p);
-        if (yaw) turn(b, p, position, yaw);
+        if (yaw) turn(b, p, pivot, yaw);
         // Bound the whole translation in either direction, including at
         // every point on the turn. Extrema may occur between samples.
         if (move) for (let axis = 0; axis < 3; axis++) {
@@ -282,6 +292,8 @@
       }
       if (total[0] < -side || total[3] > side || total[1] < 0 || total[4] > height || total[2] < front || total[5] > back)
         issues.add(n.name + ": outside bedroom");
+      const faces = groups && n.place !== "floor" ? [] : null;
+      if (faces) obstacles.push({ name: n.name, action, total, faces });
       let cursor = 0, number = 0;
       for (const size of sizes) {
         const face = box();
@@ -290,9 +302,21 @@
           include(face, b[0], b[1], b[2]);
           include(face, b[3], b[4], b[5]);
         }
+        if (faces) faces.push(face);
         if (n.place !== "floor") inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
         if ((move || yaw) && seats.some(seat => overlaps(face, seat))) flag(n.name + ": moving through a seat", face, n.geometry, number);
         number++;
+      }
+    }
+    // Each rigid member sweeps a conservative box. Compare that box
+    // with other parts' swept faces, including hidden or swaying pieces.
+    // Never cross-multiply face counts. Parts in one turn move together.
+    for (const member of obstacles) {
+      if (!member.action?.nodes) continue;
+      for (const other of obstacles) {
+        if (member.action === other.action || !overlaps(member.total, other.total)) continue;
+        if (other.faces.some(face => overlaps(member.total, face)))
+          issues.add(member.name + ": turn blocked by " + other.name);
       }
     }
     return { ...report, roomKey, issues: [...issues], preview: !pilot && !issues.size };
