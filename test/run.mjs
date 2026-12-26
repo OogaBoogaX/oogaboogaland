@@ -27947,16 +27947,13 @@ const hubChalkboardReach = { name: "chalkboard reach", why: "rule: only an Ooga 
 // tooltip's text lays out (its left edge and baseline), with a health bar (game mode) where the tooltip's health row
 // sits, and both kept inside the view at its edge.
 const hubNameplates = { name: "live nameplates", why: "rule: names over live players drew in a smaller font a little higher than names over the NPCs; they now match in type, size and place", run: async (b) => {
-  // Along the ring from the visitor's Ooga and a step out, clear of it and the pile; the view stands behind the Ooga
-  // looking at the peer (navigate's yaw is the bearing from what it looks at back to the eye), turned by turn.
+  // Keep both bodies inside the game ring. The worker can walk outside it between readings, where turning on
+  // game mode would send the visitor back to the pile and leave the peer out of view.
   const place = (kind, turn) => b.evaluate(`(() => {
-    const B = __ooga, net = BL.net, a = B.cavemen.get("portlandhodl");
-    if (B.crew.player !== a) B.pilot.possess(a);
-    const p = a.root.position, r = Math.hypot(p.x, p.z) || 1, ox = p.x / r, oz = p.z / r;
-    const x = p.x - oz * 6 + ox * 1.5, z = p.z + ox * 6 + oz * 1.5, yaw = Math.atan2(p.x - x, p.z - z);
+    const B = __ooga, net = BL.net, px = -3, pz = -7, x = 2, z = -11, yaw = Math.atan2(px - x, pz - z);
     net.remotes.set(515515, { id: 515515, login: "plate-peer", display: "Plate peer", body: "${kind}" === "gorilla" ? "gorilla:nickdagreek1" : "nickdagreek1",
       bodyKind: "${kind}", bodyName: "nickdagreek1", zone: net.state.body ? net.state.zone : "outside", x, y: B.island.surfaceAt(x, z), z, yaw: yaw + Math.PI, hp: 60 });
-    B.pilot.navigate({ position: { x: p.x, y: p.y - a.baseY, z: p.z }, yaw: yaw + ${turn}, pitch: 0.3, dist: 6 });
+    B.pilot.navigate({ position: { x: px, y: B.island.surfaceAt(px, pz), z: pz }, yaw: yaw + ${turn}, pitch: 0.3, dist: 6 });
     B.advance(0.6, 1 / 60);
   })()`);
   // The live plate once a drawn frame has laid it out (null while it is off screen or not yet built).
@@ -27996,6 +27993,7 @@ const hubNameplates = { name: "live nameplates", why: "rule: names over live pla
     return { label: "${label}", view: innerWidth, verts, live, npc };
   })()`);
   const rows = [];
+  await b.evaluate(`__ooga.pilot.possess(__ooga.cavemen.get("portlandhodl"))`);
   // The first navigate after the scene's arrival keeps the carried look (pilot.js arriving) instead of the yaw asked
   // for: spend it before the readings.
   await place("ooga", 0); await plateAt();
@@ -37546,13 +37544,16 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
   try {
     await b.key(" "); await b.key("5"); await b.key("Enter"); await b.key("5");
     const answered = await untilPage(b, 'BL.net.state.resolved && BL.scenes.hub.debug.timechainIsland.gate.debug.state === "keypad"');
+    // Let the automatic walk finish before Escape. Its end can be over two metres from the approach point.
     retry = await b.evaluate(`(() => { const W = window.__sphereAccount, G = BL.scenes.hub.debug.timechainIsland.gate;
+      __ooga.advance(1, 1 / 60);
       return { calls: W.calls, before: W.before, after: W.after, state: G.debug.state, selection: G.debug.selection, login: BL.net.state.me?.login }; })()`);
     retry.answered = answered;
     await b.key("Escape");
     released = await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; B.advance(0.6, 1 / 60);
-      return { state: T.gate.debug.state, selected: B.pilot.player?.traits.name, refusal: B.pilot.travelRefusal(),
-        near: Math.hypot(B.pilot.player.root.position.x - T.worldX(0.7, 13.8), B.pilot.player.root.position.z - T.worldZ(0.7, 13.8)) }; })()`);
+      const cave = B.pilot.player, p = cave.root.position, k = T.site.keypad.world;
+      return { state: T.gate.debug.state, selected: cave.traits.name, refusal: B.pilot.travelRefusal(),
+        keypad: T.gate.nearKeypad(p.x, p.y - cave.baseY + 1.1, p.z), near: Math.hypot(p.x - k[12], p.z - k[14]) }; })()`);
   } finally {
     await b.evaluate(`(async () => { const W = window.__sphereAccount;
       W.unsubscribe();
@@ -37566,7 +37567,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
   record("timechain account: physical Retry resolves the owner without moving the held Ooga or its view, keeps the room chosen, and Escape restores control at the keypad",
     retry.answered && retry.calls === 1 && retry.login === "portlandhodl" && retry.state === "keypad" && retry.selection === 5 && unchanged
       && retry.before.selected && retry.after.selected && retry.before.held && retry.after.held && retry.before.mode === retry.after.mode && retry.after.lens === "eyes"
-      && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.near < 2, JSON.stringify({ retry, released }));
+      && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.keypad && released.near < 2, JSON.stringify({ retry, released }));
 } };
 scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
