@@ -36,9 +36,9 @@ const aperture = (leaf, now) => Math.min(1, Math.max(0, leaf.from +
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
 // Match the editor feed. A suppressed build or a replacement occupant
 // must not inherit the painted window's sound and passage restrictions.
-const paintedWindow = async env => {
+const paintedWindow = async (env, editor) => {
   const db = env.DB;
-  const portable = editing(env) &&
+  const portable = editor &&
     await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
   const build = portable ? "EXISTS (SELECT 1 FROM bedroom_builds WHERE player_id = p.id AND kind = 'stone')" :
     "m.room_key = 'HQ-33' AND p.login = 'rules-without-rulers'";
@@ -62,14 +62,15 @@ export class BedroomPrivacy {
     // Never edit the relationship graph. A paused account contributes
     // no outgoing edge to either island or Ooga Chat authorization.
     this.audibleLinks = { get: id => room.players.get(id)?.linksPaused ? undefined : room.links?.get(id) };
-    this.owners = bedroomsEnabled(room.env) ? "bedroom_owners" : claims;
+    this.owners = bedroomsEnabled(room.env, room.ctx?.id?.name) ? "bedroom_owners" : claims;
   }
 
   // Called under the island input gate on wake, roster changes and writes.
   async refresh() {
     const db = this.room.env.DB;
-    const painted = await paintedWindow(this.room.env);
-    const slot = editing(this.room.env) ? "(SELECT json_extract(designs, '$.active') FROM bedroom_layouts WHERE player_id = b.player_id)" : "NULL";
+    const editor = editing(this.room.env, this.room.ctx?.id?.name);
+    const painted = await paintedWindow(this.room.env, editor);
+    const slot = editor ? "(SELECT json_extract(designs, '$.active') FROM bedroom_layouts WHERE player_id = b.player_id)" : "NULL";
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,

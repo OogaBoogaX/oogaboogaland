@@ -14,6 +14,9 @@ cannot change the check that judges it. The character App posts the status.
   and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.
 - **The page's content policy**, and anything before it in `src/index.html`.
 
+The multiplayer release renderer starts `scripts/partition-config.mjs` in a separate Node process.
+Its path is protected by name, and the import walk follows the helper's dependencies.
+
 Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
 the rest of the page's own code, which reaches visitors' browsers without a required review, and the tests. Three things
 keep that code away from the Workers and from `rock`, so keep them:

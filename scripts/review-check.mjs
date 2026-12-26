@@ -25,6 +25,7 @@ const PROTECTED = [
   /(^|\/)\.(npmrc|env[^/]*|dev\.vars[^/]*)$/,
   /(^|\/)(node_modules|\.wrangler)\//,
   /^wrangler[^/]*$/,
+  /^scripts\/partition-config\.mjs$/,
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
   /^worker\/motion\//,
@@ -53,6 +54,9 @@ export const reachable = () => {
     reached.add(path);
     if (!/\.m?js$/.test(path)) return;
     const source = text(path);
+    // The release renderer starts this script in a child process. Follow
+    // its imports just as we do for an ES module in the deployment job.
+    if (path === "scripts/multiplayer-release.mjs") follow("scripts/partition-config.mjs");
     // A script that runs the page's files through `vm` names them, and names more than it runs. Ooga Chat's build is
     // the exception: it names the files it copies, and the one it runs is in PROTECTED.
     if (path.startsWith("scripts/") && path !== "scripts/ooga-chat.mjs" && source.includes("node:vm"))
