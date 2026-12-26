@@ -233,7 +233,23 @@ from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
 editable builder can be proposed only for an identical fresh bake under its
 original name. Otherwise locate your own source and review any differences.
 
-The command leaves existing files in place, even in a partial archive. A
+If the editable file is missing and you have a copy from your own history,
+check the candidate against the source stamp of your published body. Use
+a verified standard 2 checkout, a fresh [publication list](#check-a-published-migration)
+and a new directory outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs recover-source your-login /path/to/ooga untracked/published.json /path/to/your-builder.js untracked/recovered
+```
+
+The command checks shared references against your own reviewed fallback.
+Only a match stages the original bytes under the declared name, including a
+former name. It never executes the file. A stamp is supplied by the author.
+Review the source independently and only copy trusted work into a missing
+path. If there is no stamp or the file differs, keep the live body and
+consult your original authoring project. Recheck with `verify-migration`.
+
+The `complete` command leaves existing files in place, even in a partial archive. A
 different personal design can still produce a nonzero comparison result.
 Stop and review it with the owner. Never replace the live design to force
 a match. Use the declared spelling and folder, including standard 1 or a
@@ -382,6 +398,9 @@ node scripts/personal-ooga.mjs audit untracked/cast-review untracked/public untr
 ```
 
 Only listed bodies with a matching local declaration get file checks.
+The summary below the table groups owners by the next check, including
+unlisted characters and checkouts that were never supplied. A missing
+listing alone cannot establish that someone needs a new repository.
 Each owner guide separates the layout move, missing optional backups and
 existing files to review. If the body differs, reconcile it first. An
 absent checkout says nothing about missing files. Use full checkouts

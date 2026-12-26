@@ -341,6 +341,35 @@ const published = async ({ handle, personal }, list) => {
 };
 export const verifyBody = async (login, repo, list) => published(ownerCast(login, repo), list);
 
+const sourceMatches = (bytes, fallback, personal) => {
+  try {
+    const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return sourceOf(expandHelpers(source, fallback)) === JSON.parse(personal).made?.source;
+  } catch (error) {
+    if (error instanceof HelperReferenceError || error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") return false;
+    throw error;
+  }
+};
+
+// The owner supplies a candidate from their history. Never search other
+// repositories, evaluate the file or infer a builder from a similar body.
+export const recoverSource = async (login, repo, list, file, out) => {
+  outside(repo, out);
+  const row = ownerCast(login, repo);
+  await published(row, list);
+  if (row.standard !== 2) throw new Error("Upgrade the repository to standard 2 first");
+  const bytes = read(file, 1024 * 1024, null);
+  if (!sourceMatches(bytes, castSource(row.handle), row.personal))
+    throw new Error("The source does not match the published bake stamp. Keep looking in your own history.");
+  const parent = checkedParent(login, repo, row, true), name = row.named + ".js";
+  if (existingFile(join(repo, parent), "src/" + name)) throw new Error("Preserve your existing source");
+  mkdirSync(out, { mode: 0o700 });
+  const dir = join(out, parent, "src");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), bytes, { flag: "wx", mode: 0o600 });
+  return "Source stamp matches. Review " + join(parent, "src", name) + " locally before copying. Never run unfamiliar code.";
+};
+
 // Compare text and bytes only. A source stamp can detect a stale builder,
 // but cannot certify what an owner's code would do if run.
 export const verifyFiles = (login, repo, row, archived, portrait) => {
@@ -357,15 +386,8 @@ export const verifyFiles = (login, repo, row, archived, portrait) => {
     }
     const bytes = read(join(dir, path), 1024 * 1024, null);
     let same;
-    if (path === source) {
-      try {
-        const expanded = expandHelpers(bytes.toString("utf8"), fallback);
-        same = sourceOf(expanded) === JSON.parse(row.personal).made?.source;
-      } catch (error) {
-        if (!(error instanceof HelperReferenceError)) throw error;
-        same = false;
-      }
-    } else same = pin ? createHash("sha256").update(bytes).digest("hex") === expected.get(path)
+    if (path === source) same = sourceMatches(bytes, fallback, row.personal);
+    else same = pin ? createHash("sha256").update(bytes).digest("hex") === expected.get(path)
       : bytes.equals(Buffer.from(expected.get(path)));
     checks.push({ path, status: same ? "match" : "review" });
   }
@@ -416,7 +438,7 @@ export const migrationProgress = (row, checks, prior) => {
   const folder = standard => dirname(characterPath(standard, row.named));
   if (prior !== undefined) {
     if (prior?.handle !== row.handle || ![1, 2].includes(prior.standard) || prior.folder !== folder(prior.standard)
-      || !Array.isArray(prior.checks) || !/^[a-f0-9]{64}$/.test(prior.publication))
+      || !Array.isArray(prior.checks) || typeof prior.publication !== "string" || !/^[a-f0-9]{64}$/.test(prior.publication))
       throw new Error("Expected a previous report for this character and declared name");
     for (const c of prior.checks) {
       if (typeof c?.path !== "string" || results.has(c.path) || !["match", "missing", "review"].includes(c.status))
@@ -459,7 +481,7 @@ const verifyMigration = async (login, repo, list, out, previous) => {
         lines.push(...(progress.changes.length ? progress.changes.map(item => "- " + item) : ["No layout or file status changes."]), "");
       }
       const tool = "node scripts/personal-ooga.mjs ";
-      const missing = path => checks.some(c => c.path === path && c.status === "missing");
+      const missing = checks.filter(c => c.status === "missing");
       if (row.standard === 1) lines.push("Upgrade the layout before adding files. Preserve the existing folder contents.", "",
         "~~~sh", tool + "upgrade " + login + ' "$checkout" untracked/move', "# After reviewing and applying the move",
         tool + "verify-upgrade " + login + ' "$checkout" untracked/move', "~~~", "");
@@ -467,10 +489,17 @@ const verifyMigration = async (login, repo, list, out, previous) => {
         lines.push("Recover your original files from the reviewed checkout. Keep the offline pins unchanged.", "");
       else if (!complete) {
         if (checks.some(c => c.status === "review")) lines.push("Review your existing edits first. A different portrait or builder may be intentional.", "");
-        if (checks.some(c => !c.path.startsWith("src/") && missing(c.path))) lines.push(
+        if (missing.some(c => c.path.startsWith("src/")) && JSON.parse(row.personal).made?.source)
+          lines.push("To check an original builder from your history, set `source` to its path and `list` to the fresh publication list.", "",
+            "~~~sh", tool + "recover-source " + login + ' "$checkout" "$list" "$source" untracked/recovered', "~~~", "");
+        const fresh = publication.digest === candidate.digest && row.handle === row.named;
+        if (missing.some(c => fresh || !c.path.startsWith("src/"))) lines.push(
           "Review only missing additions. Keep all current files and use a new output folder.", "",
           "~~~sh", tool + "complete " + login + ' "$checkout" untracked/additions', "~~~", "");
       }
+      const comparePortrait = !row.offline && checks.some(c => c.path === "portrait.png" && c.status === "review");
+      if (comparePortrait) lines.push("Compare your portrait with this rendering of the published body. Keep intentional differences.", "",
+        "![Published portrait](published-portrait.png)", "");
       for (const { path, status } of checks) {
         const action = status === "match" ? "Matches" : status === "review" ? "Keep and review your version"
           : path.startsWith("src/") ? "Find the original editable source in your history" : "Check your history for this missing backup";
@@ -480,6 +509,7 @@ const verifyMigration = async (login, repo, list, out, previous) => {
       mkdirSync(out, { mode: 0o700 });
       const save = (name, body) => writeFileSync(join(out, name), body, { flag: "wx", mode: 0o600 });
       save("comparison.png", png(publication.sheet));
+      if (comparePortrait) save("published-portrait.png", png(portrait));
       save("report.json", json({ handle: row.handle, folder, standard: row.standard, publication: publication.digest,
         fallback: candidate.digest, differences: publication.differences, backup, complete, checks, progress }));
       save("README.md", lines.join("\n"));
@@ -734,6 +764,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if (command === "archive" && args.length === 4 && args.every(Boolean)) await legacy(...args);
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
     await legacy(...args);
+  else if (command === "recover-source" && args.length === 5 && args.every(Boolean)) console.log(await recoverSource(...args));
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
   else if (command === "verify-migration" && args.length >= 3 && args.length <= 5 && args.every(Boolean)) await verifyMigration(...args);
   else if (command === "audit" && args.length >= 1 && args.length <= 3) {
@@ -769,5 +800,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, recover-source <login> <checkout> <published.json> <source.js> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

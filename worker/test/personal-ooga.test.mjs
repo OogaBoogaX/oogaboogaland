@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { restoreArchive } from "../../scripts/character-archive.mjs";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
@@ -124,6 +124,38 @@ test("contract: a personal export requires a matching owner, source and empty de
   writeFileSync(join(repo, "ooga.json"), '{"standard":2,"characters":[]}');
   mkdirSync(join(repo, "characters", "BITCOIN-BILL"), { recursive: true });
   assert.throws(() => exportCast(renamed, renamed, file, join(root, "new"), repo, body), /existing character/);
+});
+
+test("contract: stage only a missing source matching the published stamp, keeping the former folder and original bytes", async t => {
+  const root = scratch(t), out = scratch(t), handle = "Bitclank-Bill", named = "Bitcoin-Bill";
+  const dir = join(root, "character", named), source = join(out, "my-original.js"), list = join(out, "published.json");
+  const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
+  data.character.handle = data.character.github = named;
+  const original = "throw new Error('never run');\r\n";
+  data.made.source = sourceOf(original);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, "ooga.json"), JSON.stringify({ standard: 2, characters: [named] }));
+  writeFileSync(join(dir, "character.json"), JSON.stringify(data));
+  const digest = await digestOf(ownerCast(handle, root).personal);
+  const declare = digest => writeFileSync(list, JSON.stringify({ standard: 1, characters: [{ handle, digest }] }));
+  const check = dest => recoverSource(handle, root, list, source, dest);
+  const staged = join(out, "recovered");
+  declare("0".repeat(64));
+  await assert.rejects(check(staged), /differs/);
+  declare(digest);
+  writeFileSync(source, "older version");
+  await assert.rejects(check(staged), /stamp/);
+  assert.ok(!existsSync(staged));
+  writeFileSync(source, original);
+  await assert.rejects(check(join(root, "bad")), /outside/);
+  await check(staged);
+  assert.equal(text(join(staged, "character", named, "src", named + ".js")), original);
+  assert.ok(!existsSync(join(dir, "src")));
+  await assert.rejects(check(staged), /EEXIST/);
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src", named + ".js"), "unpublished");
+  await assert.rejects(check(join(out, "another")), /existing source/);
+  assert.equal(text(join(dir, "src", named + ".js")), "unpublished");
 });
 
 test("contract: a renamed owner's checked-out body must match the current handle and digest in the saved list", async t => {
