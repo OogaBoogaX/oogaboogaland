@@ -1330,9 +1330,17 @@
     emit(sim, why, a.team, id, a.x, 1, a.z);
     return true;
   };
+  const botThink = (sim) => CONFIG.BOT_THINK[0] + sim.rng() * (CONFIG.BOT_THINK[1] - CONFIG.BOT_THINK[0]);
+  // An NPC takes over a seat mid-round: a crate in its arms, which it couldn't shoot past, is dropped, and a quiz it is
+  // in gets an NPC's thinking time.
+  const takeSeat = (sim, id) => {
+    const a = sim.actors[id];
+    if (a.holding) { a.holding = false; emit(sim, "smash", a.team, a.id, a.x, a.y + 2, a.z); }
+    if (a.trapped > 0 && a.think <= 0) a.think = botThink(sim);
+  };
   const spring = (sim, a, t) => {
     a.trapped = CONFIG.TRAP_MAX_S;
-    a.think = a.bot ? CONFIG.BOT_THINK[0] + sim.rng() * (CONFIG.BOT_THINK[1] - CONFIG.BOT_THINK[0]) : 0;
+    a.think = a.bot ? botThink(sim) : 0;
     a.vx = a.vz = 0;
     a.x = t.x; a.z = t.z;
     t.dark = CONFIG.TRAP_REARM_S;
@@ -1881,6 +1889,17 @@
     for (const a of sim.actors) if (a.hk === H_YANK || a.hk === H_REEL) { a.hk = H_BACK; a.hookTarget = -1; }
     // Nor who threw a block: one in the air at the handover lands without scoring, whatever this page last remembered.
     for (const t of TEAMS) sim.flags[t].thrower = -1;
+    // Nor a rider's line or how far along it they are: both are read back from where they hang.
+    use(sim);
+    for (const a of sim.actors) if (a.riding) {
+      let near = Infinity;
+      for (const t of TEAMS) {
+        const z = ARENA.zips[t], dx = z.bx - z.ax, dy = z.by - z.ay, dz = z.bz - z.az, y = a.y + CONFIG.ZIP_HANG;
+        const along = Math.max(0, Math.min(1, ((a.x - z.ax) * dx + (y - z.ay) * dy + (a.z - z.az) * dz) / (z.len * z.len)));
+        const off = Math.hypot(a.x - z.ax - dx * along, y - z.ay - dy * along, a.z - z.az - dz * along);
+        if (off < near) { near = off; a.zipLine = t; a.zipT = along; }
+      }
+    }
   };
   const hookBack = (sim, a, why) => {
     // Let go of a block still on the rope, and it lands where it is.
@@ -3306,7 +3325,7 @@
   // The middle of the screen's word for a block mined (the `capture` event `e`), as this page sees it: its own Ooga
   // (actor 0), a teammate by `name`, or the rivals.
   const minedWord = (sim, e, name) => e.team !== sim.team ? "THEY MINED ONE" : e.actor === 0 ? "YOU MINED IT!" : `${name} MINED IT`;
-  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
+  BL.blockSim = { WIELD, wield, heldOf, worth, mvp, tallyOf, TALLY, tallyView, tallyChanged, minedWord, ARSENAL, slotState, slotCount, splat, aimRise, flatPitch, settleHooks, takeSeat, parachuteIn, LEAF_TOP, stripView, stripChanged, hopOn, callRide, CONFIG, TOOLS, KINDS, SKILLS, POWERS, ARENAS, MAPS, TEAMS, other, create, reset, step, tick, newBlock, launch, nearCatapult, nearEnemyCatapult, zipSprings, fire, drop, pass, build, grab, zip, nearZip, onTower, escape, clearLine, solidAt, resolve, groundAt, ceilingAt, onIsland, isleDepth, grapple, restSpot, restOn, edgeDist, cutChute, inGrave, inGraveOf, GRAVE_Y, MINER_H, firewallState, firewallIn, inFirewall, inMirage };
   // The map last stepped (or reset), for the scene's and models' reads.
   Object.defineProperty(BL.blockSim, "ARENA", { get: () => ARENA, enumerable: true });
 })();

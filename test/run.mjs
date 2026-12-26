@@ -10331,6 +10331,122 @@ const gameRulesChecks = async (pokerClub) => {
     B.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] }); D.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] });
     record("block live: the round's end returns everyone to the lobby role", B.live.role === "none" && D.live.role === "none");
     A.live.dispose(); B.live.dispose(); D.live.dispose();
+    // A round of two pages, and the frame that carries one page's sim to the other.
+    const pairUp = (tag, arena) => {
+      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
+      H.tell(m); G.tell(m);
+      let q = 0;
+      const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
+      return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
+    };
+    {
+      // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
+      // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
+      const p = pairUp(92, "fort"), src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
+      const page = new Function("round", `let sceneTime = 100; ${(src.match(/const live = [\s\S]*?const minedHeight = [\s\S]*?;\n(?=  (?:\/\/|const))/) || [""])[0]} return { minedHeight, feed: (height) => onFeed({ type: "block", height }), wait: (s) => { sceneTime += s; } };`);
+      // Each story is one page's whole visit: a number is the host's announcement, "f…" the page's own feed, "w…" seconds
+      // passing, "o…" an announcement from a host whose page is older (it sends no height). What each announcement showed comes back.
+      const story = (role, ...steps) => {
+        const g = page(role && { role }), shown = [];
+        for (const s of steps) {
+          const kind = String(s)[0], n = Number(String(s).replace(/^\D/, ""));
+          if (kind === "f") { g.feed(n); continue; }
+          if (kind === "w") { g.wait(n); continue; }
+          if (role !== "guest") { shown.push(g.minedHeight({ x: n })); continue; }
+          S.newBlock(p.hs, kind === "o" ? 0 : n); p.gs.eventCount = 0; p.send(); p.hs.eventCount = 0;
+          shown.push(p.gs.eventCount === 1 && p.gs.events[0].type === "mined" ? g.minedHeight(p.gs.events[0]) : "lost");
+        }
+        return shown.join();
+      };
+      const A = 929123, B = 929124, stories = {
+        // The maintainer's sequence: both announcements ahead of the feed, which catches up with the first in between.
+        behind: [story("guest", A, "f" + A, "w10", B), "0,0"],
+        matched: [story("guest", "f" + A, A), `${A}`],
+        caughtUp: [story("guest", A, "f" + A, "w10", "f" + B, B), `0,${B}`],
+        twoQuick: [story("guest", "f" + A, A, B, "f" + B), `${A},0`],
+        feedAhead: [story("guest", "f" + A, "f" + B, A, B), `0,${B}`],
+        missed: [story("guest", "f" + A, "w5", B), "0"],
+        joined: [story("guest", A), "0"],
+        slow: [story("guest", "f" + A, "w40", A), `${A}`],
+        // A new host may announce again what the last one did.
+        twice: [story("guest", "f" + A, A, "w5", A), `${A},${A}`],
+        olderHost: [story("guest", "f" + A, "o"), "0"],
+        // Heights either side of a carry between the two numbers it rides in.
+        carry: [story("guest", "f950271", 950271, "f950272", 950272), "950271,950272"],
+        host: [story("host", A), `${A}`], solo: [story(null, A), `${A}`], alone: [story("none", A), `${A}`], aside: [story("watch", A), `${A}`]
+      };
+      // An older guest page reads the event's first number as the height: 0 has it say "BLOCK FOUND!".
+      S.newBlock(p.hs, A);
+      const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(p.hs, p.H.live.map, 92, 1, 999, v), olderGuest = v.getInt16(n - 6, true);
+      p.hs.eventCount = 0;
+      const wrong = Object.entries(stories).filter(([, [got, want]]) => got !== want).map(([k, [got, want]]) => `${k}: ${got}, not ${want}`);
+      const used = /if \(e\.type === "mined"\) e\.x = minedHeight\(e\);\s+hear\(/.test(src), spent = /round\.role === "guest"\) \{ live\.block = 0; round\.after\(/.test(src);
+      record("block live: a guest names a mined block only when its own feed has that very height, never an earlier one's", !wrong.length && olderGuest === 0 && used && spent, JSON.stringify({ wrong, olderGuest, used, spent }));
+      p.end();
+    }
+    {
+      // Someone leaves with a crate in their arms, or in a quiz: the NPC in their seat drops the crate, which it can't shoot
+      // through, and gives the quiz an NPC's thinking time; so does a page that takes over, for the host who left.
+      const taken = (own) => {
+        const p = pairUp(93, "fort"), seat = own ? 0 : 2, bot = (r) => r.actors[(own ? p.G : p.H).live.map.toLocal[seat]], left = own ? { ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 } : { ...p.m, seats: [51, 0, 0, 0] };
+        const run = (state) => {
+          const was = p.hs.actors[p.H.live.map.toLocal[seat]]; Object.assign(was, { holding: false, trapped: 0, think: 0 }, state);
+          const sim = own ? p.gs : p.hs, page = own ? p.G : p.H; if (own) p.send(); sim.eventCount = 0; page.tell(left);
+          const b = bot(sim); return { b, smash: sim.events.slice(0, sim.eventCount).filter((e) => e.type === "smash" && e.actor === b.id).length };
+        };
+        const c = run({ holding: true }), crate = c.b.bot && !c.b.holding && c.smash === 1; p.end();
+        return crate;
+      };
+      const quizzed = (own) => {
+        const p = pairUp(94, "fort"), seat = own ? 0 : 2, page = own ? p.G : p.H, sim = own ? p.gs : p.hs, was = p.hs.actors[p.H.live.map.toLocal[seat]];
+        was.trapped = S.CONFIG.TRAP_MAX_S; was.think = 0; if (own) p.send();
+        page.tell(own ? { ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 } : { ...p.m, seats: [51, 0, 0, 0] });
+        const b = sim.actors[page.live.map.toLocal[seat]]; let t = 0; while (b.trapped > 0 && t < 30) { S.tick(sim, S.CONFIG.STEP, still()); t += S.CONFIG.STEP; }
+        p.end(); return t;
+      };
+      const seen = { left: taken(false), hostLeft: taken(true), quiz: quizzed(false), hostQuiz: quizzed(true), think: S.CONFIG.BOT_THINK[1] };
+      record("block live: an NPC that takes a leaver's seat drops the crate they held and answers their quiz in an NPC's time, on the host and on a page that takes over", seen.left && seen.hostLeft && seen.quiz <= seen.think + 0.1 && seen.hostQuiz <= seen.think + 0.1, JSON.stringify(seen));
+    }
+    {
+      // Halfway along either line as the host leaves: the next host carries on from there, on the same line, to its end.
+      const rows = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const part of [0.1, 0.5, 0.9]) {
+        const p = pairUp(91, arena), z = p.hs.actors[1], seat = p.H.live.map.toSeat[1];
+        for (const x of p.hs.actors) x.bot = false;
+        Object.assign(z, { riding: true, zipLine: line, zipT: part, grounded: false }); S.tick(p.hs, S.CONFIG.STEP, still());
+        p.send();
+        const rider = p.gs.actors[p.G.live.map.toLocal[seat]];
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); rider.bot = false;
+        const from = [rider.x, rider.y, rider.z]; S.tick(p.gs, S.CONFIG.STEP, still());
+        const jump = Math.hypot(rider.x - from[0], rider.y - from[1], rider.z - from[2]);
+        rows.push({ arena, line, part, on: rider.riding, same: rider.zipLine === line, jump: +jump.toFixed(2) }); p.end();
+      }
+      record("block live: a page that takes over keeps a zipline rider where they are, on their own line, on every map", rows.every((r) => r.on && r.same && r.jump < 0.3), JSON.stringify(rows.filter((r) => !(r.on && r.same && r.jump < 0.3)).slice(0, 6)));
+      // The same for the new host's own Ooga as its page draws it, frame by frame: the host leaves at each point between two
+      // frames, or falls silent first, and the rider goes on by one frame's ride (0.25 m), no hop, then to the line's end.
+      const own = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const [wait, silent] of [[0, 0], [2, 0], [5, 0], [0, 30]]) {
+        const p = pairUp(95, arena), dt = 1 / 60, z = S.ARENAS[arena].zips[line], rider = p.hs.actors[p.H.live.map.toLocal[2]], me = p.gs.actors[0];
+        const along = () => ((me.x - z.ax) * (z.bx - z.ax) + (me.z - z.az) * (z.bz - z.az)) / z.len;
+        for (const x of p.hs.actors) x.bot = false;
+        Object.assign(rider, { riding: true, zipLine: line, zipT: 0.1, grounded: false });
+        for (let i = 0; i <= 42 + wait + silent; i++) {
+          context.clock += dt * 1000;
+          if (i <= 42 + wait) { S.step(p.hs, dt, still()); if (i % 6 === 0) p.send(); }
+          p.G.live.after(dt, still());
+        }
+        const from = along(), y = me.y;
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 });
+        // Nobody shoots the rider off.
+        for (const x of p.gs.actors) x.bot = false;
+        S.step(p.gs, dt, still());
+        const step = along() - from, drop = Math.abs(me.y - y), on = me.riding && me.zipLine === line;
+        for (let i = 0; i < 600 && me.riding; i++) S.step(p.gs, dt, still());
+        const left = z.len - along();
+        own.push({ arena, line, wait, silent, on, step: +step.toFixed(2), drop: +drop.toFixed(2), left: +left.toFixed(2), ok: on && step > 0.15 && step < 0.35 && drop < 0.25 && !me.riding && Math.abs(left) < 1 }); p.end();
+      }
+      record("block live: a guest who takes over halfway down a zipline slides on from where their page draws them, with no hop, to the line's end", own.every((r) => r.ok), JSON.stringify(own.filter((r) => !r.ok).slice(0, 6)));
+    }
     {
       // Review regressions: handover with a hook in flight, every event reaching the wire, the last frame for viewers, hostile frames, demotion, the server clock.
       context.clock = 5000;

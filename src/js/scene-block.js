@@ -115,10 +115,14 @@
   const iceNodes = {};
   let tool = "paint", audio = null, unfeed = null, stripWatch = null;
   // The live Bitcoin network's say: a block found resets the pads and caches.
-  const live = { block: 0 };
+  // `block` is one still to announce, `heard` the newest this page's own feed told it of.
+  const live = { block: 0, heard: 0 };
   const onFeed = (ev) => {
-    if (ev.type === "block") live.block = ev.height;
+    if (ev.type === "block") { live.block = live.heard = ev.height; }
   };
+  // The height to name for a `mined` event, or 0 for none. A guest names the host's only when its own feed has the same one.
+  // Every other page made the event itself, from its own feed: one playing alone beside a live round too.
+  const minedHeight = (e) => !round || round.role !== "guest" || e.x === live.heard ? e.x : 0;
   // The sniper scope: its zoom step (`ZOOMS`, degrees of view), and the view to go back to when the rifle is put away.
   const ZOOMS = [34, 20, 11, 6];
   // Holding the right button aims, as the island's precision aim: the view narrows to AIM_FOV degrees (turning slows
@@ -668,7 +672,7 @@
     if ((!m || m.phase === "lobby" || m.phase === "countdown") && (onDeck() && !watchVisit || kept && phase === "play" && !liveRound() && !sim.over)) showBoard();
   };
   const openRound = () => {
-    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => notice("You're hosting this round now", 2400),
+    round = BL.blockLive.create({ onMatch: (m) => { if (!m || m.phase !== "play") arrival = false; renderLive(m); }, onStart: liveBegin, onHost: () => { live.block = 0; notice("You're hosting this round now", 2400); },
       onChairsFull: () => { chairsFull = true; if (doorVisit) { chairsBounce = true; return; } if (onDeck()) showBoard(); else renderLive(round.match); } });
     arrival = true;
     round.hello();
@@ -1222,6 +1226,7 @@
     let minedIt = false;
     for (let i = 0; i < sim.eventCount; i++) {
       const e = sim.events[i], mine = e.team === sim.team, me = e.actor === you;
+      if (e.type === "mined") e.x = minedHeight(e);
       hear(e, me, mine);
       log(e);
       if (e.type === "miss") stamp(e.team, e.x, e.y, e.z);
@@ -2434,7 +2439,8 @@
       if (trigger && (tool === "ak" || (tool === "gold" && sim.actors[0].gold)) && !quiz.open && !sim.actors[0].grabbed && sim.actors[0].cooldown <= 0) paint();
       // The live feed, folded in before the step: a new block to its reset.
       const prepWas = sim.prep;
-      if (round && round.role === "guest") round.after(dt, move);
+      // A guest's host announces it, so none is left over for a round this page runs later.
+      if (round && round.role === "guest") { live.block = 0; round.after(dt, move); }
       else {
         if (live.block) { SIM.newBlock(sim, live.block); live.block = 0; }
         if (round && round.role === "host") round.hostStep();
