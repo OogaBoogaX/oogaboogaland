@@ -29,7 +29,7 @@ function fixture() {
     send(ws, frame) { ws.push(JSON.parse(frame)); }, background(job) { jobs.push(job); }, broadcast() {}
   });
   const source = make(1, [actor]), target = make(2, [listener, blocked, unseen]);
-  return { source, target, actor, listener, blocked, unseen, deliveries, jobs };
+  return { source, target, actor, listener, blocked, unseen, profiles, deliveries, jobs };
 }
 
 test("contract: public chat and cosmetic cues share one direct batch with no credentials or private messages", async () => {
@@ -48,6 +48,39 @@ test("contract: public chat and cosmetic cues share one direct batch with no cre
   assert.doesNotMatch(JSON.stringify(deliveries), /private|secret|damage|session/);
   assert.doesNotMatch(JSON.stringify(listener.ws), /generation|actor|"to"/);
   assert.equal(blocked.ws.length + unseen.ws.length, 0);
+});
+
+test("contract: a home with an open relay sends one message for every other home, and calls each when it is shut", async () => {
+  const { source, target, actor, listener, deliveries, jobs } = fixture(), sent = [];
+  let open = true;
+  source.islandRelay = { post(name, homes) { sent.push([name, homes]); return open; } };
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(deliveries.length, 0);
+  const [[name, [[home, events]]]] = sent;
+  assert.deepEqual([name, home, sent[0][1].length], ["events", 2, 1]);
+  target.outsideEvents(JSON.parse(JSON.stringify(events)));
+  assert.deepEqual(listener.ws, [{ t: "swing", id: actor.id }]);
+  open = false;
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(sent.length, 2);
+  assert.equal(deliveries.length, 1);
+  assert.equal(listener.ws.length, 2);
+});
+
+test("rule: everyone in a full home of 64 gets a neighbour home's cue", async () => {
+  const { source, target, actor, profiles, jobs } = fixture(), crowd = [];
+  for (let id = 100; crowd.length < 61; id++) {
+    const p = player(id);
+    crowd.push(p);
+    target.players.set(id, p);
+    profiles.push({ id, home: 2, generation: 1, session: "private-value" });
+  }
+  shareOutside(source, actor, { t: "swing" });
+  await Promise.all(jobs);
+  assert.equal(target.players.size, 64);
+  for (const p of crowd) assert.deepEqual(p.ws, [{ t: "swing", id: actor.id }]);
 });
 
 test("rule: queue, recipient and generation fences survive slow delivery, transfers and private entry", async () => {

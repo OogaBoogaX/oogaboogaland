@@ -1618,6 +1618,9 @@ test("regression: each home reports dispatched units and burns unused credit on 
   assert.doesNotMatch(first.message, /fixture|secret|abcdef|[0-9]/);
   assert.ok(first.message.length <= 120 && first.at > 0);
   assert.throws(() => fresh.input(), /allowance/);
+  // A linked call reaches no method here, so the home charges it from the same balance.
+  assert.throws(() => fresh.charge("batches", 1), /allowance/);
+  assert.throws(() => fresh.charge("picks", 3), /allowance/);
   assert.deepEqual(fresh.rejections().first, first);
   assert.equal(fresh.rejections().recent[0].source, "budget");
   assert.deepEqual(next.used(), { batches: 128, picks: 256 });

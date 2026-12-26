@@ -219,9 +219,30 @@ island Rooms over private bindings. Clients continue to use their Room socket.
    Four failed upgrades exhaust a link. A replacement socket needs a full frame
    and cannot roll back a slot sequence. On wake each node rebuilds quiet poses from
    private owner baselines. `stats(owner)` gives per-epoch, in-memory link counts.
-4. Use `pickMany(epoch, [{key, position}, ...])` for up to 32 distinct listeners
+4. Use `pickMany(epoch, [{key, position}, ...])` for up to 64 distinct listeners
    on one owner. One directory revision read fences the group. Check each session
    and generation against the installed plan before advancing any cursor.
+   With `MOTION_LINKS=1`, off by default, `shared` offers links and a numbered home can
+   send `input` and `pickMany` to a node over one private socket instead
+   (`worker/crowd/link.js`). `MotionControl.fetch` opens it, or one to the directory for
+   revision checks. The node still asks the owner before it publishes, over a link of its
+   own that closes with the last home's. It never repeats a call: a lost link closes the
+   home's, and the home may send the call once more. Remove the setting to return every call to RPC.
+   With `MOTION_PASS=1` beside it, off by default, `shared` also returns `passes`. A home then sends each node one
+   `pass` message per movement pass: the new poses of its owners there and its listeners. The node takes the poses
+   as above, reads the directory's revision once if every pose was accepted, and answers with the receipts and the
+   view, each pose once however many listeners get it (`worker/crowd/view.js`). Homes on a node share a revision
+   read for 50 ms. That is one message each way instead of an input per owner, a revision check and a view.
+   With `MOTION_GROUPS=1`, unset by default, one node runs a group of up to four owners: three homes'
+   own owners and the overflow owner they share (`worker/motion/groups.js`). A node is billed for every second its
+   players move and sends each neighbour up to twenty packets a second, so 43 owners need 11 nodes and 40 links
+   instead of 43 and 294. Owners in one node reach each other without a socket. Each owner is still a separate stream
+   with its own grant, sequence and repair. `2` to `4` put that many groups in a node. Every node ranks all poses for
+   each of its own players on one thread, so measure its CPU before raising it. `shared` returns `nodes`, a map
+   from owner to node, so a home can open one link to each. Explicit edges are refused while it is set.
+   With `HOME_SEATS=64`, set as on the movement Worker (`docs/movement-ownership.md`), a group is one home's three owners.
+   A changed setting takes effect with the next graph, which retires the nodes it no longer uses.
+   `stats` answers for the whole node, so read one owner of each.
 5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
    builds a new graph, even for stationary players. Retain the committed assignment
    on a network failure. Stop the old epoch, recover uncertain membership via the

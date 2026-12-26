@@ -64,9 +64,12 @@ import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
 import { movementAuthority } from "./movement-authority.js";
+import { placeNotes } from "./place-note.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
+import { MOST } from "./partition-policy.js";
 import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
+import { relayHome, relayHub } from "../crowd/island-relay.js";
 import { occupiedRooms } from "./world-homes.js";
 import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -83,10 +86,9 @@ import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
 import * as bedroomMoves from "./bedroom-moves.js";
 
-// The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
 // A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
-const SEAT_ALARM_GRACE_MS = 2500;
+const SEAT_ALARM_GRACE_MS = 2500, HOME_BACKUP_MS = 20000, PASS_LOST_MS = 45000;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
 // so every path that sends to a player or saves its attachment needs no word about holds.
 const GONE = Object.freeze({ readyState: 3, send() { throw new Error("held"); }, serializeAttachment() {}, deserializeAttachment() { return null; }, close() {} });
@@ -185,12 +187,22 @@ export class Room extends DurableObject {
     if (env?.MOVEMENT_CONTROL && env.MOTION_CONTROL && ctx.id?.name !== "island" && splitIsland(env)) {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
+        this.homeTimer = env.HOME_TIMER === "1";
         this.motion = islandMotion(this);
-        if (env.MOVEMENT_AUTHORITY === "1") this.authority = movementAuthority(this, this.constructor.propSurface);
+        if (env.MOVEMENT_AUTHORITY === "1") {
+          this.authority = movementAuthority(this, this.constructor.propSurface);
+          this.placeNotes = placeNotes(this);
+        }
         if (env.ROOM) this.hubRelay = hubRelay(this);
-        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) this.serverProps = propHome(this);
+        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) {
+          this.serverProps = propHome(this);
+          this.islandRelay = relayHome(this);
+        }
       }
+      // Its own number: `capacity` is a venue's, and more than MAX_PLAYERS there means venue rules.
+      if (this.islandName) this.homeSeats = MOST;
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
+      if (env.ROOM && env.SERVER_PROPS === "1") this.homeLinks = relayHub(this);
     }
     if (ctx.id?.name === "island" && multiplayerRuntime(env) && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
         (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
@@ -511,7 +523,7 @@ export class Room extends DurableObject {
   // Retain account debt across socket records, only while awake. Reclaim fully replenished
   // inactive accounts on demand; at capacity refuse new debt rather than evict depleted buckets.
   chatBucketFor(id, now) {
-    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.capacity || 0) * 2);
+    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.homeSeats || this.capacity || 0) * 2);
     if (this.chatBuckets.size >= limit) for (const [account, bucket] of this.chatBuckets) {
       if (!this.players.has(account) && !commonsRoom.has(this, account) && bucket.tokens + (now - bucket.at) * CHAT_HZ / 1000 >= CHAT_BURST) this.chatBuckets.delete(account);
     }
@@ -1442,6 +1454,7 @@ export class Room extends DurableObject {
   async fetch(request) {
     if (this.retiredChat) return new Response("Gone", { status: 410 });
     const path = new URL(request.url).pathname;
+    if (this.homeLinks) return path === "/link" ? this.homeLinks.accept(request) : new Response("Not found", { status: 404 });
     if (path.startsWith("/voice/")) return this.voiceRequest(path.slice("/voice/".length), request);
     // Ooga Chat's contributors, through the private bridge alone: the public `/room` never has this path.
     if (path === "/community") return commonsRoom.connect(this, request, (login, id) => this.memberOwns(login, id), Date.now());
@@ -1449,6 +1462,7 @@ export class Room extends DurableObject {
     const who = playerFromHeaders(request.headers);
     if (!who || !ownedBody(this.cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
     if (this.socketHome && !await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+    if (this.placeNotes) await this.placeNotes.take(who, new URL(request.url).searchParams.get("place"));
     if (this.publicChat && !this.publicChat.central) await this.publicChat.seed();
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
@@ -1667,7 +1681,7 @@ export class Room extends DurableObject {
     // A lower limit on wake drains excess seats. Existing accounts may still
     // reconnect or reclaim their own return without adding a seat.
     const reserved = this.players.has(who.id);
-    if (!reserved && used >= this.capacity) return this.openPlayer(request, who, "full");
+    if (!reserved && used >= (this.homeSeats || this.capacity)) return this.openPlayer(request, who, "full");
     this.arrivals.add(who.id);
     if (this.pendingSeats && !this.players.has(who.id)) this.pendingSeats.add(who.id);
     try {
@@ -1713,7 +1727,10 @@ export class Room extends DurableObject {
     const older = this.players.get(who.id), key = arrival || new URL(request.url).searchParams.get("resume");
     const back = !!older && !!key && key === older.resumeKey;
     if (back) this.reclaim(older);
-    else if (older) this.evict(older, "replaced");
+    else if (older) {
+      if (older.outsideAnchor) who.outsideAnchor = older.outsideAnchor;
+      this.evict(older, "replaced");
+    }
     // The account's last connection's outdoor grants are taken back before this one's welcome (#667).
     await audienceRoom.settled(this, who.id);
     if (back && this.players.get(who.id) === older) {
@@ -1744,7 +1761,7 @@ export class Room extends DurableObject {
       await this.ensureSweep();
       return upgrade;
     }
-    if (!reserved && this.occupiedSeats(who.id) >= this.capacity) return this.refuseUpgrade(who, upgrade, server, "full");
+    if (!reserved && this.occupiedSeats(who.id) >= (this.homeSeats || this.capacity)) return this.refuseUpgrade(who, upgrade, server, "full");
 
     const spawn = spawnPoint(this.spawnSlot++);
     const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: arrival || crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
@@ -2021,6 +2038,8 @@ export class Room extends DurableObject {
   // uncaught, it would reach the runtime, which may reset the object and drop every player and Ooga Chat member with it.
   webSocketMessage(ws, message) {
     if (this.retiredChat) return;
+    // The props room has no players. Its sockets are the island homes' own.
+    if (this.homeLinks) return this.homeLinks.message(ws, message);
     let out;
     try { out = this.handleMessage(ws, message); } catch (error) { this.messageFailed(ws, message, error); return; }
     if (out && typeof out.then === "function") return out.catch((error) => this.messageFailed(ws, message, error));
@@ -2508,6 +2527,7 @@ export class Room extends DurableObject {
     ws.serializeAttachment(this.attachment(p));
     p.savedAt = p.seenAt;
     p.posePending = false;
+    if (this.placeNotes) this.background(this.placeNotes.give(p));
   }
 
   // One timer for the room, armed by the first pose held back and gone once it fires: every player still holding one
@@ -2527,6 +2547,7 @@ export class Room extends DurableObject {
       try {
         p.ws.serializeAttachment(this.attachment(p));
         p.savedAt = now;
+        if (this.placeNotes) this.background(this.placeNotes.give(p));
       } catch (error) {
         // A deferred save has the same socket-local failure policy as an immediate message save.
         // Keep flushing the other players, even if this socket's attachment can no longer be written.
@@ -2539,6 +2560,7 @@ export class Room extends DurableObject {
   // A clean close is a leave; one without a close frame, or the page's own CLOSE_RECONNECT, is held for its page (`hold`).
   webSocketClose(ws, code, reason, wasClean) {
     if (this.retiredChat) return;
+    if (this.homeLinks) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     if (!p) return;
@@ -2887,7 +2909,7 @@ export class Room extends DurableObject {
 
   rememberLine(key, fingerprint) {
     this.chatAccepted.set(key, fingerprint);
-    const accounts = this.publicChat?.central ? 1000 : this.capacity || MAX_PLAYERS;
+    const accounts = this.publicChat?.central ? 1000 : this.homeSeats || this.capacity || MAX_PLAYERS;
     if (this.chatAccepted.size > CHAT_RETRY_KEEP / MAX_PLAYERS * accounts) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
   }
 
@@ -3029,7 +3051,7 @@ export class Room extends DurableObject {
   pmAccount(p) {
     let a = this.pmAccounts.get(p.id);
     if (!a) {
-      if (this.pmAccounts.size >= Math.max(PM_ACCOUNT_KEEP, 2 * (this.capacity || MAX_PLAYERS))) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
+      if (this.pmAccounts.size >= Math.max(PM_ACCOUNT_KEEP, 2 * (this.homeSeats || this.capacity || MAX_PLAYERS))) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
       a = { blocked: p.pm.blocked.slice(), data: { tokens: PM_BURST, at: p.seenAt }, invite: { tokens: PM_INVITE_BURST, at: p.seenAt },
         control: { tokens: PM_CONTROL_BURST, at: p.seenAt } };
       this.pmAccounts.set(p.id, a);
@@ -3654,7 +3676,7 @@ export class Room extends DurableObject {
   }
 
   wideReceiver() { return multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "1"; }
-  cleanupCapacity() { return this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
+  cleanupCapacity() { return this.homeSeats ? 2 * this.homeSeats : this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
 
   receiverSignalling() {
     const env = this.env;
@@ -4440,9 +4462,22 @@ export class Room extends DurableObject {
     return Number.isFinite(next) ? next : null;
   }
 
-  async scheduleAlarm() {
-    const next = this.nextAlarm();
+  // HOME_TIMER=1: a timer starts an island home's next pass, and the alarm is only its backup. A home with players is
+  // awake anyway and always has something due within three seconds, and each alarm is a billed write and request. An
+  // object that loses its memory loses the timer, and wakes by the alarm well inside every lease.
+  startNext(next) {
+    if (!this.homeTimer || !this.players.size) return next;
+    clearTimeout(this.nextTimer);
+    this.nextTimer = setTimeout(() => this.background(this.alarm()), Math.max(0, next - Date.now()));
+    return Math.max(next, Date.now() + HOME_BACKUP_MS);
+  }
+
+  // `own` is for the end of this home's own work. Anything another object's call set off has to go by the alarm: a
+  // timer would carry that call's depth into every call it leads to.
+  async scheduleAlarm(own = false) {
+    let next = this.nextAlarm();
     if (next === null) return;
+    if (own) next = this.startNext(next);
     const set = await this.ctx.storage.getAlarm();
     this.alarmRegisteredAt = set;
     const now = Date.now();
@@ -4467,9 +4502,27 @@ export class Room extends DurableObject {
     }
   }
 
-  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  // The platform runs one alarm at a time, and so must the timer. A pass arms the next before its slow reads, so one
+  // due meanwhile is turned away and starts as this one ends. The platform stops an alarm that hangs but not a pass
+  // from a timer, so after a whole lease that one is given up and the next wake runs.
   async alarm() {
     if (this.retiredChat) return;
+    const now = Date.now(), running = this.passing;
+    if (running && now - running.at < PASS_LOST_MS) {
+      running.missed = true;
+      return this.ctx.storage.setAlarm(now + HOME_BACKUP_MS);
+    }
+    const pass = this.passing = this.homeTimer ? { at: now, missed: false } : null;
+    try { await this.alarmPass(); } finally {
+      if (pass && this.passing === pass) {
+        this.passing = null;
+        if (pass.missed) await this.scheduleAlarm(true);
+      }
+    }
+  }
+
+  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  async alarmPass() {
     this.alarmStarted = Date.now();
     if (this.socketHome) await this.socketHome.tick();
     this.hubRelay?.tick();
@@ -4529,7 +4582,8 @@ export class Room extends DurableObject {
       await this.ctx.storage.put("sweepAt", this.sweepAt);
     }
     const next = this.nextAlarm();
-    if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
+    if (this.homeTimer) await this.scheduleAlarm(true);
+    else if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
     // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
     // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
     if (sweepDue && this.players.size) try {
@@ -4585,7 +4639,7 @@ export class Room extends DurableObject {
     let held = 0;
     for (const player of this.players.values()) if (player.held) held++;
     const writes = home ? this.motion?.stats?.() : null;
-    const capacity = home ? MAX_PLAYERS : this.capacity ?? MAX_PLAYERS;
+    const capacity = home ? this.homeSeats || MAX_PLAYERS : this.capacity ?? MAX_PLAYERS;
     const pending = this.pendingAdmissions(), occupied = this.players.size + pending;
     const delivery = venue ? this.venueMotion?.stats() : null;
     let venueMotion;
@@ -4612,7 +4666,7 @@ export class Room extends DurableObject {
   inspectState(detail) {
     // Inspector reports this physical Room's limit even if a drain has left
     // more existing accounts than new admissions would permit.
-    const MAX_PLAYERS = this.capacity;
+    const MAX_PLAYERS = this.homeSeats || this.capacity;
     const zones = {}, rows = detail ? [] : undefined;
     const meter = detail && this.inspect.meter;
     let held = 0, activeBodies = 0;
@@ -4717,7 +4771,7 @@ export class Room extends DurableObject {
     // by its page coming back) whose close the page has not finished, usually because the page itself is gone. A
     // player `held` over a lost socket (`hold`) is still a player, standing where they were, with no socket at all.
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this);
-    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.capacity, commons,
+    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.homeSeats || this.capacity, commons,
       ...(this.world?.on ? this.world.transfers(now) : {}),
       closing: Math.max(0, sockets - (this.players.size - held) - commons), zones, load: { seconds: Math.round(ms) / 1000, zones: rates } };
   }

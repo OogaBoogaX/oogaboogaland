@@ -2,18 +2,23 @@
 // coordinate ranges. There is no public upgrade, socket, login or caller-chosen object name here.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { copyOnce } from "../crowd/copy.js";
+import { acceptLink, answer } from "../crowd/link.js";
 import { MovementReceipts } from "./movement-receipts.js";
 import { MovementBook } from "./movement-book.js";
+import { leaseAhead } from "./lease-clock.js";
 import { SocketSeats } from "./socket-seats.js";
 import { rpcValue } from "./socket-home.js";
 import { Balance } from "./movement-balance.js";
-import { OWNERS } from "./partition-policy.js";
+import { HOMES, OWNERS, homeSeats } from "./partition-policy.js";
 import { enabled, ownerName } from "./movement-owner.js";
 export { MovementOwner } from "./movement-owner.js";
 
 const NAME = "outside-v1";
+// An idle object loses its memory after ten seconds.
+const QUIET = 8000;
 const disabled = () => ({ ok: false, code: "disabled" });
 const recover = () => ({ ok: false, code: "recover" });
+const missing = () => new Response("Not found", { status: 404 });
 
 const renewalLabels = [
   ["depth", /depth limit exceeded/i], ["deploy", /code (?:was|has been) updated|upgraded/i], ["cpu", /cpu time limit/i],
@@ -53,6 +58,17 @@ export class MovementControl extends WorkerEntrypoint {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
     return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner));
   }
+
+  // A socket for the calls each side repeats (worker/crowd/link.js): a node's input to its owner, and the
+  // revision check of a home or a node. It has no public route: only the motion and island Workers' private bindings reach it.
+  fetch(request) {
+    const owner = Number(request.headers.get("x-owner")), home = Number(request.headers.get("x-home"));
+    const node = Number(request.headers.get("x-node"));
+    if (!enabled(this.env) || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return missing();
+    if (owner === 0) return home >= 1 && home <= HOMES || node >= 1 && node <= OWNERS ? this.env.MOVEMENT.getByName(NAME).fetch(request) : missing();
+    return owner >= 1 && owner <= OWNERS && Number.isInteger(owner) && this.env.MOVEMENT_OWNERS ?
+      this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).fetch(request) : missing();
+  }
 }
 
 export class MovementDirectory extends DurableObject {
@@ -67,6 +83,10 @@ export class MovementDirectory extends DurableObject {
   #arriving = new Map();
   // Seat calls that can end a membership and still wait for their turn.
   #leaving = 0;
+  #until = 0;
+  #ahead = 0;
+  #called = 0;
+  #quiet = null;
   // Bounded counters for the private operator. `since` changes when the object
   // restarts. No account, session or owner name is recorded.
   #health = { since: Date.now(), commands: 0, copies: 0, caught: 0, slowest: 0, schedule: 0, effects: 0, alarms: 0 };
@@ -74,11 +94,12 @@ export class MovementDirectory extends DurableObject {
   #init() {
     if (this.#book) return;
     const storage = this.ctx.storage, sql = storage.sql;
-    this.#book = new MovementBook(storage);
+    this.#ahead = leaseAhead(this.env);
+    this.#book = new MovementBook(storage, undefined, this.#ahead);
     // Only the private fixture entrypoint can restrict one placement pool
     // for a capacity drill. Neither a client nor the island selects a pool.
     const drill = this.constructor.privateCrowd && this.env.ENVIRONMENT === "staging" ? this.env.CROWD_LAYOUT : null;
-    this.#seats = new SocketSeats(storage, drill === "two-homes" ? 2 : undefined);
+    this.#seats = new SocketSeats(storage, drill === "two-homes" ? 2 : undefined, this.#ahead, homeSeats(this.env));
     // The composed encounter service also needs its expiry alarm while draining.
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     // Configuration changes may retire an owner while it still has writers
@@ -90,7 +111,25 @@ export class MovementDirectory extends DurableObject {
     const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
     this.#book.count = Math.max(capacity, high || 0);
     this.#book.drainAbove = target;
-    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count);
+    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count, !!this.#ahead, homeSeats(this.env));
+  }
+
+  // Stored deadlines run ahead of the true ones, which a new object can only guess at. With nobody calling, each
+  // alarm would start one and give every vanished player another lease. So store the true ones before the memory
+  // goes. Homes call every three seconds: this fires only once the last of them has gone.
+  #watch() {
+    this.#called = Date.now();
+    if (!this.#ahead || this.#quiet !== null) return;
+    const check = () => {
+      const left = this.#called + QUIET - Date.now();
+      this.#quiet = left > 0 ? setTimeout(check, left) : null;
+      if (left <= 0) this.ctx.storage.transactionSync(() => {
+        const now = Date.now();
+        this.#book.leases.settle(now);
+        this.#seats.leases.settle(now);
+      });
+    };
+    this.#quiet = setTimeout(check, QUIET);
   }
 
   // Persist intent before asking another object to freeze or install. The alarm can reconstruct
@@ -129,9 +168,19 @@ export class MovementDirectory extends DurableObject {
     return turn;
   }
 
+  fetch(request) {
+    const home = request.headers.get("x-home");
+    return acceptLink(this.ctx, home ? "home:" + home : "node:" + request.headers.get("x-node"));
+  }
+
+  webSocketMessage(ws, data) { return answer(ws, data, { revision: () => this.command({ op: "revision" }) }); }
+
+  webSocketClose(ws) { ws.close(1000, "done"); }
+
   async command(request) {
     if (!enabled(this.env) || this.ctx.id.name !== NAME) return disabled();
     this.#init();
+    this.#watch();
     // Movement nodes have the matching immutable snapshot and enforce its
     // earliest expiry. A revision fence needs no sweep, owner RPC or alarm.
     if (request?.op === "revision") return { ok: true, revision: this.#book.revision() };
@@ -223,10 +272,10 @@ export class MovementDirectory extends DurableObject {
       this.ctx.storage.transactionSync(() => this.#seats.sweep(Date.now(), this.#book));
       const result = issue(q);
       const clients = new Map();
-      for (const p of sql.exec("select id,home,login,display,until from socket_home")) clients.set(p.id, p);
+      for (const p of sql.exec("select id,home,token,login,display,until from socket_home")) clients.set(p.id, p);
       for (const m of result.members) if (clients.has(m.id)) {
-        const { home, login, display, until } = clients.get(m.id);
-        Object.assign(m, { home, login, display, expiresAt: Math.min(until, m.expiresAt) });
+        const p = clients.get(m.id), until = this.#seats.leases.until(p, Date.now());
+        Object.assign(m, { home: p.home, login: p.login, display: p.display, expiresAt: Math.min(until, m.expiresAt) });
       }
       return result;
     }
@@ -238,16 +287,19 @@ export class MovementDirectory extends DurableObject {
       if (!answer.ok || !answer.accepted.length) return answer;
       const rows = answer.accepted.map(id => this.#book.row(id));
       this.#renewStep = "extend";
-      answer.accepted = await this.#transition(until, q.owner, "extend", q.owner,
-        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt);
+      const kept = await this.#transition(until, q.owner, "extend", q.owner,
+        rows.map(p => ({ id: p.id, generation: p.generation, session: p.session, until: p.until })), answer.expiresAt, true);
+      // An owner from before POSE_RESEND answers with the bare list.
+      answer.accepted = kept.accepted ?? kept;
+      if (kept.lost?.length) answer.lost = kept.lost;
       if (this.#book.balance && (q.sample || q.occupancy === true)) {
         this.#renewStep = "balance";
         // The member a move would take. A split asks for its home, from an unexpired seat this directory issued.
         const mover = () => q.members.find(m => m?.movable === true && answer.accepted.includes(m.id) &&
           m.session === this.#book.row(m.id)?.session && m.generation === this.#book.row(m.id)?.generation);
-        const plan = this.#book.balance.sample(this.#book.pool(), q.owner, q.sample, Date.now(), () => {
+        const plan = this.#book.balance.sample(this.#book.counted(), q.owner, q.sample, Date.now(), () => {
           const p = mover();
-          return p && this.ctx.storage.sql.exec("select home from socket_home where id=? and until>?", p.id, Date.now()).toArray()[0]?.home;
+          return p && this.#seats.seat(p.id, Date.now())?.home;
         });
         answer.decision = plan?.decision || "unknown";
         if (plan?.destination) {
@@ -272,10 +324,7 @@ export class MovementDirectory extends DurableObject {
     let latest = false;
     if (q.op === "admit" && q.seat) {
       const { home, key } = q.seat;
-      const seat = Number.isInteger(home) && typeof key === "string" && this.ctx.storage.sql.exec(
-        "select connection from socket_home where id=? and home=? and token=? and until>? and revision=? and (source is null or source=?)",
-        q.id, home, key, Date.now(), q.seat.revision ?? 0, "island:" + home
-      ).toArray()[0];
+      const seat = this.#seats.held({ id: q.id, home, key, revision: q.seat.revision }, Date.now(), true);
       if (!seat) return { ok: false, code: "stale" };
       // Two copies of a home can hold the same seat for a while. Only the account's latest connection
       // may replace a membership, or is told which one a lost connection left behind.
@@ -338,6 +387,7 @@ export class MovementDirectory extends DurableObject {
   // A disable still permits cleanup. Each read enforces expiry even when delivery of an alarm was delayed.
   async alarm() {
     this.#init();
+    this.#watch();
     let failed = null;
     const run = async () => {
       try {
@@ -354,7 +404,8 @@ export class MovementDirectory extends DurableObject {
         if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
           // Retain revocation fences through lease expiry, including disable/re-enable.
           sql.exec("delete from repair where stop is null");
-          sql.exec("update repair set due=(select until from member where id=repair.id)");
+          for (const { id } of sql.exec("select id from repair").toArray())
+            sql.exec("update repair set due=? where id=?", this.#book.row(id).until, id);
         }
         for (const job of sql.exec("select * from repair where due<=? order by due limit 4", now).toArray()) {
           const p = this.#book.row(job.id);
@@ -378,12 +429,10 @@ export class MovementDirectory extends DurableObject {
   }
 
   async #schedule() {
-    const storage = this.ctx.storage;
-    const lease = storage.sql.exec(`select min(t) as due from
-      (select min(until) as t from member union all select min(deadline) as t from member
-        union all select min(until) as t from socket_home union all select min(until) as t from hub_home
-        union all select min(due) as t from repair)`).one().due;
-    const due = Math.min(lease ?? Infinity, this.#effects?.deadline() ?? Infinity);
+    const storage = this.ctx.storage, now = Date.now();
+    const other = storage.sql.exec(`select min(t) as due from
+      (select min(deadline) as t from member where deadline is not null union all select min(due) as t from repair)`).one().due;
+    const due = Math.min(this.#book.leases.due(now), this.#seats.leases.due(now), this.#seats.hubs.due(), other ?? Infinity, this.#effects?.deadline() ?? Infinity);
     if (!Number.isFinite(due) || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;
     try { await storage.setAlarm(due); }

@@ -1,14 +1,59 @@
 // Rank every authorized source together. A recipient has one budget across owners. The timebase
 // is 30 ticks/second so 15, 10, 5, 2 and 1 Hz are exact; no timer or simulation clock is installed.
-import { poseTier, POSE_HELD, POSE_REDUCED } from "./protocol.js";
-import { receiver } from "./motion-batches.js";
+import { poseTier, POSE_FULL, POSE_HELD, POSE_REDUCED, TIERED_GROUPS, zoneGroup } from "./protocol.js";
+import { receiver, MAX_BODIES } from "./motion-batches.js";
 
-const interval = rank => rank < 12 ? 2 : rank < 32 ? 3 : rank < 72 ? 6 : rank < 132 ? 15 : 30;
-const compare = (a, b) => b.important - a.important || a.distance - b.distance || a.p.id - b.p.id;
+const NEAR = 132;
+const interval = rank => rank < 12 ? 2 : rank < 32 ? 3 : rank < 72 ? 6 : rank < NEAR ? 15 : 30;
 
-export const motionView = (subscription, shared = null) => {
-  const listener = { ...subscription.listener };
-  const sources = new Map(), slots = [], ranked = [], selected = [];
+// One pick's working columns, by slot. A pick never waits, so every listener of a node shares them.
+const order = new Uint16Array(MAX_BODIES), near = new Uint16Array(NEAR);
+const cost = new Float64Array(MAX_BODIES), ids = new Float64Array(MAX_BODIES);
+const important = new Uint8Array(MAX_BODIES), reduced = new Uint8Array(MAX_BODIES), here = new Uint8Array(MAX_BODIES);
+const compare = (a, b) => cost[a] - cost[b] || ids[a] - ids[b];
+
+// Put the first `n` slots of `order` in order by cost, then id. Past NEAR every rank has the same rate, so the
+// rest follow in any order: sorting a full plaza for each listener was a large part of a motion node's CPU.
+function rank(n) {
+  let low = 0, high = n - 1;
+  while (n > NEAR && low < high) {
+    const pivot = order[low + high >> 1];
+    let i = low, j = high;
+    while (i <= j) {
+      while (compare(order[i], pivot) < 0) i++;
+      while (compare(order[j], pivot) > 0) j--;
+      if (i > j) break;
+      const swap = order[i];
+      order[i++] = order[j];
+      order[j--] = swap;
+    }
+    if (NEAR <= j) high = j;
+    else if (NEAR >= i) low = i;
+    else break;
+  }
+  const count = Math.min(n, NEAR), first = near.subarray(0, count);
+  first.set(order.subarray(0, count));
+  order.set(first.sort(compare));
+}
+
+// Every row's place in columns, written once as it arrives. Each listener reads all of them on every pick.
+export function poseTable(sources) {
+  const rows = [...sources.values()].flatMap(source => source.rows), column = () => new Float64Array(rows.length);
+  const table = { rows, x: column(), y: column(), z: column(), sequence: column().fill(-1),
+    id: Float64Array.from(rows, p => p.id), voiced: Uint8Array.from(rows, p => p.pokerVoice === null ? 0 : 1),
+    index: new Map(rows.map((p, i) => [p.id, i])),
+    take(source) {
+      for (const p of source.changed) {
+        const i = table.index.get(p.id);
+        table.x[i] = p.x; table.y[i] = p.y; table.z[i] = p.z; table.sequence[i] = p.sequence;
+      }
+    } };
+  return table;
+}
+
+export const motionView = (subscription, shared = null, table = null) => {
+  const listener = { ...subscription.listener }, plain = !TIERED_GROUPS.has(zoneGroup(listener.zone));
+  const sources = new Map(), own = [], selected = [];
   for (const owner of subscription.owners.keys()) {
     const source = shared ? shared.get(owner) : receiver(subscription, owner);
     if (!shared) sources.set(owner, source);
@@ -16,22 +61,47 @@ export const motionView = (subscription, shared = null) => {
       // The socket Room already supplies these bodies, even after a move
       // to another motion owner. Only the directory can assert this fact.
       if (p.id === listener.id || listener.home && listener.home === subscription.members?.get(p.id)?.home) continue;
-      slots.push({ p, sent: -1, tick: -Infinity, every: 30 });
+      own.push(p.id);
     }
   }
-  let due = Infinity, cursor = 0, lastRevision, lastTarget;
+  table ??= poseTable(sources);
+  const { rows, x: xs, y: ys, z: zs, sequence, id, voiced } = table, at = Uint16Array.from(own, id => table.index.get(id));
+  // What this listener was last sent of each row, in columns: a plaza has a million such pairs.
+  const sent = new Float64Array(at.length).fill(-1), sentAt = new Float64Array(at.length).fill(-Infinity);
+  const rate = new Uint8Array(at.length).fill(30), chairs = new Map();
+  function offer(slot, usual, tick, replay) {
+    const i = at[slot], every = reduced[slot] && !important[slot] ? Math.max(usual, 6) : usual;
+    const promoted = every < rate[slot];
+    rate[slot] = every;
+    if (!replay && sent[slot] === sequence[i]) return;
+    if (!replay && !promoted && tick < sentAt[slot] + every) {
+      due = Math.min(due, sentAt[slot] + every);
+      return;
+    }
+    sentAt[slot] = tick;
+    sent[slot] = sequence[i];
+    selected.push(rows[i]);
+  }
+  // `cut` guesses how far the NEAR-th row is, from the last pick.
+  let closed = false, cut = Infinity, due = Infinity, cursor = 0, lastRevision, lastTarget;
   return {
     get cursor() { return cursor; },
-    receive(owner, bytes) { return sources.get(owner)?.receive(bytes) ?? null; },
+    receive(owner, bytes) {
+      const source = sources.get(owner), reply = source?.receive(bytes) ?? null;
+      if (reply) table.take(source);
+      return reply;
+    },
     // On interest, authority, session or seat change retire the old view before making a new epoch.
     close() {
       for (const source of sources.values()) source.close();
       sources.clear();
-      slots.length = ranked.length = selected.length = 0;
+      chairs.clear();
+      closed = true;
+      selected.length = 0;
       due = Infinity;
     },
     get due() { return due; },
-    // A borrowed list for immediate serialization. Call on new data, a listener change or a pending
+    // A borrowed list for immediate serialization, nearest NEAR first. Call on new data, a listener change or a pending
     // final step at 'due'. A quiet view has no outstanding tick. Priority is a trusted set of ids.
     pick(tick, position, priority = null, acknowledged = cursor, revision) {
       if (!Number.isSafeInteger(tick) || tick < 0 || !Number.isFinite(position.x)
@@ -47,45 +117,51 @@ export const motionView = (subscription, shared = null) => {
       listener.x = position.x; listener.y = position.y; listener.z = position.z;
       // A group RPC may fail after this listener was read. Rebuild from
       // the current authorized poses, never from an old response buffer.
-      const replay = acknowledged !== cursor;
+      const replay = acknowledged !== cursor, target = typeof priority === "number" ? priority : 0;
+      const wanted = target ? null : priority;
       due = Infinity;
-      ranked.length = 0;
-      for (const slot of slots) {
-        const p = slot.p;
-        if (p.sequence < 0) continue;
-        const tier = poseTier(listener, p);
+      let n = 0, all = 0;
+      for (let slot = closed ? at.length : 0; slot < at.length; slot++) {
+        const i = at[slot];
+        if (sequence[i] < 0) continue;
+        const tier = plain ? POSE_FULL : poseTier(listener, rows[i]);
+        here[slot] = tier === POSE_HELD ? 0 : 1;
         if (tier === POSE_HELD) {
+          const p = rows[i];
           // Another table's chair gets only changes of spot, including its first placement.
-          if (replay || slot.x !== p.x || slot.y !== p.y || slot.z !== p.z) {
-            slot.x = p.x; slot.y = p.y; slot.z = p.z;
-            slot.sent = p.sequence;
+          const chair = chairs.get(slot);
+          if (replay || !chair || chair.x !== p.x || chair.y !== p.y || chair.z !== p.z) {
+            chairs.set(slot, { x: p.x, y: p.y, z: p.z });
+            sent[slot] = p.sequence;
             selected.push(p);
           }
           continue;
         }
-        const x = p.x - position.x, y = p.y - position.y, z = p.z - position.z;
+        const x = xs[i] - position.x, y = ys[i] - position.y, z = zs[i] - position.z;
         // Slightly favour a current higher tier at its edge. A new target wins immediately.
-        slot.distance = (x * x + y * y + z * z) * (0.9 + slot.every / 300);
-        const target = typeof priority === "number" ? priority === p.id : priority?.has(p.id);
-        slot.important = target || p.pokerVoice !== null ? 1 : 0;
-        slot.reduced = tier === POSE_REDUCED;
-        ranked.push(slot);
+        const distance = (x * x + y * y + z * z) * (0.9 + rate[slot] / 300);
+        const first = voiced[i] === 1 || target === id[i] || wanted !== null && wanted.has(id[i]);
+        // Every important row ranks ahead of the rest, and by distance among themselves.
+        cost[slot] = first ? -1 / (1 + distance) : distance;
+        ids[slot] = id[i];
+        important[slot] = first ? 1 : 0;
+        reduced[slot] = tier === POSE_REDUCED ? 1 : 0;
+        all++;
+        if (cost[slot] <= cut) order[n++] = slot;
       }
-      ranked.sort(compare);
-      for (let rank = 0; rank < ranked.length; rank++) {
-        const slot = ranked[rank], p = slot.p;
-        const every = Math.max(interval(rank), slot.reduced && !slot.important ? 6 : 0);
-        const promoted = every < slot.every;
-        slot.every = every;
-        if (!replay && slot.sent === p.sequence) continue;
-        if (!replay && !promoted && tick < slot.tick + every) {
-          due = Math.min(due, slot.tick + every);
-          continue;
-        }
-        slot.tick = tick;
-        slot.sent = p.sequence;
-        selected.push(p);
+      if (n < NEAR && n < all) {
+        n = 0;
+        for (let slot = 0; slot < at.length; slot++) if (here[slot] && sequence[at[slot]] >= 0) order[n++] = slot;
       }
+      rank(n);
+      const front = Math.min(n, NEAR);
+      cut = n > NEAR ? Math.max(0, cost[order[NEAR - 1]]) * 1.3 : Infinity;
+      for (let i = 0; i < front; i++) {
+        here[order[i]] = 0;
+        offer(order[i], interval(i), tick, replay);
+      }
+      if (all > front) for (let slot = 0; slot < at.length; slot++)
+        if (here[slot] && sequence[at[slot]] >= 0) offer(slot, 30, tick, replay);
       // After a wake the home can still acknowledge the old view. Never
       // issue that same cursor for a reply the home might lose.
       if (selected.length) {

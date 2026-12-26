@@ -438,6 +438,10 @@ private socket attachment. Corrections go to that socket alone. The attachment e
 record and its reconnect hold. When leaving a numbered island for a shared venue, the last accepted
 outside position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
 private socket lease until its expiry or revocation.
+The Room also sends that position, heading, fuel, recharge lock, cooldown and the time to the player's own page as a signed
+note. The browser keeps the latest under the account's id (localStorage `oogaboogaland.place.<id>`, written when the page
+hides) and sends it in the address of its next island connection, so the player starts where they were. The server
+stores no copy, only the key that signs them, and accepts one for 24 hours.
 Only the returning numbered home receives that position. The browser keeps one pending public landmark
 request for up to five seconds of play and sends the stop name on its next eligible pose. A shot sends
 two aim angles. No input or travel history is recorded.
@@ -460,6 +464,7 @@ move and overflow counts. These summaries have no account, connection or charact
 
 The two private movement owners (up to 32 with automatic placement) keep the last accepted position, heading and sequence for each assigned account
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
+With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
 Never pass these identifiers to clients, Inspector or logs.

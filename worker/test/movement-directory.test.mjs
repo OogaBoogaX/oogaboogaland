@@ -252,7 +252,7 @@ function pilot(auto = false, drill) {
   if (auto) env.DENSITY_BALANCE = "1";
   if (drill) env.CROWD_LAYOUT = drill;
   return { service, send: q => service.command(q), drop(op) { lose = op; },
-    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; },
+    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; }, homeSeats(n) { env.HOME_SEATS = n; },
     book: () => new MovementBook(ctx("outside-v1").storage),
     pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
     alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
@@ -415,6 +415,35 @@ test("rule: 1000 socket reservations fit without overfilling any Room and expire
   assert.equal((await send({ op: "socketCounts" })).total, 0);
 });
 
+test("rule: with HOME_SEATS=64 a thousand players fill 16 homes, and a home over a lowered limit keeps its players, takes them back and gets no more", async t => {
+  t.mock.method(Date, "now", () => 100000);
+  const { send, homeSeats } = pilot(true);
+  homeSeats("64");
+  const route = id => send({ op: "socketRoute", id, login: "u" + id, display: "u" + id }), seats = [];
+  const used = async () => (await send({ op: "socketCounts" })).homes.filter(h => h.seats);
+  for (let id = 1; id <= 1000; id++) {
+    seats[id] = { id, ...await route(id) };
+    if (id === 112) assert.deepEqual((await used()).map(h => h.seats), [56, 56], "A third home would be awake for nothing");
+  }
+  const full = await used();
+  assert.equal(full.length, 16);
+  assert.ok(full.every(h => h.home <= 16 && h.seats >= 56 && h.seats <= 64));
+  // One home reports everybody it holds, and renews them 32 at a time.
+  const mine = seats.filter(s => s?.home === 1), [{ id, key }] = mine;
+  for (const part of [mine.slice(0, 32), mine.slice(32)]) assert.equal((await send({ op: "socketRenew", seats: part })).accepted.length, part.length);
+  const report = { op: "socketHub", home: 1, id, key, term: "t".repeat(36), roster: "", followsCrew: true, viewers: mine.length, crew: 1, props: 1 };
+  assert.ok((await send(report)).ok);
+  assert.equal((await send({ ...report, viewers: 65 })).code, "candidate");
+  // Back to 32.
+  for (let id = 901; id <= 1000; id++) assert.ok((await send({ op: "socketRevoke", id })).ok);
+  homeSeats(undefined);
+  const before = await used();
+  assert.ok((await send(report)).ok, "It still speaks for all of them");
+  for (const s of mine) if (s.id <= 900) assert.equal((await route(s.id)).home, 1);
+  for (let id = 1001; id <= 1040; id++) assert.ok((await route(id)).home > 16);
+  assert.deepEqual((await used()).filter(h => h.home <= 16), before);
+});
+
 test("contract: one hub host serves both socket homes, fences old frames on wake and hands over on expiry", async t => {
   let now = 100000;
   t.mock.method(Date, "now", () => now);
@@ -466,8 +495,13 @@ test("contract: one hub host serves both socket homes, fences old frames on wake
   await refresh(a);
   assert.equal(a.hostId, 2);
   assert.equal(b.hostId, 2);
+  // Its socket to the props room stays only while a player here follows the pieces.
+  const relay = [];
+  b.islandRelay = { open() { relay.push("open"); }, close() { relay.push("close"); } };
+  await refresh(b);
   b.p.held = true;
   await refresh(b);
+  assert.deepEqual(relay, ["open", "close"]);
   assert.equal(b.hostId, 0);
   await refresh(a);
   assert.equal(a.hostId, 1);
@@ -511,6 +545,131 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   await wake().alarm();
   assert.deepEqual(wake().baseline(1).accepted, []);
   assert.equal(ctx.storage.sql.exec("select poses from motion_frame").one().poses, "{}");
+});
+
+test("rule: a moving crowd writes one frame every five seconds and its last step is saved without another input", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const wake = () => new MovementOwner(ctx, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" });
+  const alarms = [], setAlarm = ctx.storage.setAlarm;
+  ctx.storage.setAlarm = function (at, options) { alarms.push([at, !!options?.allowUnconfirmed]); return setAlarm.call(this, at); };
+  let owner = wake();
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: now + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  const saves = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
+  const step = (sequence, repeatable) => owner.input(1, [{ ...seat, ...final.motion, x: sequence / 100, sequence }], repeatable);
+  const saved = () => wake().baseline(1).accepted[0].sequence;
+  const before = saves();
+  let written = 0;
+  for (let i = 1; i <= 240; i++) {
+    const { accepted, frameWrites } = step(i);
+    assert.equal(accepted.length, 1);
+    assert.equal(owner.baseline(1).accepted[0].sequence, i, "Readers never wait for a save");
+    written += frameWrites;
+    now += 125;
+    if (now >= ctx.storage.alarm) { ctx.storage.alarm = null; await owner.alarm(); }
+  }
+  // Thirty seconds of input: one save as it starts, then one for each interval.
+  assert.ok(saves() - before <= 7, saves() - before + " writes");
+  // Only the first of these waits for nothing already named, and none holds a reply.
+  assert.ok(alarms.length <= 8);
+  assert.ok(alarms.slice(1).every(([, unconfirmed]) => unconfirmed));
+  // The first copy of an unsaved input cannot claim a durable write. After the save it can.
+  written += step(241).frameWrites;
+  assert.equal(written, saves() - before, "Receipts name every save, including an alarm's");
+  assert.equal(step(241, true).confirmedPriorWrite, false);
+  assert.ok(saved() < 241);
+  now = ctx.storage.alarm;
+  ctx.storage.alarm = null;
+  await owner.alarm();
+  assert.equal(step(241, true).confirmedPriorWrite, true);
+  assert.equal(saved(), 241);
+  // At rest the save alarm gives way to the lease's.
+  now = ctx.storage.alarm;
+  ctx.storage.alarm = null;
+  const rest = saves();
+  await owner.alarm();
+  assert.equal(ctx.storage.alarm, seat.expiresAt);
+  assert.equal(saves(), rest);
+  // An alarm that never arrives leaves the next input to save.
+  assert.equal(owner.extend(1, [{ ...seat, until: now + 45000 }]).length, 1);
+  now += 100;
+  step(242);
+  now += 100;
+  step(243);
+  now += 6000;
+  assert.equal(step(244).frameWrites, 1);
+  assert.equal(saved(), 244);
+  // A cancelled transfer restores this owner. Freezing keeps the exact pose for it.
+  step(245);
+  assert.equal(saved(), 244);
+  assert.equal(owner.freeze(seat).sequence, 245);
+  owner = wake();
+  assert.ok(await owner.install({ ...seat, expiresAt: now + 45000 }));
+  assert.equal(owner.baseline(1).accepted[0].sequence, 245);
+});
+
+test("contract: a link reaches one owner's input or the directory's revision and nothing else", async () => {
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" }, reached = [];
+  const names = { getByName: name => ({ fetch: () => reached.push(name) }) };
+  const control = new MovementControl({}, { ...env, MOVEMENT: names, MOVEMENT_OWNERS: names });
+  const open = (owner, home, upgrade = "websocket", node = "") => control.fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: upgrade, "x-owner": String(owner), "x-home": String(home), "x-node": String(node) } }));
+  open(0, 1);
+  open(0, 32);
+  open(64, "");
+  open(0, "", "websocket", 64);
+  assert.deepEqual(reached, ["outside-v1", "outside-v1", "outside-owner-64", "outside-v1"]);
+  for (const args of [[0, 0], [0, 33], [0, ""], [65, 1], [1.5, 1], [-1, 1], ["x", 1], [1, 1, "none"], [0, "", "websocket", 65]])
+    assert.equal(open(...args).status, 404);
+  assert.equal(new MovementControl({}, { ...env, MOVEMENT_PILOT: "0", MOVEMENT: names }).fetch(new Request("https://motion.internal/link",
+    { headers: { Upgrade: "websocket", "x-owner": "0", "x-home": "1" } })).status, 404);
+  assert.equal(reached.length, 4);
+
+  const call = async (object, ...message) => {
+    const ws = { readyState: 1, send(data) { this.value = JSON.parse(data)[1]; }, close(code) { this.value = code; } };
+    await object.webSocketMessage(ws, JSON.stringify([1, ...message]));
+    return ws.value;
+  };
+  const owner = new MovementOwner({ storage: storage(), id: { name: "outside-owner-1" } }, env);
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: Date.now() + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  const step = { ...seat, ...final.motion, sequence: 1 };
+  assert.equal((await call(owner, "input", 1, [step])).accepted.length, 1);
+  assert.equal((await call(owner, "input", 1, [step])).accepted.length, 1, "An exact repeat gets its receipt");
+  assert.deepEqual((await call(owner, "input", 1, [{ ...step, sequence: 2, session: "another-connection-1" }])).accepted, []);
+  assert.equal((await call(owner, "input", 2, [step])).code, "batch");
+  const directory = new MovementDirectory({ storage: storage(), id: { name: "outside-v1" } }, env);
+  assert.deepEqual(await call(directory, "revision"), await directory.command({ op: "revision" }));
+  for (const [object, op] of [[owner, "install"], [owner, "retire"], [owner, "baseline"], [directory, "command"], [directory, "input"]])
+    assert.equal(await call(object, op, seat), 1011);
+});
+
+test("regression: naming the save alarm while a lease alarm is read keeps the earlier one", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const owner = new MovementOwner(ctx, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" });
+  const seat = { ...admit(1), owner: 1, generation: 1, expiresAt: now + 45000, sequence: 0 };
+  assert.ok(await owner.install(seat));
+  ctx.storage.alarm = null;
+  await owner.alarm();
+  owner.input(1, [{ ...seat, ...final.motion, sequence: 1 }]);
+  now += 45000;
+  ctx.storage.alarm = null;
+  const reads = [];
+  ctx.storage.getAlarm = () => new Promise(resolve => reads.push(resolve));
+  const next = { ...admit(2), owner: 1, generation: 2, expiresAt: now + 45000, sequence: 0 };
+  const firing = owner.alarm();
+  const joining = owner.install(next);
+  owner.input(1, [{ ...next, ...final.motion, sequence: 1 }]);
+  now += 100;
+  owner.input(1, [{ ...next, ...final.motion, sequence: 2 }]);
+  assert.equal(reads.length, 2);
+  for (const answer of reads) answer(null);
+  await Promise.all([firing, joining]);
+  assert.equal(ctx.storage.alarm, now + 4900);
 });
 
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
@@ -806,6 +965,17 @@ test("regression: every Phase B crowd keeps a socket home to two movement owners
     const { members } = await seated(send, players, claims);
     for (const home of new Set(members.map(m => m.home)))
       assert.ok(ownersOf(members, home).size <= 2, players + " players" + (drill ? ", " + drill : "") + ", claims " + claims + ": home " + home);
+  }
+});
+
+test("rule: a home of 64 keeps to three movement owners of its own, in either claim order", async () => {
+  for (const [players, limit] of [[64, "48"], [200, "48"], [1000, "48"], [200, "64"]]) for (const claims of ["seated", "delayed"]) {
+    const { send, configure, homeSeats } = pilot(true);
+    configure(limit);
+    homeSeats("64");
+    const { members } = await seated(send, players, claims);
+    for (const home of new Set(members.map(m => m.home))) for (const owner of ownersOf(members, home))
+      assert.ok([home, home + 16, home + 32].includes(owner), players + " players, claims " + claims + ": home " + home + " on owner " + owner);
   }
 });
 

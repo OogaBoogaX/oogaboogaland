@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { advice, place, pressure } from "../src/partition-policy.js";
+import { advice, homeSeats, place, pressure } from "../src/partition-policy.js";
 
 const sample = (at, cpu, seats = 1) => ({ at, cpu, seats, tickLate: .1, incoming: .1, outgoing: .1, backlog: 0, snapshotAge: .1 });
 
@@ -31,6 +31,10 @@ test("rule: stale telemetry, isolated spikes and gaps cannot split or merge a pl
   }
   assert.equal(advice(p, null, p.at, 0), "stay");
   assert.equal(advice(p, q, p.at, 0), "merge");
+});
+
+test("rule: homes hold 32 unless HOME_SEATS is 64 exactly", () => {
+  for (const [set, seats] of [[undefined, 32], ["48", 32], ["1000", 32], ["64", 64]]) assert.equal(homeSeats({ HOME_SEATS: set }), seats);
 });
 
 test("rule: keep a party together subject to headroom, drains and the final seat", () => {

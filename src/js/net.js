@@ -381,6 +381,19 @@
   let nextArrival = "", arrival = "", arrivalTimer = 0;
   let splitCasino = false;
   let splitSphere = false, splitStudio = false, splitArcade = false, venueSocket = "";
+  // The island's signed note of where it last accepted this Ooga outside (worker/src/place-note.js), handed back with the
+  // next connection so the room starts it there. Kept under the account's id once the page hides, for a reload.
+  let placeNote = "";
+  const placeKey = () => "oogaboogaland.place." + state.me.id;
+  const keepPlace = () => {
+    if (!placeNote || !state.me) return;
+    try { window.localStorage.setItem(placeKey(), placeNote); } catch { /* Storage may be unavailable. */ }
+  };
+  const placeOf = () => {
+    if (placeNote) return placeNote;
+    try { return window.localStorage.getItem(placeKey()) || ""; } catch { return ""; }
+  };
+  window.addEventListener("pagehide", keepPlace);
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -838,6 +851,8 @@
         state.correctionRevision = msg.revision;
         state.outsideCorrection = msg;
       }
+    } else if (msg.t === "place") {
+      if (typeof msg.note === "string" && msg.note.length <= 200) placeNote = msg.note;
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "bedroom-changed") {
@@ -1466,7 +1481,9 @@
     venueSocket = venueFor(zone);
     const path = aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
       venueSocket ? "/room?room=" + venueSocket : "/room";
-    const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
+    const place = aquarium || casino || venueSocket || arrival ? "" : placeOf();
+    const query = [arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "",
+      place ? "place=" + encodeURIComponent(place) : ""].filter(Boolean).join("&");
     ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`,
       BL.bedroomSession?.linkProtocol?.(state.me.id, zone));
     if (arrival) {
@@ -1775,6 +1792,7 @@
     sendHub();
     sendVisible();
     if (document.hidden) {
+      keepPlace();
       // The director stops frames here. Drop the same holds as the island
       // before another player can take the seat, book or bunk.
       if (state.interiors) BL.bedroomUse.reset();
@@ -2405,6 +2423,7 @@
     traceConnection("dispose");
     connectionSubscribers.clear();
     document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", keepPlace);
     window.removeEventListener("online", probe);
     for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
     window.clearTimeout(idleTimer);

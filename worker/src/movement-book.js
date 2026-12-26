@@ -1,6 +1,7 @@
 // Movement authority for the outside-only staging pilot (#1485). One book, one account row, one committed owner.
 // A pending destination costs another seat but never another writer. All commands run synchronously in one SQLite
 // transaction. Only the private service calls this module. A session is a connection identity, never a login secret.
+import { LeaseClock } from "./lease-clock.js";
 import { place, OWNERS, SEATS } from "./partition-policy.js";
 
 const LIVE = 45000, HOLD = 10000, TRAVEL = 60000, RESERVE = 5000;
@@ -24,7 +25,9 @@ const checkpoint = (p, q) => {
 };
 
 export class MovementBook {
-  constructor(storage, count = 2) {
+  #counted = null;
+
+  constructor(storage, count = 2, ahead = 0) {
     if (!Number.isInteger(count) || count < 2 || count > OWNERS) throw new Error("Invalid movement owner count");
     this.count = count;
     this.storage = storage;
@@ -38,15 +41,20 @@ export class MovementBook {
       sequence integer not null default 0, action integer not null default 0,
       prior integer, previous_owner integer, receipt text, checkpoint text)`);
     sql.exec("create table if not exists repair (id integer primary key, due integer not null, attempts integer not null, stop text, generation integer)");
-    sql.exec("create index if not exists due on member(until)");
+    // A sweep reads this table only when a lease may have ended, so the index would cost a row per renewal for nothing.
+    sql.exec(ahead ? "drop index if exists due" : "create index if not exists due on member(until)");
     sql.exec("create index if not exists pending on member(deadline) where deadline is not null");
+    // A hold or a return is never renewed, so its stored deadline is the true one.
+    this.leases = new LeaseClock(sql, "member", "generation", LIVE, ahead, p => p.state !== "active");
   }
 
   // Keep the raw assignment for the one stop operation that still has to finish.
   // Readers, actions and renewals lose authority before the first remote freeze.
-  row(id) {
-    return this.storage.sql.exec(`select m.*,r.stop as stopping from member m
+  row(id, now = Date.now()) {
+    const p = this.storage.sql.exec(`select m.*,r.stop as stopping from member m
       left join repair r on r.id=m.id and r.generation=m.generation where m.id=?`, id).toArray()[0];
+    if (p) p.until = this.leases.until(p, now);
+    return p;
   }
   // Synchronous fence for colocated encounter decisions. No handoff tickets leave the book.
   current(id) {
@@ -68,15 +76,21 @@ export class MovementBook {
   // across membership changes. Advance it in the same transaction as the change.
   revision() { return this.storage.sql.exec("select value from revision where k=2").one().value; }
   changed() {
+    this.#counted = null;
     this.storage.sql.exec("update revision set value=value+1 where k=2 and value<9007199254740991 returning value").one();
   }
 
   // The alarm bounds physical retention. Every command also checks deadlines so a delayed alarm grants nothing.
   sweep(now) {
     const sql = this.storage.sql;
-    sql.exec("delete from repair where id in (select id from member where until<=?)", now);
-    if (sql.exec("delete from member where until<=? returning id", now).toArray().length) this.changed();
-    sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=?", now);
+    const ended = this.leases.ended(now);
+    for (const id of ended) {
+      sql.exec("delete from repair where id=?", id);
+      sql.exec("delete from member where id=?", id);
+    }
+    if (ended.length) this.changed();
+    if (sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=? returning id", now)
+      .toArray().length) this.#counted = null;
   }
 
   pool() {
@@ -86,13 +100,17 @@ export class MovementBook {
       p[row.state] = row.n;
       p.seats += row.n;
     }
-    for (const row of this.storage.sql.exec("select destination,count(*) as n from member where destination is not null group by destination")) {
+    for (const row of this.storage.sql.exec("select destination,count(*) as n from member where deadline is not null and destination is not null group by destination")) {
       const p = pool[row.destination - 1];
       p.pending = row.n;
       p.seats += row.n;
     }
     return pool;
   }
+
+  // The same, for the heartbeats, which mostly find what the last one did. Every write that moves a count drops it.
+  // Call it outside a transaction, so that it never holds a count that was rolled back.
+  counted() { return this.#counted ||= this.pool(); }
 
   command(q, now) {
     return this.storage.transactionSync(() => {
@@ -102,13 +120,15 @@ export class MovementBook {
         const members = [], held = [];
         for (const p of this.storage.sql.exec(`select * from member where state in ('active','held') and checkpoint is null
           and not exists (select 1 from repair where id=member.id and generation=member.generation and stop is not null)
-          order by id`))
+          order by id`)) {
+          p.until = this.leases.until(p, now);
           (p.state === "held" ? held : members).push({ ...assignment(p), session: p.session });
+        }
         return { ok: true, epoch: this.next(), revision: this.revision(), members, held };
       }
       if (q?.op === "renew") return this.renew(q, now);
       if (!positive(q?.id) || !token(q.session)) return fail("identity");
-      const p = this.row(q.id);
+      const p = this.row(q.id, now);
       if (p?.stopping && q.op !== p.stopping && q.op !== "release") return fail("recover");
       if (q.op === "admit") return this.admit(q, p, now);
       if (!p || q.session !== p.session) return fail("stale");
@@ -126,28 +146,30 @@ export class MovementBook {
       if (q.op === "resume" && p.state !== "active") {
         sql.exec("update member set state='active',prior=null,generation=?,until=? where id=?", this.next(), now + LIVE, p.id);
         this.changed();
-        return this.read(this.row(p.id));
+        return this.read(this.row(p.id, now));
       }
       if (p.state !== "active") return fail("inactive");
       if (q.op === "confirm") {
         if (!p.receipt || p.receipt !== q.transfer) return fail("receipt");
         sql.exec("update member set checkpoint=null where id=?", p.id);
         if (p.checkpoint) this.changed();
-        return assignment(this.row(p.id));
+        return assignment(this.row(p.id, now));
       }
       if (p.checkpoint) return fail("confirm-first");
       if (q.op === "hold" || q.op === "travel") {
-        const away = q.op === "travel";
+        const away = q.op === "travel", until = now + (away ? TRAVEL : HOLD);
         sql.exec(`update member set state=?,until=?,destination=null,transfer=null,ticket=null,
-          deadline=null,ready=null where id=?`, away ? "returning" : "held", now + (away ? TRAVEL : HOLD), p.id);
+          deadline=null,ready=null where id=?`, away ? "returning" : "held", until, p.id);
+        this.leases.wrote(p.id, p.generation, until);
         sql.exec("delete from repair where id=? and generation=?", p.id, p.generation);
         this.changed();
-        return assignment(this.row(p.id));
+        return assignment(this.row(p.id, now));
       }
       if (q.op === "reserve") return this.reserve(q, p, now);
       if (!ongoing(p, q)) return fail("missing");
       if (q.op === "cancel") {
         sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where id=?", p.id);
+        this.#counted = null;
         return assignment(p);
       }
       if (q.op === "prepare") {
@@ -165,7 +187,7 @@ export class MovementBook {
         sequence=?,action=?,checkpoint=?,destination=null,transfer=null,ticket=null,deadline=null,ready=null
         where id=? and generation=?`, this.next(), now + LIVE, q.sequence, q.action, motion, p.id, p.generation);
       this.changed();
-      return this.read(this.row(p.id));
+      return this.read(this.row(p.id, now));
     });
   }
 
@@ -192,7 +214,7 @@ export class MovementBook {
     sql.exec(`insert or replace into member (id,session,body,claim,owner,generation,state,until)
       values(?,?,?,?,?,?,'active',?)`, q.id, q.session, q.body, claim, owner, this.next(), now + LIVE);
     this.changed();
-    return assignment(this.row(q.id));
+    return assignment(this.row(q.id, now));
   }
 
   reserve(q, p, now) {
@@ -204,7 +226,8 @@ export class MovementBook {
       if (to.seats >= SEATS) return fail("full");
       this.storage.sql.exec("update member set destination=?,transfer=?,ticket=?,deadline=? where id=?",
         to.owner, q.transfer, crypto.randomUUID(), Math.min(now + RESERVE, p.until), p.id);
-      p = this.row(q.id);
+      this.#counted = null;
+      p = this.row(q.id, now);
     }
     return { ok: true, transfer: p.transfer, destination: p.destination, ticket: p.ticket, deadline: p.deadline };
   }
@@ -216,12 +239,11 @@ export class MovementBook {
     let expiresAt = now + LIVE;
     for (const m of q.members) {
       if (!positive(m?.id)) continue;
-      const p = this.row(m.id);
+      const p = this.row(m.id, now);
       if (p && !p.stopping && p.state === "active" && !p.checkpoint && p.owner === q.owner && same(p, m)) {
         // Check pressure and authority every heartbeat. A young lease
         // already covers the next 30 seconds, even across a cold start.
-        if (p.until <= now + 30000)
-          this.storage.sql.exec("update member set until=? where id=?", now + LIVE, p.id);
+        if (p.until <= now + 30000) this.leases.extend(p.id, now);
         else expiresAt = Math.min(expiresAt, p.until);
         accepted.push(p.id);
       }
