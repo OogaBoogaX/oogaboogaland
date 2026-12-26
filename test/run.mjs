@@ -22980,8 +22980,12 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
-    const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
+    const npc = plain.find(c => c.traits.stoneAxe && !c.parts.jetpack), selected = B.pilot.possess(npc);
+    B.pilot.navigate({ position: { x: -8, y: B.island.surfaceAt(-8, 16), z: 16 }, yaw: 0, pitch: .3, dist: 5 });
+    if (B.pilot.aiming) B.pilot.modeAction("mode-toggle");
+    B.jetpack.grant(crew.player, true); B.pilot.weaponMode(2); B.advance(.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    const axe = me.parts.club, slung = !!me.jet && !me.weapon.aiming && axe.visible && axe.parent === root;
     // The echo already in flight must change on the same publication without starting its crossing again.
     const hall = BL.scene.createNode(), echo = BL.bifrostEcho.create({
       root: hall, avatar: me, camera: BL.scene.createCamera(), pilot: B.pilot, glyph: {}, hall: { r: 10 },
@@ -23000,11 +23004,16 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
     const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
-    const sleeper = plain.find((c) => c !== npc && c !== plain[1] && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
+    // Taking off the pack moves the new weapon across the back, exposing any old axe left beside it.
+    B.jetpack.toggle(); B.advance(1 / 60, 1 / 60);
+    const gear = { slung, off: !me.jet, carrying: me.weapon.equipped && !me.weapon.aiming && me.weapon.carry === "hands" && me.parts.gun.visible,
+      gone: !axe.parent && !root.children.includes(axe), fresh: me.parts.club !== axe && me.parts.club.visible && me.parts.club.parent === root };
+    const other = plain.find(c => c !== npc);
+    const sleeper = plain.find((c) => c !== npc && c !== other && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
     const bedOld = sleeper && [sleeper.parts.club, sleeper.parts.gun], bedCount = rest && rest.children.length;
     if (sleeper) { await publish(sleeper.traits.name); B.advance(0.2, 1 / 60); }
     const bed = sleeper ? { name: sleeper.traits.name, rebuilt: sleeper.parts.gun !== bedOld[1], atBed: sleeper.parts.gun.parent === rest && sleeper.parts.club.parent === rest, oldGone: bedOld.every((n) => n.parent !== rest), count: rest.children.length === bedCount } : null;
-    const other = plain[1], p = other.root.position;
+    const p = other.root.position;
     const rec = { id: 9903, login: other.traits.name, display: "X", body: other.traits.name, zone: "outside", x: p.x + 2, y: p.y - other.baseY, z: p.z, yaw: 0, jet: 0, weapon: 0 };
     BL.net.remotes.set(rec.id, rec); B.advance(1, 1 / 60);
     const before = BL.remotePlayers.body(rec.id);
@@ -23039,11 +23048,13 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { freeMotion, frames, mismatches, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, mismatches, driven, gear, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
   record("hub live rebuild: body previews frame the whole pose, keep the drawn grip and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
+  record("hub live rebuild: removing the jetpack while carrying the AK leaves only the new weapon on the back",
+    out.gear.slung && out.gear.off && out.gear.carrying && out.gear.gone && out.gear.fresh, JSON.stringify(out.gear));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
