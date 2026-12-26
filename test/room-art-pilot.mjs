@@ -9,7 +9,7 @@ const visit = async (key, first, second) => {
   const hq = __ooga.headquarters, rooms = hq.mainRooms, state = BL.net.state;
   const room = hq.hangingSigns.find(d => d.room.roomKey === key).room;
   const owner = "pilot-room", visibility = BL.characters.visibility;
-  const saved = window.fetch, enabled = state.characterRepos, step = rooms.step;
+  const saved = window.fetch, enabled = state.characterRepos, step = rooms.step, load = BL.roomArt.load;
   const feed = { rooms: [], keys: [key], now: Date.now() / 1000 };
   const publish = version => {
     feed.rooms = version ? [{ key, owner, ownerKey: "e".repeat(32), portable: true,
@@ -71,18 +71,23 @@ const visit = async (key, first, second) => {
     defer = true;
     await refresh(second);
     const late = rooms.sites.get(room);
+    // Wait for the actual reader, including JSON parsing and digest work.
+    // The visitor's await is registered before the test observes settlement.
+    let reading;
+    BL.roomArt.load = (site, signal) => reading = load(site, signal);
     frame();
     check(finish, "delayed request missing");
     await refresh(null);
     check(pending.aborted, "withdrawal did not cancel the download");
     finish();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await reading.catch(error => { check(error.name === "AbortError", "unexpected late response error"); });
     check(!late.group && !rooms.sites.has(room), "late response restored withdrawn art");
     return reads;
   } finally {
     finish?.();
     visibility.restore(owner);
     visibility.forget(owner);
+    BL.roomArt.load = load;
     rooms.step = step;
     state.characterRepos = enabled;
     window.fetch = saved;
