@@ -186,7 +186,7 @@
     for (let k = Math.ceil(Math.min(start, end) / step); k * step <= Math.max(start, end); k++) add(k * step);
   };
 
-  const inspect = (text, room, pilot = false, examples) => {
+  const inspect = (text, room, pilot = false, examples, sweeps) => {
     const report = reviewRoom(text, pilot), data = JSON.parse(text);
     const { roomKey, width, height, depth, corridorWidth, entrance, x, z } = room;
     if (width !== data.frame.width
@@ -292,6 +292,9 @@
       }
       if (total[0] < -side || total[3] > side || total[1] < 0 || total[4] > height || total[2] < front || total[5] > back)
         issues.add(n.name + ": outside bedroom");
+      // The visitor can test a turn against people with the same swept
+      // boxes we just checked. Never take collision shapes from the owner.
+      if (sweeps && action) sweeps.push({ id: action.id, bounds: total });
       const faces = groups && n.place !== "floor" ? [] : null;
       if (faces) obstacles.push({ name: n.name, action, total, faces });
       let cursor = 0, number = 0;
@@ -327,11 +330,11 @@
   // independent of the smaller publication budget.
   const MAX_ART = 96 * 1024;
   const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 32, meshes: 24, triangles: 8000 });
-  const publication = text => {
+  const publication = (text, sweeps) => {
     requireField(typeof text === "string" && new TextEncoder().encode(text).length <= MAX_ART, "publication size");
     const report = inspect(text, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
       // The standalone art slot never inherits Home lighting or a partition.
-      layout: { format: 1 }, x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
+      layout: { format: 1 }, x: 0, z: 0, entrance: { x: 0, z: -4.75 } }, false, null, sweeps);
     requireField(report.preview, report.issues[0]);
     requireField(report.nodes <= limits.nodes && report.meshes <= limits.meshes && report.triangles <= limits.triangles, "publication budget");
     const data = JSON.parse(text);
