@@ -29,7 +29,7 @@
   // OBL helper GLYPHS 5eb72b37d2e0c97ddeaa50f3b5633a6d06cc6d7ad15058cfa94c7f9cc5cb4072
   // OBL helper CROWN c1f1853e7bb7862677a9f2fd298a083a9d7ba4b7a775080a8bbc41c5fcc3700c
   // OBL helper snapback a60a93e7fafdbb8b2824962768d11a1f3271e0091ad6cbff2080a0549dc0ffdd
-  const U = 1 / 16, P = 0.035;
+  // OBL helper U f16916c22756a85b83c65bf140eb69f2f1d9987a93b7943747e5bfc9e00ac10c
   // OBL helper pl aeef4d2f16134809413129799cfad6e851c1360ec8c73cc58e048acd9dcfbc5d
   const hair = cached(() => {
     const H = "#2a1f18";

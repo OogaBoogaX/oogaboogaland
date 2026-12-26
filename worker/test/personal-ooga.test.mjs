@@ -1,7 +1,7 @@
 // Offline only. A source stamp detects stale local inputs, never ownership.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
@@ -49,8 +49,18 @@ test("contract: shared helpers stay in OBL and restore the exact authoring sourc
   assert.equal(expandCast(compact), cast);
   assert.equal(expandHelpers(compact.replace("k.face", "k.eyes"), peer), peer);
   assert.throws(() => expandHelpers(compact, peer.replace("k.loin =", "k.belt =")), /changed OBL helper/);
-  assert.equal(rebuildCast(compact, keys, []), compact);
-  assert.equal(rebuildCast(compact, [], []), cast);
+  assert.equal(rebuildCast(compact, keys), compact);
+  assert.equal(rebuildCast(compact, []), cast);
+
+  // Every reference generated for a personal archive must be recoverable
+  // from OBL alone, even if both builders sharing a declaration are gone.
+  const dir = new URL("../../src/characters/", import.meta.url);
+  const originals = readdirSync(dir).filter(file => file.endsWith(".js")).map(file => text(new URL(file, dir)));
+  const expanded = originals.map(expandCast), common = sharedHelpers(expanded);
+  for (const [i, original] of originals.entries()) {
+    const archive = personalSource(expanded[i], common);
+    assert.equal(rebuildCast(archive, helperKeys(original)), original);
+  }
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {

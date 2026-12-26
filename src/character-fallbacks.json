@@ -18,6 +18,38 @@
     "timechainb": { "reviewedHead": true, "fit": { "tallIcon": true } },
     "YellowBrokeIt": { "reviewedBody": true }
   },
+  "archives": {
+    "Global-DSB": {
+      "ownerId": 340301849,
+      "repositoryId": 1490326898,
+      "repository": "Global-DSB/ooga",
+      "commit": "bdd264dba1cd000cb4e72e9449810b9509ef84ac",
+      "folder": "Global-DSB",
+      "compact": [],
+      "helpers": [],
+      "builder": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "expanded": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "voxel": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "fit": null,
+      "portrait": "0d18eeb079c046e9fcaf19930a4b98d57d27c143592221079f24ed4e1bf8bd4e",
+      "tile": "be3db9343a25a81d21365abea6157e3c923eeb5a67c68dabc61f2cc890f44aca"
+    },
+    "MrHodlX": {
+      "ownerId": 289396684,
+      "repositoryId": 1489731291,
+      "repository": "MrHodlX/ooga",
+      "commit": "86f4c71fd8f8c98e2379ab00ec2de67450a2a5e2",
+      "folder": "MrHodlX",
+      "compact": [],
+      "helpers": [],
+      "builder": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "expanded": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "voxel": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "fit": "0e8141198377887f7b07010ef7f3234179fb8673a91fc01e353352c5f9de7e7c",
+      "portrait": "97891f88740519b2e52276e054ba6efd5afbcd351c02f69aab96f51d5ffe14d9",
+      "tile": "e0e695cd7c897055619b4087a0833e73cc7f5fe2512dae1e13486f09a1d8a5a1"
+    }
+  },
   "characters": {
     "w-s-bitcoin": {
       "ownerId": 95375789,

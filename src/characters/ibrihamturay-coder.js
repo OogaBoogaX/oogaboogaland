@@ -4,8 +4,7 @@
   const { makeVox, voxelGeometry } = BL.models;
   const { createNode, addChild } = BL.scene;
   const { hexToRgb } = BL.math;
-  const twins = new Map();
-  let slots = null;
+  // OBL helper twins 08a0201289a7b4a9b492b8ef1eac298ec583df61f7293b1e3726eb0969155943
   const colors = (k) => {
     if (slots) return slots;
     const pair = (red, green) => {
@@ -32,12 +31,7 @@
   // OBL helper legVox 9604d68a1824e02cd0bffeb66ffe3e7199af4b2608bfd4710e2b4f696f3898db
   // OBL helper armVox 5922e2564697e37cd859fbc164217082def0bcf091682787eb22b18b8e671b44
   // OBL helper torsoVox e550816732295ff6af4e4e81a5be4eb41a1be1bc81923245cfa208141cae7eb4
-  const fingerVox = (C) => {
-    const v = makeVox();
-    v.set(0, 1, 4, C.grip);
-    v.set(2, 1, 4, C.grip);
-    return v;
-  };
+  // OBL helper fingerVox 199c16bfb8f90b2b7be78b8c37206e18619011c59af060a3d8ab20074502b461
   const skullVox = (v, C) => {
     v.fill(0, 6, 0, 6, 0, 5, C.shell);
     for (const x of [0, 6]) {
@@ -66,25 +60,15 @@
     v.fill(1, 5, 6, 6, 2, 2, C.dark);
     v.fill(2, 4, 4, 4, 6, 6, C.joint);
   };
-  const CHUK_PALETTE = [hexToRgb("#17181b"), hexToRgb("#767c85"), hexToRgb("#3b3f45")];
-  const STICK = 0, COLLAR = 1, CHAIN = 2;
+  // OBL helper CHUK_PALETTE 005457fd2f6164aea4631f124f25c9a28d418f9e5a6790055b25b12c2136b7f6
+  // OBL helper STICK 3637c281905fa2c237e0e935d3325b2d170359ff4c140526bf02129bcfab3e0c
   // OBL helper handleVox a2fd970a82d04bde954c2a476224bd6004ef3f06138b0fdb01689973d1769c37
-  const freeVox = () => {
-    const v = makeVox();
-    v.fill(0, 1, 0, 2, 0, 1, STICK);
-    v.fill(0, 1, 0, 0, 0, 1, COLLAR);
-    return v;
-  };
-  const pairVox = () => {
-    const v = handleVox();
-    v.fill(0, 1, 7, 9, 0, 1, STICK);
-    v.fill(0, 1, 7, 7, 0, 1, COLLAR);
-    return v;
-  };
-  const CHUK_TRAIL = 6;
-  const CHAIN_Y = 6;
+  // OBL helper freeVox 0ef6eb0f0c94a0a12b0869f5d970cfc929dfe3662c39d9fdf78422b4f4446e0a
+  // OBL helper pairVox 8bb432123cc1db29a3926c8f4359e954f5c9a030c7428563bbd362d898b140ca
+  // OBL helper CHUK_TRAIL a4f0744f1d2a5103389ea88eac72d6336c672351a580128fe3244d3a59bc7c96
+  // OBL helper CHAIN_Y 5f6fa4e30db22fa831449e681bed2b8e0ea370dee3d838e01d8d0a9c9125686c
   const FLAME_PALETTE = [hexToRgb("#4dd0e1"), hexToRgb("#e6fbff")];
-  const FLAME_GLOW = { 0: 1, 1: 1 };
+  // OBL helper FLAME_GLOW c0eaa2729695a5f97f161a8350091cdcf9be0c438e2b3929d67dd64bdeea9a75
   // OBL helper flameVox 269091340905c8670e6c73b928feb7e239f8c4de25b886575106b4a719998f6f
   BL.characters.add({
     handle: "ibrihamturay-coder",

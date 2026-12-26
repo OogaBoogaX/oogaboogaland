@@ -126,7 +126,7 @@
     }
     return H.scaled(geo, h / 16);
   };
-  const modelled = () => BL.models.STYLE === "R";
+  // OBL helper modelled b4982d8b993b9458ef1dd383fda8a8dfae751e3f3e7b64b01165f03776ea263d
   BL.characters.add({
     handle: "natalievarty",
     joined: 1793927061,
