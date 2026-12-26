@@ -20689,6 +20689,74 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 .deep-note-track { position: relative; height: 8px; margin: 6px 0; overflow: hidden; border-radius: 99px; background: #ffffff1f; }
 .deep-note-track i { position: absolute; inset: 0; background: #8fe3dd66; transform-origin: left; }
 .deep-note-track i + i { background: linear-gradient(90deg, #62c9cb, #ffdf9c); }
+/* The Boating Accident's card (deep-wreck.js): the island's plank and gold lettering, fading in near the lifeboat. */
+.deep-wreck, .deep-wreck-end > div {
+  background: linear-gradient(var(--plank), var(--wood));
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  box-shadow: 0 3px 0 var(--nail), 0 8px 22px #0000005a;
+  color: var(--paper);
+  font-family: var(--mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 #00000080;
+}
+.deep-wreck {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 60;
+  max-width: min(420px, calc(100vw - 130px));
+  max-height: calc(100vh - 150px);
+  overflow: hidden;
+  padding: 10px 14px 11px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.6s, visibility 0.6s;
+}
+.deep-wreck[data-near] { opacity: 1; visibility: visible; }
+.deep-wreck b, .deep-wreck-end b { color: #ffd27a; }
+.deep-wreck-title { font-size: clamp(15px, 4.2vw, 20px); font-weight: 700; letter-spacing: 0.06em; line-height: 1.2; color: #ffd27a; }
+.deep-wreck-motto { margin-top: 3px; font-size: clamp(11px, 3.1vw, 13px); opacity: 0.9; }
+.deep-wreck-progress { margin-top: 7px; font-size: 11px; opacity: 0.78; }
+.deep-wreck-progress span { font-size: 15px; letter-spacing: 3px; vertical-align: -1px; color: #ffd27a; }
+.deep-wreck-caption { margin-top: 7px; padding-top: 7px; border-top: 1px dashed #ffe2aa4d; font-size: clamp(12px, 3.4vw, 13px); line-height: 1.45; }
+.deep-wreck-end {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #0208108c;
+  font-family: var(--mono);
+}
+.deep-wreck-end > div { max-width: min(360px, 100%); padding: 20px 20px 18px; text-align: center; }
+.deep-wreck[hidden], .deep-wreck-caption[hidden], .deep-wreck-end[hidden] { display: none; }
+.deep-wreck-end small { display: block; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.75; }
+.deep-wreck-end p { margin: 8px 0 0; font-size: clamp(12px, 3.3vw, 13px); line-height: 1.55; opacity: 0.85; }
+.deep-wreck-end p + p { margin-top: 10px; font-size: clamp(15px, 4.3vw, 18px); font-weight: 700; line-height: 1.4; opacity: 1; color: #ffd27a; }
+.deep-wreck-end button {
+  min-width: 140px;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 10px 22px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 5px;
+  background: #ffd27a;
+  box-shadow: 0 3px 0 var(--nail);
+  color: #3b2615;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.deep-wreck-end button:focus-visible { outline: 2px solid #ffd27a; outline-offset: 3px; }
+/* The swimming guide steps aside at the wreck once its hunt has begun (deep-guide.js `tuck`). */
+.deep-way[data-tucked] { display: none; }
 /* The ride is a separate action, above the touch controls and below the guide, not another swim button. */
 .deep-ride {
   min-height: 44px;
@@ -20738,7 +20806,7 @@ body[data-active-scene="deep"] .message-line { padding: 0 9px; border-radius: 8p
   .deep-note { width: 330px; margin-bottom: auto; }
   .deep-lift { bottom: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .deep-way svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .deep-way svg, .deep-wreck { transition: none; } }
 
 /* The travel view stays visible without running the 3D scene during a rebuild. */
 #deep-crossing-status:not([hidden]) {
