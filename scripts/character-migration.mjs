@@ -44,7 +44,7 @@ const preview = async (handle, text, digest, reference) => {
   // comparisons. The Chat-size portrait also goes in the owner's local files.
   const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
   const sheet = document.createElement("canvas");
-  if (reference) columns.push("bare head", "axe", "stride");
+  if (reference) columns.push("bare head", "axe", "stride", "point R", "point L");
   sheet.width = 180 * columns.length;
   sheet.height = 480;
   const capture = row => {
@@ -195,6 +195,23 @@ const preview = async (handle, text, digest, reference) => {
       views.reset = characterWardrobe.clear(cave);
       standing("restored");
     }
+    if (reference) {
+      // Each half of the Block Party's disco point uses the other hand.
+      // Leave the regular cast audit and its sample digests untouched.
+      crew.poseGait(cave, crew.GAIT.stand);
+      crew.poseEquipment(cave, true, 0);
+      for (const [side, beat] of [["R", 3], ["L", 11]]) {
+        const dancer = BL.partyDance.create(), hand = cave.parts["fingers" + side], fist = hand.geometry;
+        try {
+          dancer.dance(cave, 1, false, 5, { beat, I: 1 });
+          if (hand.geometry !== (fist.pointing ? fist.pointing() : fist)) throw new Error("Unexpected pointing hand " + side);
+          draw("point " + side);
+        } finally {
+          dancer.undance();
+        }
+        if (hand.geometry !== fist) throw new Error("Could not restore hand " + side);
+      }
+    }
     return views;
   };
   const prior = characters.get(handle).digest || null;
@@ -264,6 +281,8 @@ const withPreview = async compare => {
 // Both sides go through the same live loader and equipment checks. No
 // authoring script or checkout is ever imported into the preview page.
 export const compareBakes = async (handle, reference, candidate) => withPreview(async page => {
+  if (!await page.evaluate("Promise.resolve(BL.deferred.load('timechain')).then(() => !!BL.partyDance)"))
+    throw new Error("Build the Block Party before comparing hands");
   const args = [handle, candidate.text, candidate.digest, reference].map(value => JSON.stringify(value));
   const result = await page.evaluate(`(${preview})(${args.join(",")})`);
   if (page.logs.length) throw new Error("Unexpected console output during comparison");
