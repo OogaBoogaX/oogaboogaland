@@ -1,8 +1,37 @@
 // The Worker side of scene-hub.js physicsGround and physicsClear. Positions
 // are in island metres. The shared fixed-step solver never needs a mesh.
-import { masonry, grid } from "./duel-terrain.gen.js";
-import { hqPrivate } from "./hq-fence.js";
+import { masonry, grid, exits } from "./duel-terrain.gen.js";
+import { hqPrivate, nearHqShell } from "./hq-fence.js";
 import { rockSupport, masonryClear, sweep } from "./duel-sight.js";
+
+const fits = (x, y, z) => Number.isFinite(y) && !hqPrivate(x, y, z) && sweep(x, y, z, x, y + .01, z, .3, 1.55);
+
+// HQ checks doors and seating, not surface travel. Only accept a public
+// return next to an actual exit on this floor, with a full body's clearance.
+function opening({ x, y, z, yaw, zone }) {
+  const lower = zone === "hq-basement";
+  if (!lower && y >= -1 && y <= 3) {
+    for (const m of masonry) if (m.id === "c5" || m.id === "c730") {
+      const dx = x - m.x, dz = z - m.z, out = dx * m.s + dz * m.c;
+      if (out < -5 || out > 2 || Math.abs(dx * m.c - dz * m.s) > 1.75) continue;
+      if (fits(x, y, z)) return { x, y, z, yaw };
+      // A cylinder centred on a slope can clip the uphill edge. Raise
+      // it by at most one normal step and check the entire body again.
+      const feet = ground(x, z, y) + .12;
+      if (feet > y && feet <= y + .3 && fits(x, feet, z)) return { x, y: feet, z, yaw };
+    }
+  }
+  if (y >= -1 || !nearHqShell(x, y, z) || !fits(x, y, z)) return null;
+  const angle = Math.atan2(x, -z);
+  for (const [start, end, floor] of exits.bays)
+    if (lower === (floor <= -18) && angle >= start && angle <= end && y >= floor - 1 && y <= floor + 4.25)
+      return { x, y, z, yaw };
+  for (const [s, c, sill, half, height, basement] of exits.windows)
+    if (basement === lower && y >= sill - 1 && y <= sill + height + 1 &&
+        x * s - z * c > 0 && Math.abs(x * c + z * s) <= half + 1)
+      return { x, y, z, yaw };
+  return null;
+}
 
 // Only freely navigable surface landmarks from scene-hub.js navigate().
 // No seat, private door, user-supplied position or remembered browser spot.
@@ -13,11 +42,10 @@ export function arrival(name, previous) {
   else if (name === "gate") { x = grid.gate.x; z = grid.gate.z + .75; yaw = Math.PI; }
   else if (Object.hasOwn(grid.returns, name)) ({ x, z, yaw } = grid.returns[name]);
   else if ((name === "leave-hq" || name === "hq-exit") && previous) {
-    // A walker on either upper ramp or a climber outside an upstairs
-    // window is already in public space. Only a private pose needs a
-    // doorway landing. Leave still chooses a stop beyond that doorway.
-    if (name === "hq-exit" && !hqPrivate(previous.x, previous.y, previous.z))
-      return { x: previous.x, y: previous.y, z: previous.z, yaw: previous.yaw };
+    if (name === "hq-exit") {
+      const exit = opening(previous);
+      if (exit) return exit;
+    }
     let distance = Infinity;
     for (const m of masonry) if (m.id === "c5" || m.id === "c730") {
       const d = Math.hypot(previous.x - m.x, previous.z - m.z);
@@ -34,18 +62,18 @@ export function arrival(name, previous) {
     x = m.x + m.s * 8; z = m.z + m.c * 8;
     yaw = Math.atan2(-m.s, -m.c);
   }
-  if (name === "hq-exit") return { x, y: ground(x, z, 0), z, yaw };
+
   // The centre of a Leave row can straddle stair treads. Search the hub's
   // short navigation rows in the same order. Only the server selects a site.
-  const row = name === "leave-hq" ? yaw : yaw + Math.PI;
+  const row = name === "leave-hq" || name === "hq-exit" ? yaw : yaw + Math.PI;
   const s = Math.sin(row), c = Math.cos(row);
   for (const depth of grid.depths) {
     for (const side of grid.sides) {
       const a = x + c * side + s * depth, b = z - s * side + c * depth;
-      const y = ground(a, b);
-      if (Number.isFinite(y) && sweep(a, y, b, a, y, b, .3, 1.55)) return { x: a, y, z: b, yaw };
+      const y = ground(a, b, name === "hq-exit" ? 0 : Infinity);
+      if (name === "hq-exit" ? y >= -1 && fits(a, y, b) : Number.isFinite(y) && sweep(a, y, b, a, y, b, .3, 1.55)) return { x: a, y, z: b, yaw };
     }
-    if (!name.startsWith("leave-")) break;
+    if (!name.startsWith("leave-") && name !== "hq-exit") break;
   }
   return null;
 }

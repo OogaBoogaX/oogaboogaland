@@ -263,11 +263,17 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(island.players.get(1).ws.sent.some(m => m.t === "bedroom-request" && m.visitor === 3));
   assert.equal((await dial(1, address)).status, 503);
   assert.ok(island.players.has(1));
+  // A player flying out over a basement outlook keeps that public exit.
+  await send(room, 3, { t: "zone", name: "hq-basement" });
+  await send(room, 3, { ...pose(14.44), x: 25, y: -23.5 });
+  assert.equal(room.players.get(3).x, 25);
   // If this home no longer routes to HQ, a cold dial can still return home.
   env.DESTINATION_HQ = "0";
   const home3 = await start("island:" + room.players.get(3).seat.home);
   assert.equal((await dial(3, "https://island.invalid/room")).status, 101);
   assert.ok(home3.players.has(3) && !room.players.has(3));
+  const below = home3.players.get(3).outsideAnchor;
+  assert.deepEqual([below.x, below.y, below.z], [25, -23.5, 14.44]);
   assert.equal((await directory.command({ op: "socketCounts" })).total, 3);
 });
 

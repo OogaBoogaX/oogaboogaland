@@ -108,7 +108,9 @@ export function socketHome(room) {
       return true;
     },
     async exitHq(p) {
-      const { x, y, z, yaw } = room.constructor.propSurface.arrival("hq-exit", p);
+      const landing = room.constructor.propSurface.arrival("hq-exit", p);
+      if (!landing) return false;
+      const { x, y, z, yaw } = landing;
       return (await seatCommand(room.env, { ...p.seat, op: "socketHqExit", anchor: [x, y, z, yaw] })).ok;
     },
     async move(who, destination) {

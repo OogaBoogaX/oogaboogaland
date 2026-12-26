@@ -12,7 +12,10 @@ With split admission, both HQ floors use one `island-hq` socket. Entering or
 leaving HQ starts a fresh audio connection. Players who switch floors keep
 the same doors and voice authority. A new or returning player stays quiet
 until an accepted pose establishes their place. Public homes cannot open a
-bedroom or grant use of its furniture. See [multiplayer rollout](multiplayer-rollout.md).
+bedroom or grant use of its furniture. A player returning outdoors from
+either floor keeps a clear public position near a window, balcony, outlook
+or entrance ramp. Otherwise the server chooses a clear landing at the
+nearer entrance. See [multiplayer rollout](multiplayer-rollout.md).
 
 On staging and production, `PERSONAL_BEDROOMS=1` with `CHARACTER_REPOS=1`
 enables access, admission, lighting, interiors and editing together after
@@ -230,8 +233,13 @@ Every operation checks the authenticated account, zone, body, physical reach
 and current moderated claim. A claim without a preset has no interactive
 furnishings or reservations. The island resolves reach from the saved
 placement or the room’s default, including the rotated ladder approach.
-An occupied seat, book or bunk blocks moving its parent assembly. The
-lower bed also stays fixed for a sleeping NPC. A public seat needs no guest grant. Reading,
+An occupied seat, book or bunk blocks moving its parent assembly on the
+Room handling the edit. The lower bed also stays fixed for a sleeping NPC.
+During a drain, HQ remains the only layout writer. An owner still on the
+original island must wait to place furniture until they can join HQ.
+A committed placement that affects a guest still on the original island
+returns that guest to the hall. Checking controls or toggling a light
+does not reserve a seat. A public seat needs no guest grant. Reading,
 sleeping or changing a furnishing needs the owner or a Stage 1 guest.
 A mechanism command supplies its desired position and expected version.
 The write rechecks the publication, slot, grant and version. Nearby clients

@@ -1577,7 +1577,7 @@ export class Room extends DurableObject {
     // A concurrent resume, cancellation or superseding offer wins while
     // the directory is saving the old island position.
     if (this.authority && (!await this.authority.depart(p) || !current())) return false;
-    if (this.hq && p.body && p.zone === "hq" && destination === "island:" + p.seat?.home &&
+    if (this.hq && p.body && (p.zone === "hq" || p.zone === "hq-basement") && destination === "island:" + p.seat?.home &&
         (!await this.socketHome.exitHq(p) || !current())) return false;
     p.departure = null;
     this.reserveVoiceTransfer?.(p, arrival, destination);
@@ -4433,9 +4433,16 @@ export class Room extends DurableObject {
       // A request waits for its own session's job alone; a wake's pass is bounded in time and runs a few jobs at once
       // (`cleanupPass`), what is left waiting for the next wake, which starts with the jobs this one never reached.
       if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupBatches(job, background);
-      else await cleanupPass(this.cleanupJobs, job => this.cleanupBatches(job, background));
-      // Remaining jobs retry at the next wake: at most a sweep interval away, and sooner if another wake comes first.
-      if (!this.cleanupJobs.length) this.cleanupAt = 0;
+      else {
+        // A large simultaneous departure can take several bounded passes.
+        // Visit the untouched tail promptly, then give failed jobs their
+        // normal sweep interval. The queue order already survives a wake.
+        const left = Math.min(this.cleanupRemaining || this.cleanupJobs.length, this.cleanupJobs.length);
+        const tried = await cleanupPass(this.cleanupJobs, job => this.cleanupBatches(job, background));
+        this.cleanupRemaining = Math.min(Math.max(0, left - tried), this.cleanupJobs.length);
+      }
+      if (!this.cleanupJobs.length) this.cleanupAt = this.cleanupRemaining = 0;
+      else if (!session && this.cleanupRemaining) this.cleanupAt = Date.now() + 2000;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
         await this.saveCleanup();

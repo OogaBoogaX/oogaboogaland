@@ -97,6 +97,10 @@ that cannot be read resets the Room, so a later save cannot drop the closes it s
 Small Rooms store a manifest and one slot per receiver in the same write. An enlarged destination
 uses one cleanup record per outstanding session and a threshold of two jobs per admitted seat.
 Only changed sessions are written. Recovery reads 32 records at a time, even during a drain.
+When an alarm runs out of time partway through the cleanup queue, the
+Room requests another pass in two seconds for the sessions it has yet
+to reach. After that round, outstanding failures keep the usual sweep
+interval. A timeout or a 425 response leaves the job pending.
 Use `VOICE_WIDE=drain` to recover outstanding records before disabling.
 A local 999-source test covers allocation, wake, close and retirement. Another verifies recovery
 of 2,000 synthetic cleanup jobs and a one-record update. A separate page check exercises sequential

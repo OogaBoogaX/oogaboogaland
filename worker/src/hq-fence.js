@@ -5,6 +5,8 @@
 // surface, the open air under the rim and the Disc below the shaft public.
 const DEPTH = 45 / Math.SQRT2, RADIUS = DEPTH * 1.5, CENTER = RADIUS - DEPTH;
 const REACH = (RADIUS + .3) ** 2;
+// A flying departure must still be within one short step of the shell.
+export const nearHqShell = (x, y, z) => x * x + z * z + (y - CENTER) ** 2 <= (RADIUS + 3) ** 2;
 export function hqPrivate(x, y, z) {
   // A surface spawn has no height until its first pose.
   if (!(y < -1 && y >= -32)) return false;
