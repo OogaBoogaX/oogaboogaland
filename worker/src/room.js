@@ -1393,9 +1393,9 @@ export class Room extends DurableObject {
   relocateBedroom(key, ids = null) { return this.bedrooms?.evacuate(key, ids) || 0; }
 
   // Binding only. A roster writer must await this before acknowledging a change.
-  refreshBedrooms(moved) {
+  refreshBedrooms(effect) {
     if (this.bedrooms) return this.ctx.blockConcurrencyWhile(async () => {
-      if (moved) return bedroomMoves.transferred(this, moved);
+      if (effect) return bedroomMoves.applyEdit(this, effect);
       await this.bedrooms.refresh();
       this.refreshBedroomLighting?.();
     });

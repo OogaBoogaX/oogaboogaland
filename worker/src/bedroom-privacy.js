@@ -490,8 +490,8 @@ export class BedroomPrivacy {
       if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
       await this.refresh();
       if (result.meta.changes) room.refreshBedroomLighting?.(r.key);
-      return result.meta.changes;
-    }).then(changed => changed ? refreshOtherDoors(room) : undefined);
+      // A repeated setting also repairs an earlier missed refresh.
+    }).then(() => refreshOtherDoors(room));
   }
 
   // Applied after the ordinary voice plan, including pull and answer

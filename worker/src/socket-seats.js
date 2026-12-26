@@ -168,7 +168,7 @@ export class SocketSeats {
             Math.abs(a[0]) > 360 || Math.abs(a[2]) > 360 || a[1] < -130 || a[1] > 100 || Math.abs(a[3]) > 3.142) return no("anchor");
         let source = name, kept = a.length === 4 ? [1, 0, 0] : a.slice(4);
         if (q.op === "socketHqExit") {
-          // HQ returns only a public portal. The old home still owns fuel
+          // HQ returns only a public pose. The old home still owns fuel
           // and travel limits, even if the other mouth was used.
           source = "island-hq";
           const row = sql.exec("select anchor from socket_home where id=? and home=? and token=? and revision=? and source=?",

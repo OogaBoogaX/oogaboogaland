@@ -38,7 +38,8 @@ test("rule: only public scripted approaches land at verified outside stops", () 
     assert.deepEqual(arrival("hq-exit", stop), stop);
     const landing = arrival("hq-exit", { ...stop, y: -7 });
     assert.ok(landing.y >= -1 && Math.hypot(x - landing.x, z - landing.z) > 3);
-    assert.deepEqual(arrival("hq-exit", { ...stop, z: 5 }), landing);
+    const window = { x: Math.sign(x) * 42, y: -10, z: 8, yaw: .2 };
+    assert.deepEqual(arrival("hq-exit", window), window);
   }
   assert.equal(arrival("leave-hq"), null);
   for (const privateStop of ["suite-p2", "timechain-sphere", "spot", "constructor", "island:2"]) assert.equal(arrival(privateStop), null);

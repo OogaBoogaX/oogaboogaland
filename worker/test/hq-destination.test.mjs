@@ -8,7 +8,8 @@ import { runInNewContext } from "node:vm";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import * as protocol from "../src/protocol.js";
 import { ownerLayouts } from "../src/bedroom-layouts.js";
-import { changeRoom, publishRoom, refreshBedroomAccess } from "../src/main-room.js";
+import { ringDoor } from "../src/bedroom-access.js";
+import { bedroomBoundary, changeRoom, publishRoom, refreshBedroomAccess } from "../src/main-room.js";
 import { routeUpgrade } from "../src/socket-home.js";
 import { reserveTransfer, cancelTransfer, acceptTransfer } from "../src/voice-transfer.js";
 
@@ -86,7 +87,14 @@ async function host(t) {
 }
 
 function browser() {
-  const sockets = [];
+  const sockets = [], timers = new Map();
+  let serial = 0;
+  const fire = match => {
+    const timer = [...timers].find(([, t]) => match(t.ms));
+    assert.ok(timer, "scheduled dial deadline or backoff");
+    timers.delete(timer[0]);
+    timer[1].fn();
+  };
   class Socket {
     static OPEN = 1;
     constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
@@ -98,14 +106,15 @@ function browser() {
     voice: { restart() {}, resumed() {}, stop() {}, setPeers() {},
       crossing() { assert.fail("HQ must start a fresh voice connection"); } } };
   const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
-    setTimeout() {}, clearTimeout() {} };
+    setTimeout(fn, ms) { timers.set(++serial, { fn, ms }); return serial; },
+    clearTimeout(id) { timers.delete(id); } };
   runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
     window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
     navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
   });
   BL.net.state.me = { id: 1, login: "owner" };
   BL.net.rejoin();
-  return { sockets, net: BL.net };
+  return { sockets, net: BL.net, timers, fire };
 }
 
 test("contract: numbered homes share one locked HQ through a reload, a basement visit and a drain", async t => {
@@ -219,6 +228,21 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal(entering.sockets.length, 1);
   entering.net.setZone("outside");
   assert.equal(entering.sockets.length, 2, "an actual exit still goes home");
+  const interrupted = browser();
+  interrupted.fire(ms => ms === 12000);
+  assert.equal(interrupted.sockets[0].readyState, 3, "first dial without a welcome expires");
+  interrupted.fire(ms => ms >= 375 && ms <= 625);
+  interrupted.sockets[1].onmessage({ data: JSON.stringify(resumed) });
+  assert.ok(![...interrupted.timers.values()].some(t => t.ms === 12000));
+  interrupted.net.setZone("hq");
+  interrupted.sockets[1].onclose({ code: 1006 });
+  interrupted.fire(ms => ms >= 375 && ms <= 625);
+  const pending = interrupted.sockets[2];
+  assert.equal(new URL(pending.url).searchParams.get("resume"), resumed.resume);
+  interrupted.fire(ms => ms === 12000);
+  assert.equal(pending.readyState, 3, "a stalled resume also expires");
+  interrupted.fire(ms => ms >= 637 && ms <= 1063);
+  assert.equal(interrupted.sockets[3].url, pending.url, "second resume keeps the HQ destination and key");
   await send(room, 1, { ...pose(28), x: -21.6, y: 0 });
   sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
   net.setZone("outside");
@@ -270,12 +294,25 @@ test("regression: live privacy edits and an accepted swap reach both door author
   island.players.get(1).nextBedroom = 0;
   await flag(island, 1, source, "locked", true);
   assert.equal(refresh.mock.callCount(), 2);
+  island.players.get(1).nextBedroom = 0;
+  await flag(island, 1, source, "locked", true);
+  assert.equal(refresh.mock.callCount(), 3, "a repeated restriction repairs a missed refresh");
   assert.ok(legacy.bedrooms.rooms.get(source).locked);
   const offer = { action: "offer", source, room, other: "guest" };
   assert.equal(await changeRoom(env, 1, offer), false, "Do Not Disturb also protects the offer inbox");
   legacy.players.get(2).nextBedroom = 0;
   await flag(legacy, 2, room, "dnd", false);
   assert.equal(island.bedrooms.rooms.get(room).dnd, false);
+  DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1 AND guest=2");
+  await refreshBedroomAccess(env);
+  for (const [from, to, visitor, owner, key] of [[island, legacy, 1, 2, room], [legacy, island, 2, 1, source]]) {
+    const door = bedroomBoundary(key);
+    Object.assign(from.players.get(visitor), { zone: "hq", body: names[visitor - 1], inHub: true,
+      x: 24 * door.sin, y: door.floor, z: -24 * door.cos });
+    assert.ok(await ringDoor(env, visitor, key));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.ok(to.players.get(owner).ws.sent.some(m => m.t === "bedroom-request" && m.visitor === visitor));
+  }
   assert.ok(await changeRoom(env, 1, offer));
   const { token } = DB.raw.prepare("SELECT token FROM main_room_offers").get();
   const cleared = t.mock.method(legacy.bedrooms, "evacuate");
@@ -300,6 +337,13 @@ test("contract: owner layout writes follow the same HQ authority as door admissi
   assert.ok(await rooms.get(hq).commitBedroom(1, edit));
   assert.equal((await ownerLayouts(env.DB, 1)).slots[1].name, "Study");
   assert.equal(await rooms.get(hq).commitBedroom(1, edit), null, "Stale version");
+  env.MOVEMENT_HOST = "off";
+  const original = await start("island");
+  env.MOVEMENT_HOST = "drain";
+  const evacuated = t.mock.method(original.bedrooms, "evacuate");
+  const { version } = await ownerLayouts(env.DB, 1);
+  assert.ok(await rooms.get(hq).commitBedroom(1, { ...edit, operation: "select", index: 1, version }));
+  assert.deepEqual(evacuated.mock.calls.map(c => c.arguments[0]), [layout.room]);
 });
 
 test("rule: crossing the HQ threshold in either direction needs a fresh voice join", async () => {

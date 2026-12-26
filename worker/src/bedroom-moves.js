@@ -43,24 +43,44 @@ const replaced = (room, key) => {
   changed(room, key);
 };
 
-// Evacuate both doors even if the new owner's guest list would admit a
-// former occupant. Never carry furniture, seats or lighting over a swap.
-export const transferred = async (room, keys) => {
-  for (const key of keys) clear(room, key);
-  await room.bedrooms?.refresh();
-  for (const key of keys) replaced(room, key);
+// A successful edit carries only its public effect across the rollback.
+// Resolve each Room's affected players under its own gate, never by sending
+// the owner's slots or either Room's admitted set across the boundary.
+export const applyEdit = async (room, effect) => {
+  const { replacedKeys, key, parts, items, slot } = effect;
+  const gates = room.bedrooms;
+  if (replacedKeys) {
+    for (const key of replacedKeys) clear(room, key);
+    await gates?.refresh();
+    for (const key of replacedKeys) replaced(room, key);
+    return;
+  }
+  if (parts && gates) {
+    const r = gates.rooms.get(key);
+    if (r) {
+      const affected = gates.occupants(key).filter(id => {
+        const p = room.players.get(id);
+        return intersects(r, p, parts) || interiors?.usingMovedItem(p, key, items);
+      });
+      if (affected.length) clear(room, key, affected);
+    }
+  }
+  // Even deleting an inactive slot changes the circuit's version.
+  room.refreshBedroomLighting?.(key, false);
+  if (slot !== undefined) interiors?.refreshLayout?.(room, key, slot);
+  if (parts) changed(room, key);
 };
 
 export const commitAndRefresh = async (room, id, body) => {
-  const result = await room.ctx.blockConcurrencyWhile(() => commit(room, id, body));
-  if (result && (body.action === "move" || body.action === "accept"))
-    await refreshOtherDoors(room, [body.source, body.room]);
+  const effect = {};
+  const result = await room.ctx.blockConcurrencyWhile(() => commit(room, id, body, effect));
+  if (result) await refreshOtherDoors(room, effect);
   return result;
 };
 
 // The input gate covers the occupancy decision, conditional D1 commit,
 // relocation and admission refresh. A losing write never expels anyone.
-export const commit = async (room, id, body) => {
+export const commit = async (room, id, body, effect = {}) => {
   if (!editing(room.env)) return null;
   const { action, item, room: key, source, operation } = body;
   const gates = room.bedrooms;
@@ -71,7 +91,8 @@ export const commit = async (room, id, body) => {
     // Already inside the island input gate. Stage 1's external caller
     // refreshes by RPC, but waiting on ourselves would stall this transfer.
     if (!await changeRoom(room.env, id, body, false)) return null;
-    await transferred(room, [source, key]);
+    effect.replacedKeys = [source, key];
+    await applyEdit(room, effect);
     return true;
   }
   if (action !== "layout") return null;
@@ -89,13 +110,9 @@ export const commit = async (room, id, body) => {
   if (!state) return null;
   const live = !state.retained && state.active === body.index;
   const replacing = operation === "select" || operation === "restore" || operation === "resolve" && live;
-  if (replacing) {
-    clear(room, key);
-    await gates?.refresh();
-    replaced(room, key);
-    return state;
-  }
-  if (placing && gates && live) {
+  effect.key = key;
+  if (replacing) effect.replacedKeys = [key];
+  else if (placing && gates && live) {
     const slot = state.slots[state.active];
     const { footprint, defaults, simpleStudy, studyPlacements } = globalThis.BL.roomPlacement;
     const simple = simpleStudy(slot.base, laptop);
@@ -103,16 +120,9 @@ export const commit = async (room, id, body) => {
     const parts = [], initial = defaults(slot.base, key, simple);
     for (const id of items) if (id !== "rug")
       parts.push(...footprint(id, placed[id] || initial[id], slot.base, simple));
-    const r = gates.rooms.get(key);
-    const affected = gates.occupants(key).filter(actor => intersects(r, room.players.get(actor), parts));
-    if (affected.length) clear(room, key, affected);
-  }
-  // The circuit subscription is tied to the library version, even if only
-  // an inactive slot was deleted and the visible design stayed the same.
-  room.refreshBedroomLighting?.(key, false);
-  // Only deleting a slot before the active design shifts its index. Keep
-  // seats attached to that design without exposing its index in the feed.
-  if (operation === "delete" && body.index <= state.active) interiors?.refreshLayout?.(room, key, state.active);
-  if (placing && live) changed(room, key);
+    effect.parts = parts;
+    effect.items = items;
+  } else if (operation === "delete" && body.index <= state.active) effect.slot = state.active;
+  await applyEdit(room, effect);
   return state;
 };

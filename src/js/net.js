@@ -378,7 +378,7 @@
   let resumeKey = "";
   // Staging crossing only. The source offers a fresh destination key, independent
   // of its own resume key. Keep it through socket retries until the first welcome.
-  let nextArrival = "", arrival = "", arrivalTimer = 0;
+  let nextArrival = "", arrival = "", welcomeTimer = 0;
   let splitCasino = false;
   let splitSphere = false, splitStudio = false, splitArcade = false, splitHq = false, venueSocket = "";
   // The island's signed note of where it last accepted this Ooga outside (worker/src/place-note.js), handed back with the
@@ -1000,8 +1000,8 @@
       if (changed) moved();
     } else if (msg.t === "welcome") {
       const crossing = !!arrival;
-      window.clearTimeout(arrivalTimer);
-      arrivalTimer = 0;
+      window.clearTimeout(welcomeTimer);
+      welcomeTimer = 0;
       arrival = "";
       nextArrival = typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
       splitCasino = !!nextArrival && msg.splitCasino === true;
@@ -1418,8 +1418,8 @@
     if (diagnostic || connectionSubscribers.size) traceConnection("clear", { next: diagnosticRoom(room) });
     window.clearInterval(pingTimer);
     window.clearTimeout(probeTimer);
-    window.clearTimeout(arrivalTimer);
-    arrivalTimer = 0;
+    window.clearTimeout(welcomeTimer);
+    welcomeTimer = 0;
     if (room !== "connecting" || travelling) arrival = nextArrival = "";
     pingTimer = probeTimer = 0;
     if (ws) {
@@ -1496,13 +1496,13 @@
       place ? "place=" + encodeURIComponent(place) : ""].filter(Boolean).join("&");
     ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`,
       BL.bedroomSession?.linkProtocol?.(state.me.id, zone));
-    if (arrival) {
-      const opening = ws;
-      // Auto-pongs prove the transport is open even when the welcome was lost.
-      arrivalTimer = window.setTimeout(() => {
-        if (arrival && ws === opening) close("connecting", "heartbeat");
-      }, 12000);
-    }
+    // A deployment can strand a dial before open or lose the welcome on
+    // a socket that still auto-pongs. Retry through the usual backoff with
+    // this page's resume or arrival key while its seat can still be held.
+    const opening = ws;
+    welcomeTimer = window.setTimeout(() => {
+      if (ws === opening && welcomeTimer) close("connecting", "heartbeat");
+    }, 12000);
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {

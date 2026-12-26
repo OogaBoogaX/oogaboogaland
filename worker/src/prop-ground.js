@@ -1,6 +1,7 @@
 // The Worker side of scene-hub.js physicsGround and physicsClear. Positions
 // are in island metres. The shared fixed-step solver never needs a mesh.
 import { masonry, grid } from "./duel-terrain.gen.js";
+import { hqPrivate } from "./hq-fence.js";
 import { rockSupport, masonryClear, sweep } from "./duel-sight.js";
 
 // Only freely navigable surface landmarks from scene-hub.js navigate().
@@ -12,22 +13,16 @@ export function arrival(name, previous) {
   else if (name === "gate") { x = grid.gate.x; z = grid.gate.z + .75; yaw = Math.PI; }
   else if (Object.hasOwn(grid.returns, name)) ({ x, z, yaw } = grid.returns[name]);
   else if ((name === "leave-hq" || name === "hq-exit") && previous) {
-    // Only the server's last accepted position selects the nearer mouth.
-    // A walker crosses the portal plane at .5 m. The Leave command
-    // separately checks the landing several metres beyond that plane.
+    // A walker on either upper ramp or a climber outside an upstairs
+    // window is already in public space. Only a private pose needs a
+    // doorway landing. Leave still chooses a stop beyond that doorway.
+    if (name === "hq-exit" && !hqPrivate(previous.x, previous.y, previous.z))
+      return { x: previous.x, y: previous.y, z: previous.z, yaw: previous.yaw };
     let distance = Infinity;
     for (const m of masonry) if (m.id === "c5" || m.id === "c730") {
       const d = Math.hypot(previous.x - m.x, previous.z - m.z);
       if (d >= distance) continue;
       distance = d;
-      // The surface takes over at the top metre of the 4 m wide ramp,
-      // before the portal. A walker can stop or reverse on that stretch.
-      // Only keep a public pose beside this doorway, never an interior one.
-      if (name === "hq-exit" && previous.y >= -1 && previous.y <= 1 && d <= 6) {
-        const dx = previous.x - m.x, dz = previous.z - m.z;
-        if (Math.abs(dx * m.c - dz * m.s) <= 2.5)
-          return { x: previous.x, y: previous.y, z: previous.z, yaw: previous.yaw };
-      }
       const step = name === "hq-exit" ? .5 : grid.leaveStep;
       x = m.x + m.s * step; z = m.z + m.c * step;
       yaw = Math.atan2(m.s, m.c);

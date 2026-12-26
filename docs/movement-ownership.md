@@ -40,9 +40,10 @@ Before releasing a traveller, the numbered Room saves its accepted position, hea
 recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
-after a lost welcome. On an upstairs HQ exit, the last accepted HQ pose selects one of two
-public doorways. The last public step on the upper ramp, or the doorway landing if the
-player was still below the surface, replaces the stored position and heading. Fuel
+after a lost welcome. A page that gets no welcome within 12 seconds closes that socket and retries
+with its usual backoff, preserving the arrival or resume key. An upstairs HQ exit keeps the last
+public pose, including a stop on the upper ramp or a flight past the window. A private pose
+selects only the nearer public doorway, whose landing and heading replace it. Fuel
 and travel limits stay with the seat. Expiry removes the anchor.
 
 A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
@@ -208,7 +209,9 @@ door key, a guest list or a private position. Bedroom edits and revocations
 reach the same Room. During a drain the original island also refreshes its
 doors for surviving connections. Live lock changes reach both Rooms after the
 writer releases its local gate. A move or accepted swap clears both doors
-in both Rooms before the editor reports success. A reloading page with a
+in both Rooms before the editor reports success. Both Rooms clear replaced designs
+and relocate occupants affected by a placement. Knocks from a legacy socket use
+its original door authority when the directory confirms it has no numbered seat. A reloading page with a
 current HQ seat stays there until the first scene reports its actual zone. A knock checks the visitor there and delivers the
 private request to the owner's current socket.
 
