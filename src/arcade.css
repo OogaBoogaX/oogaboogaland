@@ -1,0 +1,1627 @@
+/* HALLOWEEN: the ghost hunt (ghost-hud.js). The round line and the visitor's bar under the clock and the hint, the
+   banners across the middle, the flash when a ghost gets you; none of it takes a pointer. */
+.ghost-hud {
+  position: absolute;
+  left: 50%;
+  top: calc(118px + var(--safe-top));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+  max-width: calc(100vw - 32px);
+}
+
+.ghost-hud[hidden] {
+  display: none;
+}
+
+.ghost-lobby-players li {
+  grid-template-columns: 22px 1fr;
+}
+
+.ghost-lobby-mark {
+  grid-row: span 2;
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ghost-lobby-players li[data-ready] .ghost-lobby-mark {
+  color: #3ce65a;
+}
+
+.ghost-lobby-players b {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ghost-lobby-note {
+  margin: 0 0 12px;
+}
+
+/* While a Halving Hourglass stands: a notice under the scoreboard that every rifle does half damage. */
+.ghost-halving {
+  position: fixed;
+  left: 50%;
+  top: calc(66px + var(--safe-top, 0px));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 3px 10px;
+  background: rgba(20, 10, 2, 0.75);
+  border: 2px solid #f7931a;
+  border-radius: 999px;
+  box-shadow: 0 0 10px rgba(247, 147, 26, 0.55);
+  color: #ffc163;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+  animation: ghost-halving 1.2s ease-in-out infinite;
+}
+
+.ghost-halving[hidden] {
+  display: none;
+}
+
+@keyframes ghost-halving {
+  50% { box-shadow: 0 0 18px rgba(247, 147, 26, 0.9); }
+}
+
+@media (max-width: 720px) {
+  .ghost-halving {
+    top: calc(122px + var(--safe-top, 0px));
+  }
+}
+
+/* A won hunt's banner: green, smaller and higher, over its results card (the podium and every hunter's tally). */
+.ghost-banner[data-win] {
+  top: 13%;
+}
+
+.ghost-banner[data-win] strong {
+  font-size: clamp(34px, 7vw, 84px);
+  color: #2fe05a;
+  text-shadow: 0 0 28px rgba(40, 255, 90, 0.55), 0 0 6px rgba(0, 90, 20, 0.9), 0 5px 0 rgba(0, 0, 0, 0.75);
+}
+
+.ghost-banner span:empty {
+  display: none;
+}
+
+.ghost-banner[data-win] span {
+  color: #6dff8e;
+  text-shadow: 0 0 16px rgba(40, 255, 90, 0.45), 0 3px 0 rgba(0, 0, 0, 0.75);
+}
+
+.ghost-podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+@media (max-width: 720px) {
+
+  .ghost-banner[data-win] {
+    top: 19%;
+  }
+}
+
+.ghost-intro-art {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  height: 165px;
+  margin: 4px 0 10px;
+}
+
+.ghost-intro-art canvas {
+  width: 72px;
+  height: 90px;
+  filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.6));
+  animation: ghost-hover 2.6s ease-in-out infinite;
+}
+
+.ghost-intro-art canvas:nth-child(2) {
+  width: 96px;
+  height: 120px;
+  margin-bottom: 14px;
+  animation-delay: -0.9s;
+}
+
+.ghost-intro-art canvas:nth-child(3) {
+  animation-delay: -1.7s;
+}
+
+/* One enemy alone, large: a ghost hovering ("float"), or a model playing its own loop ("clip"). */
+.ghost-intro-art .ghost-intro-solo {
+  display: none;
+  width: 240px;
+  height: 165px;
+  animation: none;
+  filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.45));
+}
+
+.ghost-intro:not([data-art="trio"]) .ghost-intro-art canvas {
+  display: none;
+}
+
+.ghost-intro:not([data-art="trio"]) .ghost-intro-art .ghost-intro-solo {
+  display: block;
+}
+
+.ghost-intro[data-art="float"] .ghost-intro-art .ghost-intro-solo {
+  animation: ghost-hover 2.6s ease-in-out infinite;
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.6));
+}
+
+.ghost-intro[data-enemy="boss"] .ghost-intro-art .ghost-intro-solo {
+  filter: drop-shadow(0 0 16px rgba(255, 40, 30, 0.85));
+}
+
+@keyframes ghost-hover {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-14px) rotate(3deg); }
+}
+
+.ghost-banner[data-high] {
+  top: 13%;
+}
+
+.ghost-banner[data-high] strong {
+  font-size: clamp(34px, 7vw, 84px);
+}
+
+.ghost-banner[data-high] span {
+  font-size: clamp(20px, 3.5vw, 40px);
+}
+@media (max-width: 720px) {
+
+  .ghost-intro-art {
+    height: 110px;
+  }
+
+  .ghost-intro-art .ghost-intro-solo {
+    width: 160px;
+    height: 110px;
+  }
+
+  .ghost-intro-art canvas {
+    width: 56px;
+    height: 70px;
+  }
+
+  .ghost-intro-art canvas:nth-child(2) {
+    width: 76px;
+    height: 95px;
+    margin-bottom: 10px;
+  }
+
+  .ghost-banner[data-high] {
+    top: 19%;
+  }
+}
+
+.ghost-spectate {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 10px 8px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  pointer-events: auto;
+  z-index: 5;
+}
+
+.ghost-spectate[hidden],
+.ghost-spectate-next[hidden] {
+  display: none;
+}
+
+.ghost-spectate-next {
+  flex: none;
+  padding: 5px 10px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ghost-spectate-name {
+  font-size: 10px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .ghost-spectate {
+    bottom: calc(216px + var(--safe-bottom, 0px));
+  }
+
+  .ghost-spectate-next {
+    min-height: 32px;
+  }
+}
+
+/* The hunt's mini player, bottom right: what is playing and the music switch, on the lobby card's planks. */
+.ghost-player {
+  position: absolute;
+  right: 16px;
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(300px, calc(100vw - 32px));
+  padding: 7px 9px 7px 11px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.ghost-player[hidden] {
+  display: none;
+}
+
+.ghost-player[data-off] .ghost-player-note {
+  color: var(--muted);
+}
+
+.ghost-player-title {
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.ghost-player-toggle {
+  flex: none;
+  padding: 4px 9px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: linear-gradient(#f0b05a, var(--accent));
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ghost-player-skip {
+  flex: none;
+  padding: 3px 7px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--paper);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ghost-player-skip[hidden] {
+  display: none;
+}
+
+.ghost-player[data-off] .ghost-player-toggle {
+  background: var(--wood-edge);
+  color: var(--paper);
+}
+
+/* The lobby's controls, a line of key chips under the players. */
+.ghost-lobby-how {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.ghost-lobby-how li {
+  white-space: nowrap;
+}
+
+.ghost-lobby-how kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  margin: 0 1px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom-width: 3px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.25);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ghost-boss {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--tablet);
+  border: 2px solid #7a4bd8;
+  border-radius: 6px;
+  box-shadow: var(--tablet-shadow);
+}
+
+.ghost-boss[hidden] {
+  display: none;
+}
+
+.ghost-boss meter {
+  width: min(320px, calc(100vw - 140px));
+  height: 10px;
+}
+
+.ghost-banner {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  pointer-events: none;
+  text-align: center;
+  width: calc(100vw - 32px);
+  font-family: "Creepster", "Chalkduster", "Impact", fantasy, sans-serif;
+  font-weight: 400;
+}
+
+.ghost-banner[hidden] {
+  display: none;
+}
+
+.ghost-banner strong {
+  color: #e3121b;
+  font-size: clamp(52px, 12vw, 150px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 28px rgba(255, 20, 20, 0.55), 0 0 6px rgba(120, 0, 0, 0.9), 0 5px 0 rgba(0, 0, 0, 0.75);
+}
+
+.ghost-banner span {
+  color: #ff3a2e;
+  font-size: clamp(26px, 5vw, 64px);
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-shadow: 0 0 16px rgba(255, 30, 20, 0.45), 0 3px 0 rgba(0, 0, 0, 0.75);
+}
+
+.ghost-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.ghost-flash[data-kind="hurt"] {
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(229, 83, 61, 0.65));
+}
+
+.ghost-flash[data-kind="hurt"].on {
+  animation: ghost-hurt 0.22s ease-out;
+}
+
+.ghost-flash[data-kind="soul"] {
+  opacity: 1;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(20, 5, 40, 0.7));
+}
+
+@keyframes ghost-hurt {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Ooga Arcade's carnival games: the rally's HUD pieces, sized for a thumb and dressed from the jungle. A big score,
+   the power meter (a bamboo cane with a leaf-green window and a bone for its needle) over one wide action button
+   carved from a timber plank, pop callouts, an ON FIRE tiki torch, and results with stars. */
+.carnival-score b {
+  font-size: 34px;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+#carnival-best-box[hidden], .carnival-act[hidden] { display: none; }
+
+.carnival-best b {
+  font-variant-numeric: tabular-nums;
+}
+
+.carnival-best[data-record="true"] span,
+.carnival-best[data-record="true"] b {
+  color: #ffd23a;
+  text-shadow: 0 0 8px rgba(255, 210, 58, 0.6);
+}
+.carnival-goal-fill {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.carnival-goal-fill {
+  background: linear-gradient(90deg, #b8641f, #ff9a3c 55%, #ffd23a);
+  box-shadow: 0 0 8px rgba(255, 160, 60, 0.55);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.carnival-goal-star {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  fill: #5a4a36;
+  filter: drop-shadow(1px 0 0 #1c150e) drop-shadow(-1px 0 0 #1c150e) drop-shadow(0 1px 0 #1c150e) drop-shadow(0 -1px 0 #1c150e);
+}
+
+/* The stars stand evenly along the bar (the scene's GOAL_AT), whatever the game's thresholds. */
+.carnival-goal-star:nth-of-type(1) {
+  left: 30%;
+}
+
+.carnival-goal-star:nth-of-type(2) {
+  left: 60%;
+}
+
+.carnival-goal-star:nth-of-type(3) {
+  left: 90%;
+}
+
+.carnival-goal-star[data-lit="true"] {
+  fill: #ffd23a;
+  filter: drop-shadow(1px 0 0 #5a2a08) drop-shadow(-1px 0 0 #5a2a08) drop-shadow(0 0 5px rgba(255, 210, 58, 0.95));
+}
+
+/* NEW BEST, the moment the run passes the best it started with: a ribbon that drops in under the score box, holds
+   and fades. */
+.carnival-record {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  padding: 4px 12px;
+  border: 2px solid #ffd23a;
+  border-radius: 999px;
+  background: #e0452b;
+  color: #fff8e0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 0 16px rgba(255, 120, 40, 0.7);
+  pointer-events: none;
+}
+
+/* A big moment's warm flash, over the view and under the HUD. */
+.carnival-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 45%, rgba(255, 244, 214, 0.5), rgba(255, 190, 110, 0.16) 45%, transparent 72%);
+  pointer-events: none;
+}
+
+/* The streak and its multiplier, a stone chip over the meter; the coaching line, a dark pill between the meter and
+   the button, one line sized for its longest words. */
+.carnival-combo,
+.carnival-coach {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.carnival-combo {
+  bottom: calc(172px + var(--safe-bottom));
+  padding: 4px 12px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+  color: #ffd23a;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.carnival-coach {
+  bottom: calc(102px + var(--safe-bottom));
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(20, 14, 8, 0.74);
+  color: var(--paper);
+  font-size: 12px;
+  line-height: 18px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* Pinball's multiplier stands nearly all game, so its chip hangs under the right-hand stats, off the flippers. */
+#carnival[data-kind="pinball"] .carnival-combo {
+  top: calc(124px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  bottom: auto;
+  left: auto;
+  margin: 0;
+}
+
+/* Stone Stacker's own screen shows its combo, its x2 and its fire, so the chips would say each twice. */
+#carnival[data-kind="stacker"] .carnival-combo,
+#carnival[data-kind="stacker"] .carnival-streak {
+  display: none;
+}
+
+/* Under the results' and the pause's cards the play controls stand down. */
+#carnival[data-phase="results"] .carnival-act,
+#carnival[data-phase="pause"] .carnival-act,
+#carnival[data-phase="results"] .carnival-meter,
+#carnival[data-phase="pause"] .carnival-meter,
+#carnival[data-phase="results"] .carnival-combo,
+#carnival[data-phase="pause"] .carnival-combo,
+#carnival[data-phase="results"] .carnival-streak,
+#carnival[data-phase="pause"] .carnival-coach {
+  visibility: hidden;
+}
+
+/* Ooga Raid: one stick moves and aims, so the look stick stays away; Jump! and Fire sit under the right thumb. */
+body[data-active-scene="raid"] #joy-look {
+  display: none;
+}
+
+body[data-active-scene="raid"] #act,
+#raid-fire {
+  position: absolute;
+  left: auto;
+  bottom: calc(120px + var(--safe-bottom));
+  z-index: 13;
+  min-width: 80px;
+  min-height: 56px;
+  transform: none;
+}
+
+body[data-active-scene="raid"] #act {
+  right: calc(116px + var(--safe-right));
+}
+
+#raid-fire {
+  right: calc(20px + var(--safe-right));
+  background: linear-gradient(#f08a6a, var(--danger));
+}
+
+#raid-fire:hover,
+#raid-fire.virtual-hover,
+#raid-fire:focus-visible {
+  background: linear-gradient(#f6a083, #ec6a52);
+}
+
+/* A wide touch screen stacks Jump! over the messages at the foot of the page, over the game's screen; in the raid
+   the button goes to the thumb instead, and the messages keep their own places. */
+@media (pointer: coarse) and (min-width: 721px) {
+  body[data-active-scene="raid"] .bottom-hud,
+  body[data-active-scene="raid"] .bottom-hud>.message-stack {
+    display: contents;
+  }
+
+  body[data-active-scene="raid"] .message-stack>.toast,
+  body[data-active-scene="raid"] .message-stack>.hint {
+    position: absolute;
+    max-width: min(620px, calc(100vw - 32px));
+    transform: translate(-50%, 8px);
+  }
+
+  body[data-active-scene="raid"] .message-stack>.toast.show,
+  body[data-active-scene="raid"] .message-stack>.hint.show {
+    transform: translate(-50%, 0);
+  }
+}
+
+/* The raid's calls stay on one line: centred from the middle, the notice would otherwise wrap at half the width. They
+   hang inside the screen's top edge on every layout (the scene writes where), never down among a phone's thumb
+   controls, where the race's notice goes. */
+#raid .raid-notice {
+  top: var(--raid-notice-top, calc(84px + var(--safe-top)));
+  bottom: auto;
+  white-space: nowrap;
+}
+
+/* The strip stands beside the 8 by 7 screen on a wide display and under it on a tall one: the scene's fit writes
+   which into data-raid-fit on #raid and where into --raid-hud-top, in CSS pixels from the top of #raid. */
+.raid-strip .raid-hud {
+  top: var(--raid-hud-top, calc(74px + var(--safe-top)));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 12px;
+  white-space: normal;
+}
+
+.raid-stat {
+  display: grid;
+  gap: 1px;
+  min-width: 64px;
+}
+
+.raid-stat span {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.raid-stat b {
+  color: var(--paper);
+  font-size: 14px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.race-hud-left .raid-stat b {
+  color: var(--accent-text);
+}
+
+.raid-stat small {
+  color: var(--muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.raid-stat small[data-on="true"] {
+  color: #f5c542;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Wide, each panel stands just off the frame's side rather than at the page's edge, so on a large display the stats
+   stay beside the play and not across the room from it (the margin is SIDE_PX at least, wider than a panel). */
+#raid[data-raid-fit="wide"] .raid-strip .race-hud-left {
+  left: auto;
+  right: calc(100% - var(--raid-screen-edge, 140px) + 12px);
+}
+
+#raid[data-raid-fit="wide"] .raid-strip .race-hud-right {
+  right: auto;
+  left: calc(100% - var(--raid-screen-edge, 140px) + 12px);
+}
+
+#raid[data-raid-fit="tall"] .raid-strip .raid-hud {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: none;
+}
+
+/* Player 2's stats join each panel when two play: a third row beside the screen, a second line under it when tall. */
+.raid-stat[hidden] {
+  display: none;
+}
+
+#raid[data-raid-fit="tall"][data-raid-players="2"] .raid-strip .raid-hud {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 6px 12px;
+}
+
+/* The stage card between stages: the next stage's number over its carved name, a third of the way down the screen (the scene writes where). */
+.raid-card {
+  position: absolute;
+  left: 50%;
+  top: var(--raid-card-top, 40%);
+  transform: translate(-50%, -50%);
+  max-width: calc(100vw - 32px);
+  padding: 12px 24px 14px;
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  background: var(--planks);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  text-align: center;
+  pointer-events: none;
+}
+
+.raid-card-kicker {
+  margin: 0 0 6px;
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.raid-card h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* The boss card: the boss's carved name under a red kicker as it enters, where the stage card stands, slammed in big and
+   settling, with a red edge so it never reads as the stage card. */
+.raid-bosscard {
+  border-color: var(--danger);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 24px rgba(226, 76, 52, 0.45);
+  animation: raid-boss-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.raid-bosscard .raid-card-kicker {
+  color: #ff8a73;
+}
+
+.raid-bosscard h2 {
+  font-size: clamp(20px, 5.4vw, 26px);
+}
+
+@keyframes raid-boss-in {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); filter: brightness(2.4); }
+  45% { opacity: 1; }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: none; }
+}
+
+/* The weapon callout: a pickup's name popping in big over the lower play (the scene writes where), held on one line. */
+.raid-call {
+  position: absolute;
+  left: 50%;
+  top: var(--raid-call-top, 60%);
+  transform: translate(-50%, -50%);
+  max-width: calc(100vw - 32px);
+  color: var(--paper);
+  font-size: clamp(24px, 6.5vw, 44px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.65), 0 0 18px rgba(245, 197, 66, 0.75);
+  pointer-events: none;
+  animation: raid-call-in 0.9s ease-out both;
+}
+
+.raid-call[hidden] {
+  display: none;
+}
+
+@keyframes raid-call-in {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); color: #f5c542; }
+  32% { transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 1; transform: translate(-50%, -62%) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raid-bosscard,
+  .raid-call {
+    animation: none;
+  }
+}
+
+/* The title card's one-or-two-players choice: the pick pressed, the other plain wood. */
+.raid-players button[aria-pressed="false"] {
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--paper);
+  box-shadow: none;
+}
+
+/* The choice a pad's d-pad has marked, which A or Start plays. */
+.raid-players button[data-pad-mark] {
+  outline: 3px solid #9fe6c8;
+  outline-offset: 2px;
+}
+
+.raid-players-help {
+  margin: 8px 0 0;
+  white-space: pre-line;
+  text-align: center;
+}
+
+/* The title card's record: the best score over the furthest stage reached, two lines split on purpose. */
+#raid-intro-best {
+  white-space: pre-line;
+}
+
+/* The title card holds more than most (the players, the stage select, the best), so it keeps to the band between the
+   top bar and the folded sheet's tab, whose buttons stay in reach, and scrolls inside it only on a screen too short. */
+#raid-intro {
+  top: calc(50% + 4px + (var(--safe-top) - var(--safe-bottom)) / 2);
+  max-height: calc(100% - 100px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+}
+
+/* In one column on a phone its rules and the players sit closer, so the whole card, Raid! and Exit Game included, fits
+   in that band. */
+@media (max-width: 520px) {
+  #raid-intro .game-rules {
+    gap: 3px;
+  }
+
+  #raid-intro .game-rules li {
+    padding-block: 3px;
+  }
+
+  #raid-intro .raid-players {
+    margin-top: 10px;
+  }
+}
+
+/* The boss bar: a boss main's hit points left, hung on the screen's top edge in the strip of page the fit keeps clear
+   above it, so it never covers play (the scene writes where and how wide; 20px tall in all). */
+.raid-boss {
+  position: absolute;
+  left: 50%;
+  top: var(--raid-boss-top, calc(74px + var(--safe-top)));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+  width: var(--raid-boss-w, 240px);
+  max-width: calc(100vw - 32px);
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  /* Grained wood without the planks' corner nails, which would sit on the label at this height. */
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.05) 0 2px, transparent 2px 11px), var(--wood);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.raid-boss[hidden] {
+  display: none;
+}
+
+.raid-boss-name {
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.raid-boss-track {
+  display: block;
+  height: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.raid-boss-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#ff8a73, var(--danger));
+  transform-origin: left center;
+}
+
+.raid-pause h2 {
+  text-align: center;
+}
+
+.raid-pause-help {
+  margin: 8px 0 12px;
+  text-align: center;
+}
+
+/* Shaman's Secrets: a carved-stone tablet over the title card (the Konami code opens it), the secrets as toggles in two
+   columns, one on a phone. It flashes and settles as it opens. */
+.race-results.raid-secrets {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  border-color: var(--stone-dk);
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow), 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 100vmax rgba(8, 6, 4, 0.45);
+  text-align: center;
+  animation: raid-secrets-in 0.7s ease-out both;
+}
+
+.raid-secrets h2 {
+  color: #9fe6c8;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px rgba(120, 230, 190, 0.45));
+}
+
+.raid-secret-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.raid-secret {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow: var(--tablet-shadow);
+  color: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+
+.raid-secret b {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.raid-secret small {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.3;
+}
+
+.raid-secret i {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--muted);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.raid-secret[aria-pressed="true"] {
+  border-color: #3f8f6e;
+  background: rgba(60, 170, 120, 0.22);
+}
+
+.raid-secret[aria-pressed="true"] i {
+  background: #3f8f6e;
+  color: var(--paper);
+}
+
+.raid-secret[data-locked="true"] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.raid-secret:focus-visible,
+.raid-secret[data-focus="true"] {
+  outline: 2px solid #9fe6c8;
+  outline-offset: 1px;
+}
+
+.raid-secrets-help {
+  white-space: pre-line;
+}
+
+.raid-secrets .actions {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+
+.raid-secrets .actions button {
+  min-width: 140px;
+}
+
+@keyframes raid-secrets-in {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); filter: brightness(3) saturate(0.4); }
+  30% { opacity: 1; filter: brightness(2.2) saturate(0.6); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .race-results.raid-secrets {
+    animation: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .raid-secret-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The title card's stage chooser while the stage select is on: a step either way round the stage's name. */
+.raid-start {
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 10px;
+}
+
+.raid-start[hidden] {
+  display: none;
+}
+
+.raid-start-step {
+  height: 38px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--accent-ink);
+  font-size: 18px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 var(--nail);
+  cursor: pointer;
+}
+
+.raid-start-pick {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+}
+
+.raid-start-pick span {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.raid-start-pick b {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* The chooser's keys, one line under it across all three columns. */
+.raid-start-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* The mark a run with secrets on wears in the strip. */
+.raid-stat small.raid-cheat-mark {
+  color: #9fe6c8;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.raid-stat small.raid-cheat-mark[hidden] {
+  display: none;
+}
+
+/* A tiki torch: the badge burns hottest at its foot, a flame licks up from its top and it stands on a bamboo pole. */
+.carnival-streak {
+  position: absolute;
+  left: 50%;
+  top: calc(128px + var(--safe-top));
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border: 2px solid #ffd23a;
+  border-radius: 22px 22px 10px 10px;
+  background: radial-gradient(ellipse 75% 130% at 50% 120%, #fff3a0, #ffd23a 32%, #ff9a3c 60%, #e0452b 92%);
+  color: #3a1206;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 0 6px rgba(255, 243, 160, 0.9);
+  box-shadow: 0 0 18px rgba(255, 120, 40, 0.8);
+  pointer-events: none;
+  animation: carnival-pulse 0.6s ease-in-out infinite alternate;
+}
+
+.carnival-streak::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -13px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50% 0 50% 50%;
+  background: radial-gradient(circle at 38% 62%, #fff3a0 0 22%, #ffb13a 52%, #e0452b 88%);
+  box-shadow: 0 0 10px rgba(255, 140, 40, 0.9);
+  transform: rotate(-45deg);
+  z-index: -1;
+}
+
+.carnival-streak::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -16px;
+  width: 12px;
+  height: 14px;
+  margin-left: -6px;
+  border: 2px solid var(--wood-edge);
+  border-top: 0;
+  border-radius: 0 0 3px 3px;
+  background: repeating-linear-gradient(180deg, transparent 0 4px, rgba(74, 51, 25, 0.75) 4px 6px), linear-gradient(90deg, #6f6a24, #d8c46a 45%, #8a7f30);
+}
+
+@keyframes carnival-pulse {
+  to { transform: translateX(-50%) scale(1.08); box-shadow: 0 0 30px rgba(255, 160, 40, 1); }
+}
+
+/* A callout sizes to its words but never past the screen: a long one breaks at a space into two even lines. */
+.carnival-pop {
+  top: 40%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  font-size: 38px;
+  line-height: 1.1;
+  text-align: center;
+  text-wrap: balance;
+  color: #fff3c8;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.6), 0 0 22px rgba(255, 95, 162, 0.7);
+}
+
+.carnival-pop[data-big="true"] {
+  font-size: 60px;
+  color: #ffd23a;
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.6), 0 0 32px rgba(255, 210, 58, 0.9);
+}
+
+/* Ptero Flap's flight fills its whole screen, so in play its callouts stay off the glass: above it on a wide view
+   (the glass spans 19% to 81% of the height), below it on a tall one, where scene-carnival.js's `retroView` fits the
+   4:3 glass to 92% of the width and lifts it 7%, so its foot sits at 43% of the height plus 34.5% of the width. */
+#carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
+  top: 10%;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  #carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
+    top: calc(43% + 34.5vw + 30px);
+  }
+}
+
+/* The power meter is a dried bamboo cane: dark gold-brown, so the fresh leaf is the only bright green on it, with a
+   node band every fifth of its length and rope wrapped round both ends, drawn in its own background layers so the
+   window and the bone always sit on top. */
+.carnival-meter {
+  position: absolute;
+  left: 50%;
+  bottom: calc(134px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 48px));
+  height: 26px;
+  border: 3px solid var(--wood-edge);
+  border-radius: 999px;
+  background:
+    repeating-linear-gradient(115deg, var(--wood-edge) 0 2px, var(--wood) 2px 4px, var(--plank) 4px 5px) left / 16px 100% no-repeat,
+    repeating-linear-gradient(115deg, var(--wood-edge) 0 2px, var(--wood) 2px 4px, var(--plank) 4px 5px) right / 16px 100% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 calc(20% - 4px), rgba(58, 52, 16, 0.85) calc(20% - 4px) calc(20% - 2px), rgba(255, 240, 170, 0.5) calc(20% - 2px) 20%),
+    linear-gradient(180deg, rgba(255, 250, 210, 0) 8%, rgba(255, 250, 210, 0.1) 26%, rgba(255, 250, 210, 0) 46%),
+    linear-gradient(180deg, #8f7c3a, #6b5c26 42%, #4a3f18 78%, #2f2810);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4), inset 0 -3px 4px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The green window is a fresh leaf, cut to a blade with its pale midrib along the middle and a hard dark edge. */
+.carnival-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 9px 2px;
+  background: linear-gradient(180deg, transparent calc(50% - 1px), rgba(236, 255, 196, 0.85) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)), linear-gradient(180deg, #b8ff7e, #5fd83e 55%, #2f9e2c);
+  box-shadow: 0 0 0 2px #10300a, 0 0 14px rgba(140, 255, 90, 0.9);
+}
+
+.carnival-needle {
+  position: absolute;
+  inset: 0;
+}
+
+/* The needle is a bone: a cream shaft with two round knobs at each end, outlined dark so it reads over the cane. */
+.carnival-needle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  width: 12px;
+  background:
+    radial-gradient(circle at 3px 3.5px, #fff8e6 3px, transparent 3.5px),
+    radial-gradient(circle at 9px 3.5px, #fff8e6 3px, transparent 3.5px),
+    radial-gradient(circle at 3px calc(100% - 3.5px), #fff8e6 3px, transparent 3.5px),
+    radial-gradient(circle at 9px calc(100% - 3.5px), #fff8e6 3px, transparent 3.5px),
+    linear-gradient(90deg, transparent 3.5px, #f3e8cc 3.5px 8.5px, transparent 8.5px);
+  filter: drop-shadow(1px 0 0 #2a1a0c) drop-shadow(-1px 0 0 #2a1a0c) drop-shadow(0 0 4px rgba(255, 210, 58, 0.7));
+}
+
+/* The action button is a plank carved from warm timber: grain, a dark edge, the word cut in, and a leaf on its corner. */
+.carnival-act {
+  position: absolute;
+  left: 50%;
+  bottom: calc(28px + var(--safe-bottom));
+  transform: translateX(-50%);
+  min-width: 220px;
+  height: 68px;
+  padding: 0 34px;
+  border: 3px solid var(--wood-edge);
+  border-radius: 16px 12px 18px 13px;
+  background:
+    repeating-linear-gradient(177deg, rgba(92, 52, 18, 0.16) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(183deg, rgba(255, 234, 190, 0.12) 0 1px, transparent 1px 11px),
+    linear-gradient(180deg, #ecb870, #d39650 48%, #b47a3c);
+  color: var(--accent-ink);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(255, 236, 196, 0.6);
+  box-shadow: 0 6px 0 var(--wood-dk), inset 0 2px 0 rgba(255, 240, 205, 0.55), inset 0 -3px 0 rgba(74, 51, 25, 0.4), 0 10px 24px rgba(0, 0, 0, 0.45), 0 0 22px rgba(255, 190, 90, 0.35);
+  touch-action: manipulation;
+}
+
+.carnival-act::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: -9px;
+  width: 26px;
+  height: 13px;
+  border-radius: 0 100% 0 100%;
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), rgba(230, 255, 190, 0.75) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)), linear-gradient(135deg, #9fe060, #4ea23a 60%, #2f7a2c);
+  box-shadow: inset 0 0 0 1px rgba(20, 60, 12, 0.5);
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+
+.carnival-act:active:not(:disabled) {
+  transform: translateX(-50%) translateY(4px);
+  box-shadow: 0 2px 0 var(--wood-dk), inset 0 2px 0 rgba(255, 240, 205, 0.55), inset 0 -3px 0 rgba(74, 51, 25, 0.4), 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.carnival-act:disabled {
+  opacity: 0.55;
+  filter: saturate(0.6);
+}
+
+.carnival-results {
+  text-align: center;
+}
+
+.carnival-stars {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 10px 0 2px;
+}
+
+.carnival-star-need {
+  color: rgba(243, 239, 228, 0.78);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* The game's breakdown of the run under the total, when it gives one: prose, so it may wrap. */
+.carnival-note {
+  margin: 6px 0 0;
+  color: var(--paper);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* How to play, on the pause card. */
+.carnival-help {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  background: var(--tablet);
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  color: var(--paper);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.carnival-star {
+  width: 44px;
+  height: 44px;
+  fill: rgba(0, 0, 0, 0.35);
+}
+
+.carnival-star[data-lit="true"] {
+  fill: #ffd23a;
+  filter: drop-shadow(0 0 8px rgba(255, 210, 58, 0.9));
+}
+
+/* What the watching Oogas think of the run: one line under the stars, sized for its longest words ("Ooga try
+   again.") so it never wraps on a phone. */
+.carnival-says {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: var(--paper);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 12px rgba(255, 190, 90, 0.35);
+}
+
+.carnival-final {
+  margin: 4px 0 0;
+}
+
+.carnival-final b {
+  display: block;
+  font-size: 58px;
+  line-height: 1.05;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.carnival-newbest {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #e0452b;
+  color: #fff8e0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  animation: carnival-pulse-badge 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes carnival-pulse-badge {
+  to { transform: scale(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carnival-streak,
+  .carnival-newbest {
+    animation: none;
+  }
+}
+@media (max-width: 720px) {
+
+  #carnival .carnival-score b {
+    font-size: 28px;
+  }
+
+  #carnival .carnival-score b[data-long="true"] {
+    font-size: 23px;
+  }
+
+  .carnival-record {
+    top: calc(100% + 6px);
+    padding: 3px 10px;
+    font-size: 11px;
+  }
+
+  .carnival-combo {
+    font-size: 12px;
+  }
+
+  #carnival[data-kind="pinball"] .carnival-combo {
+    top: calc(172px + var(--safe-top));
+    right: calc(10px + var(--safe-right));
+  }
+
+  .carnival-streak {
+    top: calc(174px + var(--safe-top));
+  }
+
+  .carnival-pop {
+    font-size: 24px;
+    letter-spacing: 0.04em;
+  }
+
+  .carnival-pop[data-big="true"] {
+    font-size: 40px;
+  }
+}
+
+.prize-balance {
+  margin: 8px 0 10px;
+  padding: 6px 12px;
+  background: var(--tablet);
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  box-shadow: var(--tablet-shadow);
+  font-size: 14px;
+}
+
+.prize-balance b {
+  font-size: 22px;
+  color: var(--accent-text);
+}
+
+.prize-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prize-icon {
+  width: 40px;
+  height: 40px;
+}
+
+.prize-buy {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.prize-buy:disabled {
+  opacity: 0.5;
+}
+
+@media (max-width: 480px) {
+  .prize-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Two columns reach down over the act button, idle while the counter is up, so it steps aside for Ooga done. */
+  body:has(#prize-panel:not([hidden])) #act {
+    visibility: hidden;
+  }
+}
+#carnival[data-kind="hockey"][data-hockey-shared="true"] .carnival-coach { top: calc(64px + var(--safe-top)); bottom: auto; }
+:is(#block, #poker, #arcade-ui) :is(.race-results, .race-pause) .actions button.prize-close {
+  --arcade-button: linear-gradient(#bdb8b0, #87827b);
+  --arcade-button-hover: linear-gradient(#d1cdc6, #bdb8b0); color: var(--accent-ink);
+}
+
+/* Raid keeps the player choice and controller mark separate from the play actions. */
+#raid-intro :is(.game-intro-goal,.game-rules li), #raid-rows {
+  border: 0; border-radius: 0; box-shadow: none; background: none; padding-inline: 0;
+}
+#raid-intro .game-rules { row-gap: 0; }
+#raid-intro .game-rules li { border-top: 1px solid var(--ui-edge); }
+#raid-intro .game-rules :is(b,small) { white-space: normal; overflow-wrap: anywhere; }
+#raid-intro .actions, #raid-pause .actions, #raid-results .actions {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; align-items: stretch;
+}
+#raid .actions button, #raid .raid-start-step {
+  min-height: 44px; height: auto; margin: 0; padding: 6px 8px; border: 0; box-shadow: none;
+  border-radius: var(--ui-r-in); letter-spacing: normal;
+}
+#raid :is(.raid-start-step,.actions button):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+#raid-pause .raid-pause-help, #raid-summary { line-height: 1.45; margin-block: 12px; }
+#raid-pause [data-action="raid-resume"], #raid-secrets .actions button { background: #f5c542; color: var(--accent-ink); }
+#raid-rows li { align-items: baseline; box-shadow: none; border-color: var(--ui-edge); }
+#raid-secrets:not([hidden]) {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--ui-edge);
+  background: #191b1a; box-shadow: 0 0 0 100vmax #08060480;
+  max-height: calc(100% - 32px - var(--safe-top) - var(--safe-bottom));
+}
+#raid-secrets h2 { filter: none; }
+#raid-secrets .raid-secret-list { min-height: 44px; overflow: auto; overscroll-behavior: contain; gap: 0 14px; margin: 0; }
+#raid-secrets .raid-secret-list li { min-width: 0; border-top: 1px solid var(--ui-edge); }
+#raid-secrets .raid-secret {
+  grid-template-columns: minmax(0,1fr) auto; gap: 2px 6px; padding: 6px 3px; height: 100%; min-height: 46px;
+  border: 0; background: none; box-shadow: none; color: var(--ui-text); outline-offset: -2px;
+}
+#raid-secrets .raid-secret:not([data-locked="true"]):hover { background: var(--ui-face-hover); }
+#raid-secrets .raid-secret b { font: 650 13px/1.2 var(--ui-font); white-space: normal; }
+#raid-secrets .raid-secret small { color: #c9c4b9; font: 11px/1.3 var(--ui-font); }
+#raid-secrets .raid-secret[data-locked="true"] i { background: none; padding: 0; color: var(--ui-gold-bright); }
+@media (forced-colors: none) {
+  #raid-secrets .raid-secret[data-locked="false"] i {
+    font-size: 0; padding: 0; width: 36px; height: 20px; border-radius: var(--ui-r-pill);
+    background: radial-gradient(circle at 10px center,var(--ui-text) 6.5px,transparent 7.5px) #565b59;
+  }
+  #raid-secrets .raid-secret[aria-pressed="true"] i {
+    background: radial-gradient(circle at 26px center,#14231d 6.5px,transparent 7.5px) var(--ui-on);
+  }
+}
+#raid-secrets .raid-secrets-help { margin: 0; color: var(--ui-text); font: 13px/1.4 var(--ui-font); }
+#raid-secrets .actions { margin: 0; }
+#raid-secrets .actions button { width: 100%; }
+#raid .raid-card { width: max-content; padding: 10px 20px; border-width: 1px; background: #171411eb; box-shadow: 0 4px 14px #0006; }
+#raid .raid-card-kicker { font: 700 12px/1.2 var(--ui-font); letter-spacing: .12em; margin-bottom: 5px; }
+#raid .raid-card h2 { line-height: 1.15; }
+#raid .raid-card [data-sign] { max-width: 100%; }
+@media (max-height: 500px) {
+  #raid-secrets:not([hidden]) { padding: 10px 14px; gap: 5px; }
+  #raid-secrets .game-intro-kicker { display: none; }
+  #raid .raid-card { padding: 6px 12px; }
+}
+/* Arcade instructions share one list. Cabinet mode also needs room for its scoreboard toggle. */
+#carnival :is(.game-intro-goal,.game-rules li,.carnival-rows,.carnival-help),
+:is(#ghost-intro,#ghost-lobby,#ghost-results) :is(.game-intro-goal,.game-rules li),
+#prize-panel :is(.prize-balance,.prize) {
+  background: none; box-shadow: none; border: 0; outline: 0; border-radius: 0;
+}
+#carnival .game-intro-goal, #ghost-intro .game-intro-goal { margin-block: 4px 8px; padding-inline: 0; line-height: 1.35; }
+#carnival .game-intro-title { overflow-wrap: anywhere; white-space: normal; }
+#carnival .game-rules { row-gap: 0; align-content: safe center; }
+#carnival .game-rules li, :is(#ghost-lobby,#ghost-results) .game-rules li {
+  border-top: 1px solid #ffde9a36; min-width: 0; color: var(--paper);
+}
+#carnival .game-rules li:only-child { grid-column: 1 / -1; }
+#carnival .game-rules :is(b,small) { white-space: normal; overflow-wrap: anywhere; }
+#carnival .game-rules small { color: var(--paper); }
+:is(#carnival,#prize-panel,#ghost-lobby) .actions {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); align-items: stretch; gap: 6px;
+}
+:is(#carnival,#prize-panel,#ghost-lobby) .actions button, #prize-panel .prize-buy {
+  min-width: 0; min-height: 44px; height: auto; margin: 0; border: 0; box-shadow: none;
+  white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; border-radius: var(--ui-r-in);
+}
+#carnival .actions button:focus-visible, #prize-panel button:focus-visible, #ghost-lobby button:focus-visible {
+  outline: 2px solid var(--ui-gold-bright); outline-offset: 2px;
+}
+#carnival .carnival-rows li { box-shadow: none; border-bottom: 1px solid var(--ui-edge); }
+#carnival .carnival-rows li:last-child { border-bottom: 0; }
+#carnival-won { color: var(--ui-gold-bright); }
+#carnival-paused-game { margin: 0 0 6px; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
+#prize-panel .prize { grid-template-rows: 40px 1fr auto auto; align-items: center; border-top: 1px solid var(--ui-edge); padding: 8px 2px; }
+#prize-panel .prize small { font-size: 12px; }
+#prize-panel .prize-buy { padding: 4px; }
+#prize-panel .prize-buy:disabled { opacity: 1; background: none; color: var(--ui-muted); text-shadow: none; }
+#prize-panel .prize[data-owned=true] .prize-buy { color: var(--ui-gold-bright); }
+#ghost-lobby-decline { color: var(--paper); background: var(--ui-face); }
+#ghost-lobby-decline:hover { background: var(--ui-face-hover); }
+#ghost-intro .ghost-intro-art { height: auto; margin: 12px 0 0; align-items: center; }
+#ghost-intro .ghost-intro-art .ghost-intro-solo { height: clamp(76px,17dvh,124px); width: auto; max-width: 100%; object-fit: contain; }
+#ghost-results .ghost-podium-step { min-width: 0; }
+#ghost-results-players b { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  #carnival .actions button, #ghost-lobby .actions button { padding-inline: 4px; font-size: 13px; }
+  body:not(:has(.cabinet-display)) #carnival .game-rules { grid-template-columns: minmax(0,1fr); }
+}

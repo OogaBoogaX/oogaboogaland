@@ -1,0 +1,1709 @@
+/* The hunt's spectator bar, bottom centre while the visitor is down (above the thumb sticks on a touch screen): the
+   hunter followed, with a step on to the next. */
+/* The Byzantine Keep's merchant: weapons, the damage each does and its price in bananas. */
+.keep-shop {
+  width: min(560px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-shop-purse {
+  margin: 8px 0;
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-shop-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 10px;
+}
+
+.keep-shop-list li {
+  display: grid;
+  grid-template-columns: 56px 1fr auto 116px;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 12px;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-shop-list li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-shop-name {
+  font-weight: 700;
+}
+
+.keep-shop-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.keep-shop-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.keep-shop-next {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--accent-text);
+}
+
+.keep-shop-next:empty {
+  display: none;
+}
+
+/* The test flag's Downgrade (`keeptest=1`): small and plain stone beside the row's own action. */
+.keep-shop-list .keep-shop-down {
+  justify-self: start;
+  min-height: 22px;
+  margin-top: 2px;
+  padding: 0 6px;
+  background: var(--stone);
+  box-shadow: none;
+  color: var(--paper);
+  font-size: 10px;
+}
+
+.keep-shop-list .keep-shop-down[hidden] {
+  display: none;
+}
+
+/* Old Gunnar's Shipwright's Hall: a tab a station, a row a ship, upgrade, shot or quest, its price and its button,
+   the level it waits on in amber under what it does. */
+.keep-yard {
+  width: min(620px, calc(100vw - 24px));
+}
+
+.keep-yard-list {
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+}
+
+.keep-yard-list li {
+  grid-template-columns: 1fr auto 116px;
+}
+
+/* The boat menu at a dock's rowboat ring: a row a boat, those not yet the visitor's to take greyed out. */
+.keep-boats {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.keep-boats-list li {
+  grid-template-columns: 1fr 96px;
+}
+
+.keep-boats-list li.keep-boat-locked .keep-shop-info {
+  opacity: 0.5;
+}
+
+.keep-wright-about {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-list li.keep-wright-caption {
+  display: block;
+  min-height: 0;
+  padding: 10px 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(243, 239, 228, 0.5);
+}
+
+@media (max-width: 380px) {
+  .keep-yard-list li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .keep-yard-list li > button {
+    grid-column: 1 / -1;
+  }
+}
+
+.keep-yard-ups .keep-shop-down {
+  margin-top: 0;
+}
+
+/* A levelled weapon's Levels, opened under its row: a line a level owned, its pips, name, cost and damage, and a button
+   to use it at that level, the one in use lit. */
+.keep-shop-list .keep-shop-fold[hidden] {
+  display: none;
+}
+
+.keep-shop-list .keep-shop-levels {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  list-style: none;
+  background: var(--slab-dark);
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  box-shadow: var(--tablet-shadow);
+}
+
+.keep-shop-list .keep-shop-levels[hidden] {
+  display: none;
+}
+
+.keep-shop-list .keep-shop-levels li {
+  display: grid;
+  grid-template-columns: 1fr auto auto 64px;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 11px;
+  border-top: none;
+}
+
+.keep-shop-list .keep-shop-levels li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-shop-level-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keep-shop-levels li[data-current="true"] .keep-shop-level-name {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.keep-shop-level-cost {
+  font: 10px var(--mono);
+  color: var(--accent-text);
+}
+
+.keep-shop-level-damage {
+  font-size: 10px;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-list .keep-shop-levels button {
+  min-height: 26px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+@media (max-width: 380px) {
+  .keep-shop-list .keep-shop-levels { grid-column: 1 / -1; }
+  .keep-shop-list .keep-shop-levels li { grid-template-columns: 1fr 64px; row-gap: 0; }
+}
+
+/* A weapon's level: four pips, filled to it. */
+.keep-level {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.keep-level i {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 2px solid rgba(243, 239, 228, 0.35);
+  border-radius: 2px;
+  background: #1a1410;
+}
+
+.keep-level[data-level="1"] i:nth-child(-n + 1),
+.keep-level[data-level="2"] i:nth-child(-n + 2),
+.keep-level[data-level="3"] i:nth-child(-n + 3),
+.keep-level[data-level="4"] i {
+  border-color: #ffd28a;
+  background: var(--accent);
+  box-shadow: 0 0 5px rgba(255, 179, 71, 0.8);
+}
+
+.keep-arm .keep-level {
+  margin-top: 1px;
+}
+
+.keep-shop-damage {
+  font-size: 11px;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-price {
+  font: 11px var(--mono);
+  color: var(--accent-text);
+  text-align: right;
+}
+
+.keep-shop-list button {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: linear-gradient(#e2a04a, var(--accent));
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-shop-list button:disabled {
+  background: var(--stone);
+  color: rgba(243, 239, 228, 0.62);
+  cursor: default;
+}
+
+.keep-shop-list button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 380px) {
+  .keep-shop-list li {
+    grid-template-columns: 56px 1fr;
+    padding: 6px 0;
+  }
+  .keep-shop-price { text-align: left; }
+}
+
+.keep-shop-list .keep-arm-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  margin: 4px 0;
+  border: 2px solid var(--stone-dk);
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+}
+
+/* The Keep's conversations (Eryk's quest) and its quest log, on the shop's frame. */
+.keep-talk,
+.keep-quests {
+  width: min(460px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-talk-line {
+  margin: 10px 0;
+  padding: 12px 14px;
+  min-height: 3.6em;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-talk-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.keep-talk-actions button {
+  min-width: 96px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-talk-actions button:hover {
+  background: var(--stone-lt);
+}
+
+.keep-talk-actions button[data-main] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--accent-ink);
+}
+
+.keep-talk-actions button:focus-visible,
+.keep-quests-open:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-quests-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 2px 12px;
+}
+
+.keep-quests-list li {
+  padding: 10px 0;
+}
+
+.keep-quests-list li + li {
+  border-top: 1px solid rgba(243, 239, 228, 0.07);
+}
+
+.keep-quest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.keep-quest-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(243, 239, 228, 0.88);
+}
+
+.keep-quest-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.keep-quest-chip[data-done="true"] {
+  background: #4f8a3a;
+  color: var(--paper);
+}
+
+.keep-quest-text {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-quest-none {
+  font-size: 11px;
+  color: rgba(243, 239, 228, 0.62);
+}
+
+/* The Quests button beside the Keep's health and bananas, a dot on it while a quest is under way. */
+.keep-quests-open {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.keep-quests-open svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* The dot while a quest is under way, on `::before` since the menu's arrow takes `::after`. */
+.keep-quests-open[data-active="true"]::before {
+  content: "";
+  z-index: 1;
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--wood-edge);
+}
+
+/* On a wide screen the Keep's boat hull and helm stand at the foot of the bottom stack, under its toasts. */
+@media (min-width: 721px) {
+  .bottom-hud>.keep-status {
+    position: static;
+    transform: none;
+    order: 9;
+  }
+}
+
+/* While a visitor mans one of the Keep's cannons: the way off it. */
+.keep-cannon-leave {
+  position: absolute;
+  right: calc(16px + var(--safe-right, 0px));
+  bottom: calc(96px + var(--safe-bottom, 0px));
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--stone);
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  z-index: 6;
+}
+
+.keep-cannon-leave[hidden] {
+  display: none;
+}
+
+.keep-cannon-leave:hover {
+  background: var(--stone-lt);
+}
+
+.keep-cannon-leave:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* The Byzantine Keep's left column, one under another: the weapon selector (a ship's four at her helm), Quests, the
+   health and the bananas. */
+.keep-side {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  width: max-content;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* In Valhodl the menu runs along the foot of the view, so the page's messages stand over it. */
+body[data-active-scene="keep"] .toast,
+body[data-active-scene="keephalls"] .toast {
+  bottom: calc(132px + var(--safe-bottom));
+}
+
+/* Every icon of the menu that opens something (the weapon arc, the quest log, the map) carries a white arrow over
+   it pointing up, turned over while what it opens is open, and the pointer's hand. */
+.keep-side .keep-arms-open::after,
+.keep-side .keep-quests-open::after,
+.keep-side .keep-level-card::after,
+.keep-side .keep-map-open::after {
+  content: "";
+  position: absolute;
+  right: auto;
+  left: 50%;
+  top: -9px;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 8px 7px;
+  border-color: transparent transparent #fff transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8));
+  transform: translateX(-50%);
+  transition: transform 0.18s ease;
+}
+
+.keep-side .keep-quests-open,
+.keep-side .keep-level-card,
+.keep-side .keep-map-open {
+  position: relative;
+  cursor: pointer;
+}
+
+.keep-side .keep-arms-open[aria-expanded="true"]::after,
+.keep-side .keep-quests-open[aria-expanded="true"]::after,
+.keep-side .keep-level-card[aria-expanded="true"]::after,
+.keep-side .keep-map-open[aria-expanded="true"]::after {
+  transform: translateX(-50%) scaleY(-1);
+}
+
+.keep-side[hidden] {
+  display: none;
+}
+
+.keep-side > * {
+  pointer-events: auto;
+}
+
+/* The weapon selector: the weapon in hand, which a press opens into the weapons owned on an arc beside it (the
+   position of each from script, `--fx`, `--fy`, its delay `--fd`); a press on one takes it and folds the arc. */
+.keep-arms {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.keep-arms[hidden] {
+  display: none;
+}
+
+.keep-arm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  padding: 4px 4px 5px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+/* The picture on stone, so the planks' seams never cut across it. */
+.keep-arm .keep-arm-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 70px;
+  height: 70px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+}
+
+/* At a ship's helm the weapons give way to the ship's own four: each lit while it works, dimmed under a count of
+   seconds while it cannot be used again. */
+.keep-arms[data-helm="true"] {
+  display: none;
+}
+
+.keep-ship-act {
+  position: relative;
+  font-family: inherit;
+}
+
+.keep-ship-act .keep-arm-picture svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.keep-ship-act b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22px;
+  font: 700 22px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+.keep-ship-act[data-state="on"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-text), 0 0 16px rgba(247, 147, 26, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: var(--accent-text);
+}
+
+@media (pointer: coarse) {
+  .keep-ship-act b { top: 12px; font-size: 16px; }
+}
+
+/* While sailing: Quests, the bananas, the player card and Map in a column at the right, in the middle of the view's height, their
+   opener arrows pointing left. */
+.keep-side.keep-sail-side {
+  left: auto;
+  right: calc(12px + var(--safe-right, 0px));
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  gap: 8px;
+}
+
+.keep-sail-side :is(.keep-quests-open, .keep-level-card, .keep-map-open)::after {
+  right: auto;
+  left: -9px;
+  top: 50%;
+  border-width: 7px 8px 7px 0;
+  border-color: transparent #fff transparent transparent;
+  transform: translateY(-50%);
+}
+
+.keep-sail-side :is(.keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after {
+  transform: translateY(-50%) scaleX(-1);
+}
+
+/* A sailing weapon's icon beside its name at the shipwright's gun bench. */
+.keep-yard-gear-pic.keep-arm-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.keep-arms-open {
+  position: relative;
+}
+
+.keep-arms-open::after {
+  content: "";
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 7px 0 7px 8px;
+  border-color: transparent transparent transparent var(--wood-edge);
+  transform: translateY(-50%);
+  transition: transform 0.18s ease;
+}
+
+.keep-arms-open[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.keep-arms-open[aria-expanded="true"]::after {
+  border-left-color: var(--accent);
+  transform: translateY(-50%) scaleX(-1);
+}
+
+.keep-arms-fan {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 2;
+}
+
+.keep-arm.keep-arm-choice {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 84px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.3);
+  transition: transform 0.24s cubic-bezier(0.2, 1.35, 0.4, 1) var(--fd, 0ms), opacity 0.16s ease var(--fd, 0ms);
+}
+
+.keep-arms-fan[data-open="true"] .keep-arm-choice {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(calc(-50% + var(--fx, 0px)), calc(-50% + var(--fy, 0px))) scale(1);
+}
+
+/* The arc's icons are the column's size, the health's. */
+.keep-arm.keep-arm-choice .keep-arm-picture {
+  width: 70px;
+  height: 70px;
+}
+
+.keep-arm.keep-arm-choice:hover {
+  border-color: var(--accent);
+  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-arm.keep-arm-choice { transition: opacity 0.12s linear; }
+  .keep-arms-open::after { transition: none; }
+}
+
+/* A weapon's key, as on a hotbar: a small number in the button's corner. */
+.keep-arm {
+  position: relative;
+}
+
+.keep-arm-key {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(10, 8, 6, 0.75);
+  color: var(--paper);
+  font: 700 10px/14px var(--mono);
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .keep-arm-key { display: none; }
+}
+
+.keep-arm[data-active="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-text), 0 0 16px rgba(247, 147, 26, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: var(--accent-text);
+}
+
+.keep-arm:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .keep-side { left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(150px + var(--safe-top, 0px)); transform: none; flex-direction: column; align-items: center; width: 56px; gap: 6px; }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)::after { left: auto; right: -9px; top: 50%; border-width: 7px 0 7px 8px; border-color: transparent transparent transparent #fff; transform: translateY(-50%); }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after { transform: translateY(-50%) scaleX(-1); }
+  .keep-side .keep-map-open { width: 56px; }
+  body[data-active-scene="keep"] .toast, body[data-active-scene="keephalls"] .toast { bottom: calc(11px + var(--safe-bottom)); }
+  .keep-side .keep-level-card { width: 56px; }
+  .keep-arm { width: 56px; }
+  .keep-arm .keep-arm-picture { width: 40px; height: 40px; }
+  .keep-arm.keep-arm-choice { width: 56px; }
+  .keep-arm.keep-arm-choice .keep-arm-picture { width: 40px; height: 40px; }
+  .keep-level i { width: 7px; height: 7px; }
+}
+
+.keep-side .keep-quests-open,
+.keep-side .keep-bananas {
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* The icons from the land's art (keep-icon-data.js): each carries its own round stone frame, so it stands on the
+   card as it is, with no stone square under it. */
+.keep-arm-picture.keep-arm-icon {
+  position: relative;
+  display: block;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  overflow: visible;
+}
+
+/* The picture itself is laid in its box by scene-keep.js `fitIcon`, its frame the heart's size. */
+.keep-arm-icon img {
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+.keep-weapon-reveal-picture .keep-arm-icon {
+  width: 120px;
+  height: 120px;
+}
+
+/* Health, Quests and Bananas as cards like the weapon's: the icon, its name under it, the count over the icon. */
+.keep-side .keep-life,
+.keep-side .keep-quests-open,
+.keep-side .keep-map-open,
+.keep-side .keep-bananas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  height: auto;
+  padding: 4px 4px 5px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  font: 700 10px var(--mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* The bananas' count low on the icon, on a dark chip so it reads over the banana. */
+.keep-bananas .keep-side-face b {
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+}
+
+/* The level card over the health: the level in a gold ring, its rank under it, a thin bar of the way through it, and
+   each award's experience rising off it a moment. At a helm it shows the ship level, in sea blue. */
+.keep-side .keep-level-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  color: var(--paper);
+  font: 700 10px var(--mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+/* The card is the button that opens the player window: no button's own face or frame. */
+button.keep-level-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+}
+
+button.keep-level-card:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-side .keep-level-card[aria-expanded="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+.keep-player-face {
+  width: 72px;
+  height: 72px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 50%;
+  background: var(--slab-dark);
+}
+
+.keep-player-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-player-saved {
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-player-list li {
+  grid-template-columns: 1fr auto;
+}
+
+.keep-player-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 3px 0 2px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.keep-player-bar i {
+  display: block;
+  width: calc(var(--part, 0) * 100%);
+  height: 100%;
+  background: linear-gradient(90deg, #e0a030, #ffe08a);
+}
+
+.keep-player-list li:nth-child(2) .keep-player-bar i {
+  background: linear-gradient(90deg, #3c8fd0, #a8dcff);
+}
+
+/* The player's own face over the stone disc, and the level hanging over the disc's top edge. */
+.keep-level-head {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+  pointer-events: none;
+}
+
+.keep-level-card[data-ship="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 6px rgba(110, 180, 240, 0.7)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+.keep-level-card[data-ship="true"] .keep-level-bar i {
+  background: linear-gradient(90deg, #3c8fd0, #a8dcff);
+}
+
+.keep-level-gain {
+  position: absolute;
+  left: 100%;
+  top: 14px;
+  margin-left: 4px;
+  white-space: nowrap;
+  color: #ffe08a;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.keep-level-gain[data-show] {
+  animation: keep-level-gain 1.4s ease-out;
+}
+
+@keyframes keep-level-gain {
+  0% { opacity: 0; transform: translateY(6px); }
+  15% { opacity: 1; transform: translateY(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-level-gain[data-show] { animation-duration: 1.6s; animation-timing-function: steps(1, end); }
+}
+
+/* A helm ability the ship level has not opened yet. */
+#keep-ship .keep-ship-act[data-state="locked"] {
+  filter: grayscale(1) brightness(0.55);
+}
+
+/* The left column with no wood behind it: the icons stand on the view, their names shadowed to read over it. */
+#keep-arms .keep-arm,
+#keep-ship .keep-arm,
+.keep-side .keep-life,
+.keep-side .keep-quests-open,
+.keep-side .keep-map-open,
+.keep-side .keep-bananas {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+#keep-arms .keep-arm[data-active="true"],
+#keep-arms .keep-arm.keep-arm-choice:hover {
+  border-color: transparent;
+  box-shadow: none;
+  filter: none;
+}
+
+#keep-arms .keep-arm:focus-visible {
+  outline: none;
+}
+
+/* The weapon in hand, and the one picked out while cycling through the wheel (focus) or under the pointer: an orange
+   glow under its icon's circle. */
+#keep-arms .keep-arm .keep-arm-picture.keep-arm-icon {
+  border-radius: 50%;
+  transition: background 0.12s ease, filter 0.12s ease;
+}
+
+#keep-arms .keep-arm:is([data-active="true"], :focus-visible, .keep-arm-choice:hover) .keep-arm-picture {
+  background: radial-gradient(circle, rgba(255, 140, 40, 0.95) 0 38%, rgba(255, 110, 20, 0.55) 52%, rgba(255, 90, 10, 0) 70%);
+  filter: drop-shadow(0 0 6px rgba(255, 130, 30, 0.95)) drop-shadow(0 0 14px rgba(255, 100, 20, 0.7));
+}
+
+#keep-arms .keep-arm:is([data-active="true"], :focus-visible) {
+  color: var(--accent-text);
+}
+
+.keep-side > .keep-life[hidden],
+.keep-side > .keep-bananas[hidden] {
+  display: none;
+}
+
+/* At a helm the ship's four glow the same way while one works, its count over its icon while it cannot be used. */
+#keep-ship .keep-ship-act[data-state="on"] {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+#keep-ship .keep-ship-act[data-state="on"] .keep-arm-picture {
+  background: radial-gradient(circle, rgba(255, 140, 40, 0.95) 0 38%, rgba(255, 110, 20, 0.55) 52%, rgba(255, 90, 10, 0) 70%);
+  filter: drop-shadow(0 0 6px rgba(255, 130, 30, 0.95)) drop-shadow(0 0 14px rgba(255, 100, 20, 0.7));
+}
+
+/* Over each of the four's circle, a pie of the time left, closing round to twelve o'clock: an orange tint while it works,
+   dark while it cannot be used again. */
+#keep-ship .keep-ship-act .keep-arm-picture {
+  position: relative;
+}
+
+.keep-ship-pie {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  pointer-events: none;
+  display: none;
+}
+
+.keep-ship-act:is([data-state="on"], [data-state="wait"]) .keep-ship-pie {
+  display: block;
+}
+
+.keep-ship-act[data-state="on"] .keep-ship-pie {
+  background: conic-gradient(rgba(255, 130, 20, 0.55) calc(var(--left, 0) * 360deg), transparent 0);
+}
+
+.keep-ship-act[data-state="wait"] .keep-ship-pie {
+  background: conic-gradient(rgba(0, 0, 0, 0.62) calc(var(--left, 0) * 360deg), transparent 0);
+}
+
+#keep-ship .keep-ship-act b {
+  z-index: 1;
+  text-shadow: 0 2px 0 #000, 0 0 6px #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #keep-arms .keep-arm .keep-arm-picture.keep-arm-icon { transition: none; }
+}
+
+@media (pointer: coarse) {
+  .keep-side .keep-life,
+  .keep-side .keep-quests-open,
+  .keep-side .keep-bananas { width: 56px; }
+  .keep-bananas .keep-side-face b { font-size: 10px; }
+}
+
+/* The Byzantine Keep's boat hull and helm at the foot of the screen, and the plank its bananas and boat hull share. */
+.keep-status {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.keep-status[hidden] {
+  display: none;
+}
+
+.keep-health,
+.keep-bananas {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.keep-bananas {
+  gap: 6px;
+  min-width: 44px;
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* A banana landing in the stash: its icon swells a little and back, quickly. */
+.keep-bananas .keep-side-face[data-pulse] {
+  animation: keep-bananas-pulse 0.18s ease-out;
+}
+
+@keyframes keep-bananas-pulse {
+  0% { transform: scale(1); filter: none; }
+  40% { transform: scale(1.14); filter: brightness(1.35); }
+  100% { transform: scale(1); filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-bananas .keep-side-face[data-pulse] { animation: none; }
+}
+
+.keep-bananas svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* The island being come to, named in white under the header at the top left: sliding in, holding, fading out. */
+.keep-area {
+  position: fixed;
+  top: calc(76px + var(--safe-top, 0px));
+  left: calc(16px + var(--safe-left, 0px));
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(22px, 3.2vw, 34px);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.75), 0 0 16px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 55;
+  opacity: 0;
+}
+
+.keep-area[hidden] {
+  display: none;
+}
+
+/* ShipWars' line: the lobby on its dock, then the match's score and clock, top centre under the header. */
+.keep-shipwars {
+  position: fixed;
+  top: calc(76px + var(--safe-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 760px);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(8, 8, 12, 0.82);
+  color: #fff;
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(13px, 1.7vw, 17px);
+  letter-spacing: 0.03em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 55;
+}
+
+.keep-shipwars[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .keep-shipwars { top: calc(168px + var(--safe-top, 0px)); }
+}
+
+/* On a phone the header runs to two rows: the name stands under both. */
+@media (max-width: 720px) {
+  .keep-area { top: calc(132px + var(--safe-top, 0px)); }
+}
+
+/* Where the music bar (keep-now.js) has no room in the header's row it stands under it, and these make way. */
+body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
+@media (max-width: 720px) {
+  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-area { top: max(132px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 88px); }
+  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(168px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 132px); }
+}
+
+.keep-area[data-show] {
+  animation: keep-area 4.2s ease-out forwards;
+}
+
+@keyframes keep-area {
+  0% { opacity: 0; transform: translateX(-24px); }
+  15% { opacity: 1; transform: translateX(0); }
+  70% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-area[data-show] { animation: keep-area-calm 4.2s linear forwards; }
+  @keyframes keep-area-calm {
+    0%, 100% { opacity: 0; }
+    10%, 70% { opacity: 1; }
+  }
+}
+
+.keep-quests-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-quests-reset {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.keep-quests-reset:hover {
+  background: var(--stone-lt);
+}
+
+/* On a debug page each quest in the log has a Reset of its own, beside its chip. */
+.keep-quest-reset {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+}
+
+.keep-quest-head:has(.keep-quest-reset) .keep-quest-chip {
+  margin-left: auto;
+}
+
+.keep-quests-reset:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* A weapon newly gained: "New weapon", its picture, name, damage and line in the middle of the view over a soft dark
+   glow, swelling in, holding and fading away. */
+.keep-weapon-reveal {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(92vw, 560px);
+  padding: 28px 24px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  background: radial-gradient(ellipse at center, rgba(8, 6, 4, 0.78) 30%, rgba(8, 6, 4, 0.5) 60%, transparent 75%);
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-weapon-reveal[hidden] {
+  display: none;
+}
+
+.keep-weapon-reveal[data-show] {
+  animation: keep-weapon-reveal 4.6s ease-out forwards;
+}
+
+.keep-weapon-reveal-kicker {
+  font-size: clamp(13px, 2vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7);
+}
+
+.keep-weapon-reveal-picture canvas {
+  display: block;
+  box-sizing: border-box;
+  width: 120px;
+  height: 120px;
+  border: 3px solid var(--wood-edge);
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
+  box-shadow: 0 0 30px rgba(255, 140, 30, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+.keep-weapon-reveal-name {
+  font-size: clamp(30px, 6vw, 56px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  color: #ffb347;
+  text-shadow: 0 4px 0 #6a3410, 0 0 24px rgba(255, 140, 30, 0.7);
+}
+
+.keep-weapon-reveal-damage {
+  font: 700 12px var(--mono);
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+.keep-weapon-reveal-about {
+  margin: 2px 0 0;
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(243, 239, 228, 0.9);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes keep-weapon-reveal {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  20% { transform: translate(-50%, -50%) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -54%) scale(1.02); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-weapon-reveal[data-show] { animation: keep-weapon-reveal-calm 4.6s linear forwards; }
+  @keyframes keep-weapon-reveal-calm {
+    0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+    8%, 85% { opacity: 1; transform: translate(-50%, -50%); }
+  }
+}
+
+/* A quest taken on: its name large across the middle of the view, swelling in, holding and rising away. */
+.keep-quest-banner {
+  position: fixed;
+  left: 50%;
+  top: 34%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(92vw, 900px);
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-quest-banner[hidden] {
+  display: none;
+}
+
+.keep-quest-banner[data-show] {
+  animation: keep-quest-banner 3.6s ease-out forwards;
+}
+
+.keep-quest-banner-kicker {
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(14px, 2.2vw, 20px);
+  font-weight: 400;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7), 0 0 18px rgba(0, 0, 0, 0.6);
+}
+
+/* A trademark after a land's name (BIG BTC®, scene-keep.js `nameInto`): small, its top level with the capitals'. */
+.keep-mark {
+  position: relative;
+  top: -1.05em;
+  margin-left: 0.06em;
+  font-size: 0.5em;
+  line-height: 0;
+}
+
+.keep-quest-banner-name {
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(34px, 7vw, 76px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: #ffb347;
+  text-shadow: 0 4px 0 #6a3410, 0 0 28px rgba(255, 140, 30, 0.75), 0 0 60px rgba(0, 0, 0, 0.7);
+  overflow-wrap: anywhere;
+}
+
+@keyframes keep-quest-banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  22% { transform: translate(-50%, -50%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-quest-banner[data-show] { animation: keep-quest-banner-calm 3.6s linear forwards; }
+  @keyframes keep-quest-banner-calm {
+    0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+    10%, 85% { opacity: 1; transform: translate(-50%, -50%); }
+  }
+}
+
+/* A blow taken there: the view's edges flash red. */
+.keep-hurt {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.12) 35%, rgba(200, 20, 10, 0.62) 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.keep-hurt[hidden] {
+  display: none;
+}
+
+.keep-hurt[data-hit] {
+  animation: keep-hurt 0.45s ease-out;
+}
+
+@keyframes keep-hurt {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.keep-health i {
+  width: 16px;
+  height: 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 3px;
+  background: #d8432f;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
+}
+
+.keep-boat[hidden] {
+  display: none;
+}
+
+.keep-boat i[hidden] {
+  display: none;
+}
+
+.keep-boat svg {
+  width: 22px;
+  height: 14px;
+}
+
+/* At a ship's helm the hull is an arc (scene-keep.js `hullShow`): red at its left end to green at its right, filled
+   from the left as far as her hull, her hull's count under its crown; no plank. */
+.keep-boat .keep-hull-arc { display: none; }
+.keep-boat[data-arc] { padding: 0; background: none; border: 0; box-shadow: none; }
+.keep-boat[data-arc] > svg:first-child, .keep-boat[data-arc] i { display: none; }
+.keep-boat[data-arc] .keep-hull-arc { display: block; width: 120px; height: 69px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.keep-hull-fill { fill: none; stroke-width: 7; stroke-linecap: round; }
+.keep-hull-fill { stroke: url(#keep-hull-grad); transition: stroke-dasharray 0.35s ease; }
+.keep-hull-text { fill: #fff; font: 700 13px var(--font, sans-serif); paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 2.5px; }
+@media (prefers-reduced-motion: reduce) { .keep-hull-fill { transition: none; } }
+
+.keep-boat i {
+  background: #c98a3c;
+}
+
+.keep-health i[data-on="false"] {
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: none;
+}
+
+.keep-health[data-hit] {
+  animation: keep-health-hit 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-health[data-hit] { animation: none; }
+}
+
+@media (pointer: coarse) {
+  .keep-status { bottom: auto; top: calc(96px + var(--safe-top, 0px)); }
+  body:has(#keep-now[data-row="below"]:not([hidden])) .keep-status { top: max(96px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
+  .keep-health i { width: 12px; height: 11px; }
+}
+.keep-cannon-leave {
+  --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
+}
+
+/* In Valhodl the hover labels and the hints and messages at the foot of the screen are black with white words. */
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .tooltip,
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .hint,
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
+  background: rgba(8, 8, 10, 0.92);
+  border-color: #2b2b30;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.6), 0 8px 20px rgba(0, 0, 0, 0.4);
+  color: #f3efe4;
+}
+
+/* A land's name across the view (Valhodl on arriving, an island come to by sea): the white of the islands' names in
+   the sky, glowing black, half again as large as a quest's title. */
+.keep-quest-banner[data-land="true"] {
+  width: min(96vw, 1300px);
+}
+
+/* A land's name: plain, half the size it was, only fading in and out over four seconds. */
+.keep-quest-banner[data-land="true"][data-show] {
+  animation: keep-land-banner 4s linear forwards;
+}
+
+@keyframes keep-land-banner {
+  0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
+  20%, 75% { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+.keep-quest-banner[data-land="true"] .keep-quest-banner-name {
+  font-size: clamp(26px, 5.25vw, 57px);
+  color: #f3efe4;
+  text-shadow: none;
+}
+
+.keep-quest-banner[data-land="true"] .keep-quest-banner-kicker {
+  font-size: clamp(11px, 1.65vw, 15px);
+  color: #f3efe4;
+  text-shadow: none;
+}
+
+/* The first time a visitor gets into a boat: W, A, S and D laid out as on a keyboard, each with the way it paddles. */
+.keep-keys {
+  position: fixed;
+  left: 50%;
+  top: 58%;
+  display: grid;
+  grid-template-columns: auto 48px 48px 48px auto;
+  grid-template-rows: auto 48px 48px auto;
+  grid-template-areas:
+    ".  .  wl .  ."
+    ".  .  w  .  ."
+    "al a  s  d  dl"
+    ".  .  sl .  .";
+  align-items: center;
+  justify-items: center;
+  gap: 6px 6px;
+  padding: 14px 18px;
+  background: rgba(8, 8, 10, 0.78);
+  border: 2px solid #2b2b30;
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+}
+
+.keep-keys[hidden] {
+  display: none;
+}
+
+.keep-keys[data-show] {
+  animation: keep-keys var(--for, 5s) linear forwards;
+}
+
+.keep-keys kbd {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(#f3efe4, #cfc6b4);
+  border: 2px solid #6b6253;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #4a4337;
+  font: 700 22px var(--mono);
+  color: #1a1714;
+}
+
+@keyframes keep-keys {
+  0% { opacity: 0; transform: translate(-50%, -46%); }
+  6% { opacity: 1; transform: translate(-50%, -50%); }
+  90% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes keep-keys {
+    0% { opacity: 0; }
+    6%, 90% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
+
+/* The map of Valhodl: a top-down picture of its islands and their names, the visitor's place marked, panned by a drag
+   and zoomed by the wheel, a pinch or its buttons (scene-keep.js `BL.keepMap`). */
+.keep-map {
+  width: min(900px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-map-canvas {
+  display: block;
+  width: 100%;
+  height: min(560px, calc(100vh - 170px));
+  touch-action: none;
+  cursor: grab;
+}
+
+.keep-map-canvas[data-drag="true"] {
+  cursor: grabbing;
+}
+
+.keep-side .keep-map-open[aria-expanded="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+/* The weapon in hand on the menu shows no level; its level stands on each weapon in the arc it opens. */
+.keep-side .keep-arms-open .keep-level {
+  display: none;
+}
+
+/* Valhodl's menu runs along the foot of the view on a wide screen, so the bottom stack (its messages, the Space
+   action, the boat's hull and the helm) stands over it rather than under it: while that menu shows, on foot or at a
+   helm (the sailing column at the right, the other `.keep-side`, is always hidden while it shows, so it is no test). */
+@media (min-width: 721px) {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(.keep-side:not(.keep-sail-side):not([hidden])) .bottom-hud {
+    bottom: calc(132px + var(--safe-bottom));
+  }
+}
+
+/* At a helm the menu is the ship's: her four in a row first, then the quest log, the level and the map. */
+.keep-side .keep-ship {
+  flex-direction: row;
+  order: -1;
+}
+
+.keep-side .keep-ship .keep-ship-act {
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .keep-side .keep-ship { flex-direction: column; }
+}
+
+/* Valhodl windows use the same surface for stock, status and navigation. */
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) {
+  box-sizing: border-box; padding: clamp(12px,3vw,18px); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
+  background: var(--ui-glass); color: var(--ui-text); font: 14px/1.4 var(--ui-font); text-shadow: none;
+}
+dialog .keep-shop-head h3 { font: 700 17px/1.2 var(--ui-font); letter-spacing: normal; text-shadow: none; }
+dialog .keep-shop-head .modal-close { position: static; flex: none; width: 44px; height: 44px; border: 0; background: none; box-shadow: none; }
+dialog :is(.keep-shop-note,.keep-shop-purse) { font: 13px var(--ui-font); text-shadow: none; }
+dialog :is(.keep-shop-list,.keep-quests-list,.keep-talk-line) {
+  padding-inline: 0; border: 0; background: none; box-shadow: none; border-radius: 0; text-shadow: none;
+}
+dialog .keep-shop-list > li { padding-block: 8px; font-size: 14px; gap: 8px; }
+dialog .keep-shop-list > li :is(.keep-shop-info,.keep-shop-price) { min-width: 0; overflow-wrap: anywhere; }
+dialog :is(.keep-quest-text,.keep-shop-next,.keep-wright-about,.keep-shop-damage) { font-size: 12px; line-height: 1.4; }
+dialog .keep-shop-price { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+#keep-player-list > li { grid-template-columns: minmax(0,1fr) minmax(0,40%); }
+#keep-boats-list > li { grid-template-columns: minmax(0,1fr) 96px; }
+#keep-yard-list > li { grid-template-columns: minmax(0,1fr) 100px 112px; }
+#keep-shop-list > li { grid-template-columns: 50px minmax(0,1fr) 96px 108px; }
+#keep-shop-list .keep-arm-picture { width: 100%; height: auto; aspect-ratio: 1; border: 0; background: none; }
+#keep-shop-list .keep-shop-title { flex-wrap: wrap; gap: 5px; }
+#keep-shop-list .keep-equipped { font: 650 12px var(--ui-font); color: #b6f1eb; }
+#keep-shop-list .keep-shop-levels { grid-column: 1 / -1; padding-inline: 0; background: none; border: 0; box-shadow: none; }
+dialog .keep-wright-tabs, #keep-map .keep-map-tools { position: static; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; margin-top: 8px; }
+#keep-map .keep-map-view { border: 0; border-radius: var(--ui-r-in); }
+#keep-map .keep-map-canvas { height: clamp(110px,calc(100dvh - 210px),560px); }
+dialog .keep-talk-line { margin: 0; font-size: 15px; }
+dialog .keep-talk-actions { flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--ui-edge); }
+dialog .keep-talk-actions button { flex: 1 1 110px; }
+dialog .keep-quest-title { font-size: 14px; }
+dialog .keep-quest-chip { flex: none; padding: 0; font: 650 12px var(--ui-font); letter-spacing: normal; text-transform: none; background: none; color: var(--ui-gold-bright); }
+dialog .keep-quest-chip[data-done=true] { background: none; color: #b6f1eb; }
+dialog :is(.keep-wright-tabs,.keep-talk-actions,.keep-shop-list,.keep-quests) button,
+#keep-quests .keep-quests-reset, #keep-map .keep-map-tools button, #keep-shop-list .keep-shop-levels button {
+  box-sizing: border-box; height: auto; width: auto; min-width: 0; min-height: 44px; padding: 5px; white-space: normal;
+  font: 650 13px/1.25 var(--ui-font); letter-spacing: normal; overflow-wrap: anywhere; border: 0; border-radius: var(--ui-r-in);
+  color: var(--ui-text); background: var(--ui-face); box-shadow: none; text-shadow: none;
+}
+dialog .keep-shop-list button:disabled { color: var(--ui-muted); background: none; }
+dialog .keep-shop-list button:enabled, dialog .keep-wright-tabs button[aria-selected=true],
+dialog .keep-talk-actions button[data-main], #keep-shop-list .keep-shop-levels button:enabled { color: #b6f1eb; background: #24423e; }
+#keep-quests .keep-quests-reset { color: #ffb4a6; }
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:enabled:hover { filter: brightness(1.2); }
+dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+@media (max-width: 520px) {
+  #keep-shop-list > li { grid-template-columns: 38px minmax(0,1fr) minmax(78px,30%); }
+  #keep-yard-list > li { grid-template-columns: minmax(0,1fr) minmax(78px,30%); }
+  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-info { grid-row: 1 / 3; }
+  #keep-shop-list > li > .keep-arm-picture { grid-area: 1 / 1 / 3; }
+  #keep-yard-list > li > .keep-shop-info { grid-column: 1; }
+  #keep-shop-list > li > .keep-shop-info { grid-column: 2; }
+  :is(#keep-shop-list,#keep-yard-list) > li > :is(.keep-shop-price,button) { grid-column: -2; text-align: center; }
+  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-price { align-self: end; }
+  :is(#keep-shop-list,#keep-yard-list) > li > button { align-self: start; }
+}
+
+/* Keep the opener available beside the weapon row, including when a touch screen uses the side rail. */
+#keep-arms-fan { display: none; }
+#keep-arms-fan[data-open=true] {
+  display: flex; flex-wrap: wrap; gap: 4px; width: min(296px,90vw); height: auto; box-sizing: border-box;
+  inset: auto auto calc(100% + 14px) 0; padding: 10px; background: var(--ui-glass); border-radius: var(--ui-r);
+  border: 1px solid var(--ui-edge); pointer-events: auto;
+}
+#keep-arms-fan::before { content: attr(aria-label); flex-basis: 100%; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
+#keep-arms-fan .keep-arm.keep-arm-choice {
+  flex: 1; min-width: 0; width: auto; position: relative; transform: none; transition: none;
+  padding: 8px 0; border: 0; font: 650 12px var(--ui-font); border-radius: var(--ui-r-in); text-shadow: none;
+}
+#keep-arms-fan .keep-arm.keep-arm-choice .keep-arm-picture { width: 44px; height: 44px; }
+#keep-arms #keep-arms-fan button:hover { background: var(--ui-face-hover); }
+#keep-arms #keep-arms-fan [aria-pressed=true] { background: #24423e; color: #b6f1eb; }
+#keep-arms #keep-arms-fan button .keep-arm-picture { background: none; filter: none; }
+#keep-arms #keep-arms-fan button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+@media (pointer: coarse) {
+  #keep-arms-fan[data-open=true] {
+    position: fixed; inset: min(calc(150px + var(--safe-top)),100dvh - 144px - var(--safe-bottom)) auto auto calc(84px + var(--safe-left));
+    width: min(296px,calc(100vw - 96px - var(--safe-left) - var(--safe-right)));
+  }
+}

@@ -92,7 +92,7 @@
       const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
       canvas.width=canvas.height=1;ctx.fillStyle="#23385c";ctx.fillRect(0,0,1,1);
       const [start,end]=[profile[0],profile[profile.length-1]].map(([x,y])=>(y-x)*diagonal);
-      const surface=cloth.imageSurface={canvas,rect:[-width/2,end,width,start-end],smooth:true,tessellated:true,version:0};
+      const surface=cloth.imageSurface={canvas,rect:[-width/2,end,width,start-end],smooth:true,tessellated:true,version:0,rests:true};
       const image=new Image();
       image.onload=()=>{
         canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
@@ -231,7 +231,7 @@
           c.quadraticCurveTo(x-.48,y-.63,x+.60*dx-.2,y+.60*dy-.25);c.stroke();
         }
       }
-      g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,version:1};
+      g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,version:1,rests:true};
     }
     g.castShadow=false;g.receiveProjection="matte";return g;
   });

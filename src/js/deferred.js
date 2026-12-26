@@ -6,10 +6,10 @@
 // the hall but a stage cabinet (`carnival-scene`, on that base); Ooga Raid, behind the hall's back door (`raid-scene`,
 // on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (its rules,
 // models and live game load once for the arcade hall or Block Frenzy, whichever opens first); the poker room (all but its
-// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST; and Ooga Drop's diver and sound (not its
-// models, whose canopy Ooga Orbit's capsule lands under). Rally's tracks, racers, items, HUD and sound, Mine's
-// simulation, HUD, sound and crew, and Orbit's models, HUD and sound load as bases before their scene implementations; their shared model,
-// flight and save modules stay inline. `npm run site` moves each group's modules out of the page into
+// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST; and Ooga Drop's diver and sound. Rally's tracks, racers, items, HUD and sound, Mine's
+// simulation, HUD, sound and crew, and Orbit's models, HUD and sound load as bases before their scene implementations; the models
+// those four share among themselves or with the Factory (Orbit's capsule lands under Drop's canopy) are the one base
+// under them (`game-kits`), and their save modules stay inline. `npm run site` moves each group's modules out of the page into
 // js/<group>-<hash>.js (audio/<group>-<hash>.mp3 for hunt tracks) and names the file here (`BL.deferredScripts`, written ahead of every module); the portable
 // single-file page and the source tree carry the modules already, so `load` finds them present and answers at once
 // with null, with no request. Otherwise it adds one same-origin script (the page's policy allows 'self'), bounded by
@@ -30,7 +30,7 @@
   // page's head (terrain-start.js), so its group answers by the snapshot reader.
   const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainSnapshot, "character-preview": () => !!BL.characterPreview, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, "hq-bedroom": () => !!BL.headquartersBedroom, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
     "hq-hearth": () => !!BL.hq21Pass, "hq-stone": () => !!BL.headquarters33,
-    block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
+    block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, "game-kits": () => !!BL.mineModels, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
     // HALLOWEEN: the arcade's ghost hunt, and each track of its playlist.
@@ -41,7 +41,7 @@
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.
   // The Ember Den's glacier ice and its reef (`glacier`) are the poker group's base and the Keep's, whose Cold Storj
   // cave is built of them.
-  const SCENE_BASE = { poker: "glacier", "keep-scene": "glacier", arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
+  const SCENE_BASE = { poker: "glacier", "keep-scene": "glacier", arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", drop: "game-kits", race: "game-kits", mine: "game-kits", orbit: "game-kits", "factory-scene": "game-kits", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
   const loading = new Map(), attempts = new Map(), loadedStyles = new Set();
   const styleReady = (group) => !(BL.deferredStyles && BL.deferredStyles[group]) || loadedStyles.has(group);
   const present = (group) => PRESENT[group]() && styleReady(group);

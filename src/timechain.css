@@ -1,0 +1,439 @@
+#lecture-toggle { width: 76px; min-width: 76px; flex: 0 0 76px; }
+#lecture-toggle:disabled { opacity: 0.6; cursor: progress; }
+#lecture-speed { width: 64px; min-width: 64px; flex: 0 0 64px; font-variant-numeric: tabular-nums; }
+/* The Genesis room's pop-ups (`theme: "genesis"`): every block of words on a dark, slightly translucent panel of its
+   own, so the cream type reads against the planks (body text on the panel is about 14:1 against it, well over AA's
+   4.5:1); links on a panel too. */
+.model-modal.model-genesis .model-info > .model-kicker,
+.model-modal.model-genesis .model-info > .model-name,
+.model-modal.model-genesis .model-info > .model-text,
+.model-modal.model-genesis .model-info > .board-note,
+.model-modal.model-genesis .model-info > .board-links {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--gn-panel);
+}
+.model-modal.model-genesis .model-info > .model-kicker { padding-bottom: 2px; border-radius: 8px 8px 0 0; margin-bottom: 0; }
+.model-modal.model-genesis .model-info > .model-name { border-radius: 0 0 8px 8px; padding-top: 2px; }
+.model-modal.model-genesis .model-info > .board-links { display: grid; gap: 6px; }
+.model-modal.model-genesis .model-stats:empty { display: none; }
+.model-modal.model-genesis .model-info > .board-links .board-link { background: var(--gn-wash); border-radius: 6px; padding: 4px 8px; }
+.model-modal.model-genesis .model-canvas.model-page { background: var(--gn-paper); cursor: default; touch-action: auto; aspect-ratio: 17 / 22; max-height: min(58vh, 560px); width: auto; max-width: 100%; margin: 0 auto; display: block; }
+
+/* The Sphere borrows combat mouse-look with an empty-handed, fixed center dot. */
+body[data-active-scene="timechain"] .weapon-reticle {
+  left: 50% !important;
+  top: 50% !important;
+  visibility: visible;
+}
+body[data-active-scene="timechain"] .weapon-reticle > svg,
+body[data-active-scene="timechain"] .weapon-reticle > span::after { display: none; }
+body[data-active-scene="timechain"] .weapon-reticle > span {
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  background: #fff9dc;
+  visibility: visible;
+}
+.genesis-portal .gp-prog { font-size: 11px; letter-spacing: 0.1em; color: var(--gn-gold); margin-bottom: 6px; }
+.genesis-portal .gp-q { white-space: pre-line; font-size: 15px; line-height: 1.45; padding: 8px 10px; border-left: 3px solid var(--gn-gold); background: var(--gn-wash); border-radius: 0 8px 8px 0; }
+.genesis-portal .gp-how, .genesis-portal .gp-badge { font-size: 11px; opacity: 0.75; }
+.genesis-portal .gp-hint { color: var(--gn-hint); }
+.genesis-portal .gp-header { width: 100%; border-collapse: collapse; font-size: 11px; margin: 6px 0 8px; table-layout: fixed; }
+.genesis-portal .gp-header th { text-align: left; width: 88px; font-weight: normal; letter-spacing: 0.08em; opacity: 0.7; padding: 2px 6px 2px 0; vertical-align: top; }
+.genesis-portal .gp-header td { padding: 2px 0; word-break: break-all; }
+.genesis-portal .gp-header .gp-dim td { opacity: 0.35; }
+.genesis-portal .gp-header .gp-mined td { color: var(--gn-teal-text); }
+.genesis-portal .gp-header .gp-live td { color: var(--gn-gold); }
+.genesis-portal .gp-dial { padding: 8px 10px; border-radius: 8px; background: var(--gn-wash); margin-bottom: 8px; }
+.genesis-portal .gp-hash { font-size: 11px; word-break: break-all; color: var(--gn-gold); min-height: 2.8em; }
+.genesis-portal .gp-hash.gp-found { color: var(--gn-btc); }
+.genesis-portal .gp-zeros { font-size: 11px; opacity: 0.75; margin: 4px 0 8px; }
+.genesis-portal .gp-btn { display: block; width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--gn-line); background: var(--gn-btc); color: var(--accent-ink); font: inherit; font-size: 13px; letter-spacing: 0.1em; cursor: pointer; touch-action: none; user-select: none; }
+.genesis-portal .gp-btn:hover { filter: brightness(1.08); }
+.genesis-portal .gp-btn.gp-quiet { background: var(--gn-wash); color: inherit; }
+
+/* The Genesis room's show (timechain-genesis-shows.js): its name and its caption in a strip at the foot of the screen,
+   just under the hologram (the show sets `--gs-bottom`), on the room's dark panel, and beside them a read-aloud
+   toggle, the voice's button while it reads, and a STOP button, none smaller than a fingertip (44 px);
+   the full width, over the touch controls, on a phone, the buttons under the caption where the screen is narrow. */
+.genesis-show {
+  position: fixed; left: 50%; bottom: var(--gs-bottom, 18px); transform: translateX(-50%); z-index: 40; width: min(980px, calc(100vw - 32px)); box-sizing: border-box;
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 12px 10px 14px; border-radius: 12px; background: var(--gn-panel); color: var(--gn-text); font-family: var(--mono);
+  border: 1px solid var(--gn-line); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); backdrop-filter: blur(4px); pointer-events: auto;
+  --gn-text: #efe6d2; --gn-gold: #ffd66b; --gn-teal-text: #9be4ef;
+  --gn-panel: color-mix(in srgb, var(--bg) 78%, transparent); --gn-line: color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.genesis-show[hidden] { display: none; }
+.genesis-show .gs-words { flex: 1; min-width: 0; }
+.genesis-show .gs-kicker { display: block; font-size: 12px; letter-spacing: 0.12em; color: var(--gn-teal-text); }
+.genesis-show .gs-stop {
+  flex: none; display: inline-flex; align-items: center; gap: 9px; min-width: 104px; min-height: 48px; padding: 0 16px; box-sizing: border-box;
+  border: 2px solid #14110e; border-radius: 10px; background: var(--gn-gold); color: #14110e; font: inherit; font-size: 17px; font-weight: 700;
+  letter-spacing: 0.1em; cursor: pointer; box-shadow: 0 0 0 1px var(--gn-gold), 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.genesis-show .gs-stop i { width: 13px; height: 13px; background: #14110e; border-radius: 2px; }
+.genesis-show .gs-stop:hover, .genesis-show .gs-stop:focus-visible { background: #fff0b8; outline: none; }
+/* Its read-aloud toggle: an outline while off (a crossed speaker), filled while on (a sounding one), and then the
+   voice's button before it (so the toggle stays under the finger that pressed it), an outline naming the voice that
+   reads (a press changes it); on a narrow or a low screen the toggle is its icon alone while on, so the three
+   buttons keep one row. */
+.genesis-show .gs-voice, .genesis-show .gs-who {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; padding: 0 12px; box-sizing: border-box;
+  border: 2px solid var(--gn-teal-text); border-radius: 10px; background: transparent; color: var(--gn-teal-text); font: inherit; font-size: 13px; font-weight: 700;
+  letter-spacing: 0.08em; cursor: pointer;
+}
+.genesis-show .gs-voice[hidden], .genesis-show .gs-who[hidden] { display: none; }
+.genesis-show .gs-who { white-space: nowrap; }
+.genesis-show .gs-voice[aria-pressed="true"] { background: var(--gn-teal-text); color: #14110e; }
+.genesis-show .gs-voice:hover, .genesis-show .gs-voice:focus-visible, .genesis-show .gs-who:hover, .genesis-show .gs-who:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--gn-teal-text) 45%, transparent); outline: none; }
+.genesis-show .gs-voice[aria-pressed="true"] .gs-cross, .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-off,
+.genesis-show .gs-voice[aria-pressed="false"] .gs-waves, .genesis-show .gs-voice[aria-pressed="false"] .gs-voice-on { display: none; }
+.genesis-show .gs-caption { margin: 2px 0 0; font-size: 22px; line-height: 1.35; min-height: 2.7em; }
+@media (max-height: 500px) {
+  .genesis-show { bottom: var(--gs-bottom, 6px); padding: 4px 10px 6px; width: min(980px, calc(100vw - 220px)); gap: 10px; }
+  .genesis-show .gs-kicker { font-size: 10px; }
+  .genesis-show .gs-caption { font-size: 15px; line-height: 1.25; min-height: 0; }
+  .genesis-show .gs-stop { min-height: 44px; min-width: 96px; font-size: 15px; padding: 0 12px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
+  .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-on { display: none; }
+}
+@media (max-width: 720px) {
+  .genesis-show { bottom: var(--gs-bottom, 8px); width: calc(100vw - 16px); padding: 6px 8px 8px 10px; gap: 6px 8px; }
+  .genesis-show .gs-kicker { font-size: 10px; }
+  .genesis-show .gs-caption { font-size: 19px; line-height: 1.3; min-height: 2.6em; }
+  .genesis-show .gs-stop { min-height: 44px; min-width: 88px; font-size: 15px; padding: 0 10px; gap: 7px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { margin-left: auto; }
+  .genesis-show .gs-who:not([hidden]) + .gs-voice { margin-left: 0; }
+  .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-on { display: none; }
+  /* A narrow screen: the caption the strip's full width, the buttons in a row under it. */
+  .genesis-show { flex-wrap: wrap; }
+  .genesis-show .gs-words { flex: 1 1 100%; }
+}
+
+/* The whitepaper's large reader (the Genesis room): the nine pages as one strip filling the height, scrolled smoothly,
+   a page indicator, zoom, the bitcoin.org link; adapted from stacktoshi's monolith reader (#354, removed in #539). At
+   the phone's width the page fills the width. */
+.model-modal .model-actions { display: flex; gap: 8px; margin: 8px 0 2px; }
+.model-modal .model-actions[hidden] { display: none; }
+.model-modal .model-button { flex: 1; display: block; box-sizing: border-box; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-align: center; text-decoration: none; cursor: pointer; padding: 10px 12px; border: 1px solid var(--gn-line); border-radius: 8px; background: var(--gn-btc); color: var(--accent-ink); }
+.model-modal .model-button:hover { filter: brightness(1.1); }
+.model-modal .model-canvas.model-page.model-page-link { cursor: zoom-in; }
+.wp-reader .wpr-view.wpr-held { cursor: grabbing; }
+.wp-reader .wpr-view.wpr-moving .wpr-thumb { opacity: 1; transition-duration: 0.08s; }
+#curve-stage {
+  color: #edf7ff;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+#curve-stage button {
+  flex: 1 0 auto;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 7px;
+  border: 1px solid #365365;
+  background: #142938;
+  color: inherit;
+  border-radius: 8px;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+#curve-stage button:hover { border-color: #c8eeff; }
+@media (max-width: 600px), (max-height: 640px) {
+  #curve-projector button { padding-inline: 4px; }
+}
+#curve-projector #curve-read { background: #ffbd68; color: #0c1c29; }
+#curve-projector #curve-focus { color: #8de3ff; }
+#curve-projector :is(#curve-less,#curve-more,#curve-reset) { font-size: 23px; }
+@media (max-width: 600px), (max-height: 640px) {
+  #stage > #curve-projector #curve-focus { flex-grow: 2; }
+}
+#curve-stage {
+  margin: 0; border: 0; max-width: none; max-height: none; padding: 0;
+  width: 100%; height: 100%; overflow: hidden; touch-action: none; cursor: grab;
+  background: radial-gradient(ellipse, transparent 42%, #02091099 100%);
+}
+#curve-stage::backdrop { background: transparent; }
+#stage:has(#curve-stage[open]) > :not(canvas,dialog), #stage:has(#curve-stage[open]) > #overlay { opacity: 0; visibility: hidden; }
+#curve-stage header {
+  position: absolute; top: calc(12px + var(--safe-top)); left: 4%; width: 92%;
+  display: flex; justify-content: space-between; align-items: center; text-shadow: 0 2px 4px black;
+}
+#curve-stage header small { display: block; color: #bcdbec; }
+#curve-stage header button { flex: none; }
+#curve-stage #curve-projector { bottom: calc(14px + var(--safe-bottom)); width: min(520px, 96vw); cursor: auto; }
+#curve-stage #curve-focus { display: none; }
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header { width: 42%; left: auto; right: 1%; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage #curve-projector { width: 42%; left: auto; right: 1%; transform: none; }
+  #curve-stage .curve-play, #curve-stage .curve-tabs { flex-wrap: wrap; }
+}
+/* Timechain Sphere. Only the lesson body scrolls, keeping the controls in reach. */
+#curve-lab {
+  width: min(1110px, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  max-height: calc(96dvh - var(--safe-top) - var(--safe-bottom));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #456175;
+  border-radius: 18px;
+  box-shadow: 0 24px 90px #000b;
+  background: #0c1b29;
+  color: #edf6ff;
+  font: 16px/1.44 system-ui, sans-serif;
+  overflow: hidden;
+}
+#curve-lab[open] { display: flex; flex-direction: column; }
+#curve-lab::backdrop { background: #020913ce; }
+#curve-lab header, #curve-lab footer, #curve-lab nav, #curve-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px;
+}
+#curve-lab header { gap: 14px; }
+#curve-lab header span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #101d28;
+  background: #ffbc64;
+  font: bold 29px var(--mono);
+}
+#curve-lab small, #curve-lab figcaption {
+  color: #8bdcf6;
+  font: bold 12px/1.5 var(--mono);
+  letter-spacing: .08em;
+}
+#curve-lab small { text-transform: uppercase; }
+#curve-lab h2, #curve-lab h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
+#curve-lab h2 { font-size: 21px; }
+#curve-lab h3 { font-size: clamp(22px, 2.5vw, 30px); letter-spacing: -.025em; }
+#curve-lab button {
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid #3d586c;
+  border-radius: 9px;
+  background: #162c3c;
+  color: #e8f4fa;
+  font-weight: 650;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#curve-lab button:hover { background: #244358; }
+#curve-lab :focus-visible { outline: 2px solid #f8fbff; outline-offset: -3px; }
+#curve-lab button:disabled { cursor: default; opacity: .45; }
+#curve-lab #curve-close { margin-left: auto; min-width: 44px; padding: 0; font-size: 24px; }
+#curve-lab nav {
+  position: relative;
+  overflow-x: auto;
+  padding-block: 0;
+  border-block: 1px solid #2b4254;
+  counter-reset: chapter;
+  scrollbar-width: thin;
+}
+#curve-lab nav button {
+  font-size: 14px;
+  flex: 1 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #b6cbdb;
+  padding-inline: 9px;
+  counter-increment: chapter;
+}
+#curve-lab nav button::before { content: counter(chapter, decimal-leading-zero) " "; font: 12px var(--mono); }
+#curve-lab nav [aria-current], #curve-lab nav button:hover { color: #ffbc64; box-shadow: inset 0 -3px #ffbc64; }
+#curve-scroll { overflow: auto; overscroll-behavior: contain; padding: 24px; }
+#curve-lab figure {
+  min-width: 0;
+  margin: 0;
+  background: radial-gradient(ellipse at center, #102c40, #071521 77%);
+  border: 1px solid #28455c;
+  border-radius: 12px;
+  overflow: hidden;
+}
+#curve-lab figcaption { padding: 13px 16px 0; }
+#curve-lab svg { display: block; width: 100%; height: auto; font-family: var(--mono); }
+#curve-controls { padding: 10px; flex-wrap: wrap; justify-content: center; background: #102230; }
+#curve-controls:empty { display: none; }
+#curve-controls [aria-pressed="true"] { background: #17455a; border-color: #70deff; color: #98e7ff; }
+#curve-lab p { margin: 12px 0; color: #c7d9e6; }
+#curve-lab ol { padding-left: 24px; }
+#curve-lab li { margin: 12px 0; padding-left: 4px; }
+#curve-lab li::marker { color: #ffbc64; font: bold 15px var(--mono); }
+#curve-lab strong { color: #80f4be; font-weight: 550; }
+#curve-lab details { overflow-wrap: anywhere; margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab summary { cursor: pointer; padding: 12px 0; color: #ffbc64; font-weight: 650; }
+#curve-lab h4 { margin: 10px 0; }
+#curve-lab code {
+  display: block;
+  padding: 7px 10px;
+  margin-block: 4px;
+  background: #071521;
+  overflow-wrap: anywhere;
+  font: 14px/1.5 var(--mono);
+  color: #a6ebff;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#curve-lab .curve-check {
+  background: #102838; border: 1px solid #2f5367; border-radius: 12px;
+  padding: 12px 15px; margin-top: 16px;
+}
+#curve-lab .curve-check h4 { margin: 0 0 9px; font-size: 16px; }
+#curve-lab .curve-check button { margin: 0 6px 4px 0; background: #0c1b29; }
+#curve-lab .curve-check button[aria-pressed="true"] { border-color: #8bdcf6; }
+#curve-lab .curve-check p { margin-bottom: 0; }
+#curve-lab .right { color: #80f4be; }
+#curve-lab .retry { color: #ffbf98; }
+#curve-lab footer { border-top: 1px solid #28455c; }
+#curve-lab #curve-next { background: #ffbc64; color: #13202d; margin-left: auto; }
+#curve-lab #curve-try { color: #a0eeff; border-color: #479ec0; background: #133d55; }
+#curve-lab #curve-next:focus-visible { outline-color: #13202d; }
+@keyframes curve-reveal { from { opacity: 0; } }
+@keyframes curve-trace { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .curve-reveal { animation: curve-reveal .38s ease-out backwards; }
+  .curve-trace { stroke-dasharray: 1; animation: curve-trace .65s ease-in-out backwards; }
+}
+@media (max-width: 760px) {
+  #curve-lab { font-size: 15px; }
+  #curve-lab header, #curve-lab footer, #curve-lab nav { padding-inline: 10px; gap: 5px; }
+  #curve-lab header, #curve-lab footer { padding-block: 7px; }
+  #curve-lab header span { display: none; }
+  #curve-lab h2 { font-size: 18px; }
+  #curve-lab button { font-size: 14px; padding-inline: 8px; }
+  #curve-scroll { padding: 12px; }
+  #curve-lab figure { width: min(100%, 465px); margin: auto; }
+  #curve-controls { gap: 5px; padding: 6px 3px; }
+  #curve-lab figcaption { font-size: 11px; padding-inline: 9px; }
+}
+@media (max-height: 480px) {
+  #curve-lab header, #curve-lab footer { padding-block: 3px; }
+  #curve-lab header span, #curve-lab small { display: none; }
+  #curve-lab nav { display: none; }
+}
+
+/* The hands-on instruments share the projection's footprint and camera framing. */
+#curve-stage header { gap: 6px; }
+#curve-stage header div { margin-right: auto; }
+#curve-stage header b { color: #fff1d2; letter-spacing: -.015em; }
+#curve-stage #curve-tour { color: #ffe2ab; background: #3b2b1b; border-color: #a47539; }
+#curve-stage #curve-class[aria-expanded="true"] { color: #a7efff; border-color: #65d9fc; }
+#curve-stage #curve-class-panel {
+  cursor: auto; position: absolute; z-index: 20; top: calc(66px + var(--safe-top)); right: 4%;
+  max-height: calc(100% - 84px); overflow: auto; touch-action: pan-y; text-align: left;
+  width: min(370px, 92vw); border-radius: 16px; padding: 17px;
+  background: #091b2bf7; border: 1px solid #547287; box-shadow: 0 15px 65px #0009;
+}
+#curve-stage [hidden] { display: none; }
+#curve-stage button { min-width: 44px; }
+#curve-stage #curve-projector { width: min(570px, 96vw); }
+#curve-stage.following :is(#curve-tour,.curve-tabs,#curve-hands,#curve-bits,#curve-hours),
+#curve-stage.following .curve-play button:not(#curve-read) { display: none; }
+#curve-stage button:focus-visible { outline: 2px solid #a0ecff; outline-offset: -3px; }
+#curve-lab #curve-depth {
+  margin-left: auto; border: 1px solid #3d586c; border-radius: 9px; padding-inline: 10px;
+  color: #a2ecff; background: #102b42; font: 600 14px system-ui; min-height: 44px; cursor: pointer;
+}
+#curve-lab #curve-close { margin-left: 0; }
+#curve-lab .curve-review { margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab .curve-review button { margin: 0 6px 6px 0; }
+#curve-lab .curve-review [aria-pressed="true"] { border-color: #95deff; }
+#curve-lab .curve-review strong { display: block; margin-block: 6px 15px; }
+#curve-lab .curve-source { color: #9debff; text-underline-offset: 3px; margin-right: 18px; display: inline-block; padding-block: 12px; }
+@media (max-width: 620px) {
+  #curve-stage header { width: 96%; left: 2%; }
+  #curve-stage header b { font-size: 14px; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage header button { font-size: 13px; padding-inline: 6px; }
+  #curve-stage #curve-projector { bottom: calc(8px + var(--safe-bottom)); }
+  #curve-lab #curve-depth { font-size: 13px; padding-inline: 4px; }
+  #curve-lab header small { font-size: 10px; }
+}
+@media (max-width: 470px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-lab #curve-depth { max-width: 34vw; }
+  #curve-lab h2 { font-size: 15px; }
+  #curve-lab header small { letter-spacing: 0; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage #curve-projector { width: max(42%, 300px); bottom: 5px; max-height: calc(100% - 69px); overflow-y: auto; touch-action: pan-y; }
+  #curve-stage header { width: max(42%, 300px); top: 6px; }
+  #curve-stage .curve-tabs { flex-wrap: nowrap; }
+  #curve-stage .curve-tabs button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-width: 370px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage .curve-play, #curve-stage #curve-hands { gap: 2px; }
+  #curve-stage .curve-play button, #curve-stage #curve-hands button { padding-inline: 2px; font-size: 12px; }
+}
+#curve-stage :is(#curve-welcome,#curve-start),
+#curve-stage.learning :is(#curve-class,#curve-tour),
+#curve-stage.learning #curve-projector > :not(#curve-challenge),
+#curve-stage #curve-projector.guided .curve-tabs { display: none; }
+#stage > #curve-projector #curve-read { color: #e3f5ff; background: #172d3d; }
+#curve-projector #curve-start, #curve-stage #curve-story {
+  background: linear-gradient(#ffd28b, #ffb64d); color: #211406; border-color: #ffde99;
+  box-shadow: inset 0 1px 0 #fff6, 0 3px 16px #ffa6451f;
+}
+#curve-projector #curve-start { flex-grow: 2; }
+#curve-start:hover { filter: brightness(1.12); }
+#curve-stage {
+  background: radial-gradient(ellipse at 50% 42%, transparent 36%, #04091a48 76%, #030818cb),
+    radial-gradient(ellipse at 8% 32%, #0282e822, transparent 43%),
+    radial-gradient(ellipse at 95% 42%, #5a47d827, transparent 49%);
+}
+#curve-stage.learning #curve-projector {
+  width: min(612px, 95vw); padding: 16px 20px 18px;
+  background: linear-gradient(125deg, #122c41fa, #061425fa 78%); box-shadow: 0 14px 50px #02050e99;
+}
+@media (max-width: 700px) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-stage header { gap: 4px; }
+  #curve-stage #curve-story { padding-inline: 4px; }
+}
+@media (max-width: 520px), (max-height: 650px) {
+  #curve-stage.learning #curve-projector { padding: 10px 12px; }
+}
+@media (max-width: 360px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { width: max(42%, 300px); }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { padding: 6px 9px; }
+}
+
+#curve-stage #curve-class-panel:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#curve-class-panel > :not(button), #curve-class-panel :is(#curve-ask, #curve-leave, #curve-dismiss) { grid-column: 1 / -1; }
+#curve-stage #curve-class-panel button { min-height: 44px; padding: 6px; margin: 0; border: none; }
+#curve-stage #curve-lead { background: #ffbc64; color: #121c27; }
+#curve-stage #curve-dismiss { background: transparent; color: #b6cbdb; }
+#curve-stage #curve-leave { color: #ffb4a6; }
+#curve-stage #curve-class-panel button:hover { text-decoration: underline; }
+
+/* All eleven chapters stay reachable by name. Snap to whole targets on a narrow strip. */
+#curve-lab[open] nav { gap: 2px; padding-inline: 6px; scroll-snap-type: x proximity; }
+#curve-lab[open] nav button { scroll-snap-align: center; padding-inline: 7px; font-size: 13px; }
+#curve-lab[open] nav button::before { content: none; }
+#curve-lab[open] #curve-next { background: #ffbc64; color: #101d28; border: 0; }
+#curve-lab[open] footer button { min-width: 0; padding-inline: 6px; }
+@media (max-width: 480px) {
+  #curve-lab[open] nav button { flex: 1 0 max(60px, 19%); padding-inline: 3px; font-size: 12px; }
+  #curve-lab[open] footer button { flex: 1; padding: 2px; font-size: 12px; white-space: normal; }
+  #curve-lab[open] header { flex-wrap: wrap; }
+  #curve-lab[open] header div { flex: 1 0 100%; }
+  #curve-lab[open] #curve-depth { flex: 1; max-width: none; }
+}

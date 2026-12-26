@@ -266,11 +266,17 @@
   };
   const painted=(w,h,width,height,paint,blend=null,emissive=.84,share=.5)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive});
-    const canvas=BL.pokerMarble.picture(width,height,share);
-    paint(canvas.getContext("2d"),width,height);
+    // Painted when a renderer or a sign writer first asks for it: most visits never come down to these halls.
+    let canvas=null;
+    const draw=()=>{
+      if(canvas)return canvas;
+      canvas=BL.pokerMarble.picture(width,height,share);
+      paint(canvas.getContext("2d"),width,height);
+      return canvas;
+    };
     g.castShadow=false;
-    g.imageSurface={canvas,version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
-    if(blend)Object.assign(g.imageSurface,{blend,soft:true,cutout:true,fallback:()=>canvas});
+    g.imageSurface={get canvas(){return draw();},version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
+    if(blend)Object.assign(g.imageSurface,{blend,soft:true,cutout:true,fallback:draw});
     return g;
   };
   const bloom=(c,x,y,r,color)=>{
@@ -345,7 +351,7 @@
       frost(c,BL.math.mulberry32(2109),1024,1024,1250,"#b4efff0c","#01182c0e");
       return canvas;
     };
-    let canvas=draw();
+    let canvas=null;
     const hub=ice(g,0,0,0);
     for(let i=0;i<segments;i++)rim.push(ice(g,radius*cos(i*tau/segments),radius*sin(i*tau/segments),0));
     for(let i=0;i<segments;i++)M.face(g,[hub,rim[i],rim[(i+1)%segments]],[255,255,255],{emissive:1});
@@ -437,27 +443,36 @@
     }
     return g;
   };
+  // The outer wheel's glass, one tile a block: its place in the painting, and in hall space for the glints, which need
+  // it whether or not the wheel has been painted.
+  const epochTiles=()=>{
+    const gold="#ffcf7a",angle=tau/pages,pitch=(angle-.028)/24,tiles=[];
+    const rng=BL.math.mulberry32(2016),glass=["#164575","#2675a1","#65d8e5","#218eab","#345795","#578adc"];
+    const tilt=BL.math.mulberry32(481);
+    for(let i=0;i<pages;i++)for(let j=0;j<pageSize;j++){
+      const a=(j%24-12)*pitch,r=398+15*Math.floor(j/24);
+      const shade=Math.floor(rng()*glass.length);
+      const amber=rng()<.065;
+      // Keep the reflection inside the grout, in the same polar coordinates.
+      const theta=angle*i+a+pitch/2,radius=(r+6.5)*muralRadius/512;
+      tiles.push({a,r,pitch,color:amber?gold:glass[shade],s:sin(theta),c:cos(theta),radius,width:(pitch-.0044)*radius,
+        phase:5*theta+.48*Math.floor(j/24)+(tilt()-.5)*3.4,
+        tilt:tilt()*tau,strength:amber?.26:.46+.48*tilt()});
+    }
+    return tiles;
+  };
   const epochWheel=(c,shard,ring,tiles)=>{
     const ink="#051932",gold="#ffcf7a",angle=tau/pages;
-    const rng=BL.math.mulberry32(2016),glass=["#164575","#2675a1","#65d8e5","#218eab","#345795","#578adc"];
     c.fillStyle=ink;c.fillRect(-512,-512,1024,1024);
     // Fourteen days at the ten-minute target. Six courses of 24 glass
     // tiles per panel give exactly one piece for each block in an epoch.
     const wedge=(r,d,a,b,color)=>shard(color,r*sin(a),-r*cos(a),r*sin(b),-r*cos(b),
       (r+d)*sin(b),-(r+d)*cos(b),(r+d)*sin(a),-(r+d)*cos(a));
-    const pitch=(angle-.028)/24,tilt=BL.math.mulberry32(481);
     for(let i=0;i<pages;i++){
       c.save();c.rotate(angle*i);
       for(let j=0;j<pageSize;j++){
-        const a=(j%24-12)*pitch,r=398+15*Math.floor(j/24);
-        const shade=Math.floor(rng()*glass.length);
-        const amber=rng()<.065;
-        wedge(r,13,a+.0018,a+pitch-.0018,amber?gold:glass[shade]);
-        // Keep the reflection inside the grout, in the same polar coordinates.
-        const theta=angle*i+a+pitch/2,radius=(r+6.5)*muralRadius/512;
-        tiles.push({s:sin(theta),c:cos(theta),radius,width:(pitch-.0044)*radius,
-          phase:5*theta+.48*Math.floor(j/24)+(tilt()-.5)*3.4,
-          tilt:tilt()*tau,strength:amber?.26:.46+.48*tilt()});
+        const {a,r,pitch,color}=tiles[i*pageSize+j];
+        wedge(r,13,a+.0018,a+pitch-.0018,color);
       }
       c.rotate(angle/2);
       shard(gold,-5,-490,0,-504,5,-490,3,-395,-3,-395);
@@ -504,8 +519,8 @@
     const small=lite || BL.pokerMarble.compact(),segments=lite?56:112,outer=muralRadius,hub=sealRadius*2;
     const mount=add(root,null,0,muralY,muralZ);
     const wheel=add(mount,null),blocks=add(mount,null);
-    const tiles=[];
-    add(wheel,muralPicture(outer,small?1024:2048,segments,(c,shard,ring)=>{tiles.length=0;epochWheel(c,shard,ring,tiles);})).rotation.x=PI/2;
+    const tiles=epochTiles();
+    add(wheel,muralPicture(outer,small?1024:2048,segments,(c,shard,ring)=>epochWheel(c,shard,ring,tiles))).rotation.x=PI/2;
     add(blocks,muralPicture(outer*394/512,small?768:1536,segments,epochBlocks,394),0,-.014).rotation.x=PI/2;
     add(wheel,muralPicture(hub,small?512:1024,segments,bitcoinSun),0,-.085).rotation.x=PI/2;
     add(mount,muralPicture(hub/2,small?512:1024,segments,bitcoinSeal,256),0,-.1).rotation.x=PI/2;
@@ -527,7 +542,7 @@
       c.fillStyle="#c3faffaa";c.fillRect(0,0,32,5);c.fillRect(0,5,3,59);
     },"add");
     // The static picture pass mipmaps the bevel and blends the instance alpha.
-    facet.imageSurface.canvas=null;
+    delete facet.imageSurface.canvas;
     const data=new Float32Array(tiles.length*20),height=12*muralRadius/512;
     const batch=S.createNode({geometry:facet,instanceData:data,instanceCount:0,instanceVersion:0,
       fixedInstanceCapacity:true,sightHidden:true,cullSphere:[0,muralY,muralZ,outer]});
@@ -1523,11 +1538,10 @@
     }
     const foot=add(node,pack(M.merge(slab(0,-.104,0,w+.16,.208,d+.16,iron,.043),
       slab(0,-.064,0,w+.19,.045,d+.19,iceBlue,.012,.8),slab(0,-.227,0,w-.13,.046,d-.13,iceBlue,.012,.86))));
-    let count=-1,last=-1,surface;
+    let count=-1,last=-1,surface,picture=null;
     const row=47;
     const resize=n=>{
-      count=n;
-      const canvas=BL.pokerMarble.picture(120,row*n,2/3);
+      count=n;picture=null;
       const g=M.geometry(),h=tier*n;
       for(let i=0;i<n;i++){
         let left,right;
@@ -1537,23 +1551,15 @@
           left=a;right=b;
         }
       }
-      surface=g.imageSurface={canvas,version:0,rect:[-.5,-h,1,h],smooth:true};
+      surface=g.imageSurface={get canvas(){return picture || draw();},version:0,rect:[-.5,-h,1,h],smooth:true};
       g.castShadow=false;g.fogPierce=.74;
       for(const face of faces)face.geometry=g;
     };
-    const stamp=(start,size)=>{
-      // Only stored blocks count. With six packages the bottom plate
-      // sits directly below the last full model, with no strip at all.
-      const remaining=size-exposed-2,n=Math.min(limit,remaining);
-      node.visible=remaining>=0;
-      if(!node.visible)return;
-      foot.position.y=-n*tier;
-      for(const face of faces)face.visible=n>0;
-      const height=start+remaining-1;
-      if(!n || height===last && n===count)return;
-      last=height;
-      if(n!==count)resize(n);
-      const c=surface.canvas.getContext("2d");
+    // `last` is the top plate's height. Drawn when the stack first comes into view, then again as blocks arrive.
+    const draw=()=>{
+      const n=count,height=last;
+      picture ||= BL.pokerMarble.picture(120,row*n,2/3);
+      const c=picture.getContext("2d");
       const tones=["#579dbb","#8ad5e2","#4c91b0","#6dbbd3"];
       c.textAlign="center";c.font="bold 16px monospace";
       for(let i=0;i<n;i++){
@@ -1575,9 +1581,24 @@
         c.fillStyle="#071d30";c.fillRect(21,y+13,78,22);
         c.fillStyle="#ddfbff";c.fillText(String(height-i),60,y+30,68);
       }
+      return picture;
+    };
+    const stamp=(start,size)=>{
+      // Only stored blocks count. With six packages the bottom plate
+      // sits directly below the last full model, with no strip at all.
+      const remaining=size-exposed-2,n=Math.min(limit,remaining);
+      node.visible=remaining>=0;
+      if(!node.visible)return;
+      foot.position.y=-n*tier;
+      for(const face of faces)face.visible=n>0;
+      const height=start+remaining-1;
+      if(!n || height===last && n===count)return;
+      last=height;
+      if(n!==count)resize(n);
+      if(picture)draw();
       surface.version++;
     };
-    return {node,stamp};
+    return {node,stamp,get painted(){return !!picture || !node.visible || !count;},paint:draw};
   };
   const drawBanks=(hall,lite,rng,times)=>{
     const racks=[],submerged=S.createNode(),mount=socket();
@@ -1673,7 +1694,11 @@
       if(moved || lastSchedule!==scheduled)epochPlate(face.imageSurface,epoch,racks[0],chain.historical);
       lastSchedule=scheduled;
     };
-    return {racks,label,controls,submerged};
+    // One stack a frame on the way down, so the first view of all of them paints none.
+    const ready=()=>{
+      for(const rack of racks)if(!rack.deep.painted){rack.deep.paint();return;}
+    };
+    return {racks,label,controls,submerged,ready};
   };
   const directoryBoard=(chain,rack,level,times)=>BL.pokerVaultReader.archive(chain,rack,level,times,
     {period,exposed,countAt,changeInk,changeText,columnTrack,departTime,gripTime});
@@ -2050,7 +2075,7 @@
     const {plaque,seal}=genesis(root,lite,rng,collision);
     floor(root,lite,rng,underside);
     yield* BL.buildTasks.pause(slice);
-    const times=archiveTimes(),{racks,label,controls,submerged}=drawBanks(root,lite,rng,times);
+    const times=archiveTimes(),{racks,label,controls,submerged,ready}=drawBanks(root,lite,rng,times);
     // The gallery shell is a stand-in seen through the vault floor.
     // The numbered stacks themselves also belong to the aquarium view.
     const shell=add(root,null);
@@ -2081,7 +2106,7 @@
         next=t+17+11*rng();audio.cue(eye.z< -55?"song":"creak",eye.x+6,eye.z-4);
       }
     };
-    return {plaque,seal,racks,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
+    return {plaque,seal,racks,ready,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
       inspect(chain,action){return directoryBoard(chain,racks[action.rack],action.level||0,times);},
       ceilingAt(x,z,r){
         return Math.min(BL.pokerTreasury.headroom(x,z,r),collision.ceilingAt(x,z,.15,r));

@@ -203,7 +203,7 @@
       }
     }
     const g=M.merge(...wood),bounds=S.boundsOf(g);g.smooth=true;
-    g.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
+    g.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,rests:true,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     return g;
   };
   const AISLE=2.75, BEND=6, TRAIL=14.5, TRAIL_HALF=1.35;

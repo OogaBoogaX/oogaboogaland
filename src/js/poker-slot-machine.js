@@ -310,22 +310,26 @@
     c.putImageData(pixels,0,top);
     return canvas;
   };
+  // Decoded only for a visitor on the way down to the machines (`load`): the sheets are 25 MB of a phone's memory.
   const artwork=()=>{
-    const art={ready:false};
+    const art={ready:false,load(){if(!asked){asked=true;read();}}};
     const sheets=["news","icons","cast","tokens","north"];
-    let pending=sheets.length;
-    const loaded=()=>{if(--pending===0)art.ready=true;};
-    for(const k of sheets){
-      const img=art[k]=new Image();
-      img.onload=()=>{
-        if(k==="tokens" || k==="icons" || k==="north")art[k]=cutouts(img,k==="north");
-        // Unlike the cutouts, the portraits have not yet been read. A
-        // deferred decode would block the first cabinet texture upload.
-        if(k==="cast" && img.decode)img.decode().then(loaded,loaded);
-        else loaded();
-      };
-      img.onerror=loaded;img.src=BL.pokerSlotArt[k];
-    }
+    let asked=false;
+    const read=()=>{
+      let pending=sheets.length;
+      const loaded=()=>{if(--pending===0)art.ready=true;};
+      for(const k of sheets){
+        const img=art[k]=new Image();
+        img.onload=()=>{
+          if(k==="tokens" || k==="icons" || k==="north")art[k]=cutouts(img,k==="north");
+          // Unlike the cutouts, the portraits have not yet been read. A
+          // deferred decode would block the first cabinet texture upload.
+          if(k==="cast" && img.decode)img.decode().then(loaded,loaded);
+          else loaded();
+        };
+        img.onerror=loaded;img.src=BL.pokerSlotArt[k];
+      }
+    };
     return art;
   };
   BL.pokerSlotMachine=Object.freeze({build,artwork,places,clear,walkHeight,floor,money,pad,grip,onGlass});

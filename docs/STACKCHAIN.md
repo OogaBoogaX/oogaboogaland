@@ -99,7 +99,7 @@ The correction selects the node whose tag is exactly `input` from the helper's r
 
 New: `src/js/stackchain-data.js`, `stackchain-art.js`, `stackchain-models.js`, `stackchain-zones.js`, `stackchain-room.js`, `stackchain-menu.js`, and this document.
 
-Modified: `src/index.html` (load order), `src/js/dsb-interiors.js` (existing exterior registration), `src/js/scene-dsb.js` (shared lifecycle/action wiring), `src/style.css` (Stackchain-only skin), `test/run.mjs` (focused checks and optional offline visual export).
+Modified: `src/index.html` (load order), `src/js/dsb-interiors.js` (existing exterior registration), `src/js/scene-dsb.js` (shared lifecycle/action wiring), `src/dsb.css` (Stackchain-only skin), `test/run.mjs` (focused checks and optional offline visual export).
 
 Generated locally: `oogaboogaland.html`; ignored site/render outputs under `untracked/`. No workflow, provider integration or protected branch was changed.
 

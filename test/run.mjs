@@ -4713,6 +4713,7 @@ const changedArgs = (args) => {
   const base = process.env.CHANGED_BASE || git("merge-base", "HEAD", git("rev-parse", "--verify", "-q", "origin/rock").trim() ? "origin/rock" : "rock").trim();
   const files = new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].filter(Boolean));
   const groups = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<script src="js\/([^"]+)"([^>]*)>/g)].map(([, file, rest]) => [file, (rest.match(/data-defer="([^"]+)"/) || [, ""])[1]]));
+  const sheets = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)" data-defer="([^"]+)">/g)].map(([, file, group]) => [`src/${file}`, group]));
   const why = new Map(), want = (name, file) => { if (!why.has(name)) why.set(name, file); };
   for (const file of files) {
     const js = file.match(/^src\/js\/([^/]+\.js)$/), name = js && js[1];
@@ -4728,7 +4729,7 @@ const changedArgs = (args) => {
     else if (name && SCENE_FILES.some(([test]) => test.test(name))) for (const [test, scenes] of SCENE_FILES) { if (test.test(name)) scenes.forEach((s) => want(s, file)); }
     else if (/^src\/characters\/|^src\/equipment\//.test(file)) { want("studio", file); want("equipment-app", file); }
     else if (/^src\/ooga-chat\//.test(file)) want("ooga-chat-app", file);
-    else if (file === "src/poker-panel.css") want("poker", file);
+    else if (sheets.has(file)) { const rule = DEFER_SCENES.find(([test]) => test.test(sheets.get(file))); rule ? rule[1].forEach((s) => want(s, file)) : want("full", file); }
     else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
   }
   // `full` stands in for every scene, perf and the poker protocol, never the apps' and Cloud Hopper's own checks, which run only when named.
@@ -5259,7 +5260,7 @@ const doorReadyChecks = async () => {
 const deferredLoadingChecks = async () => {
   const source = await readFile(join(root, "src/js/deferred.js"), "utf8"), rows = [];
   // `gone` names the files a deploy has removed: their HEAD probe answers 404, any other 200.
-  const fixture = (gone = [], stalled = false, id = "drop") => {
+  const fixture = (gone = [], stalled = false, id = "drop", kits = true) => {
     const nodes = [], timers = new Map(), probes = []; let serial = 0;
     const document = { hidden: false, head: { appendChild(node) { nodes.push(node); return node; } },
       createElement: tag => ({ tag, remove() { const i = nodes.indexOf(this); if (i >= 0) nodes.splice(i, 1); } }) };
@@ -5269,6 +5270,9 @@ const deferredLoadingChecks = async () => {
       setTimeout: fn => { timers.set(++serial, fn); return serial; }, clearTimeout: id => timers.delete(id) };
     // The poker group stands on the glacier's (deferred.js `SCENE_BASE`), here already arrived, as after the Keep's.
     if (id === "poker") Object.assign(context.window.BL, { deferredScripts: { ...context.window.BL.deferredScripts, glacier: "/glacier.js" }, pokerReef: {} });
+    // The models the island's games share are the base under their groups, here already arrived too unless `kits` says not.
+    if (kits) context.window.BL.mineModels = {};
+    else context.window.BL.deferredScripts["game-kits"] = "/kits.js";
     runInNewContext(source, context);
     const BL = context.window.BL, shell = BL.deferred.scene(id);
     if (id === "hangar") BL.deferred.scene("factory");
@@ -5317,6 +5321,16 @@ const deferredLoadingChecks = async () => {
     const deliberate = f.scripts().length === 1;
     f.base(); await pending;
     rows.push({ path: "Save-Data suppresses speculation but permits deliberate play", ok: quiet && deliberate && f.BL.deferred.present("drop") });
+  }
+  {
+    const f = fixture([], false, "drop", false), pending = f.BL.deferred.load("drop-scene"), ran = () => f.scripts().map(n => n.src).join();
+    const kitsFirst = ran() === "/kits.js" && f.links().map(n => n.href).sort().join() === "/drop.js,/scene.js";
+    f.BL.mineModels = {}; f.scripts()[0].onload(); await new Promise(setImmediate);
+    const thenDrop = ran() === "/kits.js,/drop.js";
+    f.base(); await new Promise(setImmediate);
+    const thenScene = ran() === "/kits.js,/drop.js,/scene.js";
+    f.BL.deferred.scene("drop", { enter() {} }); f.scripts()[2].onload(); await pending;
+    rows.push({ path: "the shared models, a game's helpers and its scene download together and run in that order", ok: kitsFirst && thenDrop && thenScene && !f.links().length && !f.timers.size });
   }
   // A failed prerequisite never starts its scene; repeated retries must not grow the DOM. Only an error moves the
   // address on: a timed-out copy may still arrive, and the retry must not fetch a second one under a new address.
@@ -10090,7 +10104,7 @@ const gameRulesChecks = async (pokerClub) => {
       const guestMap = L.seatMap(2, 1), guestSeat = (i) => guestMap.toSeat[i], hostMap = L.seatMap(2, 0), hostSeat = (i) => hostMap.toSeat[i];
       const hostPick = hostMap.toSeat[S.mvp(tieAll, hostSeat)], guestPick = guestMap.toSeat[S.mvp(tieAll, guestSeat)];
       const out = { teams, worth: S.worth({ captures: 2, rescues: 1, hits: 4 }), plain: S.mvp(plain), red: S.mvp(red), tieWorth: S.mvp(tieWorth), tieMined: S.mvp(tieMined), tieAll: S.mvp(tieAll), none: S.mvp(none), hostPick, guestPick };
-      const page = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), sc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), trophyCss = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const page = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), sc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), trophyCss = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       record("block trophy MVP: the winning side's most valuable Ooga is the most worth, a tie to more mined, then more brought home, then the lower seat, the same on a host's and a guest's page; with no winner, of everyone; the trophy's podium, tables and medal use it and break ties by seat; the card has one picture of the winners, its stage, and no portrait row",
         out.teams === "blue,blue,red,red" && out.worth === 12 && out.plain === 1 && out.red === 3 && out.tieWorth === 1 && out.tieMined === 1 && out.tieAll === 0 && out.none === 2 && out.hostPick === 0 && out.guestPick === 0
         && /const mvp = SIM\.mvp\(sim, seatOfActor\);/.test(sc) && /trophyShow\(winner, worth, mvp\)/.test(sc) && (sc.match(/\|\| seatOfActor\(a\) - seatOfActor\(b\)\)/g) || []).length === 2
@@ -10163,7 +10177,7 @@ const gameRulesChecks = async (pokerClub) => {
     // key it names is one the scene handles (its key handler, the tool keys, the shared controls and the pointer);
     // every key the handler takes is in it.
     {
-      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), cssSrc = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), cssSrc = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       const groups = new Function(`return ${src.match(/const CONTROL_GROUPS = (\[[\s\S]*?\n  \]);/)[1]}`)();
       const handled = new Set([...src.matchAll(/e\.key === "([^"]+)"/g)].map((m) => m[1].toUpperCase()));
       for (const k of Object.keys(JSON.parse(src.match(/const TOOL_KEYS = (\{[^}]+\});/)[1].replace(/(\d):/g, '"$1":')))) handled.add(k);
@@ -10207,7 +10221,7 @@ const gameRulesChecks = async (pokerClub) => {
       const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('<div class="block-slots">'), html.indexOf('<div class="block-actions">'));
       const slots = [...bar.matchAll(/<button type="button" data-tool="(\w+)" aria-pressed="\w+" aria-label="([^"]+)" title="([^"]+)"[^>]*><kbd>(\d)<\/kbd><svg class="block-slot-icon" viewBox="0 0 16 12"[^>]*>(.*?)<\/svg><b><\/b><\/button>/g)];
       const keys = JSON.parse(readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8").match(/const TOOL_KEYS = (\{[^}]+\});/)[1].replace(/(\d):/g, '"$1":'));
-      const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+      const css = readFileSync(new URL("../src/block.css", import.meta.url), "utf8");
       // The board's weapons preview: one entry a tool in key order, named as its slot is, each with a line whose numbers
       // are the rules' own, and a previous and a next button; reduced motion neither turns nor steps it.
       const scene = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), AR = S.ARSENAL;
@@ -20650,7 +20664,7 @@ const cloudHopperRecordChecks = async () => {
   mkdirSync(dir, { recursive: true });
   const page = join(dir, "fixture.html");
   writeFileSync(page, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="../../src/native.css"><link rel="stylesheet" href="../../src/style.css">
+    <link rel="stylesheet" href="../../src/native.css"><link rel="stylesheet" href="../../src/style.css"><link rel="stylesheet" href="../../src/cloud-hopper.css">
     <script src="../../src/js/cloud-hopper-levels.js"></script><script src="../../src/js/cloud-hopper-hud.js"></script>`);
   const b = await launch();
   try {
@@ -45717,6 +45731,100 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
     shown && result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify({shown,...result}));
 } }] });
+// The live textures and what each was uploaded from, seen from outside the renderer.
+const TEXTURE_LEDGER = `(() => {
+  const live = window.__textures = new Map(), P = WebGL2RenderingContext.prototype, bound = gl => gl.getParameter(gl.TEXTURE_BINDING_2D);
+  const wrap = (name, note) => { const was = P[name]; P[name] = function (...args) { const out = was.apply(this, args); note(this, args); return out; }; };
+  wrap("texImage2D", (gl, args) => { if (args[0] === gl.TEXTURE_2D && !args[1]) live.set(bound(gl), { source: args.at(-1), width: args.length > 6 ? args[3] : args[5].width }); });
+  wrap("texStorage2D", (gl, args) => { if (args[0] === gl.TEXTURE_2D) live.set(bound(gl), { source: null, width: args[3] }); });
+  wrap("deleteTexture", (gl, [texture]) => live.delete(texture));
+})()`;
+scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=lounge", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER }, steps: [{ name: "Chapel pictures on a phone", why: "regression: the chapel sent one painting to the GPU once for every mesh showing it, and the whole city survey to a phone, and iPhones closed the page", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const P = BL.scenes.poker.debug.poker, R = __ooga.renderer, live = window.__textures, root = BL.scenes.poker.root;
+    const until = async test => { for (let i = 0; i < 900 && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
+    const painted = () => {
+      const shows = new Map();
+      const visit = node => {
+        const surface = node.geometry?.imageSurface;
+        if (surface && (surface.glazing || surface.bakedLight)) {
+          const source = surface.canvas || surface.fallback();
+          if (!shows.has(source)) shows.set(source, new Set());
+          shows.get(source).add(node.geometry);
+        }
+        for (const child of node.children) visit(child);
+      };
+      visit(root);
+      return shows;
+    };
+    const copies = source => { let n = 0; for (const t of live.values()) if (t.source === source) n++; return n; };
+    const survey = () => { let width = 0; for (const t of live.values()) if (!t.source) width = Math.max(width, t.width); return width; };
+    const settled = () => { const shows = painted(); return P.salons.facadeReady && survey() >= 2048 && [...shows].filter(([source, meshes]) => meshes.size > 1 && copies(source)).length > 0 && shows.size >= 12 && [...shows.keys()].filter(copies).length >= 10; };
+    const again = () => [...painted()].filter(([source]) => copies(source) > 1).map(([source, meshes]) => [source.width, source.height, copies(source), meshes.size, ...[...meshes].map(m => [m.faces.length, !!m.imageSurface.glazing, !!m.imageSurface.bakedLight, R.geometryRecords().includes(m)].join())].join(' '));
+    const count = () => { const shows = painted(); return { settled: settled(), shared: [...shows].filter(([source, meshes]) => meshes.size > 1 && copies(source)).length, twice: [...shows.keys()].filter(source => copies(source) > 1).length, survey: survey(), again: again() }; };
+    await until(settled);
+    const first = count();
+    // The paintings' canvases give up their pixels once their textures are up, and each texture keeps its size.
+    const held = () => [...painted().keys()].filter(copies).reduce((sum, source) => sum + source.width * source.height * 4 / 1048576, 0);
+    const width = source => { let w = 0; for (const t of live.values()) if (t.source === source) w = Math.max(w, t.width); return w; };
+    const sizes = new Map(), widths = () => [...painted().keys()].map(width).filter(Boolean).sort((a, b) => a - b);
+    const whole = () => [...painted().keys()].every(source => !copies(source) || !sizes.has(source) || width(source) === sizes.get(source));
+    await until(() => held() < 8);
+    for (const source of painted().keys()) if (copies(source)) sizes.set(source, width(source));
+    const rested = { held: +held().toFixed(1), widths: widths() };
+    // One mesh of a shared painting leaves: the others keep it. The last one leaves: so does the texture.
+    const [source, meshes] = [...painted()].find(([canvas, set]) => set.size > 1 && copies(canvas));
+    const [gone, ...rest] = [...meshes].filter(mesh => R.geometryRecords().includes(mesh));
+    R.releaseGeometry(gone);
+    const kept = copies(source);
+    for (const mesh of rest) R.releaseGeometry(mesh);
+    const left = copies(source);
+    const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
+    lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
+    await until(() => survey() >= 2048 && [...painted().keys()].some(copies) && widths().at(-1) >= 1024 && whole() && held() < 8);
+    return { first, rested, kept, left, restored: count(), again: { whole: whole(), held: +held().toFixed(1), widths: widths() }, error: gl.getError() };
+  })()`);
+  const right = v => !v.twice && v.survey === 2048;
+  record("chapel on a phone: a painting several meshes show goes up once, stays for the last of them, and the city below comes at half size, before and after a lost context",
+    result.first.settled && right(result.first) && result.kept === 1 && result.left === 0 && right(result.restored) && !result.error, JSON.stringify(result));
+  record("chapel on a phone: a painting on the GPU gives up its canvas, and comes back whole after a lost context",
+    result.rested.held < 8 && result.again.held < 8 && result.rested.widths.at(-1) >= 1024 && result.again.whole && result.again.widths.at(-1) >= 1024, JSON.stringify(result.rested) + JSON.stringify(result.again));
+} }] });
+// Pictures and visits a phone must not carry: each held tens of megabytes nobody was looking at.
+scene("poker", { label: "vault pictures", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{ name: "Vault pictures wait", why: "regression: every visit to Ember Den painted the vault's 21 block stacks and decoded the slot machines' sheets, 40 MB of canvases on a phone, for halls most visits never reach", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, P = D.poker, G = P.glacier, stacks = G.racks.map(rack => rack.deep);
+    for (let i = 0; i < 60; i++) __ooga.advance(1 / 30, 1 / 30);
+    const waiting = () => stacks.filter(stack => !stack.painted).length, before = waiting();
+    let cramped = 0;
+    const walk = node => { if (node.instanceData && node.instanceData.length < 20) cramped++; node.children.forEach(walk); };
+    walk(BL.scenes.poker.root);
+    G.ready();
+    const one = before - waiting();
+    for (let i = 0; i < stacks.length; i++) G.ready();
+    return { stacks: stacks.length, before, one, after: waiting(), cramped };
+  })()`);
+  record("Ember Den on a phone: the vault's block stacks stay unpainted in the hall, then paint one a frame on the way down",
+    result.stacks > 0 && result.before > 0 && result.one === 1 && result.after === 0, JSON.stringify(result));
+  record("Ember Den on a phone: the unpainted mural's glints have their room", result.cramped === 0, JSON.stringify(result));
+} }] });
+scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{ name: "Hangar board pictures", why: "regression: the hangar painted its two boards again for a dialog nobody had opened and kept both walls' lettering after upload, 62 MB of canvases on a phone", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const view = BL.scenes.hangar.debug.hangar.scene.boardViews.stats, stale = view.stale === true, width = view.canvas.width;
+    return { stale, width, fresh: view.stale === false && view.canvas.width === width };
+  })()`);
+  record("hangar on a phone: a board's dialog picture is painted when it is opened", result.stale && result.width > 1000 && result.fresh, JSON.stringify(result));
+} }] });
+scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
+  await b.evaluate(`(() => { window.__island = new WeakRef(BL.scenes.hub.debug.pilot); __ooga.go("raid"); })()`);
+  const left = await untilPage(b, "__ooga.scene === 'raid' && !__ooga.transitioning");
+  let held = true;
+  for (let i = 0; i < 20 && held; i++) {
+    await b.sleep(500); await b.send("HeapProfiler.collectGarbage");
+    held = await b.evaluate("!!window.__island.deref()");
+  }
+  record("island on a phone: nothing keeps the visit once it is left", left && !held, JSON.stringify({ left, held }));
+} }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
@@ -68864,11 +68972,11 @@ const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
 const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
 for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
 const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
-// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of its part of style.css
+// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of poker.css
 // (--ui-*), so a new one looks like the rest: its corners, and how a chosen button looks, are never written out by hand.
 const emberDenStyles = () => {
   const off = [], SHAPE = /^((0|inherit|[\d.]+%|\/|var\(--ui-r(-\w+)?\))\s*)+$/;
-  for (const file of ["style.css", "poker-panel.css"]) {
+  for (const file of ["style.css", "poker.css", "poker-panel.css"]) {
     const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/poker|htlc|\.rail-/.test(selector) || selector.trim().startsWith("@")) continue;
@@ -68878,7 +68986,7 @@ const emberDenStyles = () => {
       if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
     }
   }
-  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
+  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in poker.css", off.length === 0, off.join("\n"));
 };
 // rule: Valhodl's levels (src/js/keep-progress.js), as the page and the Worker both run them: the curve stops at its
 // cap, weak enemies pay less and then nothing, the level gates and mastery hold, a quest pays once, and a bad save is

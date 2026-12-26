@@ -3962,8 +3962,8 @@ void main() {
       gl.deleteBuffer(rec.ibo);
       const surface = rec.geometry.imageSurface;
       if (surface?.sharedAtlas && atlasRecords.get(surface.canvas) === rec) atlasRecords.delete(surface.canvas);
-      if (rec.imageTexture) { gl.deleteTexture(rec.imageTexture); imageTextures--; rec.imageTexture = null; }
-      if (rec.glazingTexture) { gl.deleteTexture(rec.glazingTexture); imageTextures--; }
+      if (rec.imageTexture) { dropPicture(rec.imageTexture, rec.pictureShare); rec.imageTexture = rec.pictureShare = null; }
+      if (rec.glazingTexture) { dropPicture(rec.glazingTexture, rec.glazingShare); rec.glazingTexture = rec.glazingShare = null; }
       rec.imageElement = null; rec.imageBlocked = null;
       if (rec.rippleBodyTexture) { gl.deleteTexture(rec.rippleBodyTexture); rippleBodyTextures--; rec.rippleBodyTexture = null; }
       rec.rippleBodyState = null;
@@ -5677,8 +5677,9 @@ void main() {
       lostFrames = 0;
       destroyInstanceStream();
       atlasRecords = new WeakMap();
+      sharedPictures = new WeakMap();
       imageTextures = rippleBodyTextures = 0;
-      for (const rec of records.values()) { rec.imageTexture = rec.rippleBodyTexture = rec.rippleBodyState = null; rec.imageElement = null; }
+      for (const rec of records.values()) { rec.imageTexture = rec.pictureShare = rec.glazingTexture = rec.glazingShare = rec.rippleBodyTexture = rec.rippleBodyState = null; rec.imageElement = null; }
       forgetMirror();
     };
     const onRestored = () => {
@@ -5695,6 +5696,7 @@ void main() {
       lost = false;
     };
     canvas.addEventListener("webglcontextlost", onLost);
+    if (BL.pictureRest) BL.pictureRest.gpu = true;
     canvas.addEventListener("webglcontextrestored", onRestored);
     // The canvas's CSS is absolute inset:0 at 100% x 100%: only a viewport change moves it, so the frame loop
     // never re-reads its client box (a layout probe there lands right after the scene's HUD writes).
@@ -5970,8 +5972,50 @@ void main() {
         if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
       }
     };
+    // The chapel's windows show one painting on several meshes (the vault's is on the nave's ceiling and on every roof
+    // outside), each with the same relief. A finished painting goes up once: `sharePicture` gives the texture its source
+    // (the canvas, or the relief's map) already has, or null for the caller to upload and hand to `keepPicture`.
+    let sharedPictures = new WeakMap();
+    const sharePicture = (source) => {
+      const share = sharedPictures.get(source);
+      if (share) share.uses++;
+      return share || null;
+    };
+    const keepPicture = (source, texture) => {
+      const share = { source, texture, uses: 1 };
+      sharedPictures.set(source, share);
+      return share;
+    };
+    const dropPicture = (texture, share) => {
+      if (share) {
+        if (--share.uses) return;
+        if (sharedPictures.get(share.source) === share) sharedPictures.delete(share.source);
+      }
+      gl.deleteTexture(texture);
+      imageTextures--;
+    };
+    // The painting of a leaded window or of light laid on stone, mipmapped and never repainted once it is up.
+    const uploadPainting = (rec, canvas) => {
+      const version = rec.geometry.imageSurface.version || 0;
+      const share = rec.pictureShare = sharePicture(canvas);
+      if (share) {
+        rec.imageTexture = share.texture;
+        rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
+        return;
+      }
+      if (BL.pictureRest?.resting(canvas, true)) return;
+      uploadCanvas(rec, PAINTING, canvas, version);
+      rec.pictureShare = keepPicture(canvas, rec.imageTexture);
+      if (rec.geometry.imageSurface.rests || BL.pictureRest?.known(canvas)) BL.pictureRest?.rest(canvas, !!rec.geometry.imageSurface.blend);
+    };
+    const PAINTING = { pixelScreen: true, smooth: true };
     // One owned texture per canvas surface. Painting changes its revision; geometry and GPU buffers stay put.
     const uploadCanvas = (rec, surface, canvas, version) => {
+      // A picture put away keeps the texture it has. One without shows the thumbnail until its picture is back.
+      if (surface.rests && rec.canvasVersion === version && BL.pictureRest?.resting(canvas, !rec.imageTexture || rec.canvasWidth === canvas.width) && rec.imageTexture) {
+        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
+        return;
+      }
       if (!rec.imageTexture) {
         rec.imageTexture = gl.createTexture();
         imageTextures++;
@@ -5995,6 +6039,7 @@ void main() {
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
       // So does fine artwork seen from far off (`mips`: the Cursed's sails).
       if (surface.pixelScreen || surface.mips) gl.generateMipmap(gl.TEXTURE_2D);
+      if (surface.rests && !BL.pictureRest?.resting(canvas, true)) BL.pictureRest?.rest(canvas, !!surface.blend);
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {
@@ -6094,9 +6139,11 @@ void main() {
     };
     const bindGlazing = (rec, material) => {
       gl.activeTexture(gl.TEXTURE11);
+      if (!rec.glazingTexture && (rec.glazingShare = sharePicture(material.map))) rec.glazingTexture = rec.glazingShare.texture;
       if (!rec.glazingTexture) {
         const map = material.map;
         rec.glazingTexture = gl.createTexture(); imageTextures++;
+        rec.glazingShare = keepPicture(map, rec.glazingTexture);
         gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
         gl.generateMipmap(gl.TEXTURE_2D);
@@ -6117,14 +6164,14 @@ void main() {
     // Restore the original 3:1 atlas directly on the GPU. The relief shader still
     // samples one texture, with no full-size intermediate canvas or CPU readback.
     const uploadSurvey = (rec, photo, heights) => {
-      const side = Math.min(heights.width, Math.floor(maxTextureSize / 4));
+      const side = Math.min(heights.width, rec.geometry.imageSurface.asset.side(maxTextureSize));
       const target = gl.TEXTURE_2D;
       rec.imageTexture = gl.createTexture();
       imageTextures++;
       gl.bindTexture(target, rec.imageTexture);
       gl.texStorage2D(target, 1 + Math.floor(Math.log2(4 * side)), gl.RGBA8, 4 * side, 3 * side);
       const layer = (image, x, width) => {
-        // Only the HTMLImage fallback may still exceed the hardware limit.
+        // Only the HTMLImage fallback, drawn after a lost context, may still be larger.
         if (image.width !== width || image.height !== 3 * side) {
           const scaled = document.createElement("canvas");
           scaled.width = width; scaled.height = 3 * side;
@@ -6193,6 +6240,7 @@ void main() {
         }
         if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
         else if (!rec.imageTexture && ready && heights) uploadSurvey(rec, image, heights);
+        else if (!rec.imageTexture && ready && (surface.glazing || surface.bakedLight)) uploadPainting(rec, image);
         else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
@@ -8470,7 +8518,7 @@ void main() {
           if (surface.glazing) glazingProgram();
           if (!rec.imageTexture) {
             gl.activeTexture(gl.TEXTURE6);
-            uploadCanvas(rec, { pixelScreen: true, smooth: true }, surface.canvas || surface.fallback(), 0);
+            uploadPainting(rec, surface.canvas || surface.fallback());
           }
           if (surface.glazing) bindGlazing(rec, surface.glazing);
           else gl.activeTexture(gl.TEXTURE0);

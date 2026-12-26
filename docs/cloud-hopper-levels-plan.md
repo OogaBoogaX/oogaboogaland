@@ -627,7 +627,7 @@ it touches.
 | 2 | Lifetime classes, closed-form schedule with warnings, smooth drift, safety spine, neighbour spacing, `solidLeft`/`phase` | `cloud-hopper-course.js`, `test/run.mjs` (drift and schedule rules) |
 | 3 | Warning pulse and cue, simpler rider carry, pickups on permanent clouds | `cloud-hopper.js`, `cloud-hopper-audio.js`, `cloud-hopper-hud.js` (guide card wording) |
 | 4 | Level data module and course scaled by level | new `cloud-hopper-levels.js` (pure data, loadable in Node, loaded before the course), `cloud-hopper-course.js`, `cloud-hopper.js`, `src/index.html` (script tag), `scene-hub.js` (bound, camera far) |
-| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/style.css` |
+| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/cloud-hopper.css` |
 | 6 | Sessions and ghosts per level | `cloud-hopper.js`, `cloud-hopper-ghost.js`, `cloud-hopper-hud.js` |
 | 7 | Shared boards per level, legacy board retired | `highscore-rules.js`, `worker/migrations/0005_cloud_hopper_levels.sql`, `worker/test/highscores.test.mjs`, `docs/highscores.md`, `cloud-hopper-hud.js` |
 | 8 | Environments for L1–L3 | `scene-hub.js` (presets), new `cloud-hopper-sky.js` (decor), `cloud-hopper-models.js` (night variants, previews) |
