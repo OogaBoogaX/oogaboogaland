@@ -57,6 +57,47 @@ and without rollback, and withdrawal while a download is in flight.
 Confirm access and walking at both kinds of doors, then check rendering
 cost on a phone. Keep real player rooms unchanged until that review.
 
+### Rehearse a publication locally
+
+With the Worker dependencies installed, build the island and use a portable
+file with at least one node. The following commands need no GitHub login
+or hosted bedroom.
+
+```sh
+npm run build:worker-data
+npm run build
+node --test worker/test/character-repos.test.mjs worker/test/open-joining.test.mjs worker/test/revision-moderators.test.mjs
+node test/room-art-pilot.mjs /path/to/room-data.json
+```
+
+The Worker checks use isolated accounts and storage. They exercise private
+selection, a changed push, invalid replacement, moderation and withdrawal.
+The browser check uses a separate local room feed. It loads the real visitor
+at HQ 13 and B1-10, changes the first node’s daylight brightness in memory,
+reverts to the earlier revision, hides and restores the owner, then withdraws
+the design during a delayed download. Neither door needs to be vacant online.
+
+The editor compares one camera and canvas with the artwork hidden and
+shown. Each measurement omits five warm-up draws and reports the median
+and 95th percentile CPU submission times in milliseconds for 30 draws.
+B1-10 uses an emulated 390 × 640 viewport. A fast result cannot certify
+GPU time, frame rate or physical phone performance.
+
+### Hosted acceptance
+
+The switch applies to all eligible owners on that Worker. Before enabling
+it, confirm an isolated staging window and a disposable signed-in pilot with
+its own linked repository and eligible door. Keep real owners’ rooms and
+private slots unchanged. Use only the disposable publisher for the sequence
+above. Confirm another visitor sees each accepted revision without reloading,
+a rejected push leaves the last good view intact and quarantine hides the
+art before trying rollback. Check a physical phone while approaching the
+door, entering, walking to the bed and exiting with reduced motion on and off.
+
+Withdraw the variation, confirm the old artwork is unavailable, release the
+test claim, and restore the staging switch to its previous setting. Record
+the staging revision and device results separately from local checks.
+
 ## Approved follow-up design rules
 
 The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)

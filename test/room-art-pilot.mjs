@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readRoomFile } from "../scripts/room-format.mjs";
-import { withRoomPage } from "../scripts/room-canvas.mjs";
+import { draw, withRoomPage } from "../scripts/room-canvas.mjs";
 
 const visit = async (key, first, second) => {
   const hq = __ooga.headquarters, rooms = hq.mainRooms, state = BL.net.state;
@@ -89,6 +89,31 @@ const visit = async (key, first, second) => {
   }
 };
 
+// Measure CPU submission on a warmed-up editor canvas. Use the same
+// room and viewport with and without art. Never treat this as device FPS.
+const attach = (root, text) => {
+  const group = BL.scene.createNode();
+  BL.roomArt.install(group, BL.roomData.publication(text));
+  BL.scene.addChild(root, group);
+  return visible => { group.visible = visible; };
+};
+const measure = async (canvas, show, render) => {
+  const results = {};
+  for (const mode of ["plain", "decorated"]) {
+    show(mode === "decorated");
+    const times = [];
+    for (let i = 0; i < 35; i++) {
+      await new Promise(requestAnimationFrame);
+      const start = performance.now();
+      if (!render()) throw new Error("Lost the pilot renderer");
+      if (i >= 5) times.push(performance.now() - start);
+    }
+    times.sort((a, b) => a - b);
+    results[mode] = { width: canvas.width, height: canvas.height, medianMs: (times[14] + times[15]) / 2, p95Ms: times[28] };
+  }
+  return results;
+};
+
 if (process.argv.length !== 3) throw new Error("Expected <portable room-data.json>");
 const art = readRoomFile(process.argv[2]), data = globalThis.BL.roomData.publication(art);
 if (!data.nodes.length) throw new Error("The pilot needs at least one node to compare");
@@ -104,7 +129,13 @@ for (const [key, mobile] of [["HQ-13", false], ["B1-10", true]]) {
     const args = [key, first, second].map(value => JSON.stringify(value));
     const reads = await page.evaluate(`(${visit})(${args.join(",")})`);
     assert.equal(reads, 5);
+    // A separate artwork editor would add its cutaway control and resize
+    // the canvas. Toggle a single group on the same camera instead.
+    const layout = JSON.stringify({ format: 1, room: key });
+    const hook = `root => (${attach})(root, ${JSON.stringify(art)})`;
+    const { plain, decorated } = await page.evaluate(`(${draw})("pilot-room", ${layout}, ${hook}, ${measure})`);
+    assert.ok(plain.width && plain.height && plain.width === decorated.width && plain.height === decorated.height);
     assert.deepEqual(page.logs, []);
-    console.log(key, "passed", reads, "art reads");
+    console.log(key, "passed", reads, "art reads", { plain, decorated });
   });
 }
