@@ -45660,13 +45660,17 @@ scene("poker", { label: "vault pictures", query: "character=portlandhodl", opts:
     const D = BL.scenes.poker.debug, P = D.poker, G = P.glacier, stacks = G.racks.map(rack => rack.deep);
     for (let i = 0; i < 60; i++) __ooga.advance(1 / 30, 1 / 30);
     const waiting = () => stacks.filter(stack => !stack.painted).length, before = waiting();
+    let cramped = 0;
+    const walk = node => { if (node.instanceData && node.instanceData.length < 20) cramped++; node.children.forEach(walk); };
+    walk(BL.scenes.poker.root);
     G.ready();
     const one = before - waiting();
     for (let i = 0; i < stacks.length; i++) G.ready();
-    return { stacks: stacks.length, before, one, after: waiting() };
+    return { stacks: stacks.length, before, one, after: waiting(), cramped };
   })()`);
   record("Ember Den on a phone: the vault's block stacks stay unpainted in the hall, then paint one a frame on the way down",
     result.stacks > 0 && result.before > 0 && result.one === 1 && result.after === 0, JSON.stringify(result));
+  record("Ember Den on a phone: the unpainted mural's glints have their room", result.cramped === 0, JSON.stringify(result));
 } }] });
 scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{ name: "Hangar board pictures", why: "regression: the hangar painted its two boards again for a dialog nobody had opened and kept both walls' lettering after upload, 62 MB of canvases on a phone", run: async b => {
   const result = await b.evaluate(`(() => {

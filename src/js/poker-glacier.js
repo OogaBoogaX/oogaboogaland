@@ -443,27 +443,36 @@
     }
     return g;
   };
+  // The outer wheel's glass, one tile a block: its place in the painting, and in hall space for the glints, which need
+  // it whether or not the wheel has been painted.
+  const epochTiles=()=>{
+    const gold="#ffcf7a",angle=tau/pages,pitch=(angle-.028)/24,tiles=[];
+    const rng=BL.math.mulberry32(2016),glass=["#164575","#2675a1","#65d8e5","#218eab","#345795","#578adc"];
+    const tilt=BL.math.mulberry32(481);
+    for(let i=0;i<pages;i++)for(let j=0;j<pageSize;j++){
+      const a=(j%24-12)*pitch,r=398+15*Math.floor(j/24);
+      const shade=Math.floor(rng()*glass.length);
+      const amber=rng()<.065;
+      // Keep the reflection inside the grout, in the same polar coordinates.
+      const theta=angle*i+a+pitch/2,radius=(r+6.5)*muralRadius/512;
+      tiles.push({a,r,pitch,color:amber?gold:glass[shade],s:sin(theta),c:cos(theta),radius,width:(pitch-.0044)*radius,
+        phase:5*theta+.48*Math.floor(j/24)+(tilt()-.5)*3.4,
+        tilt:tilt()*tau,strength:amber?.26:.46+.48*tilt()});
+    }
+    return tiles;
+  };
   const epochWheel=(c,shard,ring,tiles)=>{
     const ink="#051932",gold="#ffcf7a",angle=tau/pages;
-    const rng=BL.math.mulberry32(2016),glass=["#164575","#2675a1","#65d8e5","#218eab","#345795","#578adc"];
     c.fillStyle=ink;c.fillRect(-512,-512,1024,1024);
     // Fourteen days at the ten-minute target. Six courses of 24 glass
     // tiles per panel give exactly one piece for each block in an epoch.
     const wedge=(r,d,a,b,color)=>shard(color,r*sin(a),-r*cos(a),r*sin(b),-r*cos(b),
       (r+d)*sin(b),-(r+d)*cos(b),(r+d)*sin(a),-(r+d)*cos(a));
-    const pitch=(angle-.028)/24,tilt=BL.math.mulberry32(481);
     for(let i=0;i<pages;i++){
       c.save();c.rotate(angle*i);
       for(let j=0;j<pageSize;j++){
-        const a=(j%24-12)*pitch,r=398+15*Math.floor(j/24);
-        const shade=Math.floor(rng()*glass.length);
-        const amber=rng()<.065;
-        wedge(r,13,a+.0018,a+pitch-.0018,amber?gold:glass[shade]);
-        // Keep the reflection inside the grout, in the same polar coordinates.
-        const theta=angle*i+a+pitch/2,radius=(r+6.5)*muralRadius/512;
-        tiles.push({s:sin(theta),c:cos(theta),radius,width:(pitch-.0044)*radius,
-          phase:5*theta+.48*Math.floor(j/24)+(tilt()-.5)*3.4,
-          tilt:tilt()*tau,strength:amber?.26:.46+.48*tilt()});
+        const {a,r,pitch,color}=tiles[i*pageSize+j];
+        wedge(r,13,a+.0018,a+pitch-.0018,color);
       }
       c.rotate(angle/2);
       shard(gold,-5,-490,0,-504,5,-490,3,-395,-3,-395);
@@ -510,8 +519,8 @@
     const small=lite || BL.pokerMarble.compact(),segments=lite?56:112,outer=muralRadius,hub=sealRadius*2;
     const mount=add(root,null,0,muralY,muralZ);
     const wheel=add(mount,null),blocks=add(mount,null);
-    const tiles=[];
-    add(wheel,muralPicture(outer,small?1024:2048,segments,(c,shard,ring)=>{tiles.length=0;epochWheel(c,shard,ring,tiles);})).rotation.x=PI/2;
+    const tiles=epochTiles();
+    add(wheel,muralPicture(outer,small?1024:2048,segments,(c,shard,ring)=>epochWheel(c,shard,ring,tiles))).rotation.x=PI/2;
     add(blocks,muralPicture(outer*394/512,small?768:1536,segments,epochBlocks,394),0,-.014).rotation.x=PI/2;
     add(wheel,muralPicture(hub,small?512:1024,segments,bitcoinSun),0,-.085).rotation.x=PI/2;
     add(mount,muralPicture(hub/2,small?512:1024,segments,bitcoinSeal,256),0,-.1).rotation.x=PI/2;
