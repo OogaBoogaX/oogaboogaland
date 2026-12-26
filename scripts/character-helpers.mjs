@@ -58,19 +58,14 @@ export const expandHelpers = (source, fallback) => {
   }).join("\n");
 };
 
-// Only checked-in island builders can draw from the full library. Read it
-// as text so each declaration still closes over the builder's own locals.
+// Only checked-in builders and pinned recovery use the full library.
+// Insert text so each declaration closes over the builder's own locals.
 let parts;
 export const expandCast = source => source.includes(marker)
   ? expandHelpers(source, parts ??= readFileSync(new URL("./character-parts.js", import.meta.url), "utf8"))
   : source;
 
-// A reviewed archive can outlive its local mirror. Recover short shared
-// declarations from the other reviewed builders and large ones from OBL.
+// Recovery must still work with every local character mirror absent.
 export const helperKeys = source => source.split("\n").filter(line => line.trim().startsWith(marker))
   .map(line => line.trim().slice(marker.length));
-export const rebuildCast = (archived, compact, others) => {
-  const library = readFileSync(new URL("./character-parts.js", import.meta.url), "utf8");
-  const source = expandHelpers(archived, [library, ...others].join("\n"));
-  return personalSource(source, new Set(compact));
-};
+export const rebuildCast = (archived, compact) => personalSource(expandCast(archived), new Set(compact));
