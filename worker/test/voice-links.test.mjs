@@ -353,10 +353,14 @@ test("regression: a linked listener learns about a pause on link, departure, arr
   assert.deepEqual(paused(), [], "one-way request reveals nothing");
   h.send(b, { t: "link", to: 1, on: true });
   assert.deepEqual(paused(), [1], "a newly mutual partner sees the pause");
+  assert.deepEqual(last(b), { wants: [1], linked: [] }, "an older page uses ordinary range for a paused partner");
+  assert.deepEqual(seen(b).at(-1).mutual, [1], "current pages still show the saved relationship");
   h.leave(a);
   assert.deepEqual(paused(), [], "no stale pause after departure");
+  assert.deepEqual(last(b).linked, [1]);
   await h.join(1, "a", "outside", "ooga-links-v1-1");
   assert.deepEqual(paused(), [1], "a paused arrival is reported before the next pose");
+  assert.deepEqual(last(b).linked, []);
   h.send(b, { t: "link", to: 1, on: false });
   assert.deepEqual(paused(), []);
 });
@@ -687,6 +691,23 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   await upstairs.room.siteLinkRefresh();
   assert.deepEqual(last(a).linked, [2]);
   assert.deepEqual(plan(), [2]);
+  // Two numbered homes share public outside sound. A change to a
+  // private route alone must update both generations of the page.
+  const route = routes.get(2);
+  routes.set(2, { ...route, source: "island:2", outside: true, paused: true });
+  upstairs.room.siteVoiceChanged();
+  assert.deepEqual(plan(), [2], "outside sound still reaches the listener");
+  assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, [2]);
+  assert.deepEqual(last(a), { wants: [2], linked: [] });
+  assert.deepEqual(seen(a).at(-1).mutual, [2]);
+  const count = seen(a).length;
+  upstairs.room.siteVoiceChanged();
+  assert.equal(seen(a).length, count, "unchanged route batches stay quiet");
+  routes.get(2).paused = false;
+  upstairs.room.siteVoiceChanged();
+  assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, []);
+  assert.deepEqual(last(a).linked, [2], "resume restores the old page too");
+  routes.set(2, route);
   const pull = () => upstairs.room.voiceOperation("pull", {
     headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids: [2] })
   }, p);

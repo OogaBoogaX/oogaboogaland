@@ -120,4 +120,10 @@ test("contract: the browser silences floor tracks synchronously and keeps connec
   assert.equal(context.subs.get(3).on, false);
   assert.equal(context.subs.get(2).on, true);
   context.resumed();
+  context.BL.bedroomSession = { paused: id => id === 2 };
+  assert.ok(context.crossing(new Set([2])));
+  assert.equal(context.subs.get(2).on, false, "a paused partner is silent throughout admission");
+  assert.equal(context.desired.length, 0);
+  assert.equal(context.wantedGen.size, 0);
+  context.resumed();
 });

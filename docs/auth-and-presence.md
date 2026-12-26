@@ -335,8 +335,12 @@ Worker cannot acknowledge the offer. Restore a compatible Worker to let
 it reconnect. Reloading the page clears the choices, including on a phone
 that reloads a background tab. The aquarium and other destinations
 accept the two pause commands and send a separate `link-pause` update
-that leaves the island's doors alone. Pausing leaves the link graph and
-ordinary proximity permissions intact. The Online Oogas panel withholds
+that leaves the island's doors alone. A change on another island home
+also updates a stationary listener. In these rooms, `links.linked` omits
+paused partners so older tabs apply ordinary hearing range. When the
+lists differ, current tabs read `links.mutual` for the saved relationship.
+Neither kind of tab changes consent by pausing. A crossing carries only
+audible links. The Online Oogas panel withholds
 the distance and camera shortcut for someone in another bedroom.
 
 The hub checks the final eye of a targeted or pet view against the same

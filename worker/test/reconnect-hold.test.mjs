@@ -219,8 +219,12 @@ test("regression: automatic pause stays quiet until a new socket in HQ has an ac
     INSERT INTO main_room_claims(room_key,player_id) VALUES('HQ-34',4);
     INSERT INTO bedroom_privacy(player_id,locked) VALUES(4,1);`);
   const { room, join } = host("island", env), live = room();
-  const ws = await join(live, 4, "new-contributor", "", "ooga-links-v1-6");
+  const firstTry = await join(live, 4, "new-contributor", "", "ooga-links-v1-6");
   const p = live.players.get(4);
+  assert.ok(heard(firstTry, "bedrooms")[0].quiet && p.linksPaused);
+  lose(live, firstTry);
+  const ws = await join(live, 4, "new-contributor", welcomeOf(firstTry).resume, "ooga-links-v1-6");
+  assert.ok(welcomeOf(ws).resumed && p.bedroomPending, "a drop before body selection has no accepted hall pose");
   assert.ok(heard(ws, "bedrooms")[0].quiet && p.linksPaused);
   await live.webSocketMessage(ws, JSON.stringify({ t: "body", name: "new-contributor" }));
   await live.webSocketMessage(ws, JSON.stringify({ t: "zone", name: "hq" }));

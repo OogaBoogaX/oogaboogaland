@@ -1329,7 +1329,7 @@
         if (!waitingVoice) hearVoice(list);
       }
     } else if (msg.t === "links") {
-      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked);
+      state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.mutual ?? msg.linked);
       state.linkIncoming = linkIds(msg.incoming, LINK_ACCOUNTS_MAX); state.linkApp = linkApp(msg.app);
       if (msg.refused === "full") BL.hud.toast("Too many voice links: break one first");
       else if (msg.all === "linked" && msg.n > 0) BL.hud.toast(`Voices linked with ${msg.n} ${msg.n === 1 ? "player" : "players"}`);
@@ -1672,7 +1672,7 @@
   const keepLinkedVoices = () => {
     const ids = [], gens = [];
     peersHeard.forEach((id, i) => {
-      if (!state.linked.has(id)) return;
+      if (!state.linked.has(id) || BL.bedroomSession?.paused(id)) return;
       ids.push(id); gens.push(gensHeard ? gensHeard[i] : 0);
     });
     peersHeard = ids; gensHeard = gens;

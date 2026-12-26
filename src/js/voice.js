@@ -1515,9 +1515,10 @@
   const crossing = linked => {
     if (!BL.net.state.voiceTransfer || BL.net.state.room !== "live" || !stats.enabled || stats.joining || passive || recover || !subPc ||
         requests.size || BL.net.state.voiceElsewhere || crossingTimer) return false;
-    desired = desired.filter(id => linked.has(id));
-    for (const id of wantedGen.keys()) if (!linked.has(id)) wantedGen.delete(id);
-    for (const [id, s] of subs) if (!linked.has(id)) hear(s, false);
+    const keep = id => linked.has(id) && !BL.bedroomSession?.paused(id);
+    desired = desired.filter(keep);
+    for (const id of wantedGen.keys()) if (!keep(id)) wantedGen.delete(id);
+    for (const [id, s] of subs) if (!keep(id)) hear(s, false);
     listenerCount = null;
     gate();
     crossingTimer = window.setTimeout(() => restart(), 6000);

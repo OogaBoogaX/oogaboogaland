@@ -439,7 +439,8 @@ export class BedroomPrivacy {
     const links = this.room.links;
     if (links?.has(p.id)) for (const id of links.get(p.id)) {
       const other = this.room.players.get(id);
-      if (other?.linksPaused && links.get(id)?.has(p.id)) paused.push(id);
+      if (!links.get(id)?.has(p.id)) continue;
+      if (other ? other.linksPaused : this.room.roster?.voices?.().get(id)?.paused) paused.push(id);
     }
     const packet = JSON.stringify({ t: "bedrooms", gates, own, token: p.privateToken,
       manual: !!p.manualPause, auto: !!p.autoPause, quiet: !!p.linksPaused, paused,

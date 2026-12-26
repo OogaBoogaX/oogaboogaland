@@ -1729,9 +1729,9 @@ export class Room extends DurableObject {
           return upgrade;
         }
       }
-      // A held record knows its last accepted position. The hold itself
-      // already protected any private visit, so don't cut a hall conversation.
-      if (flags) this.restoreLinkPause(older, flags & 3);
+      // A held body keeps its accepted position or its pending pose.
+      // A drop before body selection has no such position to resume.
+      if (flags) this.restoreLinkPause(older, older.body ? flags & 3 : flags);
       this.resume(older, server, who, arrival);
       if (flags && older.linksPaused) {
         this.bedroomVoiceChanged();
@@ -1817,22 +1817,11 @@ export class Room extends DurableObject {
     if (p.manualPause || p.bedroomPending) p.linksPaused = true;
   }
 
-  // Rooms without bedroom controls still own the participant's voice.
-  sendLinkPause(p) {
-    const paused = [];
-    for (const id of this.links.get(p.id) || []) {
-      if (this.players.get(id)?.linksPaused && this.links.get(id)?.has(p.id)) paused.push(id);
-    }
-    const packet = JSON.stringify({ t: "link-pause", paused, manual: !!p.manualPause,
-      auto: !!p.autoPause, quiet: !!p.linksPaused });
-    if (packet !== p.pauseSent && this.send(p.ws, packet)) p.pauseSent = packet;
-  }
-
   // The local partner needs the same distance rule before and after travel.
   tellPausePartners(p) {
     for (const id of this.links.get(p.id) || []) {
       const other = this.players.get(id);
-      if (other && !other.held && this.links.get(id)?.has(p.id)) this.sendLinkPause(other);
+      if (other && !other.held && this.links.get(id)?.has(p.id)) this.sendGameLinks(other);
     }
   }
 
@@ -2137,7 +2126,7 @@ export class Room extends DurableObject {
       p[field] = msg.on;
       p.linksPaused = !!p.manualPause;
       this.saveAttachment(p);
-      this.sendLinkPause(p);
+      this.sendGameLinks(p);
       if (msg.op === "pause") {
         this.tellPausePartners(p);
         this.bedroomVoiceChanged();
@@ -3092,21 +3081,44 @@ export class Room extends DurableObject {
     return incoming;
   }
 
+  // Without a new link view, only publish a change in the distance rule.
+  // Older pages only know "linked". Keep the complete mutual list for
+  // current pages without changing the stored asks or the Commons view.
+  sendGameLinks(p, view, incoming, reply) {
+    let paused;
+    if (!this.bedrooms && !p.held) {
+      paused = [];
+      for (const id of this.links.get(p.id) || []) {
+        if (!this.links.get(id)?.has(p.id)) continue;
+        const local = this.players.get(id);
+        if (local ? local.linksPaused : this.roster?.voices?.().get(id)?.paused) paused.push(id);
+      }
+      const packet = JSON.stringify({ t: "link-pause", paused, manual: !!p.manualPause,
+        auto: !!p.autoPause, quiet: !!p.linksPaused });
+      if (packet !== p.pauseSent) {
+        if (this.send(p.ws, packet)) p.pauseSent = packet;
+      } else if (!view) return;
+    }
+    view ??= linkView(this.links, p.id);
+    const game = { t: "links", ...view, app: audienceRoom.partners(this, p.id), ...reply };
+    if (paused?.length) {
+      game.mutual = view.linked;
+      game.linked = view.linked.filter(id => !paused.includes(id));
+    }
+    incoming ??= this.incomingLinks(p.id);
+    if (incoming.length) game.incoming = incoming;
+    this.send(p.ws, game);
+  }
+
   // The asker's own socket hears why (`refused`, `all`); the account's other sockets, its island player and its Ooga
   // Chat members (room-commons.js), hear the same asks and links without it. An island socket also hears `app`, its
   // linked partners in Ooga Chat, who can hear it wherever it is, so Online Oogas shows each of them with the link.
   sendLinks(p, refused, all, n, incoming) {
     const view = linkView(this.links, p.id), q = this.players.get(p.id);
-    // Only the addressed player's game socket gets the incoming requests, never the Commons or the media service.
-    const game = { app: audienceRoom.partners(this, p.id) };
-    if (q) {
-      incoming ??= this.incomingLinks(p.id);
-      if (incoming.length) game.incoming = incoming;
-    }
+    const reply = refused || all ? { ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) } : null;
     if (p.peers) p.reply = { refused, all, n };
-    else this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : game), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
-    if (q && q !== p) this.send(q.ws, { t: "links", ...view, ...game });
-    if (q && !q.held && !this.bedrooms) this.sendLinkPause(q);
+    else if (p !== q) this.send(p.ws, { t: "links", ...view, ...reply });
+    if (q) this.sendGameLinks(q, view, incoming, q === p ? reply : null);
     commonsRoom.links(this, p.id, { t: "links", ...view }, p);
   }
   // Account `id`'s asks and links, to every socket it has here: on the island, in Ooga Chat, or both.
@@ -3345,7 +3357,16 @@ export class Room extends DurableObject {
     return this.voiceBridge ||= siteVoice(this);
   }
   siteVoiceSummary(p) { return this.siteBridge()?.summary(p); }
-  siteVoiceChanged() { this.siteBridge()?.changed(); }
+  siteVoiceChanged() {
+    const bridge = this.siteBridge();
+    if (!bridge) return;
+    // A private route can change while both outside players stay put.
+    for (const p of this.players.values()) if (!p.held && this.links.has(p.id)) {
+      if (this.bedrooms) this.bedrooms.publish(p);
+      else this.sendGameLinks(p);
+    }
+    bridge.changed();
+  }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions() { return this.siteBridge()?.versions() || []; }
   sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }

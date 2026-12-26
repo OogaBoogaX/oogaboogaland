@@ -446,6 +446,12 @@ test("regression: a page carries a link pause across new records and can change 
   awake.webSocketMessage(ws, JSON.stringify({ t: "bedroom", op: "pause", on: false }));
   sockets[1].receive(ws.sent.findLast(m => m.t === "link-pause"));
   assert.ok(!session.manual && !session.quiet && session.automatic);
+  sockets[1].receive({ t: "link-pause", manual: false, auto: true, quiet: false, paused: [7] });
+  sockets[1].receive({ t: "links", wants: [7], linked: [], mutual: [7] });
+  assert.equal(net.voiceLink(7), "linked", "a pause keeps the saved link on a current page");
+  assert.ok(session.paused(7));
+  sockets[1].receive({ t: "links", wants: [], linked: [] });
+  assert.equal(net.voiceLink(7), "none");
   await awake.webSocketMessage(ws, JSON.stringify({ t: "bedroom", op: "pause", on: true }));
   assert.ok(awake.players.get(6).linksPaused, "a quick new pause is never lost");
   awake.players.get(6).nextPause = 0;
