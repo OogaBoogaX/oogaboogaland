@@ -50177,26 +50177,30 @@ scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechai
 const sphereKeypadPhone = phone("hub", { play: `(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} T.gate.engage(); B.advance(0.6, 1 / 60); })()`, required: [] });
 // A tap on the act button: the press acts, and its own click, however late or however the browser reports it, never acts again.
 const hubHammockTap = { name: "hub hammock tap", why: "rule: on a phone one tap on REST lies back and stays, one on STAND UP! gets up, and the button's label is never selected", run: async (b) => {
-  const tap = async (p) => {
-    const down = b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p], timestamp: Date.now() / 1000 });
+  const tap = async () => {
+    // The phone HUD moves the action button when REST becomes STAND UP!
+    const at = await b.evaluate(`(() => {
+      const e = document.getElementById("act"), r = e.getBoundingClientRect();
+      return { act: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    const down = b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }], timestamp: Date.now() / 1000 });
     await b.sleep(60);
     await Promise.all([down, b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: Date.now() / 1000 })]);
+    return at;
   };
   const state = `(() => { const B = __ooga, a = B.crew.player, s = a.camp.seat; return { seat: !!s, lying: !!s?.lying, exit: !!s?.exit, act: document.getElementById("act").textContent, heard: __actHeard }; })()`;
-  const at = await b.evaluate(`(() => {
+  await b.evaluate(`(() => {
     const B = __ooga, H = BL.scenes.hub.debug.hammock, s = H.seats[0];
     B.pilot.possess(B.cavemen.get("portlandhodl"));
     B.pilot.navigate({ position: { x: s.walkAt.x, y: s.floor, z: s.walkAt.z }, yaw: s.ry, pitch: 0.5, dist: 6 }); B.advance(0.5, 1 / 60);
-    const e = document.getElementById("act"), r = e.getBoundingClientRect();
-    window.__actHeard = 0; e.addEventListener("click", () => __actHeard++);
-    return { act: e.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    window.__actHeard = 0; document.getElementById("act").addEventListener("click", () => __actHeard++);
   })()`);
-  await tap(at);
+  const at = await tap();
   await b.evaluate(`__ooga.advance(1.5, 1 / 60)`);
   const rest = await b.evaluate(state);
   record("hub hammock tap: one tap on REST lies back and stays after the finger lifts, its own click reaching nothing on the button",
     at.act === "REST" && rest.lying && !rest.exit && rest.act === "STAND UP!" && rest.heard === 0, JSON.stringify({ at, rest }));
-  await tap(at);
+  const stand = await tap();
   await b.evaluate(`__ooga.advance(2, 1 / 60)`);
   const up = await b.evaluate(state);
   // As a phone may send it: the press, a reset of held input (the page losing focus), the lift, then a click with no detail.
@@ -50210,7 +50214,7 @@ const hubHammockTap = { name: "hub hammock tap", why: "rule: on a phone one tap 
   // A click with no press before it, a keyboard's or an assistive tap, still acts.
   const keyed = await b.evaluate(`(() => { document.getElementById("act").click(); __ooga.advance(2, 1 / 60); return ${state}; })()`);
   record("hub hammock tap: one tap on STAND UP! gets up once; a press whose click comes late after a reset acts once; a click with no press still acts",
-    !up.seat && up.act === "REST" && late.lying && !late.exit && late.heard === 0 && !keyed.seat && keyed.heard === 1, JSON.stringify({ up, late, keyed }));
+    stand.act === "STAND UP!" && !up.seat && up.act === "REST" && late.lying && !late.exit && late.heard === 0 && !keyed.seat && keyed.heard === 1, JSON.stringify({ stand, up, late, keyed }));
   // A reset while the finger is still down, then a hold past the click grace before it lifts: the grace runs from the lift.
   const held = await b.evaluate(`(async () => {
     const B = __ooga, e = document.getElementById("act"), o = { bubbles: true, pointerId: 42, pointerType: "touch", isPrimary: true };
