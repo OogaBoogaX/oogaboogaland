@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
 import { chatFaces, verifyFallbacks } from "./character-fallbacks.mjs";
-import { expandHelpers } from "./character-helpers.mjs";
+import { expandCast, expandHelpers } from "./character-helpers.mjs";
 import { generatedDefault } from "./character-default.mjs";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
@@ -48,7 +48,7 @@ const bundle = (author) => {
   });
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
-    const fallback = reviewed.get(f) ?? readFileSync(join(dir, f), "utf8");
+    const fallback = reviewed.get(f) ?? expandCast(readFileSync(join(dir, f), "utf8"));
     const source = f === author?.file ? expandHelpers(author.source, fallback) : fallback;
     const identity = declaredIdentity(source);
     checkHandle(identity);

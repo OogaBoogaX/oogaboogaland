@@ -1,0 +1,359 @@
+// Personal rooms are local proposals. A successful review must never grant access or publish a layout.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { roomActions } from "../../scripts/room-actions.mjs";
+import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
+import { reviewRoom } from "../../scripts/room-format.mjs";
+import { parseMainRoom } from "../src/main-room.js";
+
+const encode = (Type, values) => Buffer.from(new Type(values).buffer).toString("base64");
+const node = name => ({ name, geometry: 0, place: "room", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], day: 1, night: 0.3 });
+const room = () => ({
+  format: "obl-interior-1", name: "Study", frame: { width: 7.5, depth: 9, height: 4.25 },
+  pictures: [{ width: 1, height: 1, channels: 3, pixels: "AAAA" }],
+  geometries: [{
+    verts: encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 1, 0]), index: encode(Uint32Array, [0, 1, 2]),
+    sizes: "Aw==", colors: "AAAA", emissive: encode(Float64Array, [-1]), picture: { image: 0, rect: [0, 0, 1, 1] }
+  }],
+  nodes: [node("couch"), node("chair"), node("screen")], bed: { geometry: 0, mattress: "plain" },
+  interactions: [...[0, 1, 2, 3].map(i => ({ id: "place-" + i, kind: "seat", at: [i, 0.5, 0], yaw: 0 })),
+    { kind: "turn", id: "picture", node: "screen", at: [0, 1, 1], yaw: 1 }]
+});
+const check = data => reviewRoom(JSON.stringify(data));
+
+test("contract: four seat anchors and a turning picture stay outside the live bedroom manifest", () => {
+  const data = room(), report = check(data);
+  assert.deepEqual(report.interactions, ["seat", "seat", "seat", "seat", "turn"]);
+  assert.equal(report.triangles, 4);
+  assert.equal(report.activation, false);
+  assert.throws(() => parseMainRoom(JSON.stringify(data)), /format 1/);
+});
+
+test("rule: pilot input needs explicit review and cannot install a passage, collision mesh or motion", () => {
+  const data = room();
+  delete data.format;
+  data.draft = 0;
+  data.stand = { geometry: 0 };
+  data.nodes.push(node("treat"), { ...node("stone"), place: "passage" });
+  data.suggested = { motions: [] };
+  data.geometries[0].picture.add = 1.2;
+  data.interactions = [{ id: "bowl", kind: "feed", at: [0, 1, 0], seenBy: "self", label: "FEED",
+    hint: "Feed a fish", eaters: ["chair"], treats: ["treat"], reach: 1 }];
+  assert.throws(() => check(data), /document/);
+  const report = reviewRoom(JSON.stringify(data), true);
+  assert.equal(report.activation, false);
+  for (const field of ["stone", "collision", "Motion", "brightness"]) assert.ok(report.review.some(item => item.includes(field)));
+  data.interactions[0].seenBy = "everyone";
+  assert.throws(() => reviewRoom(JSON.stringify(data), true), /feed/);
+});
+
+test("rule: reject unsupported room capabilities, malformed arrays and excessive repeated geometry", () => {
+  for (const edit of [
+    d => d.nodes = [], d => d.owner = "someone", d => d.frame.width++, d => d.nodes[0].place = "passage",
+    d => d.nodes[0].script = "run", d => d.pictures[0].url = "https://example.org",
+    d => d.pictures[0].pixels = "AA==", d => d.geometries[0].index = encode(Uint32Array, [0, 1, 3]),
+    d => d.geometries[0].emissive = encode(Float64Array, [NaN]), d => d.nodes[0].geometry = 1,
+    d => d.nodes[0].name = "screen", d => d.interactions[4].node = "missing",
+    d => d.interactions[4].kind = "play", d => d.interactions[1].at[1] = -1,
+    d => d.interactions[0].occupant = "player", d => d.bed.mattress = "large"
+  ]) {
+    const data = room();
+    edit(data);
+    assert.throws(() => check(data), /Invalid room/, String(edit));
+  }
+  const data = room(), mesh = data.geometries[0], faces = 16000;
+  mesh.sizes = Buffer.alloc(faces, 3).toString("base64");
+  mesh.index = Buffer.from(mesh.index, "base64").toString("base64").repeat(faces);
+  mesh.emissive = Buffer.alloc(8 * faces).toString("base64");
+  mesh.colors = Buffer.alloc(3 * faces).toString("base64");
+  assert.throws(() => check(data), /triangle budget/);
+});
+
+const door = { roomKey: "HQ-13", x: 0, z: -33, floor: -12.5, radius: 33, entrance: { x: 0, z: -24.75 },
+  width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6 };
+const screen = () => {
+  const data = room(), panel = data.nodes[2];
+  delete data.bed;
+  panel.position = [3.1, 0, -1.5];
+  panel.rotation[1] = -Math.PI / 2;
+  data.nodes = [panel];
+  data.interactions = [];
+  return data;
+};
+const inspect = data => inspectInterior(JSON.stringify(data), door);
+
+test("rule: turns must fit for the full arc, even if both ends fit", () => {
+  const data = screen(), panel = data.nodes[0];
+  assert.equal(inspect(data).preview, true);
+  panel.rotation[1] = Math.PI / 2;
+  assert.equal(inspect(data).preview, true);
+  panel.rotation[1] = -Math.PI / 2;
+  const pivot = { kind: "turn", id: "picture", node: "screen", at: panel.position, yaw: Math.PI };
+  data.interactions.push(pivot);
+  assert.deepEqual(inspect(data).issues, ["screen: outside bedroom"]);
+  pivot.yaw = -Math.PI;
+  assert.equal(inspect(data).preview, true);
+  data.interactions.push({ ...pivot, id: "again" });
+  assert.equal(inspect(data).preview, false);
+});
+
+test("contract: a picture and frame share one reversible pivot and clear the whole arc together", () => {
+  const data = screen();
+  const part = (name, x, z) => ({ ...node(name), position: [x, 1, z], scale: [0.1, 0.1, 0.1] });
+  const group = { kind: "turn", id: "picture", nodes: ["screen", "frame"], pivot: [2, 1, -1], at: [2, 1, -2], yaw: -Math.PI };
+  data.nodes = [part("screen", 2, -1), part("frame", 3, -1)];
+  data.interactions = [group];
+  assert.deepEqual(globalThis.BL.roomData.publication(JSON.stringify(data)), data);
+  const local = reduced => {
+    const nodes = new Map(data.nodes.map(n => [n.name, { position: { y: 1 }, rotation: {} }]));
+    const control = roomActions(data, nodes, reduced);
+    control.use("picture", 0, 1);
+    control.sample(0.3);
+    return { control, frame: nodes.get("frame"), panel: nodes.get("screen") };
+  };
+  const { control, frame, panel } = local(false);
+  assert.equal(frame.rotation.y, -Math.PI / 2);
+  assert.equal(panel.rotation.y, frame.rotation.y);
+  assert.deepEqual(frame.position, { x: 2, y: 1, z: 0 });
+  assert.deepEqual(panel.position, { x: 2, y: 1, z: -1 });
+  control.use("picture", 0.3, 1);
+  control.sample(0.3);
+  assert.equal(frame.position.z, 0);
+  control.sample(1);
+  assert.deepEqual(frame.position, { x: 3, y: 1, z: -1 });
+  assert.equal(local(true).frame.position.x, 1);
+
+  data.nodes.push({ ...part("post", 2, 0), visible: false });
+  assert.ok(inspect(data).issues.includes("frame: turn blocked by post"));
+  data.nodes.pop();
+  data.interactions.push({ kind: "seat", id: "seat", at: [2, 0.5, 0], yaw: 0 });
+  assert.ok(inspect(data).issues.includes("frame: moving through a seat"));
+  data.interactions.pop();
+  data.motions = [{ kind: "sway", node: "frame", move: [0.1, 0, 0], period: 4 }];
+  assert.throws(() => check(data), /turn group/);
+  delete data.motions;
+  for (const patch of [{ node: "screen" }, { nodes: ["frame", "frame"] }, { nodes: ["screen", "unknown"] },
+    { nodes: ["screen"] }, { pivot: [0, 1, 5] }, { pivot: undefined }]) {
+    data.interactions = [{ ...group, ...patch }];
+    assert.throws(() => check(data), /Invalid room/);
+  }
+  data.nodes = [part("screen", 3, -1), part("frame", 3, 0)];
+  data.interactions = [{ ...group, pivot: [3, 1, -1], yaw: Math.PI }];
+  assert.ok(inspect(data).issues.includes("frame: outside bedroom"));
+});
+
+test("rule: reject stale destinations, hidden obstructions, spanning faces and seats across a bed exit", () => {
+  const data = screen(), panel = data.nodes[0];
+  for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
+    assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
+  const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
+  assert.throws(() => inspectInterior(text, reserved), /destination/);
+  assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
+  const result = migrationReview(text, reserved, false, door);
+  assert.equal(result.reserved, true);
+  assert.equal(result.portable, true);
+  assert.equal(result.comparison.reserved, false);
+  assert.equal(result.preview, true);
+  assert.throws(() => migrationReview(text, door, false, door), /different doors/);
+  assert.throws(() => migrationReview(text, door, false, { ...reserved, radius: 21 }), /destination/);
+  panel.position = [1, 0, -3.5];
+  const short = { ...door, roomKey: "B1-10", radius: 21, floor: -23.5, z: -21, entrance: { x: 0, z: -16.25 } };
+  const paired = migrationReview(JSON.stringify(data), door, false, short);
+  assert.equal(paired.preview, true);
+  assert.equal(paired.portable, false);
+  assert.deepEqual(paired.comparison.otherOnly, ["screen: entrance"]);
+  assert.deepEqual(paired.comparison.primaryOnly, []);
+  assert.equal(paired.comparison.examples[0].issue, "screen: entrance");
+  assert.equal(result.activation, false);
+  assert.match(result.blockers[0], /Reserved door/);
+  assert.deepEqual(migrationReview(text, door).blockers, []);
+  assert.throws(() => migrationReview(text, { ...reserved, floor: -7 }), /destination/);
+  panel.visible = false;
+  panel.rotation[1] = 0;
+  panel.position = [-2, 0, 0];
+  panel.scale[0] = 4;
+  assert.deepEqual(inspect(data).issues, ["screen: walking path"]);
+  const blocked = migrationReview(JSON.stringify(data), door, false, short);
+  assert.deepEqual(blocked.comparison.shared, ["screen: walking path"]);
+  assert.deepEqual(blocked.examples, [{ issue: "screen: walking path", mesh: 0, face: 0, bounds: [-2, 0, 0, 2, 1, 0] }]);
+  assert.ok(!("examples" in inspect(data)));
+  panel.scale[0] = 1;
+  assert.equal(inspect(data).preview, true);
+  panel.scale[1] = 5;
+  assert.equal(inspect(data).preview, false);
+  panel.scale[1] = 1;
+  data.interactions.push({ id: "chair", kind: "seat", at: [1.15, 0.5, 2.625], yaw: 0 });
+  assert.ok(inspect(data).issues.includes("chair: bed exit"));
+  data.interactions = [];
+  for (const [position, zone] of [[[0, 0, -4.3], "entrance"], [[-3.5, 0, 0], "switch near"],
+    [[-0.5, 0, 4.3], "window"], [[2, 0, 2.6], "bed"]]) {
+    panel.position = position;
+    assert.ok(inspect(data).issues.includes("screen: " + zone));
+  }
+});
+
+test("rule: only the installed switches reserve space, following the partition and compact desk", () => {
+  const data = screen(), panel = data.nodes[0];
+  const architecture = { master: "entry", lights: [
+    { kind: "ceiling", at: "centre", switch: "side", color: "#ffeedd", brightness: 1 }
+  ] };
+  const layout = { format: 1, room: door.roomKey, architecture };
+  const review = () => inspectInterior(JSON.stringify(data), { ...door, layout });
+  panel.position = [-3.3, 0, 0];
+  assert.ok(inspect(data).issues.includes("screen: switch near"));
+  assert.ok(review().preview);
+  panel.position[2] = -3.26;
+  assert.ok(review().issues.includes("screen: switch entry"));
+  architecture.partition = { material: "stone" };
+  assert.ok(review().preview);
+  panel.position = [1.56, 0, -3.44];
+  assert.ok(review().issues.includes("screen: switch entry"));
+  panel.position = [-3.3, 0, 1.94];
+  const compact = { ...door, entrance: { x: 0, z: -28.25 }, layout };
+  assert.ok(inspectInterior(JSON.stringify(data), compact).issues.includes("screen: switch side"));
+  data.layout = {};
+  assert.throws(review, /document/);
+});
+
+test("rule: floor paint stays flat, static and bounded across the walking path", () => {
+  const data = screen(), panel = data.nodes[0], g = data.geometries[0];
+  panel.place = "floor";
+  panel.position = [0, 0.003, 0];
+  assert.throws(() => check(data), /floor/);
+  g.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.ok(inspect(data).preview);
+  assert.deepEqual(publish(), data);
+  for (const patch of [{ position: [0, 0.1, 0] }, { rotation: [0.01, 0, 0] }, { position: [3.7, 0.003, 0], rotation: [0, 0, 0] }]) {
+    data.nodes = [{ ...panel, ...patch }];
+    assert.throws(publish, /floor|outside/);
+  }
+  data.nodes = [panel];
+  data.interactions.push({ kind: "turn", id: "picture", at: [0, 0, 0], node: panel.name, yaw: 1 });
+  assert.throws(publish, /interaction/);
+  data.interactions = [];
+  data.motions = [{ kind: "sway", node: panel.name, move: [0, 0.25, 0], period: 4 }];
+  assert.throws(publish, /sway/);
+});
+
+test("rule: instance work includes unused vertices even on a mesh with only one face", () => {
+  const data = screen();
+  data.geometries[0].verts = encode(Float32Array, new Float32Array(3 * 10000));
+  data.nodes = Array.from({ length: 41 }, (_, i) => ({ ...data.nodes[0], name: "panel-" + i }));
+  assert.throws(() => inspect(data), /instanced bedroom geometry/);
+});
+
+test("rule: a decoration must clear occupied seats, the aisle and walls throughout its travel", () => {
+  const data = screen(), motion = { kind: "sway", node: "screen", move: [0.5, 0, 0], period: 4 };
+  data.motions = [motion];
+  assert.equal(inspect(data).preview, true);
+  const panel = data.nodes[0];
+  panel.position[0] = 3.5;
+  assert.ok(inspect(data).issues.includes("screen: outside bedroom"));
+  panel.position[0] = 1;
+  assert.ok(inspect(data).issues.includes("screen: walking path"));
+  panel.position[0] = 2;
+  const seat = { id: "chair", kind: "seat", at: [2.8, 0.4, -1.3], yaw: 0 };
+  data.interactions.push(seat);
+  assert.ok(inspect(data).issues.includes("screen: moving through a seat"));
+  data.interactions.push({ ...seat, id: "other" });
+  assert.ok(inspect(data).issues.includes("other: overlapping seats"));
+  for (const patch of [{ kind: "path" }, { period: 0 }, { node: "unknown" }, { move: [1, 0, 0] }, { script: "move()" }]) {
+    data.motions = [{ ...motion, ...patch }];
+    assert.throws(() => check(data), /Invalid room/);
+  }
+  data.motions = [motion, motion];
+  assert.throws(() => check(data), /sway/);
+});
+
+test("contract: local previews toggle seats, reverse a turn in place and feed only within reach", () => {
+  const data = room();
+  data.nodes[1].visible = false;
+  data.motions = [{ kind: "sway", node: "couch", move: [0, 0.25, 0], period: 4 }];
+  const feed = { id: "bowl", kind: "feed", at: [2, 1, 0], reach: 1, label: "FEED", hint: "Feed",
+    seenBy: "self", eaters: ["couch"], treats: ["chair"] };
+  data.interactions.push(feed);
+  check(data);
+  const local = reduced => {
+    const nodes = new Map(data.nodes.map(n => [n.name, { visible: n.visible !== false, glow: 0.4,
+      rotation: { y: 0 }, position: { x: 0, y: 0, z: 0 } }]));
+    return { nodes, control: roomActions(data, nodes, reduced) };
+  };
+  const { nodes, control } = local(false), second = local(true);
+  assert.equal(control.use("place-0", 0, 2), false);
+  assert.ok(control.use("place-0", 0, 1));
+  assert.equal(control.seat.id, "place-0");
+  control.use("place-0", 0, 1);
+  assert.equal(control.seat, null);
+  assert.equal(control.use("bowl", 0, 1.01), false);
+  assert.ok(control.use("bowl", 0, 1));
+  assert.equal(control.use("bowl", 1, 1), false);
+  control.use("picture", 0, 1);
+  control.sample(0.3);
+  const half = nodes.get("screen").rotation.y;
+  assert.ok(half > 0 && half < 1);
+  control.use("picture", 0.3, 1);
+  control.sample(0.3);
+  assert.equal(nodes.get("screen").rotation.y, half);
+  control.sample(1);
+  assert.equal(nodes.get("screen").rotation.y, 0);
+  assert.equal(nodes.get("couch").position.y, 0.25);
+  assert.ok(nodes.get("chair").visible);
+  assert.equal(nodes.get("couch").glow, 1);
+  second.control.use("picture", 1, 1);
+  second.control.sample(1);
+  assert.equal(second.nodes.get("screen").rotation.y, 1);
+  assert.equal(second.nodes.get("couch").position.y, 0);
+  assert.equal(second.nodes.get("chair").visible, false);
+  control.sample(2);
+  assert.equal(nodes.get("chair").visible, false);
+  assert.equal(nodes.get("couch").glow, 0.4);
+  data.interactions.push({ ...feed, id: "second" });
+  assert.throws(() => check(data), /shared target/);
+  data.interactions.pop();
+  data.nodes[1].visible = true;
+  assert.throws(() => check(data), /visibility/);
+});
+
+test("rule: a portable interior must clear every eligible approach and fit the smaller publication budget", () => {
+  const data = screen();
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.deepEqual(publish(), data);
+  data.nodes[0].position = [1, 0, -3.5];
+  assert.throws(publish, /entrance/);
+  for (const position of [[1.65, 1.5, 3.35], [-1.65, 1.5, 3.35], [0.9, 2.85, 3.35]]) {
+    data.nodes[0].position = position;
+    assert.throws(publish, /window/);
+  }
+  data.nodes[0].position = [-1.65, 1.5, 3.2];
+  assert.deepEqual(publish(), data);
+  data.motions = [{ kind: "sway", node: "screen", move: [0, 0, 0.15], period: 4 }];
+  assert.throws(publish, /window/);
+  delete data.motions;
+  data.nodes[0].position = [3.1, 0, -1.5];
+  data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
+  assert.equal(check(data).nodes, 33);
+  assert.throws(publish, /publication budget/);
+  const result = migrationReview(JSON.stringify(data), door);
+  assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
+  assert.ok(result.blockers.length);
+  assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
+
+test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {
+  const art = JSON.stringify(screen()), revision = "a".repeat(64);
+  const hash = async text => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+  const site = { revision, layout: { interior: await hash(art) } };
+  let reply = { art, revision: "b".repeat(64) };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/characters/published?rooms=1&interior=" + revision);
+    assert.equal(options.cache, "no-store");
+    return Response.json(reply);
+  });
+  const load = () => globalThis.BL.roomArt.load(site, new AbortController().signal);
+  await assert.rejects(load, /Stale interior/);
+  reply = { art: "{}", revision };
+  await assert.rejects(load, /Interior changed/);
+  site.layout.interior = await hash(reply.art);
+  await assert.rejects(load, /Invalid room version/);
+});

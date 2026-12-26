@@ -94,13 +94,12 @@
     const rail = node.closest(".oc-frame").querySelector(".oc-rail");
     const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
     browse.setAttribute("aria-label", "Browse chats");
-    const { OC_MODES, mainIsland } = BL.chatHosts;
-    const grid = make("span", "oc-grid-icon");
-    grid.setAttribute("aria-hidden", "true");
+    const { OC_MODES } = BL.chatHosts;
+    const { icon } = BL.oogaChatMenu;
     const choices = [
-      ["", "All chats", grid],
-      ["live", OC_MODES.live, mainIsland()],
-      ["none", OC_MODES.none, BL.nativeIcons.svg("cloud")]
+      ["", "All chats", icon("radio")],
+      ["live", OC_MODES.live, icon("stream")],
+      ["none", OC_MODES.none, icon("wave")]
     ];
     let query = "", mode = "";
     const filters = choices.map(([id, name, icon]) => {
@@ -299,7 +298,7 @@
     reconnecting: () => "Reconnecting… this list may be out of date.",
     full: (zone, chat) => `${chat ? "This chat" : ZONE_NAMES[zone]} is full right now. Ooga Chat will try again.`,
     closed: () => "Listening is off right now. Ooga Chat will try again in a few minutes.",
-    unavailable: () => "Live audio isn't open here yet.",
+    unavailable: () => "Live audio is unavailable here.",
     stale: () => "This page is older than Ooga Chat's service. Reload to keep listening."
   };
   const VOICE_WORDS = { on: "In voice", speaking: "Speaking", muted: "Muted their microphone" };
@@ -313,7 +312,7 @@
     t.micDisabled = self && !own;
     const words = own ? muted ? "Your microphone is muted: click to unmute" : "Your microphone: click to mute"
       : self ? "Your microphone is on another device" : `${VOICE_WORDS[t.look]}${t.micPressed ? ". Muted for you: click to unmute" : ". Click to mute for you"}`;
-    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Automatically muted until their duel ends" : ""}` : "";
+    t.micWords = speaker ? `${p.display}: ${words}${!self && ctx.media.mutedByDuel(p.id) ? ". Temporarily muted for you" : ""}` : "";
   };
   const pressMic = (ctx, id, self) => {
     if (self) ctx.actions.mute();
@@ -366,7 +365,7 @@
       volumeBox.hidden = !p;
       if (!p) return;
       volumeButtons.get(selected)?.setAttribute("aria-expanded", "true");
-      set(volumeName, "textContent", p.display);
+      set(volumeName, "textContent", `${p.display} · Volume for you`);
       set(volumeName, "title", p.display);
       volume.select(p);
       if (focus) volume.slider.focus();
@@ -504,8 +503,9 @@
       foot.update(state);
       if (!state.session || state.room !== room || state.session.identity.participant !== self) showBar(false);
       room = state.room;
+      footRow.classList.toggle("hc-stage-actions", !!room);
       footRow.classList.toggle("oc-idle", !!state.session && !!state.boot?.features.chats && !room);
-      if (!state.session) { chooseVolume(null); return; }
+      if (!state.session) { footRow.hidden = false; chooseVolume(null); return; }
       const { audience: now, zone } = state;
       // The feed's state first; then voice's (playback the browser held back, a receiver that gave up, what the last try
       // to speak said, which in a Main Island chat floats over the island view instead, chat-hosts.js); then an empty zone.
@@ -513,9 +513,16 @@
       const place = state.room ? "chat" : "zone";
       const words = HEARD[now.status]?.(zone, !!state.room) || (now.status !== "live" ? "" : state.voice.blocked ? `Tap anywhere to hear this ${place}.`
         : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "live" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
-      set(statusText, "textContent", words);
+      // Only offer a writable conversation. A failed receiver still has its own retry.
+      const unavailable = now.status === "unavailable" && !room && state.voice.role !== "speaker";
+      const text = unavailable && state.device.online && gates(state, Date.now()).contributor &&
+        state.commons.status === "live" && ctx.commons.model.state.send;
+      const moveFocus = unavailable && !footRow.hidden && footRow.contains(document.activeElement);
+      set(footRow, "hidden", unavailable);
+      set(statusText, "textContent", text ? words + " You can still write in The Commons." : words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);
+      if (moveFocus) focus();
       const who = state.session.identity.participant, moved = who !== self, mics = moved || state.voice !== voice, role = voice && voice.role;
       self = who;
       voice = state.voice;
@@ -530,7 +537,8 @@
       } else if (mics && !frame) tiles.repaint(describe);
     };
     const focus = () => {
-      if (toggleBar.getClientRects().length) toggleBar.focus();
+      if (footRow.hidden) { heard.tabIndex = -1; heard.focus(); }
+      else if (toggleBar.getClientRects().length) toggleBar.focus();
       else foot.focus();
     };
     const dispose = () => {
@@ -603,8 +611,8 @@
       set(muteWhy, "textContent", speaker ? "" : "Join voice first to unmute.");
       const going = joining(state, allowed, media);
       join.dataset.voice = speaker ? "speaker" : "listener";
-      set(join, "textContent", speaker ? "Leave voice" : going.words || "Join voice");
-      set(join, "disabled", speaker ? !!state.busy : going.disabled);
+      set(join, "textContent", speaker ? state.room ? "Listen only" : "Leave voice" : going.words || "Join voice");
+      set(join, "disabled", speaker ? !!state.busy || state.voice.busy : going.disabled || state.room?.you?.request === "invited");
       const why = speaker ? "" : going.why;
       set(joinWhy, "textContent", why);
       set(join, "title", why);

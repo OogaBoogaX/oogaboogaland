@@ -41,62 +41,9 @@
       v.map.set(key, cell % 4 ? C.glyph : C.glyphDk);
     }
   };
-  const legVox = (C, side) => {
-    const v = makeVox();
-    v.fill(0, 3, 4, 4, 0, 3, C.plate);
-    v.fill(0, 3, 3, 3, 0, 3, C.dark);
-    v.fill(0, 3, 2, 2, 1, 2, C.joint);
-    v.fill(0, 3, 0, 1, 0, 5, C.gripLt);
-    v.fill(0, 3, 0, 0, 0, 5, C.grip);
-    v.fill(0, 3, 1, 1, 4, 5, C.grip);
-    v.set(side < 0 ? 0 : 3, 4, 4, C.core);
-    return v;
-  };
-  const armVox = (C) => {
-    const v = makeVox();
-    v.fill(-1, 3, 9, 10, -1, 3, C.plate);
-    v.fill(-1, 3, 10, 10, -1, 3, C.light);
-    v.fill(-1, 3, 8, 8, -1, 3, C.joint);
-    v.fill(0, 2, 5, 7, 0, 2, C.plate);
-    v.fill(0, 2, 4, 4, 0, 2, C.joint);
-    v.fill(0, 2, 2, 3, 0, 2, C.plate);
-    v.fill(0, 2, 2, 3, 2, 2, C.dark);
-    v.fill(-1, 3, 0, 1, -1, 3, C.gripLt);
-    v.fill(-1, 3, 0, 0, -1, 3, C.grip);
-    v.set(1, 6, 2, C.core);
-    return v;
-  };
-  const torsoVox = (C) => {
-    const v = makeVox();
-    v.fill(0, 8, 0, 7, 0, 5, C.plate);
-    v.fill(0, 8, 7, 7, 0, 5, C.gripLt);
-    v.fill(0, 8, 6, 6, 0, 5, C.light);
-    for (const y of [2, 3]) {
-      for (let z = 0; z <= 5; z++) {
-        v.del(0, y, z);
-        v.del(8, y, z);
-      }
-      v.fill(1, 7, y, y, 0, 5, C.joint);
-    }
-    for (const x of [2, 4, 6]) {
-      v.set(x, 2, 5, C.wire);
-      v.set(x, 3, 0, C.wire);
-    }
-    v.fill(3, 5, 4, 5, 5, 5, C.light);
-    v.set(4, 5, 5, C.core);
-    v.set(4, 4, 5, C.dark);
-    v.fill(1, 1, 4, 5, 5, 5, C.dark);
-    v.fill(7, 7, 4, 5, 5, 5, C.dark);
-    v.fill(0, 8, 1, 1, 0, 5, C.joint);
-    v.fill(3, 5, 4, 5, 0, 0, C.gripLt);
-    v.fill(1, 2, 4, 5, 0, 0, C.dark);
-    v.fill(6, 7, 4, 5, 0, 0, C.dark);
-    v.set(4, 6, 0, C.core);
-    for (let x = 0; x <= 8; x++) for (let z = 0; z <= 5; z++) for (const y of [0, 1]) {
-      if (x === 0 || x === 8 || z === 0 || z === 5) v.set(x, y, z, (x * 3 + y * 5 + z * 7) % 6 === 0 ? C.loinSpot : C.loin);
-    }
-    return v;
-  };
+  // OBL helper legVox 9604d68a1824e02cd0bffeb66ffe3e7199af4b2608bfd4710e2b4f696f3898db
+  // OBL helper armVox 5922e2564697e37cd859fbc164217082def0bcf091682787eb22b18b8e671b44
+  // OBL helper torsoVox e550816732295ff6af4e4e81a5be4eb41a1be1bc81923245cfa208141cae7eb4
   const fingerVox = (C) => {
     const v = makeVox();
     v.set(0, 1, 4, C.grip);
@@ -133,15 +80,7 @@
   };
   const CHUK_PALETTE = [hexToRgb("#17181b"), hexToRgb("#767c85"), hexToRgb("#3b3f45")];
   const STICK = 0, COLLAR = 1, CHAIN = 2;
-  const handleVox = () => {
-    const v = makeVox();
-    v.fill(0, 1, 0, 4, 0, 1, STICK);
-    v.fill(0, 1, 1, 1, 0, 1, COLLAR);
-    v.fill(0, 1, 4, 4, 0, 1, COLLAR);
-    v.fill(0, 1, 5, 5, 0, 0, CHAIN);
-    v.fill(0, 1, 6, 6, 1, 1, CHAIN);
-    return v;
-  };
+  // OBL helper handleVox a2fd970a82d04bde954c2a476224bd6004ef3f06138b0fdb01689973d1769c37
   const freeVox = () => {
     const v = makeVox();
     v.fill(0, 1, 0, 2, 0, 1, STICK);
@@ -158,16 +97,7 @@
   const CHAIN_Y = 6;
   const FLAME_PALETTE = [hexToRgb("#ffb13b"), hexToRgb("#ffe9a8")];
   const FLAME_GLOW = { 0: 1, 1: 1 };
-  const flameVox = () => {
-    const v = makeVox();
-    for (const x of [1, 6]) {
-      v.fill(x, x + 1, -2, -1, 0, 1, 1);
-      v.fill(x, x + 1, -3, -3, 0, 1, 0);
-      v.set(x, -4, 0, 0);
-      v.set(x + 1, -4, 1, 0);
-    }
-    return v;
-  };
+  // OBL helper flameVox 269091340905c8670e6c73b928feb7e239f8c4de25b886575106b4a719998f6f
   BL.characters.add({
     handle: "2140data",
     joined: 1789933421,
@@ -183,21 +113,8 @@
       idle: ["Blocks do not lie.", "Ooga, in binary.", "Twenty one million.", "I index the chain.", "I hunt Agents.", "The year is 2140."]
     },
     dress: {
-      gear(k) {
-        const C = colors(k), u = k.u, glow = glowOf(C);
-        k.parts.legR.geometry = k.vg(legVox(C, -1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
-        k.parts.legL.geometry = k.vg(legVox(C, 1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
-        const torso = torsoVox(C);
-        k.loin = [C.loin, C.loinSpot];
-        k.loinFlaps(torso);
-        k.parts.torso.geometry = k.vg(torso, { x: -4.5 * u, y: 0, z: -3 * u }, glow);
-        const arm = k.vg(armVox(C), { x: -1.5 * u, y: -11 * u, z: -1.5 * u }, glow);
-        k.parts.armR.geometry = k.parts.armL.geometry = arm;
-        const fingers = k.vg(fingerVox(C), { x: -1.5 * u, y: -u, z: -1.5 * u });
-        k.parts.fingersR.geometry = k.parts.fingersL.geometry = fingers;
-      },
-      club: (k) => BL.models.STYLE === "R" ? { default: BL.heroBody.nunchaku(k.u).handle, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } }
-        : { voxels: handleVox(), palette: CHUK_PALETTE, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } },
+      // OBL helper gear 80dd7d95004fae3eda84b1dc8ac70c68e7bf91fa1ac9f35272c53112ed156216
+      // OBL helper club 5ee60aa55bb9d6190ca9300ed738430b8d6c04bc4f656fd7798dabbfd1bdb142
       skull(k, v) {
         skullVox(v, colors(k));
         return true;
@@ -213,25 +130,8 @@
         k.headEmissive = glowOf(C);
         return true;
       },
-      tint: (k, palette) => palette.map((rgb, i) => twins.has(i) ? hexToRgb(twins.get(i)) : rgb),
-      extras(k) {
-        const u = k.u, origin = { x: -u, y: 0, z: -u }, turned = BL.models.STYLE === "R" ? BL.heroBody.nunchaku(u) : null;
-        const geometry = turned ? turned.free : voxelGeometry(freeVox(), { unit: u, palette: CHUK_PALETTE, origin });
-        k.parts.chuk = createNode({ position: { x: 0, y: turned ? turned.pivot : CHAIN_Y * u, z: 0 }, geometry, skins: { default: geometry } });
-        if (turned) { k.parts.chuk.swing = turned.swing; k.parts.chuk.rotation.x = Math.PI - 0.38; }
-        addChild(k.parts.club, k.parts.chuk);
-        const trail = turned ? turned.pair : voxelGeometry(pairVox(), { unit: u, palette: CHUK_PALETTE, origin: { x: -u, y: -u, z: -u } });
-        k.parts.chukTrail = [];
-        for (let i = 0; i < CHUK_TRAIL; i++) {
-          const ghost = createNode({ geometry: trail, visible: false });
-          k.parts.chukTrail.push(ghost);
-          addChild(k.parts.armR, ghost);
-        }
-        k.parts.jetpack = createNode({ position: { x: 0, y: -k.legH, z: 0 }, visible: false });
-        k.parts.jetFlame = createNode({ geometry: voxelGeometry(flameVox(), { unit: u, palette: FLAME_PALETTE, origin: { x: -4.5 * u, y: 0, z: -u }, emissive: FLAME_GLOW }), visible: false });
-        addChild(k.parts.jetpack, k.parts.jetFlame);
-        addChild(k.root, k.parts.jetpack);
-      }
+      // OBL helper tint 6f771e3224495b49517b9037ffe34029099e60945304e564cc4c418041e3392c
+      // OBL helper extras fe85a73f5b5db60ea8242cd7e4c64d79b082d014622a8e159f21ee4f8e3431a3
     }
   });
 })();

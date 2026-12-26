@@ -10,6 +10,22 @@ Signed-out (solo) visits never send any of this: their crossings are local and i
 
 ## Capability
 
+In numbered staging with `DESTINATION_ADMISSION=1` and `DESTINATION_SPHERE=1`,
+the exterior and all ten rooms share one `timechain-sphere` Room. The socket moves
+on entering the exterior. A scene's intermediate `none` keeps that socket, so an accepted
+pass reaches the admission check. No PIN or pass goes to another Room. An upgrade
+to this venue always starts at the exterior unless resuming an existing occupant.
+Shared entry waits for this specific Room's welcome. If it is full or unavailable,
+the keypad remains usable for cancellation. The usual local grace fallback cannot
+start an inbound shared crossing. The server checks a queued pass again at grant,
+at the start of the walk and on entry to the numbered zone.
+
+When numbered staging has no shared Sphere authority, `welcome.privateDoorClosed`
+closes shared Conference Room entry. The keypad reports this before asking for a PIN.
+The server advertises a lock to older clients and rejects PINs, grants and direct zone entry
+even if a home held a pass. A waking home retires old private occupants and inbound reservations.
+Signed-out visits, hosted copies and the other nine room numbers keep their existing rules.
+
 `welcome` carries `features: ["door", …]` when the room speaks this contract. The page keeps it as `net.state.doorway`; every send below returns `false` and sends nothing without it, and a socket's close clears it.
 
 When a page enters a matching zone, and when a hibernated room wakes, the room replays any live `transit` so that page opens its doors too.

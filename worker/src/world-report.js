@@ -15,6 +15,27 @@ const GAP_MS = 250, TICK_MS = 2000;
 export const worldReporter = (ctx, env, viewOf) => {
   const on = !!(env && env.WORLD);
   let quiet = false, scheduled = false, timer = 0, lastSent = 0, failed = 0, sent = 0, gen = 0;
+  // A verified Room release can precede the next map sample. Keep only
+  // the previous public heading, without extending the seat or voice grant.
+  // Deadlines are ordered by insertion. One wake removes all due rows and
+  // publishes a correction even when a failed crossing leaves the Room idle.
+  const pending = new Map();
+  let expiry;
+  function remember(row, capacity, duration) {
+    pending.delete(row.login);
+    if (pending.size >= capacity) pending.delete(pending.keys().next().value);
+    pending.set(row.login, row);
+    if (!expiry) expiry = setTimeout(expire, duration);
+  }
+  function expire() {
+    expiry = null;
+    const now = Date.now(), before = pending.size;
+    for (const [login, row] of pending) {
+      if (row.until > now) { expiry = setTimeout(expire, row.until - now); break; }
+      pending.delete(login);
+    }
+    if (pending.size !== before) soon();
+  }
 
   const send = () => {
     scheduled = false;
@@ -39,6 +60,26 @@ export const worldReporter = (ctx, env, viewOf) => {
 
   return {
     on,
+    depart(p, zone, capacity, duration) {
+      remember({ login: p.login, display: p.display || p.login, zone, until: Date.now() + duration,
+        revision: p.seat?.revision || 0 }, capacity, duration);
+    },
+    arrive(p, crossing, capacity, duration) {
+      // Keep the new revision across disconnects so an earlier release
+      // cannot put a player who already left back on the map.
+      if (crossing) remember({ login: p.login, until: Date.now() + duration,
+        revision: p.seat.revision }, capacity, duration);
+      else if (pending.get(p.login)?.zone) {
+        pending.delete(p.login);
+        if (!pending.size) { clearTimeout(expiry); expiry = null; }
+      }
+    },
+    transfers(now) {
+      if (!pending.size) return null;
+      const transfers = [];
+      for (const row of pending.values()) if (row.until > now) transfers.push(row);
+      return { transfers };
+    },
     // Someone joined, left or changed zone.
     changed: soon,
     tick() {

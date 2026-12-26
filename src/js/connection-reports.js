@@ -38,8 +38,6 @@
   const showHelp = on => {
     if (!help || !helpButton) return;
     help.hidden = !on;
-    help.classList.remove("diagnostics-help-above");
-    if (on && help.getBoundingClientRect().bottom > window.innerHeight - 12) help.classList.add("diagnostics-help-above");
     helpButton.setAttribute("aria-expanded", String(on));
   };
   if (help && helpButton) {

@@ -4,6 +4,23 @@
   "use strict";
   const BL = window.BL, gates = new Map();
   let state = null, chat = null, correction = null, offlineExit = null;
+  // Keep only this page's own choices through a fresh socket. Never carry
+  // a room, guest permission, partner list or visit token across a reconnect.
+  let account = 0, choices = 0, pending = 0;
+  const linkProtocol = (id, zone) => {
+    if (account !== id) { account = id; choices = pending = 0; }
+    if (!choices) return;
+    // Auto-pause waits for the first authoritative pose on a return to HQ.
+    const wait = choices & 2 && (zone === "hq" || zone === "hq-basement");
+    return "ooga-links-v1-" + (choices | (wait ? 4 : 0));
+  };
+  const requestPause = command => {
+    // Losing the socket between clicking Pause and the reply must stay quiet.
+    // Only the server's confirmation can loosen an existing restriction.
+    const bit = command.op === "pause" ? 1 : command.op === "auto" ? 2 : 0;
+    if (command.on) { pending |= bit; choices |= bit; }
+    else pending &= ~bit;
+  };
   const receive = msg => {
     if (msg.t === "bedroom-return") { correction = msg; return; }
     if (msg.t === "bedroom-away") {
@@ -14,20 +31,28 @@
       if (state?.token && msg.token === state.token) chat?.line(msg.line);
       return;
     }
+    const confirmed = (msg.manual ? 1 : 0) | (msg.auto ? 2 : 0);
+    pending &= ~confirmed;
+    choices = confirmed | pending;
     const newVisit = state?.token !== msg.token;
-    offlineExit = null;
-    const changed = !state || state.manual !== msg.manual || state.auto !== msg.auto || state.quiet !== msg.quiet;
+    const changed = !state || state.manual !== msg.manual || state.auto !== msg.auto || state.quiet !== msg.quiet ||
+      msg.t === "link-pause";
     state = msg;
-    gates.clear();
-    for (const [key, mask, enter, pane, held] of msg.gates)
-      gates.set(key, { mask, enter, pane, held, inside: msg.inside === key });
+    // Only the island can replace its door list. Away from it, keep the
+    // closed gates left by disconnect until the island answers again.
+    if (msg.t === "bedrooms") {
+      offlineExit = null;
+      gates.clear();
+      for (const [key, mask, enter, pane, held] of msg.gates)
+        gates.set(key, { mask, enter, pane, held, inside: msg.inside === key });
+    }
     if (changed) BL.players?.refresh();
     if (newVisit) chat?.reset();
     window.dispatchEvent(new Event("bedroom-privacy"));
   };
   const disconnect = solo => {
-    if (solo) { gates.clear(); offlineExit = null; }
-    else if (state) {
+    if (solo) { account = choices = pending = 0; gates.clear(); offlineExit = null; }
+    else if (state?.t === "bedrooms") {
       offlineExit = state.inside;
       for (const [key, gate] of gates) {
         gate.mask = 0;
@@ -125,7 +150,7 @@
     return { render, dispose() { window.removeEventListener("bedroom-privacy", render); } };
   };
   BL.bedroomSession = {
-    receive, disconnect, mount, conversation, gates,
+    receive, disconnect, mount, conversation, gates, linkProtocol, requestPause,
     paused(id) { return state && (state.quiet || state.paused?.includes(id)); },
     get manual() { return !!state?.manual; },
     get automatic() { return !!state?.auto; },

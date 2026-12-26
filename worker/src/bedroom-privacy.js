@@ -36,9 +36,9 @@ const aperture = (leaf, now) => Math.min(1, Math.max(0, leaf.from +
 const claims = "(SELECT player_id, room_key FROM main_room_claims WHERE room_key NOT IN (SELECT room_key FROM main_room_holds))";
 // Match the editor feed. A suppressed build or a replacement occupant
 // must not inherit the painted window's sound and passage restrictions.
-const paintedWindow = async env => {
+const paintedWindow = async (env, editor) => {
   const db = env.DB;
-  const portable = editing(env) &&
+  const portable = editor &&
     await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bedroom_builds'").first();
   const build = portable ? "EXISTS (SELECT 1 FROM bedroom_builds WHERE player_id = p.id AND kind = 'stone')" :
     "m.room_key = 'HQ-33' AND p.login = 'rules-without-rulers'";
@@ -50,7 +50,7 @@ const paintedWindow = async env => {
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)`).first();
   if (!row || (await inactiveRooms(env)).has(row.subject)) return null;
   const [shown] = await visibleRevisions(db, [row]);
-  return shown.revoked ? null : row.subject;
+  return shown.revoked || JSON.parse(shown.layout).interior ? null : row.subject;
 };
 export class BedroomPrivacy {
   constructor(room, protocol = {}) {
@@ -62,16 +62,18 @@ export class BedroomPrivacy {
     // Never edit the relationship graph. A paused account contributes
     // no outgoing edge to either island or Ooga Chat authorization.
     this.audibleLinks = { get: id => room.players.get(id)?.linksPaused ? undefined : room.links?.get(id) };
-    this.owners = bedroomsEnabled(room.env) ? "bedroom_owners" : claims;
+    this.owners = bedroomsEnabled(room.env, room.ctx?.id?.name) ? "bedroom_owners" : claims;
   }
 
   // Called under the island input gate on wake, roster changes and writes.
   async refresh() {
     const db = this.room.env.DB;
-    const painted = await paintedWindow(this.room.env);
+    const editor = editing(this.room.env, this.room.ctx?.id?.name);
+    const painted = await paintedWindow(this.room.env, editor);
+    const slot = editor ? "(SELECT json_extract(designs, '$.active') FROM bedroom_layouts WHERE player_id = b.player_id)" : "NULL";
     const grants = this.owners === claims ? "NULL AS guest" : "g.guest";
     const join = this.owners === claims ? "" : "LEFT JOIN bedroom_guests g ON g.owner = b.player_id";
-    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout,
+    const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
       v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
@@ -88,7 +90,11 @@ export class BedroomPrivacy {
         if (old?.owner !== row.owner || old.layout !== row.layout) changed = true;
         const r = old?.owner === row.owner ? old : { ...frame, key, owner: row.owner, held: false, present: false,
           door: frame.zone === "hq" ? 25.12 : 16.62, back: frame.radius + 4.3, mask: 0 };
-        Object.assign(r, { layout: row.layout, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
+        // Repository withdrawal can delete a lower slot without changing
+        // the displayed layout. Remap seats under the same island input gate.
+        if (r.layout === row.layout && row.active !== null && r.active > row.active)
+          this.protocol.interiors?.refreshLayout?.(this.room, key, row.active);
+        Object.assign(r, { layout: row.layout, active: row.active, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
         r.window = (key !== painted || !!row.palette) && design?.window?.material !== "wall";
@@ -433,7 +439,8 @@ export class BedroomPrivacy {
     const links = this.room.links;
     if (links?.has(p.id)) for (const id of links.get(p.id)) {
       const other = this.room.players.get(id);
-      if (other?.linksPaused && links.get(id)?.has(p.id)) paused.push(id);
+      if (!links.get(id)?.has(p.id)) continue;
+      if (other ? other.linksPaused : this.room.roster?.voices?.().get(id)?.paused) paused.push(id);
     }
     const packet = JSON.stringify({ t: "bedrooms", gates, own, token: p.privateToken,
       manual: !!p.manualPause, auto: !!p.autoPause, quiet: !!p.linksPaused, paused,
@@ -453,10 +460,11 @@ export class BedroomPrivacy {
       return;
     }
     if (msg.op === "pause" || msg.op === "auto") {
-      if (p.nextPause > Date.now()) return;
+      // A new restriction takes effect even immediately after Resume.
+      const field = msg.op === "pause" ? "manualPause" : "autoPause";
+      if (!!p[field] === msg.on || !msg.on && p.nextPause > Date.now()) return;
       p.nextPause = Date.now() + 300;
-      if (msg.op === "pause") p.manualPause = msg.on;
-      else p.autoPause = msg.on;
+      p[field] = msg.on;
       room.saveAttachment(p);
       this.sync();
       return;

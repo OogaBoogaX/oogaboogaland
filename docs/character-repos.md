@@ -191,6 +191,32 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Upgrade a standard 1 checkout
+
+Use the clean OBL build above. Verify the linked repository, owner and default
+branch first. A repository rename is a separate choice. Keep the original
+branch and all unpublished work. Start with a fresh plan outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs upgrade your-login /path/to/ooga untracked/my-move
+```
+
+Review the proposed `ooga.json`. With the owner's approval, move the **whole**
+declared folder from `characters/` to `character/` with its exact spelling
+and replace the manifest in the same change. An empty list stays empty.
+Leave other folders alone. Keep `move.json` local. Before committing, run
+
+```sh
+node scripts/personal-ooga.mjs verify-upgrade your-login /path/to/ooga untracked/my-move
+```
+
+The check reads the moved files as data and compares their names, bytes
+and executable bits to the local plan. Check scripts and workflow paths
+outside the moved folder separately. Resolve conflicting paths, links,
+multiple declarations or oversized folders with the owner. Run completion
+only after verification so that new backups never mask a changed file.
+Neither command writes to the checkout or publishes.
+
 ### Finish a partial migration
 
 If your manifest already names your character, keep the original checkout intact.
@@ -207,7 +233,30 @@ from the historical tile in `legacy/`. Generic Chat tiles stay shared. A missing
 editable builder can be proposed only for an identical fresh bake under its
 original name. Otherwise locate your own source and review any differences.
 
-The command leaves existing files in place, even in a partial archive. A
+If the editable file is missing and you have a copy from your own history,
+check the candidate against the source stamp of your published body. Use
+a verified standard 2 checkout, a fresh [publication list](#check-a-published-migration)
+and a new directory outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs recover-source your-login /path/to/ooga untracked/published.json /path/to/your-builder.js untracked/recovered
+```
+
+The command checks shared references against your own reviewed fallback.
+Only a match stages the original bytes under the declared name, including a
+former name. It never executes the file. A stamp is supplied by the author.
+Review the source independently and only copy trusted work into a missing
+path. Recheck with `verify-migration`.
+
+If the published body lacks a stamp, append the path to a separate fresh
+JSON bake supplied by the original author. The candidate must be unequipped
+and its entire validated body must match the publication after removing only
+the new `made` metadata. A fresh stamp cannot override an existing one or
+prove authorship. The published file stays unchanged and verification still
+reports the original source as unverified. If anything differs, compare the
+[two bakes](#compare-two-bakes-before-replacing-one) with the owner.
+
+The `complete` command leaves existing files in place, even in a partial archive. A
 different personal design can still produce a nonzero comparison result.
 Stop and review it with the owner. Never replace the live design to force
 a match. Use the declared spelling and folder, including standard 1 or a
@@ -267,6 +316,68 @@ the owner. Only use [complete](#finish-a-partial-migration) for missing files.
 The check does not publish, verify ownership, change permissions or replace
 the [offline importer](#reviewed-offline-copies).
 
+### Check your progress privately
+
+Give the same command a new directory outside the personal checkout
+to include your own before-and-after comparison.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/my-check
+```
+
+Open `README.md` and `comparison.png` locally. The bundled Ooga is above
+the version that matched your publication list. Keep the directory private.
+The command checks the checkout again after rendering and never loads
+your builder. Use a fresh list after a new push.
+
+To track progress after an edit, give a new output directory followed by
+your previous local report. Use the same declared name, even after a
+standard 1 folder move. Refresh the publication list first.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/next untracked/my-check/report.json
+```
+
+The guide counts matching files, lists changes since the previous check
+and suggests the next command. Set `checkout` to your own repository path
+before running a suggestion. Only fresh checks decide completion.
+
+In `report.json`, `publication` and `fallback` identify the two bodies.
+`backup` means all required historical files match their own references.
+`complete` also requires standard 2, matching editable source stamp and
+portrait. A different published design can be intentional. The tool lists
+sample differences separately and never replaces your edits. It exits 1
+if a layout or file still needs attention. This report does not prove
+the remote repository name or ownership, or grant offline approval.
+
+### Compare two bakes before replacing one
+
+Keep your published JSON as the reference. Run your own trusted builder
+separately and save the new JSON to another file. After the same builds
+as above, use a new output directory.
+
+```sh
+node scripts/compare-bakes.mjs your-login reference.json fresh.json untracked/comparison
+```
+
+Both files must validate for the same cast member. The tool reads only
+data. Open `comparison.png` to compare the reference (top) with the new
+body (bottom). The columns show portrait, standing, walking, seated,
+aiming, reloading, bare head, axe, stride and the right and left sides of
+the Block Party disco point. A hand without a pointing mesh keeps its
+fist. Check hands, props, feet and head alignment in both rows.
+
+In `report.json`, `sameFile` compares the original bytes. The two digests
+identify the validated bodies. Review changed top-level `sections` and
+`rig` fields even when `differences` is empty. Compare `stance` for the
+standing root height, hip and head offset. Use `grip` to locate changed
+arm, forearm, hand, club or snack meshes and local transforms. For
+example, `fingersR.pointing` identifies a change to the right hand's
+pointing mesh, even if another part hides it. A difference in the sampled
+views or poses sets exit status 1 and leaves the evidence for review.
+Matching samples cannot prove every animation or that the second file
+came from a fresh build. Nothing is installed or published.
+
 ### Audit the whole custom cast
 
 After both builds, run this in the same clean OBL checkout.
@@ -290,10 +401,28 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
+To include local files, supply a third directory containing complete
+checkouts named by the GitHub logins in the cast, with the correct case.
+Keep the output outside that directory.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/cast-review untracked/public untracked/owners
+```
+
+Only listed bodies with a matching local declaration get file checks.
+The summary below the table groups owners by the next check, including
+unlisted characters and checkouts that were never supplied. A missing
+listing alone cannot establish that someone needs a new repository.
+Each owner guide separates the layout move, missing optional backups and
+existing files to review. If the body differs, reconcile it first. An
+absent checkout says nothing about missing files. Use full checkouts
+because a sparse copy can make existing files appear missing. The tool
+never fetches a repository, runs a builder or writes to those directories.
+
 Open `README.md` for comparison sheets. Select a character's name for
 their local review guide. It shows the relevant files and next check,
-including former names and pinned copies. It cannot tell which files are
-already in a player's checkout. In `audit.json`, check the candidate
+including former names and pinned copies. Without a checkout the guide lists only
+applicable files. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and
@@ -373,6 +502,13 @@ Where reviewed builders share identical routines or constants, the export can le
 `// OBL helper` line in their place. Keep these lines in the personal source.
 The [local author command](#local-authoring-with-a-reviewed-fallback) expands
 each name and hash from that handle's reviewed island file before baking.
+Some island files use the same references for repeated declarations and
+individual `dress` properties in `scripts/character-parts.js`. For example,
+two characters can share gear, club, tint and accessories while keeping
+their own skulls and colours. The build restores those blocks before computing
+source hashes, exporting builders or fitting equipment. A cast edit using a
+reference requires manual review. Personal builders still have access only
+to the helpers in their own reviewed fallback.
 The unchanged source must round-trip exactly to preserve equipment fits.
 If a helper changes, use the matching OBL revision and review the upgrade.
 Keep the reviewed fallback available until those references have been
@@ -405,6 +541,11 @@ allowed variations. Check all previews because variations inherit from Home.
 The tool validates the whole proposal and writes only to a new directory.
 It cannot check a reservation, see private placements or switch a live room.
 
+For a standalone `room-data.json` variation, follow the
+[offline interior review](personal-room-format.md#check-a-migration-offline).
+The pilot is off by default. A preset edit keeps referenced artwork intact.
+When staging a complete room file, put its artwork beside the input file.
+
 For architecture changes or a complete file from your own local builder,
 stage the validated file directly.
 
@@ -412,9 +553,9 @@ stage the validated file directly.
 node scripts/personal-ooga.mjs room "$checkout" "$layout" untracked/room-update
 ```
 
-Use a new output directory outside the personal checkout. Review both files
-together. This directory contains only the proposed `ooga.json` and
-`main-room/room.json`. Keep all other files in the checkout. The input is a
+Use a new output directory outside the personal checkout. Review the
+proposed `ooga.json` and `main-room/room.json` together with
+`main-room/room-data.json` if referenced. Keep all other files in the checkout. The input is a
 complete room file. When editing one design, start with the current file and
 preserve the other variations. Named [layouts](#bedroom-editor) keep just
 their overrides so they can inherit later changes to Home. The hosted
@@ -738,6 +879,66 @@ the old body. A new live bake supplies its own measurements independently.
 Deploy readers that understand new settings before publishing a body using them.
 Do not advance the compatibility pin for routine changes to a live body.
 
+### Import an original cast archive
+
+An original cast builder can be reproduced from one owner's standard 2
+`legacy/` files. This path preserves the historical Chat tile and any
+individual fittings. The live design, current portrait and editable source
+can differ. Keep the separate shell importer above for Apple and any
+character with a reviewed offline bake.
+
+1. With the owner's agreement, identify the linked public repository and
+   the exact commit being reviewed. Independently check the owner and
+   repository numeric IDs against GitHub and the island link. Check the
+   manifest, body and historical files against that commit's regular file
+   blobs. A local checkout or a typed login alone cannot prove ownership.
+2. Put the verified GitHub metadata in a **maintainer-supplied** local
+   `origin.json` outside the personal checkout. Use the same four fields
+   as a record in `src/characters-baked/sources.json`. These are
+   `repository` (owner/name), positive numeric `ownerId` and
+   `repositoryId`, and the 40-character lowercase `commit` SHA.
+   The offline tool checks consistency, not GitHub authenticity.
+3. Run the normal Worker data and island builds. Use Chrome as for the
+   [migration preview](#preview-your-own-migration). Stage into a new
+   directory outside the owner's checkout.
+
+```sh
+node scripts/personal-ooga.mjs archive "$login" "$checkout" untracked/review untracked/origin.json
+```
+
+The command verifies the existing cast against its fresh bake and compares
+the owner's historical files to the original export. It reconstructs the
+offline builder from those files and shared OBL declarations, excluding
+the original builder from the recovery inputs. Changed or missing files
+stop the import. Preserve owner edits and use the migration tools to
+review any missing backups. No owner code runs.
+
+Review the resulting `characters/<handle>.js`, optional `fit.json` and
+historical `portrait.png` against OBL. The PNG belongs to the original
+atlas cell, never the current portrait. Generic cells have no archive PNG.
+Only after review, propose the entry from `archive.json` under
+`archives` in `src/character-fallbacks.json` in a separate OBL PR.
+Use the existing approved builder as a reproducible mirror. Keep the
+existing `legacy` entry, including its OBL-only permissions. The archive
+does not authorize new code, artwork, measurements or account transfers.
+
+Builds check the compact and expanded builder, personal helper references,
+historical fit and the pixels in the named Chat cell without contacting
+GitHub. An atlas reorder preserving those pixels is safe. Before changing
+a helper or renaming an account, repeat the recovery check and review any
+changed identity or pin. Keep the last approved mirror if recovery fails.
+
+To recover one approved builder without the old local file, use a checkout
+of the recorded commit. The command below needs no generated roster,
+Chrome or running site. It reads only the declared historical folder after
+checking the manifest. It stages a new review directory and never installs
+the result. Compare it with the approved revision before restoring any
+files. Then rebuild and check the cast, equipment and withdrawal behavior.
+
+```sh
+node scripts/character-archive.mjs "$handle" "$checkout" untracked/restored
+```
+
 ### Local authoring with a reviewed fallback
 
 Keep the reviewed builder in place. In a separate local island checkout,
@@ -834,9 +1035,9 @@ With a default Ooga you can claim directly through GitHub without reserving.
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
 Close the card with × or Escape. Only the holder sees
-**Give up reservation**. Choosing it ends the hold immediately.
+**Release reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** gives your assistant your
+At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.
@@ -1002,9 +1203,17 @@ it accessible. The sofa, rocker and hearth use the interactive interiors module.
 Drag to move a furnishing. Drag any gold corner around its
 centre to turn it, or type the angle in **Turn (°)**. Both controls show
 the same angle. You can also enter a position in metres. Grid snapping is
-optional. Dragging, resetting, undoing and redoing show a private preview.
-**Confirm** publishes a valid placement. **Cancel** discards it. Undo and
-redo last for the current editing session.
+optional. Move or turn as many furnishings as you like in the private
+preview. You can move another item out of the way even while the first
+one is blocked. **Undo** and **Redo** follow individual edits across
+items during this session. **Reset item** affects only the selected piece.
+
+**Save layout** publishes the whole arrangement at once. Check the named
+item if a path is blocked or a seat is occupied. A rejected save leaves
+your preview open. **Cancel** returns every item to the last save. If
+you close the editor or press Escape with unsaved changes, choose **Keep
+editing** or **Discard changes**. Reviewing a conflicting repository
+update still handles the indicated item separately.
 
 Drag empty space to orbit and tilt the camera. A right-button drag also
 works over furniture. Scroll or pinch to zoom where you're pointing, or
@@ -1072,6 +1281,11 @@ and pan work as usual. The custom furniture stays fixed. The preview does
 not run the desk, seats or door. If WebGL or the artwork is unavailable,
 the caption identifies the standard room shown instead. Switching designs
 or restoring a layout sends everyone in the room back to the hall.
+
+A separately gated [interior pilot](personal-room-format.md#publication-pilot)
+can reserve one variation for fixed artwork on an existing claim. Leave
+that variation out on ordinary Workers. The following rules describe the
+standard preset variations.
 
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a

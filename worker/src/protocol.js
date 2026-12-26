@@ -2,6 +2,7 @@ import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { parseLaptop } from "./bedroom-laptop.js";
+export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as outlook from "./outlook.js";
 export { outlook };
 export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
@@ -45,7 +46,7 @@ export { worldReporter } from "./world-report.js";
 export { roomRoster, ROSTER_FEATURE } from "./room-roster.js";
 import { BACK_WHY } from "./inspect-report.js";
 // The voice cleanup queue's rules (sfu.js), here so the room takes them with the rest.
-export { sessionGone, cleanupPass } from "./sfu.js";
+export { sessionGone, cleanupPass, CLEANUP_BUDGET_MS } from "./sfu.js";
 import "../../src/js/block-wire.js";
 export const BLOCK = globalThis.BL.blockWire;
 import { parseStudioCommand, studioCanSpeak, STUDIO_ZONE } from "./studio-policy.js";
@@ -82,7 +83,7 @@ import "../../src/js/reaction-policy.js";
 //                                                top over the feet (cm, -400 to 400), 1 + the throw (0-100) while
 //                                                dragging an Ooga (0 not)]; a page sending none, or anything else, has
 //                                                none, and an older page ignores it (GORILLA_EXTRA)
-//                 pose.j                         optional jetpack, for drawing only: 1 while an Ooga wears one, plus its
+//                 pose.j                         optional jetpack request: 1 while an Ooga wears one, plus its
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
@@ -460,6 +461,8 @@ export const parseClientMessage = (text) => {
     if (!seat.outdoor) return { t: "cabinet", op: msg.op, id: msg.id, q: msg.q };
     return Number.isInteger(msg.slot) && CABINETS.slot(msg.slot) ? { t: "cabinet", op: msg.op, id: msg.id, q: msg.q, slot: msg.slot } : null;
   }
+  if (msg.t === "action-reply") return typeof msg.batch === "string" && /^[a-f0-9-]{36}$/.test(msg.batch) &&
+    (msg.op === "ack" || msg.op === "grab" || msg.op === "release") ? { t: msg.t, batch: msg.batch, op: msg.op } : null;
   if (msg.t === "tess-guide") return tessQueue.parse(msg);
   // Ooga Chat's panel (#665, room-audience.js): a zone to see, or a fresh snapshot of it.
   if (msg.t === "audience-view" || msg.t === "audience-resync") return audienceRoom.parse(msg);
@@ -502,6 +505,7 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    if (typeof msg.landmark === "string" && /^(?:[a-z]{3,10}|leave-(?:sphere|rainforest|bifrost|repos|hq))$/.test(msg.landmark)) pose.landmark = msg.landmark;
     // Presentation only. The player's feet still govern every interaction.
     if (msg.pet !== undefined) {
       const a = msg.pet;
@@ -662,6 +666,12 @@ export const parseClientMessage = (text) => {
   if (msg.t === "link") return Number.isSafeInteger(msg.to) && msg.to > 0 && typeof msg.on === "boolean" ? { t: "link", to: msg.to, on: msg.on } : null;
   if (msg.t === "link-all") return { t: "link-all" };
   if (msg.t === "shot") {
+    if (msg.aim !== undefined) {
+      const aim = msg.aim;
+      if (!Array.isArray(aim) || aim.length !== 2 || !aim.every(finite) ||
+          Math.abs(aim[0]) > 3.142 || Math.abs(aim[1]) > 1.571) return null;
+      return { t: "shot", aim };
+    }
     const a = msg.a;
     if (!Array.isArray(a) || a.length !== 6 || !a.every(finite)) return null;
     for (let i = 0; i < 6; i += 3) {
@@ -670,7 +680,7 @@ export const parseClientMessage = (text) => {
     if (Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]) > SHOT_RANGE) return null;
     return { t: "shot", a: a.map(round) };
   }
-  if (msg.t === "swing") return { t: "swing" };
+  if (msg.t === "swing") return msg.bash === true ? { t: "swing", bash: true } : { t: "swing" };
   if (msg.t === "pm") {
     const { op, to } = msg;
     if (!Number.isSafeInteger(to) || to <= 0) return null;
@@ -786,13 +796,16 @@ export const playerFromHeaders = (headers) => {
 // Signed-out local play never claims a room body.
 export const castIndex = (cast) => {
   const owners = new Map(), handleOf = new Map();
+  const tanks = new Map();
   for (const row of cast) {
     const handle = row.handle.toLowerCase();
     const login = String(row.github_login || row.handle).toLowerCase();
     owners.set(handle, login);
     handleOf.set(login, handle);
+    const capacity = row.look?.jetTank;
+    if (Number.isFinite(capacity) && capacity > 0 && capacity < 1) tanks.set(handle, capacity);
   }
-  return { owners, handleOf };
+  return { owners, handleOf, tanks };
 };
 
 export const ownedBody = (index, login, contributor = false, id) => {

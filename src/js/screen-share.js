@@ -1,5 +1,5 @@
 // The host paints a browser-selected tab, window or screen straight to
-// the laptop. Visitors receive independent 640x360 pictures, so joining does
+// a venue surface. Viewers receive independent 640x360 pictures, so joining does
 // not depend on a previous keyframe. Audio uses a separate gated channel.
 (() => {
   "use strict";
@@ -105,14 +105,11 @@
     }
     return { x: p[0], y: p[1], z: p[2] };
   };
-  const create = (site, surface, stream, send, stop, status, watch, ear) => {
-    const room = site.room, s = Math.sin(room.angle), c = Math.cos(room.angle);
-    // The sliding panel sits 37 cm behind the entrance, as in hq21-door.
-    const door = Math.hypot(room.entrance.x, room.entrance.z) + .37;
-    const back = Math.hypot(room.back.x, room.back.z);
+  // Venues supply a canvas, local sound positions and a transport. Audience
+  // flags save encoding work. The server still decides who receives each packet.
+  const create = ({ surface, stream, send, stop, status, needsGesture, watch, ear, audience, sound, preview = false }) => {
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, crop, encoding = false, decoding = false, next = 0;
-    const projector = site.group.projector;
     let ctx, transport, pcm, left, right, source, sender, volume;
     const paint = (image, w, h) => {
       const k = crop?.scale(canvas.width, canvas.height) ?? Math.min(canvas.width / w, canvas.height / h);
@@ -139,7 +136,7 @@
           const message = new Uint8Array(blob.size + 4);
           new DataView(message.buffer).setUint32(0, 0x31564c42, true);
           message.set(new Uint8Array(await blob.arrayBuffer()), 4);
-          if (active) send(message.buffer);
+          if (active && audience.video) send(message.buffer);
         } finally { encoding = false; }
       };
       // Detailed desktops can exceed the room packet limit. Retry once
@@ -153,8 +150,9 @@
       const draw = now => {
         if (!active || !video.videoWidth || !video.videoHeight) return;
         paint(video, video.videoWidth, video.videoHeight);
-        if (!BL.bedroomInteriors.preview && !encoding && now >= next) {
+        if (!preview && !encoding && now >= next) {
           next = now + 100;
+          if (!audience.video) return;
           encoding = true;
           small.drawImage(canvas, 0, 0, 640, 360);
           mini.toBlob(picture, "image/jpeg", .62);
@@ -163,7 +161,7 @@
       const repaint = () => {
         draw(performance.now());
         clearTimeout(pending);
-        if (!BL.bedroomInteriors.preview) pending = setTimeout(() => draw(performance.now()), 150);
+        if (!preview) pending = setTimeout(() => draw(performance.now()), 150);
       };
       const update = now => {
         if (!active) return;
@@ -177,7 +175,7 @@
       if (video.requestVideoFrameCallback) {
         frame = video.requestVideoFrameCallback(update);
         // A still window can stop producing frames before a guest arrives.
-        if (!BL.bedroomInteriors.preview) refreshFrame = setInterval(() => {
+        if (!preview) refreshFrame = setInterval(() => {
           const now = performance.now();
           if (now > next + 800 && video.readyState >= 2) draw(now);
         }, 1000);
@@ -220,10 +218,13 @@
     }
     let signal = false;
     const audioStatus = () => {
+      if (!active) return;
+      const paused = ctx.state !== "running" || transport.state !== "running";
+      needsGesture?.(paused);
       if (stream && audio?.readyState !== "live") status("Shared audio ended. Video is still live.");
-      else if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to resume.");
+      else if (paused) status("Use Enable audio to resume.");
       else if (stream && !signal) status("Audio ready. Waiting for sound from the source.");
-      else status(monitor ? "Audio follows open doors and windows." : "Sharing audio. You hear the original source to avoid echo.");
+      else status(monitor ? sound.notice : "Sharing audio. You hear the original source to avoid echo.");
     };
     const listen = async () => {
       if (!ctx) return;
@@ -238,11 +239,12 @@
         ctx = stream && monitor ? new AudioContext() : new AudioContext({ sampleRate: 48000 });
         transport = ctx.sampleRate === 48000 ? ctx : new AudioContext({ sampleRate: 48000 });
         listen().catch(() => { if (active) status("Use Enable audio to listen."); });
-        await transport.audioWorklet.addModule("/bedroom-pcm.js");
+        await transport.audioWorklet.addModule("/screen-share-pcm.js");
         if (!active) return;
-        pcm = new AudioWorkletNode(transport, "bedroom-pcm", {
+        pcm = new AudioWorkletNode(transport, "screen-share-pcm", {
           numberOfInputs: stream ? 1 : 0, numberOfOutputs: stream ? 0 : 1,
           outputChannelCount: stream ? [] : [2], channelCount: 2, channelCountMode: "explicit", processorOptions: { sender: !!stream } });
+        ctx.onstatechange = transport.onstatechange = audioStatus;
         if (stream) {
           if (audio?.readyState !== "live") { audioStatus(); return; }
           audio.onended = audioStatus;
@@ -260,7 +262,7 @@
                 break;
               }
             }
-            send(data);
+            if (audience.audio) send(data);
             pcm.port.postMessage(data, [data]);
           };
         }
@@ -276,7 +278,7 @@
           speaker.pan.value = channel ? 1 : -1;
           gain.gain.value = 0;
           // Add a little of this channel minus the opposite channel to
-          // the laptop. Mono and centre material pass through unchanged.
+          // the stereo source. Mono and centre material pass through unchanged.
           const direct = ctx.createGain(), cross = ctx.createGain();
           cross.gain.value = 0;
           split.connect(direct, channel).connect(speaker);
@@ -291,12 +293,9 @@
         update(true);
         audioStatus();
       } catch {
-        if (active) status("Shared audio unavailable. Check the local site build and audio settings.");
+        if (active) status("Shared audio unavailable. Check your browser’s audio settings.");
       }
     };
-    const laptop = origin(site.group.laptop, site.group);
-    const speakerL = projector && origin(projector.left, site.group);
-    const speakerR = projector && origin(projector.right, site.group);
     const mix = (output, pan, gain, t, ease, width = 0) => {
       if (output.width !== width) {
         output.width = width;
@@ -307,7 +306,7 @@
       output.gain.gain.setTargetAtTime(gain, t, ease);
     };
     const place = (point, t, wall) => {
-      const through = site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0;
+      const through = sound.transmission(point, ear);
       const dx = point.x - ear.x, dz = point.z - ear.z;
       const distance = Math.hypot(dx, dz);
       const beyond = Math.min(10, Math.max(0, distance - 2));
@@ -317,11 +316,11 @@
       // The widely spaced wall speakers follow their physical bearings.
       let bearing = pan;
       let outside = 0;
-      if (through && !site.gates.contains(ear)) {
-        const opening = ear.x * s - ear.z * c >= back ? back : door;
-        const ox = opening * s - ear.x, oz = -opening * c - ear.z;
+      const opening = through && sound.opening?.(ear);
+      if (opening) {
+        const ox = opening.x - ear.x, oz = opening.z - ear.z;
         const range = Math.hypot(ox, oz);
-        outside = Math.min(1, range / 8);
+        outside = Math.min(1, range / opening.reach);
         // Ease toward the opening without collapsing both channels on the threshold.
         const openingPan = (oz * fx - ox * fz) / Math.max(.001, range * facing);
         bearing += (openingPan - bearing) * Math.min(wall ? .6 : 1, range * .5);
@@ -345,10 +344,10 @@
     const update = (initial = false) => {
       if (!right || !initial && ctx.state !== "running") return;
       const t = ctx.currentTime;
-      if (projector?.on) {
-        place(speakerL, t, left);
-        place(speakerR, t, right);
-      } else place(laptop, t, null);
+      if (sound.stereo?.()) {
+        place(sound.left, t, left);
+        place(sound.right, t, right);
+      } else place(sound.point, t, null);
     };
     let pictures = 0;
     const packet = async (data, magic) => {
@@ -374,6 +373,8 @@
       if (video) { video.cancelVideoFrameCallback?.(frame); video.pause(); video.srcObject = null; video.remove(); }
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       pcm?.port.close();
+      if (ctx) ctx.onstatechange = null;
+      if (transport) transport.onstatechange = null;
       source?.disconnect();
       if (sender !== source) sender?.disconnect();
       if (transport !== ctx) transport?.close();
@@ -382,5 +383,5 @@
     };
     return { video, crop, browser, monitor, update, packet, dispose, startAudio, listen, discardPicture: () => { pictures++; }, volume: value => { volume = value; } };
   };
-  BL.bedroomTab = { select, create };
+  BL.screenShare = { select, origin, create };
 })();

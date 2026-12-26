@@ -15,7 +15,7 @@ allows an iframe from `www.youtube-nocookie.com` only in an explicitly staged
 preview. Starting a YouTube video loads it for the owner and eligible visitors
 inside, including late arrivals. The browser sends the video ID, start time,
 origin referrer and usual request metadata. YouTube controls the requests and
-storage inside its frame. Screen sharing uses the local island socket.
+storage inside its frame. Screen sharing uses the existing island socket in local previews and the approved HQ 2 study. Production allows no external player.
 No YouTube player script is added to the island.
 
 ## What ordinary island requests carry

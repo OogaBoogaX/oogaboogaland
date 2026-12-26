@@ -489,8 +489,8 @@
     ...[-1, 1].map((x) => box({ w: 0.03, h: 0.03, d: 0.012, color: "#8a7a6a", offset: { x: x * 0.19, y: -0.025, z: 0.03 } }))
   ));
   // The room directory the button opens, in the shared board dialog: every number on the keypad and the room it
-  // opens, in the keypad window's pixels on the same dark glass, the chosen room's row lit as its key is (its number in
-  // white), a locked room's padlocked and an empty number's greyed out. One canvas, repainted only when the choice or a lock changes.
+  // opens, in the keypad window's pixels on the same dark glass, the chosen room's row lit like its key,
+  // a locked room's padlocked and an empty number's greyed out. One canvas, repainted only when the choice or a lock changes.
   // A tap on a row or a number key chooses that room as the keypad's number does, and on the room already chosen
   // clears the choice, through `onChoose`, which the doorway sets ("close" when the directory should go, as for a
   // PIN); `canChoose` says whether it would take one now (wherever a click on the keypad would, and never while the
@@ -524,7 +524,7 @@
     let chosen = -1;
     const locked = new Uint8Array(rooms.length);
     const board = {
-      title: "Room Directory", help: "Choose 0–8 and press Enter, or choose 9 and solve the Bitcoin supply clue on the keypad.", canvas, count: 1, index: 0, version: 0,
+      title: "Room Directory", help: "Choose a room here. Press Enter on the keypad for 0–8 or solve the supply clue for 9.", canvas, count: 1, index: 0, version: 0,
       onChoose: null, canChoose: null, asking: null,
       get pickable() { return !!(board.canChoose && board.canChoose()); },
       get caption() {
@@ -545,14 +545,17 @@
       }
     };
     const paint = () => {
-      ctx.fillStyle = "#1a120a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#151917"; ctx.fillRect(0, 0, canvas.width, canvas.height);
       text(D.title, Math.floor((cols - wide(D.title)) / 2), D.margin, "#f7931a");
-      ctx.fillStyle = "#5a3a12"; ctx.fillRect(D.margin * D.dot, (D.margin + 5 + D.gap) * D.dot, (cols - 2 * D.margin) * D.dot, D.dot);
+      ctx.fillStyle = "#46504c"; ctx.fillRect(D.margin * D.dot, (D.margin + 5 + D.gap) * D.dot, (cols - 2 * D.margin) * D.dot, D.dot);
       for (let id = 0; id < rooms.length; id++) {
         const y = top + id * D.pitch, lit = id === chosen, dim = rooms[id].empty;
-        if (lit) { ctx.fillStyle = "#f7931a"; ctx.fillRect((D.margin - 1) * D.dot, (y - 1) * D.dot, (cols - 2 * D.margin + 2) * D.dot, 7 * D.dot); }
-        text(String(id), D.margin, y, lit ? "#ffffff" : dim ? "#5a4a38" : "#f7931a");
-        text(names[id], nameAt, y, lit ? "#17110a" : dim ? "#5a4a38" : "#f2d39a");
+        if (lit || id % 2 === 0) {
+          ctx.fillStyle = lit ? "#ffba61" : "#202522";
+          ctx.fillRect((D.margin - 1) * D.dot, (y - 1) * D.dot, (cols - 2 * D.margin + 2) * D.dot, D.pitch * D.dot);
+        }
+        text(String(id), D.margin, y, lit ? "#17110a" : dim ? "#858d87" : "#ffba61");
+        text(names[id], nameAt, y, lit ? "#17110a" : dim ? "#858d87" : "#f3efe4");
         if (locked[id]) text("#", lockAt, y, lit ? "#17110a" : "#ffbd53");
       }
       board.version++;

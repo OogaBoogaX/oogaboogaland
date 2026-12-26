@@ -56,7 +56,8 @@ points to the same card. There is no broadcast or new inbox record.
 | A linked `ooga-characters` repository | Rename in place, preserving the numeric ID and history |
 | Standard 1 | Move the declared folders and manifest together to standard 2, preserving character data |
 | A published cast design without the usual editable file | An optional check for alternate sources and a [local comparison](character-repos.md). A missing conventional path alone cannot prove the source is absent |
-| A published design with missing backup files | Only the missing current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
+| A published design with missing backup files | Expand the missing backup paths for the current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
+| The current revision is held, with or without a rollback | “Your Ooga update is on hold” asks the owner to check again later. It makes no claim about which look is visible |
 | A sync problem | Resolve that first. A pause or daily limit calls for waiting. A room problem calls for checking the room |
 | A current layout with no known steps | No migration card |
 
@@ -65,10 +66,26 @@ publishing or renaming. Only an unpublished cast look downloads `<handle>-ooga.j
 Existing published designs stay in place, including those under a former name. An editable builder
 is optional. The island never requires a pet, outfit, movement or bedroom for migration.
 
+The copied message asks owners with a standard 1 checkout to
+[plan and verify the move](character-repos.md#upgrade-a-standard-1-checkout)
+before adding backups. For missing source it preserves the published body
+even when an older rig needs authoring help. The message includes a local
+source check for a missing editable file. For older bodies without a stamp,
+only the owner can supply a new export for comparison. Owners can compare the
+[individual files](character-repos.md#check-a-published-migration) locally.
+
 The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
-the checkout. The bell uses file presence only. It never certifies a source, approves new
-artwork or compares a player's work with the island fallback. Verify the live body and offline
-archive separately. A generic Chat portrait never becomes a player task.
+the checkout. A generic Chat portrait never becomes a player task.
+When the last step clears, the card goes away. After a handoff or recheck,
+the island can confirm a visible publication and the presence of backup
+files. A held or rolled-back revision cannot trigger this confirmation.
+A reviewed offline copy is mentioned only when the account and linked
+repository IDs match OBL's approval. The current design may have changed.
+
+GitHub file headers cannot verify file contents. The copied backup instructions
+include a [private comparison](character-repos.md#check-your-progress-privately)
+that checks your files and original archive independently. A previous report
+can show how the remaining work changed. Keep both reports local.
 
 The private [repository status](character-repos.md) is read on sign-in and when the player's
 character changes. **Check now** also finds a rename, layout change or file-only commit.

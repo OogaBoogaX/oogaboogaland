@@ -4284,8 +4284,8 @@
       clearGunBashThrust(cave);
       if (cave.legForm || cave.legDirection) BL.appleLegs.set(cave, false);
       BL.equipment?.clear(cave);
-      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
-      // swap, and the fresh build's go down there again after it.
+      // Return parked gear before the swap so the old weapons cannot come back when the Ooga stands.
+      if (cave.restEquipment) cave.restEquipment.release(cave);
       const atBed = cave.parts.gun.parent === cave.sleepWeapons;
       if (atBed) takeBedWeapons(cave);
       // A place's weapon is put by for the swap too, and goes into the fresh build's hand after it.
@@ -4299,6 +4299,8 @@
       if (oldPet) { oldPet.stopControl?.(); removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
       if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
       removeChild(flash.parent, flash);
+      // The club starts under the arm, outside modelNodes. Carrying the rifle moves it onto the root.
+      if (old.club.parent === root) removeChild(root, old.club);
       for (const node of cave.modelNodes) removeChild(root, node);
       cave.modelNodes = fresh.root.children.slice();
       for (const node of cave.modelNodes) { removeChild(fresh.root, node); addChild(root, node); }
@@ -5862,6 +5864,7 @@
       if (!held) findMeleeTarget(cave);
       w.meleeReadyTime = 0;
       w.meleeHeld = held;
+      if (held && cave === player) BL.duel?.active?.charge(cave, true);
       w.meleeHeldTime = w.meleeCharge = 0;
       w.meleeStrikeTime = combo ? (w.comboCoiled ? COMBO[w.comboStep].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : MELEE_STRIKE;
       w.meleeTime = (cast ? 0 : MELEE_WIND) + w.meleeStrikeTime + MELEE_RECOVER;
@@ -5892,6 +5895,7 @@
       w.meleeTarget.node = w.meleeTarget.owner = null;
       findMeleeTarget(cave);
       w.bashTime = GUN_BASH_TIME;
+      if (BL.net?.state.movementAuthority && BL.net.state.zone === "outside") BL.net.sendSwing(true);
       if (ctx.onSwing) ctx.onSwing(cave, -1);
       return true;
     };
@@ -5905,6 +5909,7 @@
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
       if (!w.meleeHeld) return false;
+      if (cancel && cave === player) BL.duel?.active?.charge(cave, false);
       // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
       if (w.loadCast && !cancel && cave.loadSlam) {
         w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;

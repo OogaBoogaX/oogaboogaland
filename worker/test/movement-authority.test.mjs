@@ -1,0 +1,234 @@
+// The island Room's authority, private prop queue and correction envelope.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { movementAuthority } from "../src/movement-authority.js";
+import { propHome } from "../src/prop-world.js";
+import { castIndex, parseClientMessage, BLEND } from "../src/protocol.js";
+
+function fixture(t) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const sent = [], updates = [], lease = {};
+  const p = { id: 1, ws: {}, x: 0, y: 0, z: 0, yaw: 0, body: "fixture", props: true, seat: { until: 9000 }, zone: "outside" };
+  const room = { cast: castIndex([]), islandName: "island:1", players: new Map([[1, p]]), npcEligible: () => true,
+    send(ws, msg) { assert.equal(ws, p.ws); sent.push(msg); },
+    scheduleFlush() { this.flush = true; }, saveLater(player) { this.saved = player; },
+    motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => updates.push(q) }) } } };
+  const authority = room.authority = movementAuthority(room, {
+    ground: () => 0,
+    arrival: (name, prior) => name === "gate" ? { x: 1, y: 0, z: -15, yaw: 0 } :
+      name === "leave-hq" ? { x: prior.x, y: 0, z: 8, yaw: 0 } : null,
+    sweep: (x, y, z, tx) => tx < 1.5, ray: (x, y, z, tx, ty, tz) => tz < 4
+  });
+  room.serverProps = propHome(room);
+  authority.anchor(p, p);
+  const move = (x, y = 0, yaw = 0) => {
+    Object.assign(p, { x, y, z: 0, yaw });
+    authority.pose(p);
+  };
+  return { room, authority, p, move, sent, updates };
+}
+
+test("rule: only cast tank capacity and elapsed recharge can restart a spent pack", t => {
+  const { room, authority, p } = fixture(t);
+  const index = castIndex([{ handle: "fixture", look: { jetTank: .5 } }]);
+  room.cast = index;
+  function flight() {
+    const input = { j: 5, f: 100 };
+    authority.pose(p, input);
+    return input;
+  }
+  flight();
+  t.mock.timers.tick(4000);
+  assert.deepEqual(flight(), { j: 1, f: 0 });
+  t.mock.timers.tick(250);
+  assert.equal(flight().j, 1);
+  t.mock.timers.tick(250);
+  assert.deepEqual(flight(), { j: 5, f: 25 });
+});
+
+test("rule: a silent walker on moving support falls when the piece leaves", t => {
+  const { room, authority, p, move } = fixture(t);
+  room.serverProps.support = () => .5;
+  move(0, .5);
+  t.mock.timers.tick(3000);
+  assert.equal(authority.settle(p, Date.now()), false);
+  room.serverProps.support = () => -Infinity;
+  assert.ok(authority.settle(p, Date.now()));
+  t.mock.timers.tick(1000);
+  authority.settle(p, Date.now());
+  assert.equal(p.y, 0);
+});
+
+test("contract: the actual network client requests a named stop and angles, discarding old or mismatched corrections", t => {
+  const { p, authority, sent } = fixture(t), inputs = [];
+  let socket;
+  class Socket {
+    static OPEN = 1;
+    constructor() { this.readyState = 1; socket = this; }
+    send(text) { inputs.push(parseClientMessage(text)); }
+  }
+  const BL = { voiceBlend: BLEND, chatPolicy: {}, audience: {}, arcadeCabinets: {} };
+  runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
+    window: { BL, addEventListener() {}, setTimeout() {}, clearTimeout() {} }, WebSocket: Socket,
+    document: { hidden: false, addEventListener() {} }, navigator: {}, Date, URLSearchParams, performance, ArrayBuffer,
+    location: { protocol: "https:", host: "island.invalid" }
+  });
+  const net = BL.net;
+  net.state.me = { id: 1, login: "test" };
+  net.rejoin();
+  net.state.room = "live";
+  net.setBody(p.body);
+  net.sendShot(5, 1, 4, 5, 1, 7);
+  assert.deepEqual(inputs.at(-1).a, [5, 1, 4, 5, 1, 7]);
+  net.state.movementAuthority = true;
+  net.state.correctionRevision = 0;
+  net.state.landmark = { name: "gate", body: p.body, until: performance.now() + 1000 };
+  net.sendPose(1, 0, -16, 0);
+  const requested = inputs.at(-1);
+  assert.equal(requested.landmark, "gate");
+  assert.equal(net.state.landmark, null);
+  Object.assign(p, requested);
+  authority.pose(p, requested);
+  const first = sent.at(-1);
+  const receive = m => socket.onmessage({ data: JSON.stringify(m) });
+  receive(first);
+  receive({ ...first, x: 10, revision: 0 });
+  receive({ ...first, x: 20, revision: 2, body: "another" });
+  assert.equal(net.state.outsideCorrection.x, first.x);
+  assert.equal(net.state.outsideCorrection.z, -15);
+  net.sendShot(99, 50, 40, 99, 50, 41);
+  assert.deepEqual(inputs.at(-1), { t: "shot", aim: [0, 0] });
+  net.setBody(null);
+  assert.equal(net.state.outsideCorrection, null);
+});
+
+test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
+  const { p, authority, sent } = fixture(t);
+  function rise(j) {
+    t.mock.timers.tick(100);
+    p.y += .6;
+    authority.pose(p, { j, f: 100 });
+  }
+  for (let i = 0; i < 8; i++) rise(0);
+  assert.ok(sent.length && p.y <= 3);
+  // Spend the eight-second tank, then coast past the jump allowance.
+  for (let i = 0; i < 110; i++) rise(5);
+  assert.ok(p.y > 48);
+  assert.equal(p.outsideAnchor.fuel, 0);
+  const height = p.y;
+  for (let i = 0; i < 30; i++) rise(5);
+  assert.equal(p.y, height);
+  t.mock.timers.tick(125);
+  p.y -= 6;
+  authority.pose(p);
+  assert.equal(p.y, height - 6);
+});
+
+test("rule: unsupported hover expires on the server clock, across wake, idle and forged climbing", t => {
+  const { p, authority, room, sent } = fixture(t);
+  p.body = "gorilla:fixture";
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(100);
+    p.y += .5;
+    authority.pose(p, { g: [4] });
+  }
+  assert.ok(p.y <= 3 && sent.length > 0);
+  p.outsideAnchor = structuredClone(p.outsideAnchor);
+  p.body = "fixture";
+  assert.equal(authority.settle(p, Date.now()), false);
+  t.mock.timers.tick(3000);
+  assert.equal(authority.weapon(p, { t: "swing" }), false);
+  assert.equal(p.y, 0);
+  assert.equal(p.poseSeq, 1);
+  assert.equal(room.saved, p);
+  assert.equal(room.flush, true);
+  assert.equal(sent.at(-1).y, 0);
+  assert.equal(authority.settle(p, Date.now()), false);
+  assert.equal(authority.weapon(p, { t: "swing" }), true);
+});
+
+test("contract: a scripted command selects a server landmark, blocks immediate firing and accepts only bounded aim", t => {
+  const { p, authority, sent } = fixture(t);
+  const command = parseClientMessage('{"t":"pose","x":300,"y":80,"z":250,"yaw":-1,"landmark":"gate"}');
+  Object.assign(p, command);
+  p.sharedFight = { id: 7 };
+  authority.pose(p, command);
+  assert.equal(p.x, 0);
+  p.sharedFight = null;
+  authority.pose(p, { j: 5 });
+  t.mock.timers.tick(2000);
+  command.j = 5;
+  command.f = 99;
+  authority.pose(p, command);
+  assert.deepEqual([command.j, command.f, p.outsideAnchor.burn], [1, 75, 0]);
+  assert.deepEqual([p.x, p.y, p.z, p.yaw], [1, 0, -15, 0]);
+  assert.equal(sent.at(-1).landing, true);
+  assert.equal(parseClientMessage('{"t":"shot","aim":[4,0]}'), null);
+  const shot = parseClientMessage('{"t":"shot","aim":[3,0],"a":[99,99,99,99,99,99]}');
+  assert.equal(shot.a, undefined);
+  assert.equal(authority.weapon(p, shot), false);
+  t.mock.timers.tick(501);
+  assert.ok(authority.weapon(p, shot));
+  assert.deepEqual(shot.a.slice(0, 3), [1, 1, -15]);
+  assert.equal(p.yaw, Math.PI / 2);
+  assert.ok(shot.a[3] > 100 && Math.abs(shot.a[5] + 15) < .001);
+  t.mock.timers.tick(1000);
+  const leave = parseClientMessage('{"t":"pose","x":90,"y":20,"z":-15,"yaw":0,"landmark":"leave-hq"}');
+  Object.assign(p, leave);
+  authority.pose(p, leave);
+  assert.deepEqual([p.x, p.y, p.z], [1, 0, 8]);
+  assert.equal(sent.at(-1).landing, true);
+  assert.equal(parseClientMessage('{"t":"pose","x":1,"y":0,"z":4,"yaw":0,"landmark":"leave-suite"}').landmark, undefined);
+});
+
+test("rule: speed credit survives body change and wake, solid cover and venue poses cannot relocate the anchor", t => {
+  const { authority, p, move, sent } = fixture(t);
+  move(.8);
+  p.body = "another";
+  p.outsideAnchor = structuredClone(p.outsideAnchor);
+  move(1.25);
+  assert.equal(p.x, .8);
+  assert.equal(sent[0].body, "another");
+  t.mock.timers.tick(200);
+  move(2);
+  assert.equal(p.x, .8);
+  move(1.25);
+  assert.equal(p.x, 1.25);
+  move(1.25, 30, Math.PI);
+  assert.equal(p.y, 0);
+  assert.equal(p.yaw, Math.PI / 2);
+  assert.equal(sent.at(-1).revision, 3);
+  p.x = 98;
+  assert.equal(authority.weapon(p, { t: "swing" }), false);
+  authority.restore(p);
+  assert.equal(p.x, 1.25);
+  assert.ok(authority.current(p));
+  t.mock.timers.tick(250);
+  move(1.25, 0, Math.PI);
+  t.mock.timers.tick(250);
+  move(1.25, 0, -Math.PI / 2);
+  assert.ok(Math.abs(p.yaw + Math.PI / 2) < 1e-6);
+  p.body = null;
+  move(.75);
+  assert.equal(p.x, 1.25);
+});
+
+test("contract: only the approved weapon segment reaches physics, ignoring arbitrary muzzle, azimuth and raw prop blows", t => {
+  const { authority, room, p, updates } = fixture(t);
+  const msg = { t: "shot", a: [50, 9, 6, 51, 9, 6] };
+  room.serverProps.input(p, { k: "s", a: msg.a });
+  room.serverProps.input(p, { k: "b", a: [] });
+  assert.ok(authority.weapon(p, msg));
+  assert.deepEqual(msg.a.slice(0, 5), [0, 1, 0, 0, 1]);
+  assert.ok(msg.a[5] < 4 && msg.a[5] > 3.98);
+  const next = { t: "shot", a: [0, 1, 0, 0, 80, 1] };
+  assert.ok(authority.weapon(p, next));
+  assert.deepEqual(next.a, msg.a);
+  t.mock.timers.tick(40);
+  assert.deepEqual(updates[0].actions.map(row => row.k), ["s", "s"]);
+  assert.deepEqual(updates[0].actions[0].a, msg.a);
+  p.seat.until = Date.now();
+  assert.equal(authority.weapon(p, msg), false);
+});

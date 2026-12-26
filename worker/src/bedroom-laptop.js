@@ -1,10 +1,11 @@
-// A single, explicitly enabled loopback preview. Media is transient and
+// One production study or an explicit loopback preview. Media is transient and
 // delivered on the existing island socket. Never keep it in an attachment.
 import { visibleRevisions } from "./appearance-revisions.js";
 import { editing } from "./bedroom-layouts.js";
 import { insideBedroom } from "./main-room.js";
+import { relayScreenFrame } from "./screen-share.js";
+export { VIDEO, AUDIO } from "./screen-share.js";
 
-export const VIDEO = 0x31564c42, AUDIO = 0x31414c42;
 export const parseLaptop = msg => {
   const { op, key, id, start } = msg;
   if (typeof key !== "string" || !key.length || key.length > 48) return null;
@@ -19,16 +20,26 @@ export const parseLaptop = msg => {
 export const pilot = (env, id) => env.ENVIRONMENT === "local" && editing(env) &&
   !!id && String(id) === env.BEDROOM_LAPTOP_OWNER;
 
+// The production grant belongs to both the account and the door. Moving
+// the claim, replacing the owner or leaving the study turns it off.
+const hq2 = env => env.ENVIRONMENT === "production" && env.BEDROOM_HQ2_MEDIA === "1" && editing(env);
+export const laptopEnabled = env => hq2(env) || pilot(env, env.BEDROOM_LAPTOP_OWNER);
+export const canHost = (env, id, key) => pilot(env, id) ||
+  hq2(env) && id === 95375789 && key === "10.915214,-7,20.528532";
+export const mediaDesk = (env, id, key, layout) => canHost(env, id, key) &&
+  layout?.furniture === "writing-desk" && (env.ENVIRONMENT === "local" || layout.study === true);
+
 // Check the live publication, including moderation, before starting or
 // replacing a source. No database read on a frame or movement update.
-const published = async (db, id, key) => {
+const published = async (env, id, key) => {
+  const db = env.DB;
   const row = await db.prepare(`SELECT 'room' AS kind, m.room_key AS subject, m.layout, o.token
     FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
     JOIN appearance_owners o USING(player_id) JOIN players p ON p.id = m.player_id
     WHERE m.player_id = ?1 AND m.room_key = ?2 AND m.layout IS NOT NULL AND p.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?2)
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`).bind(id, key).first();
-  if (!row || JSON.parse(row.layout).furniture !== "writing-desk") return false;
+  if (!row || !mediaDesk(env, id, key, JSON.parse(row.layout))) return false;
   const [check] = await visibleRevisions(db, [row]);
   return !check.revoked && check.revision;
 };
@@ -39,7 +50,7 @@ const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
-  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && pilot(room.env, p.id);
+  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && canHost(room.env, p.id, r.key);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
@@ -66,6 +77,16 @@ const audience = (room, p, r, audio) => {
   return Math.hypot(r.door - along, across) < 8 ? 1 : 0;
 };
 
+const eligible = (room, q, source, now) => q.watchKey === source.gate.key && q.watchUntil >= now ?
+  audience(room, q, source.gate, source.msg.audio) : 0;
+
+// Recheck live admission even between audience updates.
+const receives = (room, q, source, audio, now) => {
+  const required = audio ? 1 : 2;
+  return q !== source.host && q.laptopSource === source &&
+    q.laptopLevel >= required && eligible(room, q, source, now) >= required;
+};
+
 export class BedroomLaptop {
   constructor(room) {
     this.room = room;
@@ -77,7 +98,7 @@ export class BedroomLaptop {
     const room = this.room, key = msg.key;
     if (msg.op === "leave") return this.leave(p);
     const r = room.bedrooms?.rooms.get(key);
-    if (!r || !pilot(room.env, r.owner)) return;
+    if (!r || !canHost(room.env, r.owner, key)) return;
     if (msg.op === "watch") {
       if (p.laptopWatchAt > Date.now()) return;
       p.laptopWatchAt = Date.now() + 350;
@@ -86,7 +107,7 @@ export class BedroomLaptop {
       this.sync(p);
       return;
     }
-    if (!owns(room, p, r)) return;
+    if (!owns(room, p, r) || msg.op === "youtube" && room.env.ENVIRONMENT !== "local") return;
     if (msg.op === "stop") { this.stop(); return; }
     if (p.watchKey !== key || p.watchUntil < Date.now()) return;
     if (msg.op === "project") {
@@ -109,9 +130,9 @@ export class BedroomLaptop {
 
   async start(p, r, msg, request) {
     const room = this.room;
-    const revision = await published(room.env.DB, p.id, r.key).catch(() => false);
+    const revision = await published(room.env, p.id, r.key).catch(() => false);
     if (request !== this.serial) return;
-    if (!revision || r !== room.bedrooms.rooms.get(r.key) || !owns(room, p, r) || p.watchKey !== r.key) {
+    if (!revision || r !== room.bedrooms.rooms.get(r.key) || !owns(room, p, r) || p.watchKey !== r.key || p.watchUntil < Date.now()) {
       if (live(room, p)) room.send(p.ws, { t: "laptop", key: r.key, error: true });
       return;
     }
@@ -131,30 +152,44 @@ export class BedroomLaptop {
           host.watchUntil < now || host.watchKey !== gate.key) return this.stop();
       if (now >= this.verifyAt) {
         this.verifyAt = now + 5000;
-        published(room.env.DB, host.id, gate.key).catch(() => false).then(current => {
+        published(room.env, host.id, gate.key).catch(() => false).then(current => {
           if (this.source === source && current !== revision) this.stop();
         });
       }
     }
     // The idle desktop can be projected before a tab or link is chosen.
     const media = source?.msg.op === "project" ? null : source?.msg;
+    const limited = media?.op === "tab" && room.env.ENVIRONMENT === "production";
     let viewers = 0, listeners = 0;
+    // Reserve existing places before considering arrivals. A change of
+    // audience (crossing the doorway) needs a place on the new side.
+    if (limited) for (const q of room.players.values()) {
+      if (q.laptopSource !== source || q.laptopLevel !== eligible(room, q, source, now)) continue;
+      if (q.laptopLevel === 2) viewers++;
+      if (q.laptopLevel === 1) listeners++;
+    }
     for (const q of room.players.values()) {
       if (!q.watchKey || q === source?.host) continue;
       const r = room.bedrooms.rooms.get(q.watchKey);
-      const level = source && source.gate === r && q.watchUntil >= now ?
-        audience(room, q, r, source.msg.audio) : 0;
-      if (level === 2) viewers++;
-      if (level === 1) listeners++;
+      let level = source ? eligible(room, q, source, now) : 0;
+      const reserved = limited && q.laptopSource === source && q.laptopLevel === level;
+      const waiting = limited && !reserved && level === 2 && viewers >= 4;
+      if (!reserved) {
+        if (waiting || limited && level === 1 && listeners >= 4) level = 0;
+        if (level === 2) viewers++;
+        if (level === 1) listeners++;
+      }
       const owner = !!owns(room, q, r);
       const projecting = !!(level && source.projecting);
-      if (reply === q || q.laptopProjecting !== projecting || q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+      if (reply === q || q.laptopWaiting !== waiting || q.laptopProjecting !== projecting ||
+          q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+        q.laptopWaiting = waiting;
         q.laptopProjecting = projecting;
         q.laptopLevel = level;
         q.laptopSource = level ? source : null;
         q.laptopOwner = owner;
         if (!q.held) room.send(q.ws, { t: "laptop", key: q.watchKey, owner, level, projecting,
-          ...(level ? { at: source.at, media } : {}) });
+          ...(level ? { at: source.at, media } : waiting ? { waiting } : {}) });
       }
       if (q.watchUntil < now) q.watchKey = null;
     }
@@ -169,23 +204,11 @@ export class BedroomLaptop {
     const s = this.source, room = this.room, now = Date.now();
     if (!s || s.host !== p || s.msg.op !== "tab" || s.gate !== room.bedrooms.rooms.get(s.gate.key) ||
         !owns(room, p, s.gate) || p.watchUntil < now) return;
-    const audio = magic === AUDIO;
-    if (audio) {
-      if (!s.msg.audio || data.byteLength !== 16388 || now < this.nextSound) return;
-      this.nextSound = now + 42;
-    } else {
-      if (data.byteLength < 24 || data.byteLength > 49152 || now < this.nextPicture) return;
-      this.nextPicture = now + 80;
-    }
-    for (const q of room.players.values()) {
-      if (q === p || q.laptopSource !== s || q.watchUntil < now || q.watchKey !== s.gate.key) continue;
-      const required = audio ? 1 : 2;
-      if (q.laptopLevel >= required && audience(room, q, s.gate, audio) >= required) room.send(q.ws, data);
-    }
+    relayScreenFrame(room, this, s, data, magic, now, receives);
   }
 
   leave(p) {
-    if (p.watchKey && pilot(this.room.env, p.id)) ++this.serial;
+    if (p.watchKey && canHost(this.room.env, p.id, p.watchKey)) ++this.serial;
     p.watchKey = p.laptopSource = null;
     if (this.source?.host === p) this.stop();
   }

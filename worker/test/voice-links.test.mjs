@@ -91,9 +91,9 @@ const harness = async () => {
   await ready;
   h.room.sfu = {};
   h.send = (ws, msg) => h.room.webSocketMessage(ws, JSON.stringify(msg));
-  h.join = async (id, login, zone = "outside") => {
+  h.join = async (id, login, zone = "outside", offer) => {
     const before = accepted.length;
-    await h.room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
+    await h.room.fetch({ url: "https://island.invalid/room", headers: new Headers({ upgrade: "websocket", ...(offer ? { "sec-websocket-protocol": offer } : {}), "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
     const ws = accepted[before];
     h.room.players.get(id).voice = { pub: "p", sub: "s", track: "mic", gen: 1, mids: {}, pubMid: null };
     h.send(ws, { t: "body", name: login });
@@ -250,6 +250,13 @@ test("contract: mixed table, rail, suite generation, blend and listener-only gro
     const expected = received.splice(0);
     const plan = venueAudience(room);
     assert.ok(plan && plan.groups.size < rows.length);
+    if (room.aquarium) {
+      const listener = room.players.get(1);
+      assert.ok(plan.extra(listener).includes(3));
+      listener.linksPaused = true;
+      assert.ok(!plan.extra(listener).includes(3));
+      listener.linksPaused = false;
+    }
     sendVenueAudience(room, plan);
     assert.deepEqual(received, expected);
   }
@@ -326,9 +333,36 @@ test("room: a link in one zone keeps both hearing each other after one walks to 
   h.send(b, { t: "zone", name: "dsb-outside" });
   assert.deepEqual(hears(a), [2], "the link follows them out");
   assert.deepEqual(hears(b), [1]);
+  h.send(a, { t: "bedroom", op: "pause", on: true });
+  assert.deepEqual(hears(a), []);
+  assert.deepEqual(hears(b), []);
+  assert.deepEqual(b.sent.findLast(m => m.t === "link-pause").paused, [1]);
+  assert.deepEqual(last(a).linked, [2]);
   h.send(b, { t: "zone", name: "outside" });
+  assert.deepEqual(hears(a), [2], "ordinary proximity stays audible even while links are paused");
+  assert.deepEqual(hears(b), [1]);
   h.send(a, { t: "link", to: 2, on: false });
   assert.deepEqual(hears(a), [2], "together, breaking a link changes nothing");
+});
+
+test("regression: a linked listener learns about a pause on link, departure, arrival and unlink", async () => {
+  const h = await harness(), a = await h.join(1, "a"), b = await h.join(2, "b");
+  const paused = () => b.sent.findLast(m => m.t === "link-pause")?.paused;
+  h.send(a, { t: "bedroom", op: "pause", on: true });
+  h.send(a, { t: "link", to: 2, on: true });
+  assert.deepEqual(paused(), [], "one-way request reveals nothing");
+  h.send(b, { t: "link", to: 1, on: true });
+  assert.deepEqual(paused(), [1], "a newly mutual partner sees the pause");
+  assert.deepEqual(last(b), { wants: [1], linked: [] }, "an older page uses ordinary range for a paused partner");
+  assert.deepEqual(seen(b).at(-1).mutual, [1], "current pages still show the saved relationship");
+  h.leave(a);
+  assert.deepEqual(paused(), [], "no stale pause after departure");
+  assert.deepEqual(last(b).linked, [1]);
+  await h.join(1, "a", "outside", "ooga-links-v1-1");
+  assert.deepEqual(paused(), [1], "a paused arrival is reported before the next pose");
+  assert.deepEqual(last(b).linked, []);
+  h.send(b, { t: "link", to: 1, on: false });
+  assert.deepEqual(paused(), []);
 });
 
 test("room: a linked partner outside the Studio keeps a speaker's microphone live there, as a listener inside does", async () => {
@@ -549,7 +583,7 @@ test("regression: live publishers can transfer only after the receiver's offer i
   assert.equal((await request("pull", { ids: [2] })).status, 200);
   assert.equal(ws.store.voice.answerPending, true);
   room.ctx.id = { name: "arcade" };
-  room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1" };
+  const transferEnv = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_TRANSFER: "1", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1" };
   room.socketHome = {};
   room.roster = { voices: () => new Map() };
   room.scheduleAlarm = async () => {};
@@ -557,7 +591,14 @@ test("regression: live publishers can transfer only after the receiver's offer i
   room.ctx.storage.delete = async () => {};
   p.seat = { source: "arcade", until: Date.now() + 30000, revision: 1, key: "lease" };
   p.nextArrival = "arrival";
-  const reserve = () => room.reserveVoiceTransfer(p, "arrival", "emberden-casino");
+  // Only enable transfers for the departure check. This offer was issued
+  // by the legacy receiver, so both answers must go through it too.
+  const reserve = () => {
+    const env = room.env;
+    room.env = transferEnv;
+    try { room.reserveVoiceTransfer(p, "arrival", "emberden-casino"); }
+    finally { room.env = env; }
+  };
   reserve();
   assert.equal(p.voice.sub, "rx");
   room.sfu.renegotiate = async () => { throw Error("answer rejected"); };
@@ -650,6 +691,23 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   await upstairs.room.siteLinkRefresh();
   assert.deepEqual(last(a).linked, [2]);
   assert.deepEqual(plan(), [2]);
+  // Two numbered homes share public outside sound. A change to a
+  // private route alone must update both generations of the page.
+  const route = routes.get(2);
+  routes.set(2, { ...route, source: "island:2", outside: true, paused: true });
+  upstairs.room.siteVoiceChanged();
+  assert.deepEqual(plan(), [2], "outside sound still reaches the listener");
+  assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, [2]);
+  assert.deepEqual(last(a), { wants: [2], linked: [] });
+  assert.deepEqual(seen(a).at(-1).mutual, [2]);
+  const count = seen(a).length;
+  upstairs.room.siteVoiceChanged();
+  assert.equal(seen(a).length, count, "unchanged route batches stay quiet");
+  routes.get(2).paused = false;
+  upstairs.room.siteVoiceChanged();
+  assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, []);
+  assert.deepEqual(last(a).linked, [2], "resume restores the old page too");
+  routes.set(2, route);
   const pull = () => upstairs.room.voiceOperation("pull", {
     headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids: [2] })
   }, p);
@@ -688,4 +746,53 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.equal(downstairs.room.siteVoiceSummary(q).gen, 0);
   q.suite = { index: 1 };
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
+});
+
+test("regression: a paused account's links are silent both ways across Rooms, and sound outside stays public", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const island = await harness(), floor = await harness(), routes = new Map(), closed = [];
+  let told = 0;
+  await island.join(1, "a");
+  await floor.join(2, "b");
+  const rooms = new Map([["island", island.room], ["emberden-aquarium", floor.room]]);
+  const p = island.room.players.get(1), q = floor.room.players.get(2);
+  for (const [name, room] of rooms) {
+    room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() { told++; } };
+  }
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name });
+  };
+  const pulled = async (room, x, id) => (await room.siteBridge().resolve(x, new Set([id]))).size;
+  const heard = async () => [[...island.room.voicePlan().get(1)], [...floor.room.voicePlan().get(2)],
+    await pulled(island.room, p, 2), await pulled(floor.room, q, 1)];
+  p.zone = "hq";
+  q.zone = "emberden-aquarium";
+  p.voice.pub = "island-publication";
+  q.voice.pub = "floor-publication";
+  share();
+  await floor.room.siteLinkRefresh();
+  await island.room.siteBridge().link(p, { t: "link", to: 2, on: true });
+  await floor.room.siteBridge().link(q, { t: "link", to: 1, on: true });
+  assert.deepEqual(await heard(), [[2], [1], 1, 1]);
+  q.voice.mids = { open: 1 };
+  floor.room.queueClose = async (_, mids) => closed.push(...mids);
+  // bedroom-privacy.js sets this for a manual pause and for the automatic one inside a secured room, then replans.
+  island.room.enforceStudio();
+  told = 0;
+  p.linksPaused = true;
+  island.room.enforceStudio();
+  assert.equal(told, 1, "a pause alone is news for the directory");
+  assert.equal(await pulled(floor.room, q, 1), 0, "the speaker's own Room refuses before the directory has told anyone");
+  assert.equal(island.room.siteVersions()[0].paused, true, "the five-second check hears of it as well");
+  share();
+  floor.room.siteVoiceChanged();
+  assert.deepEqual(closed, ["open"]);
+  assert.deepEqual(await heard(), [[], [], 0, 0]);
+  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }]), [], "nor may a paused listener ask");
+  p.zone = q.zone = "outside";
+  share();
+  assert.deepEqual(await heard(), [[2], [1], 1, 1]);
 });

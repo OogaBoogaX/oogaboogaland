@@ -2,7 +2,7 @@
 // positions outlive a connection. Neither a pose nor a door key grants access.
 import { interiors as enabled, privacy, editing } from "./bedroom-features.js";
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
-import { pilot } from "./bedroom-laptop.js";
+import { canHost, pilot } from "./bedroom-laptop.js";
 import { revisionOf } from "./appearance-revisions.js";
 
 export { enabled };
@@ -13,7 +13,7 @@ const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74
 const bedId = key => lower[roomKeys.indexOf(key)];
 const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
 const defaults = (1 << 11) | (1 << 12); // candle and torch
-const admitted = (room, p, key) => !privacy(room.env) ||
+const admitted = (room, p, key) => !privacy(room.env, room.ctx?.id?.name) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
 const chair = i => i >= 16 && i < 20;
 const present = p => !p.cabinet && p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
@@ -116,7 +116,9 @@ export const occupied = (room, key, id) => {
 // Stage 5 calls this inside the island, wrapping its owner-checked D1
 // operation. A separate availability RPC followed by a write would race.
 export const withLayoutEdit = async (room, key, id, write) => {
-  if (!roomKeys.includes(key) || room.interiorEdits?.has(key) || occupied(room, key, id)) return null;
+  if (!roomKeys.includes(key) || room.interiorEdits?.has(key)) return null;
+  const items = Array.isArray(id) ? id : [id];
+  if (items.some(item => occupied(room, key, item))) return null;
   room.interiorEdits ||= new Set();
   room.interiorEdits.add(key);
   try { return await write(); }
@@ -226,6 +228,9 @@ export const command = async (room, p, m) => {
     const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
     if (!live()) return;
     const seat = p.interior;
+    // A renewal can beat the roster refresh when an earlier slot goes
+    // away. The same revision pins both the claim and the exact layout.
+    if (seat?.key === m.key && seat.revision === revision && seat.slot > row.slot) seat.slot = row.slot;
     if (seat?.key === m.key && (!admitted(room, p, m.key) || seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
     if (revision !== m.revision) return reply({ denied: true });
     if (p.interior?.key === m.key) {
@@ -272,7 +277,7 @@ export const command = async (room, p, m) => {
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
         if (bagSeat) p.interior.bagSeat = true;
         // Revoke immediately, including a start still awaiting publication.
-        if (rest && laptop && p.id === row.owner) room.laptop?.stop();
+        if (rest && p.id === row.owner && canHost(room.env, p.id, m.key)) room.laptop?.stop();
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });
         ok = true;

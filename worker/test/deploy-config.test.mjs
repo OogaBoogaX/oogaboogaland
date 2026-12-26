@@ -55,10 +55,13 @@ test("rule: island deployments serialize equipment retention, migrations and the
     assert.match(deploy, /needs: \[build, check\]/);
     const config = `--config wrangler.${env}.jsonc`;
     let index = -1;
-    for (const step of [`equipment-retention.mjs preflight ${env} .`, `d1 migrations apply DB --remote ${config}`,
+    for (const step of [`equipment-retention.mjs preflight ${env} .`, "id: multiplayer",
+      `if: vars.MULTIPLAYER_${env.toUpperCase()}_PROFILE != ''`, 'node scripts/multiplayer-release.mjs "$TARGET" prepare',
+      `d1 migrations apply DB --remote ${config}`,
       "if: steps.equipment.outputs.enabled == 'true'", `d1 execute DB --remote ${config}`, "SELECT DISTINCT item, version FROM player_equipment",
       `equipment-retention.mjs saved ${env} .`, "EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}",
-      `command: deploy ${config}`]) {
+      "deploy --config .multiplayer-movement.json", "deploy --config .multiplayer-motion.json",
+      "command: deploy --config ${{ steps.multiplayer.outputs.config || 'wrangler." + env + ".jsonc' }}"]) {
       index = deploy.indexOf(step, index + 1);
       assert.ok(index >= 0, `${env} missing or out of order: ${step}`);
     }

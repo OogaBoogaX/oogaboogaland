@@ -1,7 +1,7 @@
-// Loopback preview only. Interleaved stereo at 48 kHz. Each socket packet holds 85 ms.
+// Screen sharing. Interleaved stereo at 48 kHz. Each socket packet holds 85 ms.
 // At most three buffers in flight from the publisher. The listener drops
 // stale audio instead of letting the room drift farther behind.
-class BedroomPCM extends AudioWorkletProcessor {
+class ScreenSharePCM extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.sender = options.processorOptions.sender;
@@ -46,4 +46,4 @@ class BedroomPCM extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("bedroom-pcm", BedroomPCM);
+registerProcessor("screen-share-pcm", ScreenSharePCM);

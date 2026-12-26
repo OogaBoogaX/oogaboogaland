@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { authorEquipmentHats, checkEquipmentHatSources, extractHat, hatHash, HAT_SOURCES, sourceDefinitions, writeEquipmentHats } from "../../scripts/equipment-hats.mjs";
 import { applyEquipment } from "../../scripts/equipment-pieces.mjs";
 import { checkHatUpdate, proposeHats } from "../../scripts/equipment-hat-batch.mjs";
+import { expandCast } from "../../scripts/character-helpers.mjs";
 import { renameSource } from "../../scripts/character-rename.mjs";
 import { equipmentHats as hatContract } from "../src/equipment-hats.js";
 
@@ -48,8 +49,8 @@ const legacyItems = HAT_SOURCES.map(([id, label, creator], i) => ({ id, label, c
 // A live source by its owner, whose file may still carry the Ooga's former handle until the rename of it has merged.
 const liveSource = (handle) => {
   const files = readdirSync(join(root, "src/characters"));
-  if (files.includes(`${handle}.js`)) return read(`src/characters/${handle}.js`);
-  return renameSource(read(`src/characters/${globalThis.BL.contributorIdentities.formerOf(handle)}.js`), handle);
+  if (files.includes(`${handle}.js`)) return expandCast(read(`src/characters/${handle}.js`));
+  return renameSource(expandCast(read(`src/characters/${globalThis.BL.contributorIdentities.formerOf(handle)}.js`)), handle);
 };
 const fixture = (options = {}) => {
   const context = vm.createContext({ URLSearchParams, location: { search: "" }, crypto: webcrypto, TextDecoder, TextEncoder,
@@ -62,7 +63,7 @@ const fixture = (options = {}) => {
   for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) {
     let source;
     try { source = read(`src/characters/${handle}.js`); } catch { source = `BL.characters.add(BL.characterBaked.entry(${read(`src/characters-baked/${handle}.json`)}))`; }
-    vm.runInContext(source, context);
+    vm.runInContext(expandCast(source), context);
   }
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
   for (const name of ["roster-panel", "contributors", "character-fits", "equipment-hats"]) script(name);

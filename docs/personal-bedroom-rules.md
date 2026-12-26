@@ -24,6 +24,8 @@ including a builder, in your own repo, but keep it disconnected from the live
 room manifest until the shared format accepts it. The rules below are the
 requirements for that future support, not a claim that it is available today.
 
+For a local prototype, see the [draft interior format and checker](personal-room-format.md).
+
 ## Keep the existing footprint
 
 **A custom interior must fit entirely inside the bedroom assigned to its
@@ -38,8 +40,13 @@ boundary takes priority, including differences in entrances and partitions.
 - Keep the original floor level, ceiling, room walls, entrance, window and
   passage boundaries. No excavating a deeper pool, raising the ceiling,
   extending the corridor, adding a hidden chamber or intruding into a
-  neighboring bedroom. A pool can sit within the room without changing the
-  floor or shared terrain.
+  neighboring bedroom. A private preview can use **View height** to look
+  underneath a custom ceiling. The cutaway changes only how you look at
+  the room; the complete roof and other geometry must still pass validation.
+  For offline previews, put `--cutaway-height 3.25` before the normal
+  `scripts/interior-preview.mjs` arguments to capture a view beneath the
+  ceiling. Omit it to draw the complete artwork.
+  A pool can sit within the room without changing the floor or shared terrain.
 - Leave the doorway, passage, window controls and safe walking and exit paths
   clear. Do not put custom objects or collision shapes in the passage or
   outside the assigned bedroom. OBL alone controls the shared entrance,

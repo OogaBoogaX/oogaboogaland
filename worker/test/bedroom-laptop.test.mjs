@@ -2,8 +2,98 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
-import { publishRoom } from "../src/main-room.js";
-import { BedroomLaptop, parseLaptop, VIDEO, AUDIO } from "../src/bedroom-laptop.js";
+import { bedroomFrame, publishRoom } from "../src/main-room.js";
+import { handleCharacterRepos } from "../src/character-repos.js";
+import { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "../src/protocol.js";
+import { parseLaptop } from "../src/bedroom-laptop.js";
+
+test("rule: only the approved HQ 2 study can host in production, with separate picture and nearby sound limits", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  const key = "10.915214,-7,20.528532", id = 95375789;
+  const env = { DB, ENVIRONMENT: "production", PERSONAL_BEDROOMS: "1", CHARACTER_REPOS: "1", BEDROOM_HQ2_MEDIA: "1" };
+  const url = new URL("https://oogabooga.land/api/characters/published?rooms=1");
+  const list = async config => (await (await handleCharacterRepos(new Request(url), config, url)).json()).rooms;
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(${id},'One',1,1),(2,'Two',1,1);
+    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(${id},101,1),(2,102,1)`);
+  const layout = { format: 1, room: key, palette: "cedar", lighting: "amber", furniture: "writing-desk",
+    art: "none", rug: "diamond", shelf: ["none", "none", "none"], welcome: "Home", study: true };
+  await DB.batch(publishRoom(DB, id, 101, layout));
+  await DB.batch(publishRoom(DB, 2, 102, { ...layout, room: "HQ-22" }));
+  assert.ok(laptopEnabled(env));
+  const rooms = await list(env);
+  assert.deepEqual(rooms.filter(row => row.screenShare).map(row => row.key), [key]);
+  assert.ok(rooms.every(row => !row.laptop), "the local editor default must never follow a production grant");
+  for (const config of [{ ...env, ENVIRONMENT: "staging" }, { ...env, BEDROOM_HQ2_MEDIA: "0" }]) {
+    assert.equal(laptopEnabled(config), false);
+    assert.ok((await list(config)).every(row => !row.laptop && !row.screenShare));
+  }
+  const f = bedroomFrame(key), gate = { ...f, key, owner: id, door: 22, audible: 1 };
+  const players = new Map(), sent = [];
+  const laptop = new BedroomLaptop({ env, players, bedrooms: { rooms: new Map([[key, gate]]) },
+    send: (ws, msg) => sent.push({ ws, msg }) });
+  t.after(() => laptop.stop());
+  const join = (n, inside) => {
+    const distance = inside ? f.radius : gate.door - 2;
+    const p = { id: n, ws: n, body: "One", bedroom: inside ? gate : null, zone: f.zone, inHub: true,
+      bedroomPose: true, x: f.sin * distance, z: -f.cos * distance, y: f.floor };
+    players.set(n, p);
+    laptop.command(p, { op: "watch", key });
+    return p;
+  };
+  const owner = join(id, true);
+  // These two joined the island first but arrive at the room last.
+  const lateViewer = join(14, true), lateListener = join(19, false);
+  lateViewer.inHub = lateListener.inHub = false;
+  for (let n = 10; n < 19; n++) if (n !== 14) join(n, n < 15);
+  await laptop.command(owner, { op: "youtube", key, id: "abcdefghijk", start: 0 });
+  assert.equal(laptop.source, null);
+  await laptop.command(owner, { op: "project", key, on: true });
+  assert.ok(laptop.source.projecting);
+  await laptop.command(owner, { op: "tab", key, audio: true });
+  lateViewer.inHub = lateListener.inHub = true;
+  laptop.sync();
+  assert.equal(laptop.source.viewers, 4);
+  assert.equal(laptop.source.listeners, 4);
+  assert.deepEqual(sent.filter(s => s.msg.waiting).map(s => s.ws), [14]);
+  assert.equal(sent.find(s => s.msg.waiting).msg.media, undefined);
+  const sound = new ArrayBuffer(16388), picture = new ArrayBuffer(128);
+  sent.length = 0;
+  laptop.frame(owner, picture, VIDEO);
+  laptop.frame(owner, sound, AUDIO);
+  assert.deepEqual(sent.filter(s => s.msg === picture).map(s => s.ws), [10, 11, 12, 13]);
+  assert.deepEqual(sent.filter(s => s.msg === sound).map(s => s.ws), [10, 11, 12, 13, 15, 16, 17, 18]);
+  players.get(15).inHub = false;
+  laptop.sync();
+  assert.equal(lateListener.laptopLevel, 1);
+  assert.equal(lateViewer.laptopLevel, 0);
+  assert.equal(laptop.source.listeners, 4);
+  gate.audible = 0;
+  players.get(10).bedroom = null;
+  sent.length = 0;
+  laptop.nextSound = 0;
+  laptop.frame(owner, sound, AUDIO);
+  assert.deepEqual(sent.map(s => s.ws), [11, 12, 13]);
+  laptop.sync();
+  assert.equal(players.get(14).laptopLevel, 2);
+  assert.equal(players.get(14).laptopWaiting, false);
+  assert.equal(laptop.source.listeners, 0);
+  laptop.stop();
+  await DB.batch(publishRoom(DB, id, 101, { ...layout, study: false }));
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
+  owner.laptopStartAt = 0;
+  await laptop.command(owner, { op: "tab", key, audio: true });
+  assert.equal(laptop.source, null);
+  const local = { ...env, ENVIRONMENT: "local", BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787",
+    BEDROOM_LAPTOP_OWNER: String(id) };
+  await DB.batch(publishRoom(DB, id, 101, { ...layout, furniture: "console", study: false }));
+  const preview = (await list(local)).find(row => row.key === key);
+  assert.equal(preview.layout.furniture, "console");
+  assert.ok(preview.laptop && !preview.screenShare, "saved desk slots retain the local pilot default");
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
+  DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-23' WHERE repo_id=101");
+  await DB.batch(publishRoom(DB, id, 101, { ...layout, room: "HQ-23" }));
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
+});
 
 test("contract: a guest cannot publish and each opening carries only nearby audio on its side", async t => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
