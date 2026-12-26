@@ -49024,6 +49024,29 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       rows.every(r => r.mode === "first-person" && r.aiming === r.combat && r.long === r.extended && Math.abs(r.tilt - r.pitch) < .02
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
+}, {
+  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and the zone change released the beanbag", run: async b => {
+    const r = await b.evaluate(`(async () => {
+      const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
+      const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
+      row.layout.study = true;
+      row.layout.shelf.fill("none");
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+        ? Promise.resolve(Response.json(feed)) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;
+      B.pilot.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
+      if (!player.legForm) crew.signature();
+      B.advance(1, 1 / 30);
+      const before = net.zone, sat = crew.sitPlayer(seat);
+      B.advance(.6, 1 / 30);
+      const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
+      result.stood = crew.standPlayer();
+      return result;
+    })()`);
+    record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
+      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood, JSON.stringify(r));
+  }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
