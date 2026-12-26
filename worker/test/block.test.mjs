@@ -391,6 +391,16 @@ test("a hidden host hands over to a seated page on show, and stays if none is", 
   guest.p.visible = true; host.p.visible = true;
   h.send(host.ws, { t: "visible", on: false }); assert.equal(m.host, guest.id);
 });
+test("with every page hidden, the first one back on show takes over from a hidden host", async t => {
+  const h = harness(t), list = await crowd(h, 3), m = startRound(h, list.slice(0, 2));
+  const host = list.find(x => x.id === m.host), guest = list.slice(0, 2).find(x => x !== host), onlooker = list[2], epoch = m.epoch;
+  h.send(guest.ws, { t: "visible", on: false }); h.send(onlooker.ws, { t: "visible", on: false }); h.send(host.ws, { t: "visible", on: false });
+  assert.equal(m.host, host.id, "nobody on show to take it");
+  h.send(onlooker.ws, { t: "visible", on: true }); assert.equal(m.host, host.id, "someone without a seat changes nothing");
+  h.send(guest.ws, { t: "visible", on: true }); assert.equal(m.host, guest.id); assert.equal(m.epoch, epoch + 1);
+  assert.equal(guest.ws.sent.filter(x => x.t === "bf" && x.k === "match").at(-1).host, guest.id, "the pages are told");
+  h.send(host.ws, { t: "visible", on: true }); assert.equal(m.host, guest.id, "the old host comes back a guest");
+});
 test("a restored countdown with its host gone goes back to the lobby", async t => {
   const h = harness(t), list = await crowd(h, 2);
   for (const x of list) send(h, x, "reg"); for (const x of list) send(h, x, "ready", { r: 1 });
