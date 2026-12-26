@@ -4,7 +4,7 @@
   const { makeVox, voxelGeometry } = BL.models;
   const { createNode, addChild } = BL.scene;
   const { hexToRgb } = BL.math;
-  const AXE = BL.models.STYLE === "R";
+  // OBL helper AXE 215655954b1ef7fcbccbe89887e4677090083013c9ac17cb59ceeecacd721607
   const staffVoxels = (rand) => {
     const v = makeVox();
     const woodJ = () => rand() < 0.2 ? 1 : 0;

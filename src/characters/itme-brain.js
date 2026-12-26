@@ -8,7 +8,7 @@
   // OBL helper byH 047a19abb1a7622d50032e865d8c79b454bacdc4d426f2c111f763d46f4bfe2e
   // OBL helper arms cb1a616b055c404513ac1e3ae2f27040f3d7db2fcdf816ab35e664f51cd011fd
   // OBL helper legs 190d4e156765bdfb0184a56b887a69186d522f71a2022f0b4ef0b83d6d036373
-  const U = 1 / 16, P = 0.035;
+  // OBL helper U f16916c22756a85b83c65bf140eb69f2f1d9987a93b7943747e5bfc9e00ac10c
   // OBL helper pl aeef4d2f16134809413129799cfad6e851c1360ec8c73cc58e048acd9dcfbc5d
   const HAIR = "#5a3d26", HAIR_LT = "#6e4b30", BAND = "#b9b9b4", BEARD_DK = "#3e2818", BEARD = "#4e3322";
   // OBL helper loft 9c1d4bf107dff2d442673676ea8cb46cf4a2d683e8fa37bfcb83ea891111f3d0

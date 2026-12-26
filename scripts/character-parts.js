@@ -239,3 +239,32 @@
   const collar = (color, trim) => merge(
     turnedY(lathe({ profile: [[0.25, -0.1], [0.3, -0.09], [0.31, -0.04], [0.27, -0.02], [0.24, -0.03]], segments: 8, color }), Math.PI / 8),
     turnedY(lathe({ profile: [[0.305, -0.075], [0.315, -0.07], [0.315, -0.055], [0.305, -0.05]], segments: 8, color: trim }), Math.PI / 8));
+
+  const twins = new Map();
+  let slots = null;
+  const fingerVox = (C) => {
+    const v = makeVox();
+    v.set(0, 1, 4, C.grip);
+    v.set(2, 1, 4, C.grip);
+    return v;
+  };
+  const CHUK_PALETTE = [hexToRgb("#17181b"), hexToRgb("#767c85"), hexToRgb("#3b3f45")];
+  const STICK = 0, COLLAR = 1, CHAIN = 2;
+  const freeVox = () => {
+    const v = makeVox();
+    v.fill(0, 1, 0, 2, 0, 1, STICK);
+    v.fill(0, 1, 0, 0, 0, 1, COLLAR);
+    return v;
+  };
+  const pairVox = () => {
+    const v = handleVox();
+    v.fill(0, 1, 7, 9, 0, 1, STICK);
+    v.fill(0, 1, 7, 7, 0, 1, COLLAR);
+    return v;
+  };
+  const CHUK_TRAIL = 6;
+  const CHAIN_Y = 6;
+  const FLAME_GLOW = { 0: 1, 1: 1 };
+  const AXE = BL.models.STYLE === "R";
+  const modelled = () => BL.models.STYLE === "R";
+  const U = 1 / 16, P = 0.035;

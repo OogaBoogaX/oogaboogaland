@@ -3,7 +3,7 @@
   const BL = window.BL;
   const { box, lathe, tube, prism, merge, moved, cached } = BL.models;
   const { createNode, addChild } = BL.scene;
-  const AXE = BL.models.STYLE === "R";
+  // OBL helper AXE 215655954b1ef7fcbccbe89887e4677090083013c9ac17cb59ceeecacd721607
   const hurley = (h) => {
     const u = h / 16, wood = "#c19a60", edge = "#dfbd83", side = AXE ? -1 : 1, butt = AXE ? -3 : -2;
     const line = (t) => ({ x: side * Math.sin(t * Math.PI / 2) * 0.65 * u, y: (butt + t * (11 - butt)) * u, z: 0 }), thick = (t) => (0.35 + 0.12 * t) * u;

@@ -135,7 +135,10 @@
     for (let i = 0; i < eventCount && count < MAX_EVENTS && at < W.FRAME_MAX - 12; i++) {
       const e = events[i], type = EVENT_INDEX.get(e.type);
       if (type === undefined) continue;
-      u8(type); u8(TEAM_CODE(e.team)); seatRef(e.actor, map); seatRef(e.by, map); i16(e.x * 64); i16(e.y * 64); i16(e.z * 64);
+      u8(type); u8(TEAM_CODE(e.team)); seatRef(e.actor, map); seatRef(e.by, map);
+      // A mined block has no place, so its height rides there whole, in the last two numbers. The first stays 0: a page
+      // from before this reads it as "no number".
+      if (e.type === "mined") { i16(0); i16(e.x >> 15); i16(e.x & 32767); } else pos(e);
       count++;
     }
     dv.setUint8(countAt, count);
@@ -177,7 +180,9 @@
     for (let i = 0, n = r8(); i < n; i++) {
       if (sim.eventCount >= sim.events.length) { at += 10; continue; }
       const e = sim.events[sim.eventCount++];
-      e.type = EVENT_TYPES[r8()]; e.team = TEAM_NAME[r8()]; e.actor = localRef(map); e.by = localRef(map); e.x = r16() / 64; e.y = r16() / 64; e.z = r16() / 64;
+      e.type = EVENT_TYPES[r8()]; e.team = TEAM_NAME[r8()]; e.actor = localRef(map); e.by = localRef(map); readPos(e);
+      // 0 from a host whose page is older.
+      if (e.type === "mined") { e.x = e.y * 64 * 32768 + e.z * 64; e.y = e.z = 0; }
     }
     dv = null;
   };
@@ -219,8 +224,9 @@
     const markBots = () => {
       if (!sim || !map) return;
       for (let s = 0; s < map.toLocal.length; s++) {
-        const local = map.toLocal[s], human = !!match.seats[s];
+        const local = map.toLocal[s], human = !!match.seats[s], left = !human && !sim.actors[local].bot;
         sim.actors[local].bot = !human;
+        if (left && role === "host") SIM.takeSeat(sim, local);
         if (inputs.length) inputs[local] = human && local !== 0 ? remote[local]?.input ?? null : null;
       }
     };
@@ -232,7 +238,7 @@
         if (startedTag !== m.tag) beginRound();
         else {
           markBots();
-          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = 0; i < sim.actors.length; i++) settle(i); sim.acc = 0; SIM.settleHooks(sim); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
+          if (hostChanged && role === "guest" && m.host === self()) { role = "host"; if (sim) { sim.inputs = inputs; for (let i = 0; i < sim.actors.length; i++) settle(i); sim.acc = 0; SIM.settleHooks(sim); for (const a of sim.actors) if (a.bot) SIM.takeSeat(sim, a.id); } lastQ = -1; q = 0; pendingCount = 0; epochSeen = m.epoch; onHost(); }
           else if (hostChanged && role === "host" && m.host !== self()) { role = "guest"; if (sim) { sim.inputs = null; for (let i = 0; i < sim.actors.length; i++) hold(i); } epochSeen = m.epoch; lastQ = -1; haveFrame = false; sendWait = 0; }
           else if (hostChanged) { epochSeen = m.epoch; lastQ = -1; haveFrame = false; }
           if (m.host === self() && role === "host") epochSeen = m.epoch;
@@ -244,7 +250,9 @@
     };
     const endRound = () => { role = "none"; seat = -1; map = null; startedTag = -1; if (sim) { sim.inputs = null; for (const a of sim.actors) a.bot = a.id > 0; } sim = null; };
     const hold = (i) => { const a = sim.actors[i], o = i * 4; next[o] = prev[o] = a.x; next[o + 1] = prev[o + 1] = a.z; next[o + 2] = prev[o + 2] = a.y; next[o + 3] = prev[o + 3] = a.heading; };
-    const settle = (i) => { const a = sim.actors[i]; a.x = next[i * 4]; a.z = next[i * 4 + 1]; a.y = next[i * 4 + 2]; a.heading = next[i * 4 + 3]; };
+    // This page's own Ooga, on a zipline, keeps the place it is drawn at, and `SIM.settleHooks` finds the line from it: at the
+    // cable's speed the last frame's place is a visible hop away.
+    const settle = (i) => { const a = sim.actors[i]; if (i === 0 && a.riding) { a.heading = next[i * 4 + 3]; return; } a.x = next[i * 4]; a.z = next[i * 4 + 1]; a.y = next[i * 4 + 2]; a.heading = next[i * 4 + 3]; };
     const receiveFrame = (data) => {
       if (!sim || !map || role === "host" || !match) return;
       const view = new DataView(data), tag = view.getUint32(4, true), epoch = view.getUint32(8, true), frameQ = view.getUint32(12, true);
@@ -325,6 +333,8 @@
       const a = sim.actors[0], C = SIM.CONFIG;
       const free = a.splat <= 0 && a.trapped <= 0 && !a.grabbed && !a.ride && !a.riding && !a.flight && a.slip <= 0 && a.knock <= 0;
       if (free) { const speed = C.SPEED * (move.sprint && !a.tired ? C.SPRINT : 1) * (a.netted > 0 ? C.NET_SLOW : 1); a.x += move.x * speed * dt; a.z += move.z * speed * dt; a.heading = move.face; }
+      // The cable carries a rider on, or easing alone would hang them metres behind the host's.
+      else if (a.riding) { a.x += a.vx * dt; a.z += a.vz * dt; }
       resolveBody(a, C.BODY_R);
       const dx = next[0] - a.x, dz = next[1] - a.z, far = Math.abs(dx) > 3 || Math.abs(dz) > 3, k = far ? 1 : Math.min(1, dt * 8);
       a.x += dx * k; a.z += dz * k;

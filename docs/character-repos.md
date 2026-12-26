@@ -908,10 +908,10 @@ node scripts/personal-ooga.mjs archive "$login" "$checkout" untracked/review unt
 
 The command verifies the existing cast against its fresh bake and compares
 the owner's historical files to the original export. It reconstructs the
-offline builder from those files and shared OBL declarations, excluding
-the original builder from the recovery inputs. Changed or missing files
-stop the import. Preserve owner edits and use the migration tools to
-review any missing backups. No owner code runs.
+offline builder from those files and the shared declarations in
+`scripts/character-parts.js`. Recovery reads no other character's builder.
+Changed or missing files stop the import. Preserve owner edits and use
+the migration tools to review any missing backups. No owner code runs.
 
 Review the resulting `characters/<handle>.js`, optional `fit.json` and
 historical `portrait.png` against OBL. The PNG belongs to the original
@@ -938,6 +938,13 @@ files. Then rebuild and check the cast, equipment and withdrawal behavior.
 ```sh
 node scripts/character-archive.mjs "$handle" "$checkout" untracked/restored
 ```
+
+Compare the restored file in `untracked/restored/characters/` against
+the recorded builder digest before replacing a missing local mirror.
+Keep the mirrors in normal builds for offline play and withdrawal.
+When adding a new shared declaration, put its exact text in the OBL
+library before exporting a reference to it. The personal export checks
+reconstruct every cast file from its archive and that library alone.
 
 ### Local authoring with a reviewed fallback
 
