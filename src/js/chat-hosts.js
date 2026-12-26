@@ -73,7 +73,7 @@
     return (staging ? STAGING_CHAT : "https://ooga.chat") + "/" + id;
   };
   const rosterZone = () => "main";
-  // The island has compact tags and a Go Live action. In the app, name the kind of chat from setup through listening.
+  // Both directories use the full mode names. The island keeps compact tags in the preview and room bar.
   const ZONE_TAGS = { none: "Voice", live: "Live" };
   const OC_MODES = { none: ZONE_NAMES.none, live: "OBL Live Stream" };
   const tagged = (el, zone, labels = ZONE_TAGS) => {
@@ -334,7 +334,7 @@
     // --- the Chats list ---
     const labels = openIsland ? OC_MODES : ZONE_TAGS;
     const startOpen = button("foot-button foot-primary", "Start a chat");
-    const listHead = make("div", "hc-chats-head", make("span", "section-head", openIsland ? "Active chats" : "Live chats"), startOpen);
+    const listHead = make("div", "hc-chats-head", make("span", "section-head", "Active chats"), startOpen);
     const rows = make("ul", "hc-chats-list"), listNote = make("p", "hc-chats-note"), again = button("link", "Try again");
     again.hidden = true;
     const listStatus = make("p", "hc-chats-status", listNote, " ", again);
@@ -376,7 +376,7 @@
         const counts = c.bare ? "Tap to go back" : `${c.speakers} speaking · ${c.listeners} listening` + (inIt ? " · tap to go back" : "");
         const text = make("span", "hc-chat-row-text", Object.assign(make("span", "hc-chat-row-title", c.title), { title: c.title }),
           make("span", "hc-chat-row-host", hostLine), make("span", "hc-chat-row-count", counts));
-        const pick = tap("hc-chat-row", face, text, tagged(make("span", "panel-chip"), c.zone, labels));
+        const pick = tap("hc-chat-row", face, text, tagged(make("span", "panel-chip"), c.zone, OC_MODES));
         pick.dataset.chat = c.id;
         pick.dataset.zone = c.zone;
         pick.dataset.host = c.host.display;

@@ -20414,6 +20414,15 @@ const oogaChatAppChecks = async () => {
       try {
         // The Commons built (a contributor tab is made as it is first opened), its account row is measured in and out of a chat.
         await open(b, "commons", 900);
+        await click(b, ".oc-commons .online-count");
+        run.online = await b.evaluate(`(() => {
+          const section = document.getElementById("oc-online"), rows = [...section.querySelectorAll(".players-rows li")];
+          const app = rows.filter(row => row.closest("ul").getAttribute("aria-label") === "Ooga Chat");
+          const has = (name, role) => app.some(row => row.querySelector(".roster-label").textContent === name && row.querySelector(".players-role").textContent === role);
+          return !section.hidden && rows.length === 8 && app.length === 4 && has("sample-dune", "Speaker") && has("sample-gull", "Listener");
+        })()`);
+        await click(b, ".oc-online-back");
+        run.backToMessages = await b.evaluate('document.getElementById("oc-online").hidden && !!document.querySelector(".oc-commons .chat-form").offsetWidth');
         await open(b, "chat", 1200);
         run.contributorList = await chatNow(b);
         await click(b, ".hc-chats-head .foot-primary");
@@ -20567,6 +20576,7 @@ const oogaChatAppChecks = async () => {
     }
     const hostedOk = Object.fromEntries(Object.entries(hostedRuns).map(([w, r]) => [w, {
       list: r.list.space === "list" && r.list.rows.join() === "Sample Oak's chat,Building DSB Land" && r.list.start === 0,
+      online: r.online && r.backToMessages,
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice === 1 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
@@ -26904,25 +26914,23 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
     BL.chat.heard([], false, { clientId: window.__chatSent.at(-1).clientId, accepted: true });
     return { pending, sent: window.__chatSent, cleared: input.value === "" && document.getElementById("chat-send").disabled && document.getElementById("chat-left").textContent === "160" }; })()`);
   await b.key("Escape");
-  const inputTransitions = [];
-  for (const id of ["chat-input", "chat-display"]) {
-    await b.evaluate(`__ooga.controls.reset(); document.activeElement.blur(); document.getElementById("scene").focus();`);
-    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
-    const held = await b.evaluate("__ooga.controls.read().y");
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).focus();`);
-    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
-    const released = await b.evaluate("__ooga.controls.read().y");
-    await b.key("w");
-    const isolated = await b.evaluate("__ooga.controls.read().y");
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new CompositionEvent("compositionstart"));`);
-    await b.key("Escape");
-    const composing = await b.evaluate(`document.activeElement.id === ${JSON.stringify(id)}`);
-    await b.evaluate(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new CompositionEvent("compositionend"));`);
-    await b.key("Escape");
-    const escapedInput = await b.evaluate(`({ y: __ooga.controls.read().y, focus: document.activeElement.id, open: document.getElementById("sheet").dataset.open })`);
-    inputTransitions.push({ id, held, released, isolated, composing, ...escapedInput });
-  }
-  record("ooga chat: both editors release movement held before focus, isolate typed movement and retain IME-safe Escape", inputTransitions.every(r => r.held === 1 && r.released === 0 && r.isolated === 0 && r.composing && r.y === 0 && r.focus === "rail-menu" && r.open === "true"), JSON.stringify(inputTransitions));
+  await b.evaluate(`__ooga.controls.reset(); document.activeElement.blur(); document.getElementById("scene").focus();`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+  const held = await b.evaluate("__ooga.controls.read().y");
+  await b.evaluate(`document.getElementById("chat-input").focus();`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
+  const released = await b.evaluate("__ooga.controls.read().y");
+  await b.key("w");
+  const isolated = await b.evaluate("__ooga.controls.read().y");
+  await b.evaluate(`document.getElementById("chat-input").dispatchEvent(new CompositionEvent("compositionstart"));`);
+  await b.key("Escape");
+  const composing = await b.evaluate(`document.activeElement.id === "chat-input"`);
+  await b.evaluate(`document.getElementById("chat-input").dispatchEvent(new CompositionEvent("compositionend"));`);
+  await b.key("Escape");
+  const escapedInput = await b.evaluate(`({ y: __ooga.controls.read().y, focus: document.activeElement.id, open: document.getElementById("sheet").dataset.open })`);
+  record("ooga chat: the composer releases movement held before focus, isolates typed movement and retains IME-safe Escape",
+    held === 1 && released === 0 && isolated === 0 && composing && escapedInput.y === 0 && escapedInput.focus === "rail-menu" && escapedInput.open === "true",
+    JSON.stringify({ held, released, isolated, composing, ...escapedInput }));
   // Exercise the responsive default drawer before the separately resized-panel keyboard check.
   await b.evaluate(`document.querySelector("#sheet .sheet-drag").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
   const keyboardLayouts = [];
@@ -26933,36 +26941,34 @@ const hubChat = { name: "ooga chat", why: "regression: Chat releases pre-focus m
       // CDP can acknowledge the metrics before matchMedia's change event docks the sheet.
       // Wait for the real layout before installing the synthetic keyboard viewport.
       const laidOut = await untilPage(b, `innerWidth === ${width} && innerHeight === ${height} && document.getElementById("sheet").dataset.dock === "bottom"`);
-      for (const id of ["chat-input", "chat-display"]) {
-        keyboardLayouts.push(await b.evaluate(`(() => {
-          const sheet = document.getElementById("sheet"), field = document.getElementById(${JSON.stringify(id)}), viewport = visualViewport;
-          const saved = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
-          const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, gripTop: grip.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
-          try {
-            field.focus();
-            Object.defineProperty(viewport, "height", { configurable: true, value: innerHeight - 212 });
-            Object.defineProperty(viewport, "offsetTop", { configurable: true, value: 12 });
-            viewport.dispatchEvent(new Event("resize"));
-            const resized = measure();
-            viewport.dispatchEvent(new Event("scroll"));
-            const scrolled = measure(), focused = document.activeElement === field;
-            field.blur();
-            const cleared = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
-            viewport.dispatchEvent(new Event("resize"));
-            const detached = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
-            return { laidOut: ${laidOut}, viewport: [innerWidth, innerHeight], id: field.id, resized, scrolled, focused, cleared, detached, visibleTop: 12, visibleBottom: innerHeight - 200 };
-          } finally {
-            field.blur();
-            for (const key of ["height", "offsetTop"]) { if (saved[key]) Object.defineProperty(viewport, key, saved[key]); else delete viewport[key]; }
-          }
-        })()`));
-      }
+      keyboardLayouts.push(await b.evaluate(`(() => {
+        const sheet = document.getElementById("sheet"), field = document.getElementById("chat-input"), viewport = visualViewport;
+        const saved = Object.fromEntries(["height", "offsetTop"].map(key => [key, Object.getOwnPropertyDescriptor(viewport, key)]));
+        const measure = () => { const r = sheet.getBoundingClientRect(), f = field.getBoundingClientRect(), grip = sheet.querySelector(".sheet-edge-n").getBoundingClientRect(), panel = document.getElementById("chat-panel").getBoundingClientRect(); return { bottom: parseFloat(getComputedStyle(sheet).bottom), top: r.top, edge: r.bottom, gripTop: grip.top, fieldTop: f.top, fieldBottom: f.bottom, panelTop: panel.top, panelBottom: panel.bottom }; };
+        try {
+          field.focus();
+          Object.defineProperty(viewport, "height", { configurable: true, value: innerHeight - 212 });
+          Object.defineProperty(viewport, "offsetTop", { configurable: true, value: 12 });
+          viewport.dispatchEvent(new Event("resize"));
+          const resized = measure();
+          viewport.dispatchEvent(new Event("scroll"));
+          const scrolled = measure(), focused = document.activeElement === field;
+          field.blur();
+          const cleared = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
+          viewport.dispatchEvent(new Event("resize"));
+          const detached = !sheet.style.getPropertyValue("--chat-keyboard") && !sheet.style.getPropertyValue("--chat-viewport");
+          return { laidOut: ${laidOut}, viewport: [innerWidth, innerHeight], id: field.id, resized, scrolled, focused, cleared, detached, visibleTop: 12, visibleBottom: innerHeight - 200 };
+        } finally {
+          field.blur();
+          for (const key of ["height", "offsetTop"]) { if (saved[key]) Object.defineProperty(viewport, key, saved[key]); else delete viewport[key]; }
+        }
+      })()`));
     }
   } finally {
     await b.send("Emulation.clearDeviceMetricsOverride");
     await untilPage(b, `innerWidth === ${originalViewport.width} && innerHeight === ${originalViewport.height} && document.getElementById("sheet").dataset.dock === ${JSON.stringify(originalViewport.dock)}`);
   }
-  record("ooga chat: portrait and both landscape editors lift above the keyboard, stay within the visual viewport and clear positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.gripTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
+  record("ooga chat: the composer lifts above the keyboard in portrait and both landscape sizes, stays within the visual viewport and clears positioning/listeners on blur", keyboardLayouts.every(r => r.laidOut && r.focused && r.cleared && r.detached && [r.resized, r.scrolled].every(m => m.bottom === 200 && m.top >= r.visibleTop && m.gripTop >= r.visibleTop && m.edge <= r.visibleBottom + 1 && m.fieldTop >= m.panelTop - 1 && m.fieldBottom <= m.panelBottom + 1)), JSON.stringify(keyboardLayouts));
   await b.evaluate(`document.querySelector("#sheet .sheet-edge-n").dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowUp", bubbles:true}))`);
   const retainedSize = await b.evaluate(`(async () => {
     const sheet = document.getElementById("sheet"), input = document.getElementById("chat-input"), viewport = visualViewport, originalDock = sheet.dataset.dock;
@@ -49811,7 +49817,7 @@ const hubPrivateChat = { name: "private chat", why: "rule: two players who hold 
       && after.late.phase === "idle" && after.late.sent.map((m) => m.op + m.to).join() === "end3" && after.late.after === "idle" && after.late.locks[3] === "open",
     JSON.stringify({ endedLocks: after.endedLocks, cyAsked: after.cyAsked, cancelled: after.cancelled, late: after.late }));
 } };
-// Rule (docs/ooga-chat-hosts.md, Who the island sees in chats): Online Oogas ends with Ooga Chats, one button a live
+// Rule (docs/ooga-chat-hosts.md, Who the island sees in chats): Online Oogas ends with Active chats, one button a live
 // hosted chat, busiest first, its title and how many speak and listen, the visitor's own marked; a press opens the chat's
 // preview, whose Join as listener opens it in the Ooga Chat tab (Change chats? first from another chat), and "N online"
 // adds each chat's Ooga Chat app count; saved to untracked/in-ooga-chat at 1280 and 390 pixels, the group and a preview.
@@ -49851,7 +49857,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.sleep(200);
   const look = () => b.evaluate(`(() => {
     const panel = document.getElementById("players-panel"), groups = [...document.querySelectorAll("#players-list .players-group")];
-    const last = groups.at(-1), chats = last && last.querySelector("h3").textContent === "Ooga Chats" ? [...last.querySelectorAll(".players-chat-open")] : [];
+    const last = groups.at(-1), chats = last && last.querySelector("h3").textContent === "Active chats" ? [...last.querySelectorAll(".players-chat-open")] : [];
     const inside = (e) => { const r = e.getBoundingClientRect(), p = panel.getBoundingClientRect(); return r.width > 0 && r.left >= p.left - 1 && r.right <= p.right + 1; };
     return { headings: groups.map((g) => g.querySelector("h3").textContent),
       rows: chats.map((e) => e.querySelector(".players-chat-title").textContent + "=" + e.querySelector(".players-chat-counts").textContent + (e.querySelector(".players-chat-here").hidden ? "" : "=here")),
@@ -49908,7 +49914,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   const gone = await untilRoom((r) => /That chat has ended/.test(r.toast));
   await b.evaluate(`(() => { __inChats.room({ t: "chat-summary", chat: "EEEEEEEEEEEEEEEE", title: "", speakers: 0, listeners: 0, app: 0 }); BL.chatCall.leave(); __inChats.toPlayers(); })()`);
   await b.sleep(200);
-  record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Ooga Chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
+  record(`in ooga chat${phone ? " (390 px)" : ""}: a chat pressed in Active chats opens its preview (its stage, the Open stage tag, its counts, Join as listener focused, on screen) over Online Oogas; Join as listener opens it in the Ooga Chat tab and its row then reads "You're in this chat", and pressing it again only shows that tab; from another chat the preview says what joining does there: its host is told to end it first, with End chat and join and Stay in place of the ways in, Stay keeping the chat and giving the row the focus back, and anyone else is told joining leaves it, Join as listener moving; a chat no longer listed is said to have ended`,
     previewed?.title === "Lightning dev call" && previewed.open && previewed.stage === 3 && previewed.count === "12 listening · 1 waiting to speak" && previewed.join === "Join as listener,Join as speaker" && previewed.focus === "Join as listener" && previewed.inside && previewed.shown
       && joined.room === "AAAAAAAAAAAAAAAA" && joined.cloud && !joined.preview && marked.rows.includes("Lightning dev call=3 speaking · 12 listening=here")
       && again.room === "AAAAAAAAAAAAAAAA" && again.cloud && !againPop
@@ -49925,12 +49931,12 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   await b.sleep(100);
   const ended = await look();
   await b.evaluate(`(() => { const W = __inChats; window.fetch = W.fetch; window.WebSocket = W.WebSocket; })()`);
-  record(`in ooga chat${phone ? " (390 px)" : ""}: Online Oogas ends with Ooga Chats, one button a live hosted chat, busiest first then by title, its whole title and its counts under it (a count of nobody left out), "N online" adding the room's one number in chats through the app (each account once, island players left out), following each chat's changes and gone with the last chat; nothing clipped or wider than the panel`,
-    first.headings.at(-1) === "Ooga Chats" && first.headings.filter((h) => h === "Ooga Chats").length === 1
+  record(`in ooga chat${phone ? " (390 px)" : ""}: Online Oogas ends with Active chats, one button a live hosted chat, busiest first then by title, its whole title and its counts under it (a count of nobody left out), "N online" adding the room's one number in chats through the app (each account once, island players left out), following each chat's changes and gone with the last chat; nothing clipped or wider than the panel`,
+    first.headings.at(-1) === "Active chats" && first.headings.filter((h) => h === "Active chats").length === 1
       && first.rows.join("|") === "Bitcoin office hours=3 speaking · 12 listening|Lightning dev call=3 speaking · 12 listening|Quiet room=4 listening|Routing fees, channel liquidity and the rebalancer at work=1 speaking · 1 listening"
       && first.buttons && first.fits && first.whole && !first.wide && first.chip === "21 online" && first.online === 21
       && changed.rows[0] === "Quiet room=1 speaking · 40 listening" && changed.chip === "58 online"
-      && !ended.headings.includes("Ooga Chats") && ended.chip === "2 online",
+      && !ended.headings.includes("Active chats") && ended.chip === "2 online",
     JSON.stringify({ first, changed, ended }));
 } });
 scene("hub", { label: "join alerts", query: "pos=0", steps: [hubJoinAlerts] });
@@ -61910,6 +61916,7 @@ const chatClientChecks = async () => {
   const sheet = document.getElementById("sheet"), panel = document.getElementById("chat-panel");
   sheet.dataset.open = "false"; panel.hidden = true; panel.dataset.panel = "chat"; panel.owner = sheet;
   const sheetApi = { visible(panel) { const owner = panel.closest(".sheet"); return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true"; },
+    selectTab(name, viewed) { this.selected = viewed && name; },
     badges: {}, inPanel: false, viewed: null, setBadge(name, count) { this.badges[name] = count; }, watchViews(panel, fn) { this.viewed = fn; }, attending() { return sheetApi.inPanel; } };
   const sent = [], window = { BL: { sheet: sheetApi, net: { state: { chatUnicode: true }, CHAT_MAX: 160, CHAT_KEEP: 100, subscribe() {}, subscribeChat() {}, sendChat(text, clientId) { sent.push({ text, clientId }); return true; } }, donations: { sanitize: (text, max) => String(text || "").replace(/[^\w .,!?'@#:-]/g, "").trim().slice(0, max) } }, crypto: { randomUUID: () => "id-" + ++uuid }, matchMedia: () => ({ matches: true, addEventListener() {} }), setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } };
   runInNewContext(await readFile(join(root, "src/js/chat-policy.js"), "utf8"), { window });
@@ -61917,6 +61924,9 @@ const chatClientChecks = async () => {
   runInNewContext(await readFile(join(root, "src/js/chat.js"), "utf8"), { window, document, MutationObserver: class { observe() {} }, Intl });
   const C = window.BL.chat, input = nodes.get("chat-input"), send = nodes.get("chat-send"), status = nodes.get("chat-status-text"), edit = text => { input.value = text; input.handlers.input(); }, submit = () => nodes.get("chat-form").handlers.submit({ preventDefault() {} }), receipt = id => C.heard([], false, { clientId: id, accepted: true });
   C.account({ backend: true, me: { id: 1, login: "Tester" }, room: "live" });
+  const chip = nodes.get("chat-room"), active = !chip.disabled;
+  chip.handlers.click();
+  const rosterOpened = active && sheetApi.selected === "players" && document.activeElement === nodes.get("players-list");
   edit("hello"); submit(); const first = sent.at(-1)?.clientId, waiting = send.disabled;
   for (const fn of [...timers.values()]) fn();
   const uncertain = !send.disabled && status.textContent.includes("uncertain"); submit(); const stable = sent.at(-1)?.clientId === first;
@@ -61938,6 +61948,7 @@ const chatClientChecks = async () => {
   C.heard([line(16)], false); unread.push(badge());
   C.heard([{ id: 1, login: "tester", name: "Display", text: "hello" }], true);
   C.account({ backend: true, me: null, room: "off", logoutEpoch: 1 }); receipt(second); unread.push(badge());
+  record("rule: the live Commons count opens Online Oogas as viewed and goes inactive on sign-out", rosterOpened && chip.disabled);
   record("ooga chat unread: arrival lines and the visitor's own never count; a rejoin counts only newer lines, once; nothing counts while in the panel; looking clears it, and so does signing out",
     unread.join() === "0,1,2,2,0,1,0", unread.join());
   record("ooga chat client: lost receipts time out to a stable retry; edited identical drafts and newer sends survive old receipts; explicit logout clears local text; Unicode, invalid controls and old-server gating use the shared policy", waiting && uncertain && stable && revision && late && policy && unicode && gated && restored && input.value === "" && C.stats.lines === 0 && timers.size === 0, JSON.stringify({ waiting, uncertain, stable, revision, late, policy, lines: C.stats.lines, timers: timers.size }));
@@ -62128,9 +62139,9 @@ const playersColumnChecks = async BL => {
     const walk = (n) => { if (n.tagName === "li") lis.push(n); for (const c of n.children || []) if (c.tagName) walk(c); };
     walk(list);
     const shape = (li) => li.children.map((c) => c.className).join(" ");
-    // Each row's name, the heading of its group and its presence dot.
+    // Each row's name, the heading of its group, its presence dot and any hosted role.
     const label = (li) => li.querySelector(".roster-label")?.textContent || "";
-    const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || ""]);
+    const where = lis.map((li) => [label(li), li.parentNode?.parentNode?.children[0]?.textContent || "", li.querySelector(".roster-presence")?.dataset.online || "", li.querySelector(".players-role")?.textContent || ""]);
     const bea = lis.find(li => label(li) === "Bea");
     const viewOnly = bea?.querySelector(".players-name-toggle").disabled && bea.querySelector(".players-look").hidden &&
       bea.querySelector(".players-link").hidden && bea.querySelector(".roster-voice").hidden;
@@ -62181,10 +62192,13 @@ const playersColumnChecks = async BL => {
       failed.chip === "Offline" && failed.hidden && !failed.inert, JSON.stringify({ during, below, notices, moving, arrived, failed }));
   f.net.dispose();
   const cells = await rowsOf();
-  const inChats = await rowsOf([{ id: "gh:2", login: "bea", display: "Bea", speaking: false }, { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:5", login: "xo", display: "Xo", speaking: false }]);
+  const inChats = await rowsOf([{ id: "gh:1", login: "me", display: "Me", speaking: false }, { id: "gh:2", login: "bea", display: "Bea", speaking: false },
+    { id: "gh:9", login: "zed", display: "Zed", speaking: true }, { id: "x:2", login: "xo", display: "Xo", speaking: false }]);
   const app = inChats.where.filter(([, group]) => group === "Ooga Chat");
-  record("Online Oogas lists nobody in hosted chats through Ooga Chat one by one (its Ooga Chats group lists the chats instead); one also on the island is listed once, as a player",
-    app.length === 0 && inChats.where.every(([name]) => name !== "Xo" && name !== "Zed") && inChats.where.filter(([name]) => name === "Bea").length === 1,
+  record("rule: Online Oogas lists app speakers and listeners under Ooga Chat, keeps each island account once and distinguishes X from GitHub",
+    app.length === 2 && app.some(([name,, dot, role]) => name === "Zed" && dot === "cloud" && role === "Speaker") &&
+      app.some(([name,, dot, role]) => name === "Xo" && dot === "listener" && role === "Listener") && inChats.rows === 5 &&
+      ["Bea", "Me"].every(who => inChats.where.some(([name, group]) => name === who && group === "The Island")),
     JSON.stringify(inChats.where));
   const css = await readFile(join(root, "src/style.css"), "utf8");
   const ruleOf = (selector) => { const i = css.indexOf(`\n${selector} {`); return i < 0 ? "" : css.slice(i, css.indexOf("}", i)); };

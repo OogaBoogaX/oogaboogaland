@@ -3,15 +3,14 @@
 // room that slept forgets it; an open page keeps what it saw until reload or explicit logout.
 // The conversation (the log, its drawing and following, the composer, sending, its receipt and retry) is
 // commons-log.js's, shared with Ooga Chat's Commons; this file is the island's glue: the room's socket and its words,
-// the unread count, the display name, and the sheet. Escape leaves the input with the sheet open. Keys typed in the
+// the unread count and the sheet. Escape leaves the input with the sheet open. Keys typed in the
 // sheet never reach a scene (controls.js, director.js). On a phone the sheet rises above the keyboard while the input
 // has focus.
 // Unread lines (#430): a line from someone else that this page had not had, heard while the visitor is not in the
 // panel, counts in Menu and the bell until they open the panel or bell (`sheet.watchViews`). The first lines the room hands over on arrival
 // do not count; on a rejoin (a reconnect, a tab back from the background), only lines newer than any this page had.
 // While the panel shows Private or Room, the island's lines are out of sight and still count.
-// On a phone the drawer folds the name editor behind the title's pencil, and the title's full-screen button turns the
-// whole screen over to the conversation, for a visitor who would rather chat than walk (sheet `data-chat-full`). It
+// On a phone the title's full-screen button turns the whole screen over to the conversation (sheet `data-chat-full`). It
 // lets go when the panel leaves the screen, the scene changes (the director's `body[data-active-scene]`) or the screen
 // stops being a phone's.
 // Exports account (fed `BL.net.state`), heard (fed the room's lines) and stats.
@@ -25,9 +24,7 @@
   const sheet = $("sheet"), panel = $("chat-panel"), log = $("chat-log");
   const input = $("chat-input"), roomChip = $("chat-room");
   const viewport = window.visualViewport, fine = window.matchMedia("(pointer: fine)");
-  const identity = $("chat-identity"), displayForm = $("chat-display-form"), displayInput = $("chat-display"), displaySave = $("chat-display-save"), displayStatus = $("chat-display-status");
-  let identityId = "", identityDisplay = "", displaySaving = false, displayComposing = false;
-  const fullButton = $("chat-full"), nameButton = $("chat-name-toggle");
+  const fullButton = $("chat-full");
   const phone = window.matchMedia("(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)");
   let showing = false, logoutEpoch = 0, unread = 0, full = false;
   const setUnread = (count) => { unread = count; BL.sheet.setBadge("chat", count); };
@@ -95,10 +92,6 @@
     fullButton.setAttribute("aria-label", label); fullButton.title = label;
     if (viewport && keyboardSheet) fit();
   };
-  const setNaming = (on) => {
-    if (on) panel.dataset.naming = "true"; else delete panel.dataset.naming;
-    nameButton.setAttribute("aria-expanded", String(!!on));
-  };
   const updateShowing = () => {
     showing = BL.sheet.visible(panel);
     conversation.show(showing && !panel.dataset.view);
@@ -120,63 +113,19 @@
       setUnread(0);
       conversation.announce("Signed out. Local chat and draft cleared.");
     }
-    nameButton.hidden = !player;
-    if (!player) setNaming(false);
-    if (identity) {
-      identity.hidden = !player;
-      const id = player ? String(player.id) : "", display = player ? player.display || player.login : "";
-      if (id !== identityId || display !== identityDisplay) { displayInput.value = display; displayStatus.textContent = ""; }
-      identityId = id; identityDisplay = display;
-      displayInput.disabled = !player || displaySaving; displaySave.disabled = !player || displaySaving;
-    }
     const live = !!player && room === "live";
     const chip = live ? `${BL.cloudPanel ? BL.cloudPanel.online({ online, room }) : online} online` : "Offline";
     if (roomChip.textContent !== chip) {
       roomChip.textContent = chip;
     }
     roomChip.dataset.tone = live ? "live" : "idle";
+    roomChip.disabled = !live;
     conversation.setLive({ live, me: player ? player.login : "", words: room === "revoked" ? ROOM_WORDS.revoked
       : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.")
       : room === "paused" && net.state.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[room] || "" });
     if (live) input.placeholder = "Message the island";
   };
 
-  if (displayForm) {
-    const cancel = $("chat-display-cancel");
-    const cancelName = () => {
-      if (displaySaving) return;
-      displayInput.value = identityDisplay;
-      displayStatus.textContent = "";
-      setNaming(false);
-      nameButton.focus({ preventScroll: true });
-    };
-    cancel.addEventListener("click", cancelName);
-    displayForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!identityId || displaySaving || displayComposing) return;
-      const id = identityId;
-      displaySaving = true; displayInput.disabled = displaySave.disabled = cancel.disabled = true;
-      displayStatus.textContent = "Saving display name…";
-      let result;
-      try { result = await net.setDisplay(displayInput.value); } catch (_) { result = { ok: false }; }
-      displaySaving = cancel.disabled = false;
-      displayInput.disabled = !identityId; displaySave.disabled = !identityId;
-      if (id === identityId) displayStatus.textContent = result.ok ? "Display name saved." : result.error || "Could not save display name. Try again.";
-    });
-    nameButton.addEventListener("click", () => {
-      const on = panel.dataset.naming !== "true";
-      if (!on) return cancelName();
-      setNaming(true);
-      displayInput.focus({ preventScroll: true });
-    });
-    displayInput.addEventListener("compositionstart", () => { displayComposing = true; });
-    displayInput.addEventListener("compositionend", () => { displayComposing = false; });
-    displayInput.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.isComposing || e.keyCode === 229 || displayComposing) return;
-      if (e.key === "Escape") { e.preventDefault(); cancelName(); (full ? fullButton : $("rail-menu")).focus({ preventScroll: true }); }
-    });
-  }
   // Acknowledging notices in the bell must leave focus there. On a phone, wait for a tap on the composer.
   panel.addEventListener("sheetview", (e) => {
     if (!e.detail?.opened) return;
@@ -185,6 +134,11 @@
       const field = panel.dataset.view === "room" ? $("bedroom-input") : panel.dataset.view === "private" ? $("pm-input") : input;
       field.focus({ preventScroll: true });
     }
+  });
+  roomChip.addEventListener("click", () => {
+    setFull(false);
+    BL.sheet.selectTab("players", true);
+    $("players-list").focus({ preventScroll: true });
   });
   fullButton.addEventListener("click", () => { setFull(!full); fullButton.blur(); });
   phone.addEventListener("change", () => { if (!phone.matches) setFull(false); });
@@ -230,7 +184,6 @@
     });
   };
   fitInput(input);
-  if (displayInput) fitInput(displayInput);
   document.addEventListener("sheetchange", () => {
     updateShowing();
     if (viewport && keyboardSheet) fit();

@@ -28,7 +28,7 @@ const app = join(root, "src", "ooga-chat");
 // The island modules the app may share: each loads nothing at load but window.BL and the document.
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
-  "../js/commons-log.js",
+  "../js/zone-map.js", "../js/commons-log.js",
   "../js/character-fits.js", "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/voice-quiet.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-throw-policy.js", "../js/chat-throws.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/achievements.js", "../js/character-profile.js",
   "../js/icon-renderer.js", "../js/character-portrait.js", "../js/character-loads.js", "../js/character-movements.js", "../js/character-live.js", "../js/character-preview.js",
   "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",

@@ -221,7 +221,7 @@
       // Listening and speaking from both apps (`via`), each here or on the stage since a different moment (`since`).
       const ago = (s) => now() - s * 1000;
       room("fixtureChatOak01", "Sample Oak's chat", "live", 600000, [member(1, "sample-oak", "speaker", { via: "island", since: ago(590) }),
-        member(2, "sample-fern", "speaker", { via: "app", reconnecting: true, since: ago(400) }), member(3, "sample-reed", "speaker", { via: "island", muted: true, since: ago(300), character: "timechainb" }),
+        member(2, "sample-fern", "speaker", { via: "island", reconnecting: true, since: ago(400) }), member(3, "sample-reed", "speaker", { via: "island", muted: true, since: ago(300), character: "timechainb" }),
         member(4, "sample-wren", "listener", { via: "island", since: ago(500) }), member(5, "sample-kite", "listener", { via: "app", since: ago(200) }),
         member(6, "sample-lark", "listener", { via: "app", since: ago(100) }), member(7, "sample-heron", "listener", { via: "island", since: ago(550) })],
       { host: "gh:9001", cohosts: ["gh:9002"], queue: [["gh:9004", now() - 30000], ["gh:9005", now() - 10000]], invites: [["gh:9006", now() + 60000]] });
@@ -231,7 +231,7 @@
         if (roster === "crowd") names.push("moss", "elm", "swift", "birch", "hare", "sage", "finch", "ivy", "fox", "maple", "cedar", "eagle", "wolf");
         for (const [i, name] of names.entries()) oak.cast.push(member(8 + i, "sample-" + name, "listener", { via: "app", since: ago(90 - i) }));
       }
-      room("fixtureChatDune1", "Building DSB Land", "none", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
+      room("fixtureChatDune1", "Building DSB Land", "none", 120000, [member(11, "sample-dune", "speaker", { via: "app", since: ago(110) }),
         member(12, "sample-gull", "listener", { via: "app", since: ago(60) })], { host: "gh:9011" });
       // Its stage is open: a request there is approved the moment it is made.
       rooms.get("fixtureChatDune1").open = true;
@@ -282,7 +282,9 @@
       return { chat: { id: chat, title: text, zone } };
     };
     const expiresAt = state === "expiring" ? now() + 20000 : null;
-    const asked = (name) => name && { ...ACCOUNTS[name], expiresAt };
+    // Your Ooga and new Commons messages share the sample contributor's name for this page.
+    const owner = { ...ACCOUNTS.contributor.identity };
+    const asked = (name) => name && { ...ACCOUNTS[name], identity: name === "contributor" ? owner : ACCOUNTS[name].identity, expiresAt };
     let account = asked(SIGNED_IN[state]), disposed = false;
     const bootstrap = async () => state === "unavailable" ? { ok: false, mode: "unavailable", reason: "fixture" }
       : parseBootstrap(answer(state === "demo-payment" ? "demo" : state === "real-payment", state !== "provider-disabled", voice !== "off", offered !== "off"), null, { fixture: true });
@@ -777,11 +779,16 @@
       const links = () => ({ wants: [...wants], linked: [...wants].filter((id) => asking.has(id)) });
       const timers = new Set();
       const later = (ms, fn) => { const timer = setTimeout(() => { timers.delete(timer); if (!closed) fn(); }, ms); timers.add(timer); };
-      const you = { id: 1, login: account?.identity.login || "sample-contributor", display: named || account?.identity.display || "sample-contributor" };
+      const you = { id: 1, login: owner.login, display: owner.display };
       status("connecting");
       later(300, () => {
         status("live");
-        message({ t: "community", v: 1, op: "welcome", epoch: 1, send: true, you, players: TOWN, links: links(), features: ["chat-unicode-v1", "commons-v1"] });
+        const chatPeople = [];
+        for (const room of rooms.values()) for (const p of room.cast) {
+          if (p.via === "app") chatPeople.push({ id: p.id, login: p.login, display: p.display, speaking: p.role === "speaker" });
+        }
+        message({ t: "community", v: 1, op: "welcome", epoch: 1, send: true, you, players: TOWN, links: links(),
+          chatOnline: chatPeople.length, chatPeople, features: ["chat-unicode-v1", "commons-v1"] });
         message({ t: "chat-history", messages: HISTORY });
       });
       return {
@@ -792,9 +799,9 @@
             return true;
           }
           if (closed || data.t !== "chat") return false;
-          const id = next++;
+          const id = next++, name = owner.display;
           later(250, () => {
-            message({ t: "chat", id, at: now(), login: you.login, name: you.display, text: data.text });
+            message({ t: "chat", id, at: now(), login: you.login, name, text: data.text });
             message({ t: "chat-ack", clientId: data.clientId });
           });
           return true;
@@ -806,34 +813,26 @@
         }
       };
     };
-    // The Commons' name field, answered as the island's rules would after a short wait; the next welcome carries it.
-    let named = null;
-    const commonsName = (display) => new Promise((resolve) => setTimeout(() => {
-      const clean = String(display).replace(/\s+/g, " ").trim();
-      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u.test(clean)) return resolve({ ok: false, error: "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿." });
-      named = clean;
-      resolve({ ok: true, display: clean });
-    }, 300));
     // Character Profiles, kept for the page life as the island would keep them (worker/src/profiles.js).
     const profiles = new Map();
     const profile = (handle) => new Promise((resolve) => setTimeout(() => {
       const key = handle.toLowerCase(), kept = profiles.get(key);
-      const display = key === "sample-contributor" && named ? named : kept?.display || BL.characters?.get(handle)?.display || handle;
+      const display = key === owner.login ? owner.display : kept?.display || BL.characters?.get(handle)?.display || handle;
       resolve({ handle, revision: 0, equipment: null, ...kept, display });
     }, 150));
     const saveProfile = (body) => new Promise((resolve) => setTimeout(() => {
       if (!account || !account.character) return resolve({ status: 403 });
       const { profile: clean, errors } = BL.profilePolicy.clean(body), key = account.character.handle.toLowerCase(), kept = profiles.get(key) || { revision: 0 };
       if (Object.keys(errors).length) return resolve({ status: 400, errors });
-      if (body.revision !== kept.revision) return resolve({ status: 409, profile: { handle: account.character.handle, display: named || account.identity.display, equipment: null, ...kept } });
-      if (clean.display) named = clean.display;
+      if (body.revision !== kept.revision) return resolve({ status: 409, profile: { handle: account.character.handle, display: owner.display, equipment: null, ...kept } });
+      if (clean.display) owner.display = clean.display;
       const next = { ...clean, revision: kept.revision + 1 };
       delete next.display;
       profiles.set(key, next);
-      resolve({ status: 200, profile: { handle: account.character.handle, display: named || account.identity.display, equipment: null, ...next } });
+      resolve({ status: 200, profile: { handle: account.character.handle, display: owner.display, equipment: null, ...next } });
     }, 300));
     const contributors = async () => state === "unavailable" ? null : PUBLIC(now());
-    return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, profile, saveProfile, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
+    return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, profile, saveProfile, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
   };
   BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, demo, rtc: null };
 })();

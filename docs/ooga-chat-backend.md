@@ -133,7 +133,9 @@ The app's own contract (`docs/ooga-chat-app.md`) is the source of truth for shap
 | `GET /api/chat/audience`, upgraded | the audience socket (#665, below), from the app's own page with a session |
 | `POST /api/chat/media/<op>` | media signalling (#666, below), from the app's own page with a session; `publish/*` needs `speak` and GitHub |
 | `GET /api/chat/commons`, upgraded | The Commons and Online Oogas (#670, below), from the app's own page, for an eligible GitHub contributor |
-| `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display` and kept as the account's chosen name here (`chosen_display`), from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name. Every other live connection takes it at once (**Live renames**, below) |
+| `GET /api/chat/profile/<handle>` | Public Ooga profile, read through the island's `profile` bridge operation |
+| `PUT /api/chat/profile` | Your Ooga saves the owner's profile through `profileSave`. A display name change updates the same island account and reaches open chats (see **Live renames**). |
+| `POST /api/chat/commons/name` | Older clients can still submit `{ display }` through the bridge's `display` operation. This requires an eligible GitHub contributor and an enabled Commons. Errors include 401 for no session, 403 for lost eligibility, 429 for too many saves, 400 for an invalid name and 503 when unavailable. |
 | any other `/api/*`, `/auth/*`, `/donations/*` | a JSON 404 (`{ error: { code: "not_found" } }`), never the app's HTML |
 
 Cloudflare serves the home page and static files directly. The Worker receives other paths first
@@ -154,9 +156,8 @@ Chat's is separate code, cookies, OAuth apps and database.
 id outgrows a safe integer). Login, display name and picture are display data refreshed at each fresh sign-in: a rename
 keeps the principal. A name the account chose (`chosen_display`, migration `0003_chosen_display.sql`) is kept apart and
 shown before the provider's everywhere the edge names the account (`displayOf`: `/api/chat/me`, the audience, the chats it
-starts, the consent page); a sign-in never touches it. It is the account's island name, set by the Commons name field
-(`POST /api/chat/commons/name`) and taken from each `capability` answer, so a rename on the island reaches Ooga Chat at
-the next one. GitHub and X are never linked, however their names, emails or pictures match, and an X account is
+starts, the consent page); a sign-in never touches it. Your Ooga saves the account's island name through
+`PUT /api/chat/profile`. Each `capability` answer also carries the current name from the island. GitHub and X are never linked, however their names, emails or pictures match, and an X account is
 always a listener. Email is never read.
 
 **A sign-in.** `/auth/<provider>` stores a single-use state (its SHA-256) in D1 with its provider, a ten-minute expiry,
@@ -653,9 +654,10 @@ Every line reaches every player and member once, with the island's own `{ t: "ch
 the island's for that account when it has one, so a line reads the same from either app.
 
 **Online Oogas, without positions.** The member's welcome is `{ t: "community", v: 1, op: "welcome", epoch, send, you:
-{ id, login, display }, players: [...], duels: [{ id, a, b }], features: ["chat-unicode-v1", "commons-v1"] }` then `chat-history`. A player is `{ id, login,
-display, body, zone, voice, muted, hand, handTone, handEmoji }`, and after that only the Room's `join`, `leave`, `body`,
-`zone`, `vstate`, `hand`, `chat` and `clouds` broadcasts are relayed. For optional local duel muting, the member also
+{ id, login, display }, players: [...], duels: [{ id, a, b }], features: ["chat-unicode-v1", "commons-v1"] }` then `chat-history`.
+For hosted chats, the welcome also includes `chatOnline`, `chatMine` and `chatPeople`. The app shows the read-only
+roster from the online count in The Commons. A player is `{ id, login, display, body, zone, voice, muted, hand, handTone, handEmoji }`.
+The Room relays `join`, `leave`, `body`, `zone`, `vstate`, `hand`, `chat`, `clouds`, `renamed`, `chat-online` and `chat-people`. For optional local duel muting, the member also
 receives `{ t: "duel", op: "start", id, a, b }` and `{ t: "duel", op: "end", id }`: only active pair ids, stripped
 from the island's frames. The initial pairs are rebuilt from the room's restored duel records. Challenges, health,
 positions and results are never relayed, and the member cannot send duel actions. No pose, position snapshot, distance,
@@ -692,7 +694,7 @@ A socket kept open across a hibernation misses nothing and gets no second welcom
 | Private conversations | no | no | no | no (island only) | yes |
 | Voice links | no | no | no | yes, in Online Oogas: the island's own asks, its audio both ways | yes |
 | A body, poses, NPC host, games, chalk | no | no | no | no | yes |
-| Edit the display name | no | no | no | yes, the name field at the top of The Commons (`POST /api/chat/commons/name`), saved as the island's own; shown in both, live everywhere | yes (`PATCH /api/me`), live everywhere |
+| Edit the display name | no | no | no | yes, in Your Ooga (`PUT /api/chat/profile`), live everywhere | yes, in Your Ooga (`PUT /api/profile`), live everywhere |
 
 **Access ends.** Signing out, deleting the account or losing eligibility (the edge's `revoke`, #663) closes every member
 socket of that account at once (`communityRevoke`); the Room's minute sweep closes one past its hourly re-authentication
@@ -795,14 +797,14 @@ DNS change alone does not end an open audio session; the island's kill switch do
 
 ## Live renames
 
-A display name saved on either side (the island's `PATCH /api/me`, `api.js`, or Ooga Chat's Commons name field through the
-bridge's `display`, `chat-display.js`) is announced to every live connection by `worker/src/renames.js`
-(`announceRename`), with no reconnect: the island's Room (`renamed`) sets it on that account's player and Commons member
+Both apps save display names in Your Ooga. The island uses `PUT /api/profile` and Ooga Chat uses
+`PUT /api/chat/profile` through the bridge's `profileSave`. These saves and the older name endpoints use
+`announceRename` in `worker/src/renames.js` to update live connections without reconnecting.
+The island's Room (`renamed`) sets the name on that account's player and Commons member
 records (their hibernation attachments too), tells every page and Commons member `{ t: "renamed", id, display }`, and
 sends Ooga Chat's audience its speakers again; Ooga Chat's public audience and every live hosted chat (`Audience.renamed`)
 set it on the account's rows, which reach every client as an ordinary delta (rosters, tiles, clouds, a chat card's host).
-The island's page (`net.js`) applies `renamed` to the player's record and, for its own account, in place; Ooga Chat's
-Commons model (`ooga-chat-commons.js`) to Online Oogas and, for its own account, the footer, saving the name as this
-account's chosen name too (the Commons name field's own path, once a name), so a later account check keeps it. Best
-effort: an object that can't be reached shows the name when its sockets next join, as before. Lines already said keep
-the name they were said under.
+The island's page (`net.js`) updates the player's record in place. Ooga Chat's Commons model
+(`ooga-chat-commons.js`) updates Online Oogas and passes the visitor's own name to the account controller.
+The edge stores the chosen name for later account checks. An unreachable object picks up the name when its
+sockets next join. Existing messages keep the name used when sent.

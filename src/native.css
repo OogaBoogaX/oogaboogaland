@@ -300,6 +300,32 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 
 .panel-chip:empty { display: none; }
 
+:where(.sheet-content > .panel > .panel-title) > .panel-chip,
+.online-count {
+  min-height: 26px;
+  font: 600 10px/14px var(--mono);
+  letter-spacing: 0.08em;
+}
+.online-count:enabled { cursor: pointer; }
+.online-count:enabled::after {
+  content: "";
+  width: var(--dropdown-width);
+  height: var(--dropdown-height);
+  background: currentColor;
+  -webkit-mask: var(--dropdown-caret) center / contain no-repeat;
+  mask: var(--dropdown-caret) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+.online-count:is([aria-expanded="true"], [data-jump="top"])::after { transform: rotate(180deg); }
+.panel-chip.online-count:enabled:is(:hover, [aria-expanded="true"]) {
+  background: rgba(34, 197, 94, 0.13);
+  border-color: rgba(86, 210, 133, 0.66);
+}
+.online-count:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent)); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .online-count { min-height: 44px; }
+}
+
 .panel-chip[data-tone="live"]::before {
   content: "";
   width: 6px;
@@ -942,15 +968,6 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
   .reaction-picker .reaction-picker-jump { height: 32px; }
   .reaction-picker .reaction-picker-grid { flex-shrink: 0; height: clamp(80px,30dvh,140px); }
 }
-#chat-panel .chat-display-form input, #chat-panel .chat-display-form button {
-  box-sizing: border-box; padding: 0 7px; min-height: 44px; font: 650 13px var(--ui-font);
-  letter-spacing: normal; text-transform: none; text-shadow: none; box-shadow: none;
-}
-#chat-panel .chat-display-form input { font: 16px var(--ui-font); border: 1px solid var(--ui-edge); background: var(--ui-face); }
-#chat-panel .chat-display-form input:focus { border-color: var(--ui-gold-bright); }
-#chat-panel .chat-display-form button { background: none; border: 0; color: var(--ui-muted); }
-#chat-panel .chat-display-form .chat-display-save { color: var(--ui-gold-bright); }
-#chat-panel .chat-display-form button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
 
 /* Identical authors and colors in hosted chats and The Commons, never private messages. */
 :is(.oc-commons, :where(#chat-log)) .chat-row {

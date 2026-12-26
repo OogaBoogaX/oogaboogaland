@@ -436,12 +436,48 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
 
 /* Island panels keep their own drag handles, map and private conversation. */
 :is(#cloud-panel, #chat-panel, .profile-dialog) { --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif; }
-:root body :is(#cloud-panel, #chat-panel).panel { background: #101411f5; }
 #cloud-panel :is(.cloud-name, .cloud-role, .hc-chat-row, .hc-room-titles),
-#chat-panel .chat-identity, #cloud-messages, #chat-log, #bedroom-chat { font-family: var(--ui-font); }
-#cloud-panel .hc-chats { padding: 4px; gap: 10px; border: 0; box-shadow: none; background: none; }
-#cloud-panel .hc-chats-head .section-head { font: 700 16px var(--ui-font); text-transform: none; letter-spacing: normal; }
+#cloud-messages, #chat-log, #bedroom-chat { font-family: var(--ui-font); }
+#cloud-panel .hc-chats {
+  padding: 0; gap: var(--ui-gap); border: 0; background: none; box-shadow: none;
+  grid-template-rows: auto 1fr;
+}
+#cloud-panel .hc-chats-head { min-height: 44px; }
+#cloud-panel .hc-chats-head .foot-primary:focus-visible { outline-offset: -3px; }
+#cloud-panel .hc-chats-head .section-head {
+  margin: 0; padding: 0; border: 0; color: var(--paper);
+  font: 700 15px var(--mono); text-transform: none; letter-spacing: normal;
+}
+/* A small island window can sit on a wide screen. Fit the directory to the window itself. */
+#cloud-panel .hc-chats-list {
+  container: island-chats / inline-size;
+  align-content: start; gap: 0; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain;
+}
+#cloud-panel .hc-chats-list > li + li { border-top: 1px solid var(--ui-edge); }
+#cloud-panel .hc-chat-row {
+  grid-template-columns: 40px minmax(0, 1fr) auto; gap: 3px 10px; padding: 10px 4px;
+  border: 0; background: none; border-radius: var(--ui-r-in);
+}
+#cloud-panel .hc-chat-row:hover { background: var(--ui-face-hover); }
+#cloud-panel .hc-chat-row:focus-visible { outline-offset: -2px; }
+#cloud-panel .hc-chat-row.hc-chat-mine { box-shadow: inset 0 0 0 1px var(--ui-gold); }
+#cloud-panel .hc-chat-row.hc-chat-here { background: #b18aff17; }
 #cloud-panel .hc-chat-row-title { font-size: 15px; }
+:is(#cloud-panel, .oc) .hc-chat-row-title { white-space: normal; overflow-wrap: anywhere; }
+@container island-chats (max-width: 390px) {
+  #cloud-panel .hc-chat-row > .panel-chip {
+    grid-column: 2; grid-row: 4; justify-self: start; border: 0; background: none;
+    padding: 0; font-size: 12px; text-transform: none; letter-spacing: normal;
+  }
+  #cloud-panel .hc-chat-row[data-zone="none"] > .panel-chip { color: var(--ui-muted); }
+  #cloud-panel .hc-chat-row > .cloud-portrait, #cloud-panel .hc-chat-row::after { grid-row: 1 / span 4; }
+}
+#cloud-panel .hc-chats-status:has(> .hc-chats-note:empty + .link[hidden]) { display: none; }
+#cloud-panel .hc-chats-note { margin: 0; }
+#cloud-panel .hc-chats-status, #chat-panel #chat-log:empty::before {
+  color: var(--ui-muted); font: 13px/1.5 var(--mono); text-align: center; text-wrap: balance;
+}
+#cloud-panel .hc-chats-note:not(:empty), #chat-panel #chat-log:empty::before { padding: 10px 6px; }
 #cloud-panel .hc-room-titles { font-size: 15px; }
 #cloud-panel .hc-room-count { font: 12px var(--ui-font); }
 #cloud-panel .cloud-name { font-size: 12px; }
@@ -464,7 +500,7 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
 #cloud-panel[data-space="on"] #cloud-roster { gap: 8px 4px; padding: 10px 5px; }
 /* The island has one footer. Its host may change while a call is in progress. */
 #account, #players-pause-links { --action-size: 38px; }
-#account { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, var(--wood-dk)); }
+#account { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, var(--wood-dk)); border-radius: var(--ui-r-btn); }
 :is(#roster-panel, #players-panel):has(> #account) > .slab { min-height: 40px; }
 #players-panel:has(> #account),
 #cloud-panel.cloud-reading:has(> #account) { scroll-padding-bottom: 56px; }
@@ -479,6 +515,11 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
   #sheet[data-dock="bottom"][data-sized="false"] #players-list { gap: 2px; padding-block: 2px; }
 }
 @media (pointer: coarse) {
+  /* Leave one whole contributor target above the footer in the compact phone drawer. */
+  #sheet[data-dock="bottom"][data-sized="false"] #roster-panel:has(> #account:not([hidden])) {
+    gap: 3px; padding-block: 3px;
+  }
+  #roster-panel:has(> #account) > .roster { min-height: 46px; }
   /* A full-width disclosure below the × can take its bottom-edge taps when the browser adjusts touch targets. */
   :root body #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden])) {
@@ -613,23 +654,17 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
 #cloud-messages:not([hidden]) { flex: 1 1 auto; min-height: min-content; display: flex; flex-direction: column; gap: 6px; }
 .cloud-scope { flex: none; margin: 0; padding: 0 4px; color: var(--ui-muted); font: 12px var(--ui-font); }
 #cloud-messages .oc-latest { flex: none; min-height: 32px; border: 0; border-radius: 8px; color: var(--ui-gold); background: #dfbe771a; font: 600 13px var(--ui-font); cursor: pointer; }
-#chat-panel:not([data-view]) #chat-name-toggle:not([hidden]) {
-  display: grid; place-items: center; min-width: 32px; min-height: 32px; border-radius: 7px;
-  color: var(--paper); border: 1px solid var(--ui-face-edge); background: var(--ui-face); cursor: pointer;
-}
-#chat-panel:not([data-naming]) > .chat-identity:not(:focus-within) { height: 0; margin-bottom: -6px; overflow: hidden; }
 #chat-panel #chat-log, #cloud-messages .chat-log {
-  min-height: 0; flex: 1 1 0; padding: 0 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
-  border: 0; background: none; box-shadow: none; border-radius: 0;
+  min-height: 0; flex: 1 1 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
 :is(#bedroom-log, #cloud-messages) .chat-row[data-own="true"] { margin-left: 0; padding-left: 0; border: 0; background: none; }
-#cloud-messages .chat-log { min-height: 96px; }
+#cloud-messages .chat-log { min-height: 96px; padding: 0 6px; border: 0; background: none; box-shadow: none; border-radius: 0; }
 :is(#chat-log, #bedroom-log, #cloud-messages) :is(.chat-login-name, .chat-time) { color: var(--ui-muted); font: 11px var(--ui-font); }
 :is(#chat-log, #bedroom-log, #cloud-messages) .chat-text { font: 14px/1.4 var(--ui-font); }
 /* Put the count in the flow. A single line and symmetric padding keep text and placeholder centered. */
 :is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form {
   align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--ui-face-edge);
-  border-radius: var(--ui-r); background: #0003; container: composer / inline-size;
+  border-radius: var(--ui-r-btn); background: #0003; container: composer / inline-size;
 }
 :is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form:focus-within { border-color: var(--ui-gold-bright); }
 :is(#chat-panel,#bedroom-chat,#cloud-messages) > .chat-form .chat-field { align-items: center; }
