@@ -62,9 +62,9 @@ cost on a phone. Keep real player rooms unchanged until that review.
 The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
 establish the following requirements for future versions of the shared
 format. They apply to all personal bedrooms, not just the first pilots.
-The switch, floor-art and grouped-turn changes are planned capabilities,
-**not accepted by the current checker or available in the live game yet**.
-The existing picture limit is unchanged.
+The checker uses the selected OBL layout for switches and accepts flat
+floor art and grouped turns. The picture limit is unchanged.
+These checks grant no live activation.
 
 - **Light switches:** reserve clear access to the switches actually installed
   by OBL, using their positions in the selected layout, including any
@@ -203,7 +203,7 @@ height (each within ±16), and optional `add` from 0 to 1.
 
 ### Parts
 
-Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
+Each node has a unique `name`, `place` equal to `"room"` or `"floor"`, a `geometry`
 index, `position`, `rotation` and `scale` triples, and `day` and `night`
 brightnesses in 0–1. Optional `visible` is boolean. Use local scale
 (positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
@@ -211,6 +211,17 @@ engine’s Z, X, Y order), then
 translation (within ±16 m). There is no parent graph. Optional `bed`
 takes a decoration geometry index and `mattress` equal to `"plain"`.
 Its frame is the existing OBL bed. The island defines sleep and wake.
+
+For a rug or painted floor detail use `"place": "floor"`. Every mesh
+vertex must have local y equal to zero. Set the node height to 0.001–0.005 m
+above the floor to avoid flicker and rotate only about y. Flat art may
+cross an aisle. It cannot move, turn, participate in feeding, add collision
+or extend outside the room. The shared walking surface stays unchanged.
+
+OBL supplies the master and lamp switch positions from the architecture
+it installs, including partition offsets. A standalone interior has no
+inherited switches. With an unknown layout, clearance checks reserve
+all four standard positions. The artwork cannot supply a switch list.
 
 ### Decorative motion
 
@@ -239,7 +250,23 @@ shared behavior. They confer no ability to move or occupy anything.
 | --- | --- | --- |
 | seat | yaw | One proposed seat facing an absolute heading |
 | turn | node, yaw | Turn a named part about its local vertical axis by this angle |
+| turn | nodes, pivot, yaw | Turn several parts together around one vertical axis |
 | feed | reach, eaters, treats, label, hint, seenBy | Local visual response only |
+
+For a picture and its frame, keep the interaction point separate from
+the hinge. Give two or more distinct names in `nodes` and one `pivot`
+in room coordinates. Omit `node`.
+
+```json
+{"kind":"turn","id":"picture","at":[2,1,-2],"nodes":["panel","frame"],"pivot":[2,1,-1],"yaw":1.5}
+```
+
+Each part keeps its offset and orientation relative to the others.
+Group members cannot sway or belong to another turn. Clearance includes
+every intermediate angle. Each member's swept box must also clear the
+swept faces of unrelated parts, including hidden ones. Conservative boxes
+can reject a close fit. Reduced motion jumps to the same final pose after
+the same clearance checks. These interactions run only in detached previews.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain
@@ -263,6 +290,19 @@ npm run build
 node scripts/interior-preview.mjs --review "$door" "$art" untracked/interior-check
 ```
 
+To check a second door using the same file, give its key after `--also`.
+Keep the current door in the usual position.
+
+```sh
+node scripts/interior-preview.mjs --review --also "$previous" "$door" "$art" untracked/both
+```
+
+In `review.json`, `comparison` separates flags at both doors (`shared`)
+from `primaryOnly` and `otherOnly`. Each door has its own `examples` and
+`reserved` flag. Only the primary door controls preview images and exit
+status. Swap the two keys and use a new directory to see the other door.
+The same option works with `--pilot` for draft 0 diagnostics.
+
 Read `review.json` even when the command reports a clearance failure.
 It identifies the input by SHA-256, lists affected parts and shows how
 far the design exceeds each publication limit. For polygon conflicts,
@@ -270,7 +310,10 @@ far the design exceeds each publication limit. For polygon conflicts,
 zero. Bounds are room coordinates in metres, minimum x, y, z followed by
 maximum x, y, z across the full motion. The boxes are conservative.
 Anchors and unused vertices need no corresponding face. A clear destination may
-still exceed the portable budget. Only detached review accepts reserved
+still exceed the portable budget. `portable` means that the file passed the
+shared artwork reader, including the shortest entrance. It says nothing
+about the owner's assignment or whether publication is enabled.
+Only detached review accepts reserved
 keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.
 
@@ -299,8 +342,8 @@ builder and the published room alone until the owner approves the result.
 - [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
   Inspect the original draft 0 with
   `node scripts/room-format.mjs --pilot /path/to/room-data.json`.
-  Add a destination check with
-  `node scripts/interior-preview.mjs --pilot HQ-13 /path/to/room-data.json untracked/cenote`.
+  To check a current door against the proposed HQ 13, use
+  `node scripts/interior-preview.mjs --pilot --also HQ-13 "$door" /path/to/room-data.json untracked/cenote`.
   This always produces diagnostics only. The report flags passage parts, the proposed standing mesh, suggested
   motions and excess brightness. It ignores the contents of the draft's
   stand and motion proposals. It never converts or clips the design.
@@ -317,5 +360,6 @@ Validate every transformed vertex, swept motion, occupancy and collision
 shape, bed and exit path against each actual destination in the reader,
 preview and game. Recheck on moves and swaps. Require explicit owner choice
 for a slot and preserve private designs, protected originals and the last
-good layout. A rejected file must never replace it. In-game rendering, moderation,
-revocation, in-game accessibility and live sync require separate implementation.
+good layout. A rejected file must never replace it. Review live rendering,
+moderation, withdrawal, accessibility and sync separately on an enabled
+pilot account before opening publication to players.

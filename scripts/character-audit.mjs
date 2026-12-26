@@ -59,6 +59,12 @@ export const ownerGuide = (row, record) => {
       lines.push("", "Optional files missing at the usual paths", ...checked.missing.map(path => "- `" + path + "`"));
       if (checked.missing.includes("src/" + named + ".js"))
         lines.push("", "Look for your original authoring source elsewhere. Never substitute a different cast builder.");
+      if (!row.offline && checked.missing.includes("src/" + named + ".js")) {
+        if (!publication.source) lines.push("", "No published source stamp. Set `fresh` to a separate stamped export from the original author. Keep the live file.");
+        lines.push("", "After any layout upgrade, set `source` to a file from your history. Check its stamp without running it.", "",
+          "```sh", 'node scripts/personal-ooga.mjs recover-source ' + login + ' "$checkout" untracked/published.json "$source" untracked/' + handle + '-source' +
+          (publication.source ? "" : ' "$fresh"'), "```");
+      }
       if (!row.offline) lines.push("", "After any move, review only missing additions. Keep your existing files.", "",
         "```sh", 'node scripts/personal-ooga.mjs complete ' + login + ' "$checkout" untracked/' + handle + '-review', "```");
     }
@@ -75,7 +81,9 @@ export const ownerGuide = (row, record) => {
     "```sh", 'node scripts/personal-ooga.mjs verify-migration ' + login + ' "$checkout" untracked/published.json', "```");
   else if (!row.offline && status === "unlisted") lines.push("",
     "If you already have a checkout, set `checkout` to its path and preview from a built OBL checkout using a new output folder.", "",
-    "```sh", 'node scripts/personal-ooga.mjs migrate ' + login + ' "$checkout" untracked/' + handle + '-review', "```");
+    "```sh", 'node scripts/personal-ooga.mjs migrate ' + login + ' "$checkout" untracked/' + handle + '-review', "```", "",
+    "Only after confirming that you have no linked repository or unpublished work, prepare a new local proposal instead.", "",
+    "```sh", "node scripts/personal-ooga.mjs migrate " + login + " --new untracked/" + handle + "-new", "```");
   lines.push("", "Keep reports local. Get the owner's approval before publishing. A bedroom is optional and needs its own door choice.", "");
   return lines.join("\n");
 };
@@ -131,6 +139,14 @@ export const auditCast = async (rows, out, snapshot, inspect) => {
     if (differences.length) process.exitCode = 1;
     console.log(handle, kind, differences.length ? differences.join(", ") : "matches", status);
   });
+  const counts = new Map();
+  for (const record of records) {
+    const stage = !record.candidate || record.differences.length ? "review cast" :
+      record.checkout?.status || (record.publication ? "inspect local files" : record.status);
+    counts.set(stage, (counts.get(stage) || 0) + 1);
+  }
+  lines.push("", "## Next steps", "", ...Array.from(counts, ([stage, count]) => "- " + stage + " · " + count),
+    "", "Open the owner guide in the first column. An unlisted character was absent from this snapshot. Confirm the repository with its owner.", "");
   write("audit.json", JSON.stringify(records, null, 2) + "\n");
   write("README.md", lines.join("\n") + "\n");
 };

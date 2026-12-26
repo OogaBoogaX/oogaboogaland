@@ -1149,6 +1149,8 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.doesNotMatch(layout, /renaming|editable source|downloaded/);
   const optional = instructions(progress(2, false, current));
   assert.match(optional, /editable source/);
+  assert.match(optional, /recover-source me .*no stamp.*separate stamped JSON/);
+  assert.match(optional, /previous report.json/);
   assert.match(optional, /keep the live export[\s\S]*verify-migration me /);
   assert.doesNotMatch(optional, /standard 1|renaming|downloaded/);
   const assets = (files, extra = {}) => of({ ...published, ...current, migration: { standard: 2, source: true, named: "Former", files }, ...extra });
@@ -1158,6 +1160,7 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.match(summaryOf(gaps), /fitting settings, original Chat portrait/);
   assert.doesNotMatch(summaryOf(gaps), /current portrait|original builder/);
   assert.match(instructions(gaps), /character\/Former\/legacy\/fit.json, character\/Former\/legacy\/portrait.png/);
+  assert.doesNotMatch(instructions(gaps), /recover-source/);
   assert.match(instructions(gaps), /complete me .*verify-legacy me .*\n\n.*verify me /);
   assert.match(instructions(gaps), /untracked\/my-check.*comparison.png.*report.json/);
   const progressData = { migrationProgress: { live: true, reviewedBackup: true } };

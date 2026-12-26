@@ -79,21 +79,33 @@ if (cutaway !== undefined && (!Number.isFinite(cutaway) || cutaway < 0.75 || cut
 const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion", animate = args[0] === "--animate";
 const review = args[0] === "--review" || pilot;
 if (review || reduced || animate) args.shift();
+const paired = review && args[0] === "--also";
+const other = paired ? args.splice(0, 2)[1] : undefined;
+if (paired && !bedroomBoundary(other)) throw new Error("Expected --also <other door>");
 const [key, file, out] = args;
-if (args.length !== 3 || !(review ? bedroomBoundary : bedroomFrame)(key)) throw new Error("Expected [--review | --pilot | --reduced-motion | --animate] <door> <room-data.json> <new-dir>");
+if (args.length !== 3 || !(review ? bedroomBoundary : bedroomFrame)(key)) throw new Error("Expected [--review | --pilot | --reduced-motion | --animate] [--also <other door>] <door> <room-data.json> <new-dir>");
 const text = readRoomFile(file);
 await withRoomPage(async page => {
-  const room = await page.evaluate(`(${destination})(${JSON.stringify(key)})`);
-  const report = review ? migrationReview(text, room, pilot) : inspectInterior(text, room);
+  // Check exactly the shell drawn below. Draft 0 stays conservative.
+  const resolve = async door => {
+    const room = await page.evaluate(`(${destination})(${JSON.stringify(door)})`);
+    if (!pilot) room.layout = { format: 1, room: door };
+    return room;
+  };
+  const room = await resolve(key), layout = room.layout;
+  const report = review ? migrationReview(text, room, pilot, paired ? await resolve(other) : undefined) : inspectInterior(text, room);
   mkdirSync(out);
   writeFileSync(join(out, "review.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
   console.log(join(out, "review.json"), report.issues.length, "clearance flags");
   if (review) for (const reason of report.blockers) console.log(reason);
+  if (paired) {
+    const { shared, primaryOnly, otherOnly, reserved } = report.comparison;
+    console.log(other, reserved ? "(reserved)" : "", shared.length, "shared flags,", primaryOnly.length, "primary only,", otherOnly.length, "other only");
+  }
   if (!report.preview) {
     if (!pilot) process.exitCode = 1;
     return;
   }
-  const layout = JSON.stringify({ format: 1, room: key });
   const data = JSON.parse(text), frames = [];
   const add = (name, ids = [], time = 0) => frames.push({ name, ids, time, reduced });
   add("day");
@@ -113,7 +125,7 @@ await withRoomPage(async page => {
     const light = frame.name === "night" ? "night" : "day";
     const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
     const installFrame = cutaway === undefined ? hook : `Object.assign((${hook}), {viewHeight: ${cutaway}})`;
-    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${installFrame}, ${video ? record : "null"})`);
+    const image = await page.evaluate(`(${draw})("preview", ${JSON.stringify(layout)}, ${installFrame}, ${video ? record : "null"})`);
     if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
     writeFileSync(join(out, frame.name + (video ? ".webm" : ".png")), Buffer.from(image.split(",")[1], "base64"), { flag: "wx" });
   }

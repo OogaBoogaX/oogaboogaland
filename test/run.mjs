@@ -22980,8 +22980,12 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
-    const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
+    const npc = plain.find(c => c.traits.stoneAxe && !c.parts.jetpack), selected = B.pilot.possess(npc);
+    B.pilot.navigate({ position: { x: -8, y: B.island.surfaceAt(-8, 16), z: 16 }, yaw: 0, pitch: .3, dist: 5 });
+    if (B.pilot.aiming) B.pilot.modeAction("mode-toggle");
+    B.jetpack.grant(crew.player, true); B.pilot.weaponMode(2); B.advance(.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    const axe = me.parts.club, slung = !!me.jet && !me.weapon.aiming && axe.visible && axe.parent === root;
     // The echo already in flight must change on the same publication without starting its crossing again.
     const hall = BL.scene.createNode(), echo = BL.bifrostEcho.create({
       root: hall, avatar: me, camera: BL.scene.createCamera(), pilot: B.pilot, glyph: {}, hall: { r: 10 },
@@ -23000,11 +23004,16 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
     const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
-    const sleeper = plain.find((c) => c !== npc && c !== plain[1] && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
+    // Taking off the pack moves the new weapon across the back, exposing any old axe left beside it.
+    B.jetpack.toggle(); B.advance(1 / 60, 1 / 60);
+    const gear = { slung, off: !me.jet, carrying: me.weapon.equipped && !me.weapon.aiming && me.weapon.carry === "hands" && me.parts.gun.visible,
+      gone: !axe.parent && !root.children.includes(axe), fresh: me.parts.club !== axe && me.parts.club.visible && me.parts.club.parent === root };
+    const other = plain.find(c => c !== npc);
+    const sleeper = plain.find((c) => c !== npc && c !== other && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
     const bedOld = sleeper && [sleeper.parts.club, sleeper.parts.gun], bedCount = rest && rest.children.length;
     if (sleeper) { await publish(sleeper.traits.name); B.advance(0.2, 1 / 60); }
     const bed = sleeper ? { name: sleeper.traits.name, rebuilt: sleeper.parts.gun !== bedOld[1], atBed: sleeper.parts.gun.parent === rest && sleeper.parts.club.parent === rest, oldGone: bedOld.every((n) => n.parent !== rest), count: rest.children.length === bedCount } : null;
-    const other = plain[1], p = other.root.position;
+    const p = other.root.position;
     const rec = { id: 9903, login: other.traits.name, display: "X", body: other.traits.name, zone: "outside", x: p.x + 2, y: p.y - other.baseY, z: p.z, yaw: 0, jet: 0, weapon: 0 };
     BL.net.remotes.set(rec.id, rec); B.advance(1, 1 / 60);
     const before = BL.remotePlayers.body(rec.id);
@@ -23039,11 +23048,13 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { freeMotion, frames, mismatches, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, mismatches, driven, gear, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
   record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
   record("hub live rebuild: body previews frame the whole pose, keep the drawn grip and restore the actor", !out.mismatches.length, JSON.stringify(out.mismatches));
+  record("hub live rebuild: removing the jetpack while carrying the AK leaves only the new weapon on the back",
+    out.gear.slung && out.gear.off && out.gear.carrying && out.gear.gone && out.gear.fresh, JSON.stringify(out.gear));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
@@ -27936,16 +27947,13 @@ const hubChalkboardReach = { name: "chalkboard reach", why: "rule: only an Ooga 
 // tooltip's text lays out (its left edge and baseline), with a health bar (game mode) where the tooltip's health row
 // sits, and both kept inside the view at its edge.
 const hubNameplates = { name: "live nameplates", why: "rule: names over live players drew in a smaller font a little higher than names over the NPCs; they now match in type, size and place", run: async (b) => {
-  // Along the ring from the visitor's Ooga and a step out, clear of it and the pile; the view stands behind the Ooga
-  // looking at the peer (navigate's yaw is the bearing from what it looks at back to the eye), turned by turn.
+  // Keep both bodies inside the game ring. The worker can walk outside it between readings, where turning on
+  // game mode would send the visitor back to the pile and leave the peer out of view.
   const place = (kind, turn) => b.evaluate(`(() => {
-    const B = __ooga, net = BL.net, a = B.cavemen.get("portlandhodl");
-    if (B.crew.player !== a) B.pilot.possess(a);
-    const p = a.root.position, r = Math.hypot(p.x, p.z) || 1, ox = p.x / r, oz = p.z / r;
-    const x = p.x - oz * 6 + ox * 1.5, z = p.z + ox * 6 + oz * 1.5, yaw = Math.atan2(p.x - x, p.z - z);
+    const B = __ooga, net = BL.net, px = -3, pz = -7, x = 2, z = -11, yaw = Math.atan2(px - x, pz - z);
     net.remotes.set(515515, { id: 515515, login: "plate-peer", display: "Plate peer", body: "${kind}" === "gorilla" ? "gorilla:nickdagreek1" : "nickdagreek1",
       bodyKind: "${kind}", bodyName: "nickdagreek1", zone: net.state.body ? net.state.zone : "outside", x, y: B.island.surfaceAt(x, z), z, yaw: yaw + Math.PI, hp: 60 });
-    B.pilot.navigate({ position: { x: p.x, y: p.y - a.baseY, z: p.z }, yaw: yaw + ${turn}, pitch: 0.3, dist: 6 });
+    B.pilot.navigate({ position: { x: px, y: B.island.surfaceAt(px, pz), z: pz }, yaw: yaw + ${turn}, pitch: 0.3, dist: 6 });
     B.advance(0.6, 1 / 60);
   })()`);
   // The live plate once a drawn frame has laid it out (null while it is off screen or not yet built).
@@ -27985,6 +27993,7 @@ const hubNameplates = { name: "live nameplates", why: "rule: names over live pla
     return { label: "${label}", view: innerWidth, verts, live, npc };
   })()`);
   const rows = [];
+  await b.evaluate(`__ooga.pilot.possess(__ooga.cavemen.get("portlandhodl"))`);
   // The first navigate after the scene's arrival keeps the carried look (pilot.js arriving) instead of the yaw asked
   // for: spend it before the readings.
   await place("ooga", 0); await plateAt();
@@ -37535,13 +37544,16 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
   try {
     await b.key(" "); await b.key("5"); await b.key("Enter"); await b.key("5");
     const answered = await untilPage(b, 'BL.net.state.resolved && BL.scenes.hub.debug.timechainIsland.gate.debug.state === "keypad"');
+    // Let the automatic walk finish before Escape. Its end can be over two metres from the approach point.
     retry = await b.evaluate(`(() => { const W = window.__sphereAccount, G = BL.scenes.hub.debug.timechainIsland.gate;
+      __ooga.advance(1, 1 / 60);
       return { calls: W.calls, before: W.before, after: W.after, state: G.debug.state, selection: G.debug.selection, login: BL.net.state.me?.login }; })()`);
     retry.answered = answered;
     await b.key("Escape");
     released = await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; B.advance(0.6, 1 / 60);
-      return { state: T.gate.debug.state, selected: B.pilot.player?.traits.name, refusal: B.pilot.travelRefusal(),
-        near: Math.hypot(B.pilot.player.root.position.x - T.worldX(0.7, 13.8), B.pilot.player.root.position.z - T.worldZ(0.7, 13.8)) }; })()`);
+      const cave = B.pilot.player, p = cave.root.position, k = T.site.keypad.world;
+      return { state: T.gate.debug.state, selected: cave.traits.name, refusal: B.pilot.travelRefusal(),
+        keypad: T.gate.nearKeypad(p.x, p.y - cave.baseY + 1.1, p.z), near: Math.hypot(p.x - k[12], p.z - k[14]) }; })()`);
   } finally {
     await b.evaluate(`(async () => { const W = window.__sphereAccount;
       W.unsubscribe();
@@ -37555,7 +37567,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
   record("timechain account: physical Retry resolves the owner without moving the held Ooga or its view, keeps the room chosen, and Escape restores control at the keypad",
     retry.answered && retry.calls === 1 && retry.login === "portlandhodl" && retry.state === "keypad" && retry.selection === 5 && unchanged
       && retry.before.selected && retry.after.selected && retry.before.held && retry.after.held && retry.before.mode === retry.after.mode && retry.after.lens === "eyes"
-      && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.near < 2, JSON.stringify({ retry, released }));
+      && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.keypad && released.near < 2, JSON.stringify({ retry, released }));
 } };
 scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
@@ -49012,6 +49024,29 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
     record("apple eyes: carry and combat stay at the face through pitch and leg changes",
       rows.every(r => r.mode === "first-person" && r.aiming === r.combat && r.long === r.extended && Math.abs(r.tilt - r.pitch) < .02
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
+  }
+}, {
+  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and the zone change released the beanbag", run: async b => {
+    const r = await b.evaluate(`(async () => {
+      const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
+      const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
+      row.layout.study = true;
+      row.layout.shelf.fill("none");
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+        ? Promise.resolve(Response.json(feed)) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;
+      B.pilot.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
+      if (!player.legForm) crew.signature();
+      B.advance(1, 1 / 30);
+      const before = net.zone, sat = crew.sitPlayer(seat);
+      B.advance(.6, 1 / 30);
+      const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
+      result.stood = crew.standPlayer();
+      return result;
+    })()`);
+    record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
+      r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can
