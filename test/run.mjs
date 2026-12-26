@@ -45595,6 +45595,55 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
     shown && result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify({shown,...result}));
 } }] });
+// The live textures and what each was uploaded from, seen from outside the renderer.
+const TEXTURE_LEDGER = `(() => {
+  const live = window.__textures = new Map(), P = WebGL2RenderingContext.prototype, bound = gl => gl.getParameter(gl.TEXTURE_BINDING_2D);
+  const wrap = (name, note) => { const was = P[name]; P[name] = function (...args) { const out = was.apply(this, args); note(this, args); return out; }; };
+  wrap("texImage2D", (gl, args) => { if (args[0] === gl.TEXTURE_2D && !args[1]) live.set(bound(gl), { source: args.at(-1), width: args.length > 6 ? args[3] : args[5].width }); });
+  wrap("texStorage2D", (gl, args) => { if (args[0] === gl.TEXTURE_2D) live.set(bound(gl), { source: null, width: args[3] }); });
+  wrap("deleteTexture", (gl, [texture]) => live.delete(texture));
+})()`;
+scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=lounge", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER }, steps: [{ name: "Chapel pictures on a phone", why: "regression: the chapel sent one painting to the GPU once for every mesh showing it, and the whole city survey to a phone, and iPhones closed the page", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const P = BL.scenes.poker.debug.poker, R = __ooga.renderer, live = window.__textures, root = BL.scenes.poker.root;
+    const until = async test => { for (let i = 0; i < 900 && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
+    const painted = () => {
+      const shows = new Map();
+      const visit = node => {
+        const surface = node.geometry?.imageSurface;
+        if (surface && (surface.glazing || surface.bakedLight)) {
+          const source = surface.canvas || surface.fallback();
+          if (!shows.has(source)) shows.set(source, new Set());
+          shows.get(source).add(node.geometry);
+        }
+        for (const child of node.children) visit(child);
+      };
+      visit(root);
+      return shows;
+    };
+    const copies = source => { let n = 0; for (const t of live.values()) if (t.source === source) n++; return n; };
+    const survey = () => { let width = 0; for (const t of live.values()) if (!t.source) width = Math.max(width, t.width); return width; };
+    const settled = () => { const shows = painted(); return P.salons.facadeReady && survey() >= 2048 && [...shows].filter(([source, meshes]) => meshes.size > 1 && copies(source)).length > 0 && shows.size >= 12 && [...shows.keys()].filter(copies).length >= 10; };
+    const again = () => [...painted()].filter(([source]) => copies(source) > 1).map(([source, meshes]) => [source.width, source.height, copies(source), meshes.size, ...[...meshes].map(m => [m.faces.length, !!m.imageSurface.glazing, !!m.imageSurface.bakedLight, R.geometryRecords().includes(m)].join())].join(' '));
+    const count = () => { const shows = painted(); return { settled: settled(), shared: [...shows].filter(([source, meshes]) => meshes.size > 1 && copies(source)).length, twice: [...shows.keys()].filter(source => copies(source) > 1).length, survey: survey(), again: again() }; };
+    await until(settled);
+    const first = count();
+    // One mesh of a shared painting leaves: the others keep it. The last one leaves: so does the texture.
+    const [source, meshes] = [...painted()].find(([canvas, set]) => set.size > 1 && copies(canvas));
+    const [gone, ...rest] = [...meshes].filter(mesh => R.geometryRecords().includes(mesh));
+    R.releaseGeometry(gone);
+    const kept = copies(source);
+    for (const mesh of rest) R.releaseGeometry(mesh);
+    const left = copies(source);
+    const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
+    lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
+    await until(() => survey() >= 2048 && [...painted().keys()].some(copies));
+    return { first, kept, left, restored: count(), error: gl.getError() };
+  })()`);
+  const right = v => !v.twice && v.survey === 2048;
+  record("chapel on a phone: a painting several meshes show goes up once, stays for the last of them, and the city below comes at half size, before and after a lost context",
+    result.first.settled && right(result.first) && result.kept === 1 && result.left === 0 && right(result.restored) && !result.error, JSON.stringify(result));
+} }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
