@@ -94,9 +94,14 @@ test("rule: HQ and B1 stay private regardless of the zone label on a player, pet
     assert.equal(readLook("8," + [x, floor, z, 0, 0].map(n => Math.round(n * 1000)).join(",")), null);
   }
   assert.equal(outsideLook(player(1, { camera: [1], r: [1, 1, 0, 0, 0, 0] })), "");
+  assert.equal(hqPrivate(0, undefined, 3.5), false, "surface spawn");
   assert.equal(hqPrivate(0, -1, 0), false);
   assert.equal(hqPrivate(0, -37.5, 0), false, "Disc");
   assert.equal(hqPrivate(47, -7, 0), false);
+  for (const [x, y] of [[45.1, -1.1], [42, -10], [32, -20], [16, -30]])
+    assert.equal(hqPrivate(x, y, 0), false, "open sky beside the narrowing rock");
+  assert.ok(hqPrivate(4, -32, 0), "shaft");
+  assert.ok(hqPrivate(40, -10, 0), "inside the rim");
   assert.equal(hqPrivate(0, -7, 0), true);
   assert.equal(hqPrivate(0, -23.5, 0), true);
 });

@@ -479,9 +479,12 @@ In the staging partition pilot the private socket directory also holds the
 account ID, login, display name, numbered home, random lease key, expiry,
 current physical Room and a revision to reject delayed handoffs. Changing
 rooms replaces that location in place. There is no travel history.
-An unconfirmed seat lasts 15 seconds. A confirmed seat lasts up to 45 seconds
-after renewal, including the return seat during travel. An alarm removes
-expired seats. The key also travels in private upgrade headers and the
+An unconfirmed seat lasts 15 seconds. A confirmed seat normally lasts up to
+45 seconds after renewal, including the return seat during travel. With
+`LEASE_AHEAD_MS` enabled, stored seat and movement membership deadlines
+can run up to five minutes ahead to reduce writes. A restart can extend a
+lease beyond 45 seconds, and repeated restarts can repeat the extension.
+An alarm removes expired seats. The key also travels in private upgrade headers and the
 socket attachment. Only public identity, body and generation accompany
 eligible outside poses to players on other island Rooms.
 

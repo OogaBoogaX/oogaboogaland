@@ -1,6 +1,13 @@
 // A numbered socket home has no bedroom door authority. Keep the whole
 // underground mainland private even while a zone update is in flight.
-// Metres, like terrain.js. The 45 m island plus one metre covers the
-// openings. scene-hub.js treats the top metre as the public surface.
-// Below the shaft the Disc has its own public floor at -37.5 m.
-export const hqPrivate = (x, y, z) => y < -1 && y >= -32 && x * x + z * z <= 46 * 46;
+// Match terrain.js's spherical underside, with one player radius of
+// clearance, and cover the central shaft down to its bottom. Leave the
+// surface, the open air under the rim and the Disc below the shaft public.
+const DEPTH = 45 / Math.SQRT2, RADIUS = DEPTH * 1.5, CENTER = RADIUS - DEPTH;
+const REACH = (RADIUS + .3) ** 2;
+export function hqPrivate(x, y, z) {
+  // A surface spawn has no height until its first pose.
+  if (!(y < -1 && y >= -32)) return false;
+  const r2 = x * x + z * z;
+  return r2 <= 4.5 * 4.5 || r2 + (y - CENTER) ** 2 <= REACH;
+}

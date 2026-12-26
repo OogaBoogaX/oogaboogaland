@@ -126,6 +126,7 @@ const venueZone = zone => {
 };
 const VENUE_MESSAGES = new Set(["site-roster-resync", "back", "body", "zone", "pose", "hp", "visible", "mute", "call",
   "chat", "pm", "react", "hand", "link", "link-all", "shot", "swing"]);
+const HQ_MESSAGES = new Set(["bedroom", "interior", "blend", "outlook"]);
 const ARCADE_MESSAGES = new Set(["cabinet", "hockey", "bf", "blend"]);
 async function admissionReply(call, wait = ADMISSION_MS) {
   let timer;
@@ -1505,9 +1506,13 @@ export class Room extends DurableObject {
       headers.set("x-transfer-revision", String(who.seat.revision));
       request = new Request(request.url, { headers });
     }
-    const name = params.get("room");
+    // A fresh page has no venue list yet. Let an existing HQ seat reconnect
+    // before moving it home would turn a reload into a new, refused entrance.
+    const reloadHQ = this.env.MOVEMENT_HOST === "drain" && who.seat?.source === "island-hq" &&
+      this.venues.includes("island-hq") && !params.has("room") && !params.has("zone") && !params.has("arrival");
+    const name = reloadHQ ? "island-hq" : params.get("room");
     if (VENUES.has(name)) {
-      if (params.has("zone") || params.getAll("room").length !== 1) return new Response("Ambiguous venue", { status: 400 });
+      if (!reloadHQ && (params.has("zone") || params.getAll("room").length !== 1)) return new Response("Ambiguous venue", { status: 400 });
       if (!this.venues.includes(name) || !who.seat?.source) return new Response("Venue unavailable", { status: 503 });
       const destination = this.env.ROOM.getByName(name);
       if (!await admissionReply(destination.destinationReady(name))) return new Response("Venue unavailable", { status: 503 });
@@ -1571,6 +1576,8 @@ export class Room extends DurableObject {
     // A concurrent resume, cancellation or superseding offer wins while
     // the directory is saving the old island position.
     if (this.authority && (!await this.authority.depart(p) || !current())) return false;
+    if (this.hq && p.body && p.zone === "hq" && destination === "island:" + p.seat?.home &&
+        (!await this.socketHome.exitHq(p) || !current())) return false;
     p.departure = null;
     this.reserveVoiceTransfer?.(p, arrival, destination);
     if (this.world.on && destination && destination !== this.ctx.id.name)
@@ -2178,10 +2185,10 @@ export class Room extends DurableObject {
     // Furniture and laptop use require a live hub visit, never NPC or prop authority.
     if (this.hq && msg.t === "hub") {
       p.inHub = msg.on;
-      if (!msg.on) interiors.leave(this, p);
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       return;
     }
-    if (this.venue && !(this.hq && (msg.t === "bedroom" || msg.t === "interior")) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
+    if (this.venue && !(this.hq && HQ_MESSAGES.has(msg.t)) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
         !(this.venue === "dsb-studio" && msg.t === "studio") && !(this.venue === "arcade" && ARCADE_MESSAGES.has(msg.t))) return;
     if (this.partitionedIsland && !this.bedrooms && msg.t === "interior") return;
     if (this.partitionedIsland && msg.t === "zone" && this.wrongVenue(msg.name)) return;

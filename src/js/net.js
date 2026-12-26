@@ -1016,7 +1016,9 @@
         switchRoom(nextArrival);
         return;
       }
-      if (msg.destination === "island-hq") BL.roomPlacement?.receive?.();
+      // A home can hand a cold page straight back to its existing HQ seat.
+      venueSocket = msg.destination || "";
+      if (venueSocket === "island-hq") BL.roomPlacement?.receive?.();
       BL.bedroomPower?.connect(msg.lighting ? send : null);
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");

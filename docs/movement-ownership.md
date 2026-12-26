@@ -40,7 +40,9 @@ Before releasing a traveller, the numbered Room saves its accepted position, hea
 recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
-after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.
+after a lost welcome. On an upstairs HQ exit, the last accepted HQ pose selects one of two
+public doorways. Only the doorway landing replaces the stored position and heading. Fuel
+and travel limits stay with the seat. Expiry removes the anchor.
 
 A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
 for it. So as the Room saves a pose, once a second at most and once more when the player stops, it also
@@ -48,8 +50,9 @@ sends that player a note (`{ t: "place", note }`, `worker/src/place-note.js`): t
 recharge lock, landmark cooldown and time, signed for that account. The page hands it back when
 it next connects to the island (`/room?place=`), and the Room starts the player there. That covers a reload, a
 deploy and a return within 24 hours. An older note, an altered one, another account's, or one for a spot that is
-now inside something solid is ignored, and the player starts at the spawn point. If the Room still has the
-player's record, or a returning traveller's seat has their position, that counts instead of the note.
+now inside something solid is ignored. The live player record and a landing in progress take
+precedence. Once home, a later valid note supersedes the saved departure on reload. With
+neither position available the player starts at the spawn point.
 A note proves the player stood there within the day, not that it was the last place, so a changed client can use an
 older one to return to an earlier spot, with the fuel and the travel pause it had then. The directory makes the
 signing key once and gives it to the homes privately (`socketPlaceKey`). A home asks for it once. After a failed
@@ -201,7 +204,9 @@ Voice starts fresh at the public boundary in either direction. Admission,
 resumption and the first accepted pose precede linked audio in HQ. The
 roster still publishes one account and its public zone. It never contains a
 door key, a guest list or a private position. Bedroom edits and revocations
-reach the same Room. A knock checks the visitor there and delivers the
+reach the same Room. During a drain the original island also refreshes its
+doors for surviving connections. A reloading page with a current HQ seat
+returns there before deciding whether to leave. A knock checks the visitor there and delivers the
 private request to the owner's current socket.
 
 Enable density placement and the shared motion graph together. A numbered

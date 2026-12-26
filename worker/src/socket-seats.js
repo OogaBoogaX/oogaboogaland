@@ -160,14 +160,25 @@ export class SocketSeats {
       if (q.op !== "socketCounts" && !valid(q.id)) return no("identity");
       // Save the departing island Room's accepted pose and fuel. A
       // delayed write cannot move a visitor after a subsequent crossing.
-      if (q.op === "socketAnchor") {
+      if (q.op === "socketAnchor" || q.op === "socketHqExit") {
         const name = homeName(q.home), a = q.anchor;
         if (!name || typeof q.key !== "string" || !Number.isSafeInteger(q.revision) ||
             !Array.isArray(a) || a.length !== 4 && a.length !== 7 || !a.every(Number.isFinite) ||
             a.length === 7 && (a[4] < 0 || a[4] > 1 || a[5] !== 0 && a[5] !== 1 || !Number.isSafeInteger(a[6]) || a[6] < 0) ||
             Math.abs(a[0]) > 360 || Math.abs(a[2]) > 360 || a[1] < -130 || a[1] > 100 || Math.abs(a[3]) > 3.142) return no("anchor");
+        let source = name, kept = a.length === 4 ? [1, 0, 0] : a.slice(4);
+        if (q.op === "socketHqExit") {
+          // HQ returns only a public portal. The old home still owns fuel
+          // and travel limits, even if the other mouth was used.
+          source = "island-hq";
+          const row = sql.exec("select anchor from socket_home where id=? and home=? and token=? and revision=? and source=?",
+            q.id, q.home, q.key, q.revision, source).toArray()[0];
+          if (!row || a.length !== 4) return no("stale");
+          const old = row.anchor && JSON.parse(row.anchor);
+          if (old?.length >= 7) kept = old.slice(4, 7);
+        }
         const saved = sql.exec("update socket_home set anchor=? where id=? and home=? and token=? and revision=? and (source is null or source=?) returning id",
-          JSON.stringify(a), q.id, q.home, q.key, q.revision, name).toArray();
+          JSON.stringify([a[0], a[1], a[2], a[3], ...kept, now]), q.id, q.home, q.key, q.revision, source).toArray();
         return saved.length ? { ok: true } : no("stale");
       }
       if (q.op === "socketVerify" || q.op === "socketMove") {

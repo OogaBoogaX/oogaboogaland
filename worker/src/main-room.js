@@ -93,8 +93,13 @@ export const nearBedroomDoor = (key, p, hearing = false) => {
 // Stage 2 owns the admission snapshot. Wait for its input gate before
 // acknowledging a write. The standalone access preview has no door service.
 export const refreshBedroomAccess = async env => {
-  if (bedroomPrivacy(env))
-    await env.ROOM.getByName(bedroomHost(env)).refreshBedrooms();
+  if (!bedroomPrivacy(env)) return;
+  const host = bedroomHost(env);
+  const refresh = env.ROOM.getByName(host).refreshBedrooms();
+  // Old sockets still use the original island's doors while the split drains.
+  if (env.MOVEMENT_HOST === "drain" && host === "island-hq")
+    await Promise.all([refresh, env.ROOM.getByName("island").refreshBedrooms()]);
+  else await refresh;
 };
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);

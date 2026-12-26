@@ -11,14 +11,17 @@ export function arrival(name, previous) {
   if (name === "pile") { x = 0; z = 5; yaw = Math.PI; }
   else if (name === "gate") { x = grid.gate.x; z = grid.gate.z + .75; yaw = Math.PI; }
   else if (Object.hasOwn(grid.returns, name)) ({ x, z, yaw } = grid.returns[name]);
-  else if (name === "leave-hq" && previous) {
-    // Only the last accepted outside position selects which mouth to face.
+  else if ((name === "leave-hq" || name === "hq-exit") && previous) {
+    // Only the server's last accepted position selects the nearer mouth.
+    // A walker crosses the portal plane at .5 m. The Leave command
+    // separately checks the landing several metres beyond that plane.
     let distance = Infinity;
     for (const m of masonry) if (m.id === "c5" || m.id === "c730") {
       const d = Math.hypot(previous.x - m.x, previous.z - m.z);
       if (d >= distance) continue;
       distance = d;
-      x = m.x + m.s * grid.leaveStep; z = m.z + m.c * grid.leaveStep;
+      const step = name === "hq-exit" ? .5 : grid.leaveStep;
+      x = m.x + m.s * step; z = m.z + m.c * step;
       yaw = Math.atan2(m.s, m.c);
     }
   } else {
@@ -28,6 +31,7 @@ export function arrival(name, previous) {
     x = m.x + m.s * 8; z = m.z + m.c * 8;
     yaw = Math.atan2(-m.s, -m.c);
   }
+  if (name === "hq-exit") return { x, y: ground(x, z, 0), z, yaw };
   // The centre of a Leave row can straddle stair treads. Search the hub's
   // short navigation rows in the same order. Only the server selects a site.
   const row = name === "leave-hq" ? yaw : yaw + Math.PI;

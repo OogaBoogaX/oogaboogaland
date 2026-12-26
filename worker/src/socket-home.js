@@ -107,6 +107,10 @@ export function socketHome(room) {
       }
       return true;
     },
+    async exitHq(p) {
+      const { x, y, z, yaw } = room.constructor.propSurface.arrival("hq-exit", p);
+      return (await seatCommand(room.env, { ...p.seat, op: "socketHqExit", anchor: [x, y, z, yaw] })).ok;
+    },
     async move(who, destination) {
       const s = who.seat;
       if (!canEnter(who, destination)) return false;
@@ -114,8 +118,10 @@ export function socketHome(room) {
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
       if (room.authority && r.anchor && destination === room.islandName) {
-        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0] = r.anchor;
-        // Newer than any note the page brought.
+        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0, saved] = r.anchor;
+        // Retain the landing through a lost welcome. Once home, a later
+        // accepted position on the page supersedes that departure.
+        if (s.source === destination && who.placeAt > saved) return true;
         who.outsideAnchor = null;
         Object.assign(room.authority.anchor(who, { x, y, z, yaw }), { fuel, recovering: !!recovering, nextTravel });
       }

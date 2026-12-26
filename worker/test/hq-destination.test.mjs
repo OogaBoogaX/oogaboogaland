@@ -110,6 +110,7 @@ function browser() {
 
 test("contract: numbered homes share one locked HQ through a reload, a basement visit and a drain", async t => {
   const { rooms, start, dial, env, directory } = await host(t);
+  env.MOVEMENT_AUTHORITY = "1";
   const { sockets, net } = browser();
   const enter = async () => {
     const current = sockets.at(-1), response = await dial(1, current.url);
@@ -135,6 +136,7 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   }
   await send(island, 1, pose(37));
   assert.equal(outside.y, home.you.y);
+  Object.assign(outside.outsideAnchor, { x: 21, y: 0, z: 28.5, fuel: .4, recovering: true });
   net.setZone("hq");
   const url = new URL(sockets.at(-1).url);
   assert.equal(url.searchParams.get("room"), hq);
@@ -166,13 +168,25 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
     await send(room, id, pose(id === 3 ? 22 : 37));
     room.saveAttachment(room.players.get(id));
   }
+  await send(room, 3, { t: "blend", to: "hq", k: 20 });
+  assert.ok(room.players.get(1).ws.sent.some(m => m.t === "blend" && m.id === 3 && m.to === "hq" && m.k === 20));
+  const chair = room.chairs[0];
+  await send(room, 3, { ...pose(chair.z), x: chair.x });
+  await send(room, 3, { t: "outlook", i: 0, mode: "sit" });
+  assert.equal(chair.owner, 3);
+  await send(room, 3, { t: "hub", on: false });
+  assert.equal(chair.owner, 0);
+  await send(room, 3, { t: "hub", on: true });
   env.MOVEMENT_HOST = "drain";
+  const legacy = await start("island");
+  const refreshed = t.mock.method(legacy, "refreshBedrooms");
   room = await start(hq);
   assert.ok(!room.hostId, "No NPC host in the private venue");
   assert.equal(room.players.get(1).bedroom.key, "HQ-34");
   assert.equal(room.players.get(2).bedroom.key, "HQ-34");
   env.DB.raw.exec("DELETE FROM bedroom_guests WHERE owner=1 AND guest=2");
   await refreshBedroomAccess(env);
+  assert.equal(refreshed.mock.callCount(), 1);
   assert.equal(admitted(2), false);
   assert.ok(!room.players.get(2).bedroom);
   assert.ok(room.players.get(2).ws.sent.some(m => m.t === "bedroom-return"));
@@ -186,11 +200,18 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   let signalled = false;
   const changed = room.bedroomVoiceChanged.bind(room);
   room.bedroomVoiceChanged = () => { signalled = room.players.get(1).linksPaused; changed(); };
-  const reload = await dial(1, address + "&resume=" + here.resume);
+  const reload = await dial(1, "https://island.invalid/room?resume=" + here.resume);
+  assert.equal(reload.status, 101);
   assert.ok(signalled, "Resume propagates a pause even without client preferences");
   const resumed = reload.webSocket.peer.sent.find(m => m.t === "welcome");
-  assert.ok(resumed.resumed && resumed.interiors);
+  assert.ok(resumed.resumed && resumed.interiors && resumed.destination === hq);
   assert.ok(room.players.get(1).linksPaused);
+  const fresh = browser();
+  fresh.net.setZone("hq");
+  fresh.sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
+  fresh.net.setZone("hq-basement");
+  assert.equal(fresh.sockets.length, 1, "the cold page knows its existing HQ socket");
+  await send(room, 1, { ...pose(28), x: -21.6, y: 0 });
   sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
   net.setZone("outside");
   assert.equal(new URL(sockets.at(-1).url).searchParams.has("room"), false);
@@ -198,6 +219,10 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   const back = await enter();
   assert.ok(!back.interiors && !back.lighting && !room.players.has(1));
   assert.ok(island.players.has(1));
+  const landing = island.players.get(1).outsideAnchor;
+  assert.ok(landing.x < -20 && Math.abs(landing.z - 28.5) < 1, "walk out by the opposite mouth");
+  assert.equal(landing.fuel, .4);
+  assert.equal(landing.recovering, true);
   await send(room, 3, { t: "zone", name: "hq" });
   await send(room, 3, { t: "hub", on: true });
   await send(room, 3, pose(24));
@@ -206,6 +231,11 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(island.players.get(1).ws.sent.some(m => m.t === "bedroom-request" && m.visitor === 3));
   assert.equal((await dial(1, address)).status, 503);
   assert.ok(island.players.has(1));
+  // If this home no longer routes to HQ, a cold dial can still return home.
+  env.DESTINATION_HQ = "0";
+  const home3 = await start("island:" + room.players.get(3).seat.home);
+  assert.equal((await dial(3, "https://island.invalid/room")).status, 101);
+  assert.ok(home3.players.has(3) && !room.players.has(3));
   assert.equal((await directory.command({ op: "socketCounts" })).total, 3);
 });
 

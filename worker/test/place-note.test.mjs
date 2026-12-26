@@ -90,6 +90,10 @@ function world(t, island = {}) {
 
 test("regression: a reload, a deploy and a return the same day start a player where the server last had them", async t => {
   const w = world(t), first = await w.join(1), start = first.at();
+  // Model a return whose initial welcome could have been lost. The
+  // directory keeps the departure until a later page note supersedes it.
+  assert.ok(await first.room.authority.depart(first.p));
+  await w.second();
   await w.walk(first, SPOT);
   await w.second();
   const note = first.notes().at(-1);
@@ -98,6 +102,7 @@ test("regression: a reload, a deploy and a return the same day start a player wh
   assert.ok(first.notes().length <= 6, first.notes().length + " notes for a walk of two seconds");
   // Every socket cut at once, no goodbye. Without the note the server puts them back at the spawn.
   const bare = await w.join(1);
+  assert.deepEqual(bare.at(), start);
   assert.notDeepEqual(bare.at(), first.at());
   const back = await w.join(1, { place: note });
   assert.deepEqual(back.at(), first.at());

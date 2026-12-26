@@ -45,6 +45,7 @@ export function placeNotes(room) {
       const [text, sign] = note.split("~"), [at, x, y, z, yaw, fuel, recovering, nextTravel] = text.split("_").map(Number);
       if (at <= Date.now() - KEEP || !sameString(sign, await signature(who.id, text))) return;
       room.authority.place(who, { x, y, z, yaw }, { fuel, recovering: !!recovering, nextTravel });
+      if (who.outsideAnchor) who.placeAt = at;
     }
   };
 }
