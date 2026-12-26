@@ -409,7 +409,31 @@ const offlineBody = async handle => {
   return text;
 };
 
-const verifyMigration = async (login, repo, list, out) => {
+// Only compare known paths from the fresh check. An older report is a
+// private progress note, never a source of files or a verification input.
+export const migrationProgress = (row, checks, prior) => {
+  const results = new Map(), changes = [];
+  const folder = standard => dirname(characterPath(standard, row.named));
+  if (prior !== undefined) {
+    if (prior?.handle !== row.handle || ![1, 2].includes(prior.standard) || prior.folder !== folder(prior.standard)
+      || !Array.isArray(prior.checks) || !/^[a-f0-9]{64}$/.test(prior.publication))
+      throw new Error("Expected a previous report for this character and declared name");
+    for (const c of prior.checks) {
+      if (typeof c?.path !== "string" || results.has(c.path) || !["match", "missing", "review"].includes(c.status))
+        throw new Error("Invalid previous migration checks");
+      results.set(c.path, c.status);
+    }
+    if (prior.standard !== row.standard) changes.push("Layout moved to standard " + row.standard);
+    for (const { path, status } of checks) {
+      const before = results.get(path);
+      if (before !== status) changes.push(path + " · " + (before || "new check") + " → " + status);
+    }
+  }
+  const matched = checks.filter(c => c.status === "match").length;
+  return { matched, total: checks.length, changes };
+};
+
+const verifyMigration = async (login, repo, list, out, previous) => {
   if (out) outside(repo, out);
   const row = ownerCast(login, repo);
   console.log(await published(row, list));
@@ -417,7 +441,10 @@ const verifyMigration = async (login, repo, list, out) => {
     const checks = verifyFiles(login, repo, row, archived, portrait);
     const { backup, complete } = migrationReview(row.handle, row.standard, checks);
     const folder = dirname(characterPath(row.standard, row.named));
+    const prior = previous ? JSON.parse(read(previous, 1024 * 1024)) : undefined;
+    const progress = migrationProgress(row, checks, prior);
     console.log(folder);
+    console.log(progress.matched + "/" + progress.total + " files match · standard " + row.standard);
     for (const { path, status } of checks) console.log(status, path);
     if (out) {
       const lines = ["# " + row.handle + " migration", "", "The body matches the supplied publication list.",
@@ -426,7 +453,24 @@ const verifyMigration = async (login, repo, list, out) => {
         "![Bundled above, published below](comparison.png)", "",
         "Compare the bundled look above with your publication below. A later design may differ intentionally.",
         publication.differences.length ? "Review the changed samples in report.json." : "The sampled views and poses match.", ""];
-      if (row.standard === 1) lines.push("Upgrade the layout before adding files. Preserve the existing folder contents.", "");
+      lines.push("## Your progress", "", progress.matched + " of " + progress.total + " files match. Repository standard " + row.standard + ".", "");
+      if (prior) {
+        if (prior.publication !== publication.digest) lines.push("The published body changed since your last report. Review the current comparison.", "");
+        lines.push(...(progress.changes.length ? progress.changes.map(item => "- " + item) : ["No layout or file status changes."]), "");
+      }
+      const tool = "node scripts/personal-ooga.mjs ";
+      const missing = path => checks.some(c => c.path === path && c.status === "missing");
+      if (row.standard === 1) lines.push("Upgrade the layout before adding files. Preserve the existing folder contents.", "",
+        "~~~sh", tool + "upgrade " + login + ' "$checkout" untracked/move', "# After reviewing and applying the move",
+        tool + "verify-upgrade " + login + ' "$checkout" untracked/move', "~~~", "");
+      else if (!complete && Object.hasOwn(offlineSources, row.handle))
+        lines.push("Recover your original files from the reviewed checkout. Keep the offline pins unchanged.", "");
+      else if (!complete) {
+        if (checks.some(c => c.status === "review")) lines.push("Review your existing edits first. A different portrait or builder may be intentional.", "");
+        if (checks.some(c => !c.path.startsWith("src/") && missing(c.path))) lines.push(
+          "Review only missing additions. Keep all current files and use a new output folder.", "",
+          "~~~sh", tool + "complete " + login + ' "$checkout" untracked/additions', "~~~", "");
+      }
       for (const { path, status } of checks) {
         const action = status === "match" ? "Matches" : status === "review" ? "Keep and review your version"
           : path.startsWith("src/") ? "Find the original editable source in your history" : "Check your history for this missing backup";
@@ -437,7 +481,7 @@ const verifyMigration = async (login, repo, list, out) => {
       const save = (name, body) => writeFileSync(join(out, name), body, { flag: "wx", mode: 0o600 });
       save("comparison.png", png(publication.sheet));
       save("report.json", json({ handle: row.handle, folder, standard: row.standard, publication: publication.digest,
-        fallback: candidate.digest, differences: publication.differences, backup, complete, checks }));
+        fallback: candidate.digest, differences: publication.differences, backup, complete, checks, progress }));
       save("README.md", lines.join("\n"));
       console.log(join(out, "README.md"));
       if (!complete) process.exitCode = 1;
@@ -691,7 +735,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
     await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
-  else if (command === "verify-migration" && (args.length === 3 || args.length === 4 && args[3])) await verifyMigration(...args);
+  else if (command === "verify-migration" && args.length >= 3 && args.length <= 5 && args.every(Boolean)) await verifyMigration(...args);
   else if (command === "audit" && args.length >= 1 && args.length <= 3) {
     const [out, snapshot, root] = args;
     if (root) outside(root, out);
@@ -725,5 +769,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

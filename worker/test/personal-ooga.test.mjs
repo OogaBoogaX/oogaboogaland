@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationReview, ownerCast, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { restoreArchive } from "../../scripts/character-archive.mjs";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
@@ -163,6 +163,15 @@ test("contract: a renamed owner's checked-out body must match the current handle
   cpSync(folder, installed, { recursive: true });
   legacy();
   const ownerArt = "data:image/png;base64," + Buffer.from("owner portrait").toString("base64");
+  const checks = verifyFiles(handle, root, row, archived, ownerArt);
+  const prior = { handle, standard: 1, folder: "characters/" + former, publication: "a".repeat(64), checks };
+  const next = checks.map(c => c.path === "portrait.png" ? { ...c, status: "match" } : c);
+  const progress = migrationProgress({ ...row, standard: 2 }, next, prior);
+  assert.deepEqual(progress.changes, ["Layout moved to standard 2", "portrait.png · missing → match"]);
+  assert.equal(progress.matched, progress.total - 1);
+  assert.deepEqual(migrationProgress(row, checks, prior).changes, []);
+  for (const patch of [{ handle: former }, { folder: "characters/" + handle }, { checks: [...checks, checks[0]] }])
+    assert.throws(() => migrationProgress(row, checks, { ...prior, ...patch }), /previous/);
   const fill = () => completion(handle, root, row, "different body", archived, ownerArt);
   assert.deepEqual(fill().additions, [[join("characters", former, "portrait.png"), Buffer.from("owner portrait")]]);
   assert.ok(fill().notes.some(n => n.includes("reference only")), "never propose a fallback as the owner's edited source");

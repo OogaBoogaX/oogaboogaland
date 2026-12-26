@@ -307,6 +307,18 @@ the version that matched your publication list. Keep the directory private.
 The command checks the checkout again after rendering and never loads
 your builder. Use a fresh list after a new push.
 
+To track progress after an edit, give a new output directory followed by
+your previous local report. Use the same declared name, even after a
+standard 1 folder move. Refresh the publication list first.
+
+```sh
+node scripts/personal-ooga.mjs verify-migration your-login /path/to/ooga untracked/published.json untracked/next untracked/my-check/report.json
+```
+
+The guide counts matching files, lists changes since the previous check
+and suggests the next command. Set `checkout` to your own repository path
+before running a suggestion. Only fresh checks decide completion.
+
 In `report.json`, `publication` and `fallback` identify the two bodies.
 `backup` means all required historical files match their own references.
 `complete` also requires standard 2, matching editable source stamp and
