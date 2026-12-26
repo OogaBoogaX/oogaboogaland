@@ -8,16 +8,19 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { parseManifest, characterPath } from "../worker/src/ooga-manifest.js";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
-import { expandHelpers } from "./character-helpers.mjs";
+import { decode } from "./distribution-icons.mjs";
+import { declaredIdentity } from "./character-identity.mjs";
+import { LOGIN } from "../worker/src/contributor-policy.js";
+import { expandCast, expandHelpers, helperKeys, personalSource } from "./character-helpers.mjs";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const json = file => JSON.parse(readFileSync(file, "utf8"));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const modulePath = "js/character-fits.js";
 // The same reviewed index drives the owner's checklist and the offline tile crop.
-export const chatFaces = () => {
+export const chatFaces = (dir = src) => {
   const window = {};
-  runInNewContext(readFileSync(join(src, "ooga-chat/ooga-chat-faces.js"), "utf8"), { window });
+  runInNewContext(readFileSync(join(dir, "ooga-chat/ooga-chat-faces.js"), "utf8"), { window });
   return window.BL.oogaChatFaces;
 };
 const reviewed = (label, bytes, expected) => {
@@ -36,7 +39,7 @@ ${rows.join(",\n")}
 `;
 };
 const policy = (dir) => {
-  const { characters, module, legacy } = json(join(dir, "character-fallbacks.json"));
+  const { characters, module, legacy, archives = {} } = json(join(dir, "character-fallbacks.json"));
   const sources = json(join(dir, "characters-baked", "sources.json"));
   if (!Object.keys(characters).length) throw new Error("Missing fallback approvals");
   for (const [handle, pin] of Object.entries(characters)) {
@@ -46,17 +49,57 @@ const policy = (dir) => {
       throw new Error(`Unreviewed owner for ${handle}`);
   }
   const names = new Set(Object.keys(characters).map(handle => handle.toLowerCase()));
+  const sealed = new Set(names);
   for (const handle of Object.keys(legacy)) {
     if (names.has(handle.toLowerCase())) throw new Error("Duplicate offline fitting for " + handle);
     names.add(handle.toLowerCase());
   }
-  return { characters, module, sources, legacy };
+  if (!archives || typeof archives !== "object" || Array.isArray(archives)) throw new Error("Invalid archive policy");
+  for (const handle of Object.keys(archives)) {
+    if (!LOGIN.test(handle) || Object.hasOwn(sources, handle) || sealed.has(handle.toLowerCase()))
+      throw new Error("Invalid archive handle " + handle);
+    sealed.add(handle.toLowerCase());
+  }
+  return { characters, module, sources, legacy, archives };
+};
+
+// A historical Chat tile can move in a regenerated atlas. Bind only its
+// own pixels. Never decode a personal PNG here, only OBL's bundled sheet.
+export const archiveTile = (handle, dir = src) => {
+  const { size, columns, fallback, cells } = chatFaces(dir);
+  const key = handle.toLowerCase();
+  if (!Object.hasOwn(cells, key)) return null;
+  const index = cells[key];
+  const { w, h, px } = decode(readFileSync(join(dir, "ooga-chat/art/ooga-faces.png")));
+  if (size !== 80 || !Number.isInteger(index) || index < 0 || index >= fallback
+    || w !== columns * size || h !== Math.ceil((fallback + 1) / columns) * size)
+    throw new Error("Invalid Chat atlas for " + handle);
+  const hash = createHash("sha256");
+  for (let y = 0; y < size; y++) {
+    const offset = ((Math.floor(index / columns) * size + y) * w + index % columns * size) * 4;
+    hash.update(px.subarray(offset, offset + size * 4));
+  }
+  return hash.digest("hex");
+};
+
+// Only maintainers supply provenance. It never grants a personal repository
+// permission to change the approved fallback or any equipment permissions.
+export const checkArchiveOrigin = (handle, login, origin) => {
+  const { ownerId, repositoryId, repository, commit } = origin;
+  const { accountForHandle, accountForId } = globalThis.BL.accountIdentities;
+  const account = accountForHandle(handle), known = accountForId(ownerId);
+  if (![ownerId, repositoryId].every(n => Number.isSafeInteger(n) && n > 0)
+    || (known && known !== account) || (account && account.id !== ownerId) || typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit)
+    || typeof repository !== "string" || !/^[a-z0-9-]+\/[a-z0-9_.-]{1,100}$/i.test(repository)
+    || repository.split("/")[0].toLowerCase() !== login.toLowerCase())
+    throw new Error("Unreviewed archive origin for " + handle);
+  return { ownerId, repositoryId, repository, commit };
 };
 
 // Every island and Chat build checks the island's own bytes before joining the cast.
 // Return the checked source so the bundler uses exactly the bytes that passed.
 export const verifyFallbacks = (dir = src) => {
-  const { characters, module, legacy } = policy(dir), builders = new Map();
+  const { characters, module, legacy, archives } = policy(dir), builders = new Map();
   const check = (path, expected) => {
     const file = join(dir, path);
     if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${path}`);
@@ -68,6 +111,19 @@ export const verifyFallbacks = (dir = src) => {
     const file = handle + ".js";
     builders.set(file, check("characters/" + file, pin.voxel).toString("utf8"));
     check("ooga-chat/art/" + handle.toLowerCase() + ".png", pin.portrait);
+  }
+  for (const [handle, pin] of Object.entries(archives)) {
+    const file = handle + ".js", raw = check("characters/" + file, pin.builder);
+    const source = expandCast(raw.toString("utf8")), identity = declaredIdentity(source);
+    checkArchiveOrigin(handle, identity.github || identity.handle, pin);
+    const fit = legacy[handle]?.fit, tile = archiveTile(handle, dir);
+    if (identity.handle !== handle || sha(source) !== pin.expanded || !Array.isArray(pin.helpers)
+      || sha(personalSource(source, new Set(pin.helpers))) !== pin.voxel
+      || JSON.stringify(pin.compact) !== JSON.stringify(helperKeys(raw.toString("utf8")))
+      || (fit ? sha(JSON.stringify(fit, null, 2) + "\n") : null) !== pin.fit
+      || tile !== pin.tile || (tile ? !/^[a-f0-9]{64}$/.test(pin.portrait) : pin.portrait !== null))
+      throw new Error("Stale reviewed archive for " + handle);
+    builders.set(file, source);
   }
   return builders;
 };

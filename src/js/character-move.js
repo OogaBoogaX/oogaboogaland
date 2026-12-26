@@ -37,7 +37,8 @@
     const repositoryId = Number.isSafeInteger(data.repositoryId) ? data.repositoryId : null;
     const published = data.characters.some(c => typeof c?.handle === "string" && c.handle.toLowerCase() === handle.toLowerCase());
     const error = typeof data.error === "string" ? data.error : "";
-    const problem = error ? problemOf(error) : "";
+    const progress = data.migrationProgress;
+    const problem = error ? problemOf(error) : progress?.live === false ? "wait" : "";
     const rename = /\/ooga-characters$/i.test(repository);
     const upgrade = migration?.standard === 1;
     const named = typeof migration?.named === "string" && /^[a-z0-9-]{1,39}$/i.test(migration.named) ? migration.named : handle;
@@ -47,10 +48,16 @@
     const paths = files ? Object.keys(assets).filter(path => Object.hasOwn(files, path)) : [];
     const gaps = paths.filter(path => files[path] === false);
     const pinned = paths.includes("legacy/shell.json");
-    const uncertain = !problem && !!repository && "migration" in data && (!migration || migration.source === null ||
+    const pending = published && "migrationProgress" in data && (progress?.live !== true || !migration?.named ||
+      typeof migration.source !== "boolean" || !paths.includes("portrait.png") || !paths.includes("legacy/voxel.js"));
+    const uncertain = !problem && !!repository && "migration" in data && (pending || !migration || migration.source === null ||
       paths.some(path => typeof files[path] !== "boolean"));
     const needed = problem ? !!(repository || published || publish) : publish || published && (rename || upgrade || source || gaps.length > 0);
-    return { needed, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, error, problem,
+    const live = published && !problem && progress?.live === true;
+    const reviewed = live && progress.reviewedBackup === true;
+    const checked = live && !needed && !uncertain && migration?.standard === 2 && !!repository;
+    return { needed, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, problem,
+      live, reviewed, checked, held: progress?.live === false, error: error || (problem ? "Your current revision is on hold." : ""),
       pinned, missing: gaps.map(path => "character/" + named + "/" + path).join(", "), labels: gaps.map(path => assets[path]).join(", ") };
   };
   const titleOf = (plan) => {
@@ -63,7 +70,7 @@
   };
   const summaryOf = (plan) => {
     if (plan.retry) return "Your look is published. Check again to see which steps remain.";
-    if (plan.problem) return plan.error + (plan.published ? " Your previous version is still on file." : "") +
+    if (plan.problem) return plan.error + (plan.published && !plan.held ? " Your previous version is still on file." : "") +
       (plan.problem === "wait" ? " Check again later." : " Check sync before changing your look.");
     const steps = [];
     if (plan.rename) steps.push("Rename ooga-characters to ooga in place.");
@@ -71,8 +78,9 @@
     if (plan.publish) steps.push(plan.repository ? "Add your current look to your linked repo." : "Create your public ooga repo and add your current look.");
     if (plan.source) steps.push("Optional — check your editable source. We couldn't find src/" + plan.named + ".js.");
     if (plan.missing) steps.push("Optional backup for " + plan.named + " — " + plan.labels + ".");
+    if (plan.reviewed) steps.push("OBL has a reviewed offline copy. Keep any newer edits.");
     if (plan.uncertain) steps.push("Some files couldn't be checked. Try again later.");
-    return (plan.published ? "Your look is live. " : "") + steps.join(" ");
+    return (plan.live ? "Your look is live. " : plan.published ? "Your look is on file. " : "") + steps.join(" ");
   };
   // How often, and for how long, the page looks for what the agent pushed (the Worker checks at most every 15 s).
   const LOOK_MS = 20000, LOOKS = 60;
@@ -109,7 +117,7 @@
       return steps.join("\n\n");
     }
     if (rename) steps.push(`Confirm with me before renaming the same repository to ${login}/ooga in place. Stop if taken. Verify its ID and default branch commit stayed the same.`);
-    if (upgrade) steps.push("Upgrade ooga.json from standard 1 to 2 and move each declared characters/<handle>/ folder to character/<handle>/ in the same commit. Preserve names, file bytes and other settings. Stop on conflicting paths. Check build paths too.");
+    if (upgrade) steps.push(`In a clean OBL build run node scripts/personal-ooga.mjs upgrade ${login} <clean-checkout> untracked/my-move. Show me the move plan and ask first. Upgrade ooga.json from standard 1 to 2 and move the whole declared folder from characters/${named}/ to character/${named}/ in the same commit. Leave an empty list empty until the move is verified. Preserve names, file bytes and other settings. Stop on conflicts. Check external build paths too. Before adding files or publishing, run node scripts/personal-ooga.mjs verify-upgrade ${login} <clean-checkout> untracked/my-move. Keep move.json local.`);
     if (publish) {
       if (!repository) steps.push(`Only if there is no existing repository or work, propose a public ${login}/ooga on rock. For a new manifest use\n{ "standard": 2, "characters": ["${handle}"] }`);
       steps.push(`Find my downloaded ${fileOf(handle)}. Validate the JSON. Preserve any existing design, including a former name, and stop before overwriting. Keep all other entries. Add ${handle} and put the download at character/${handle}/character.json in standard 2. If the actual layout differs, stop and recheck.`);
@@ -121,8 +129,11 @@
       if (pinned) steps.push("Restore missing files from my own history. Check the approved offline copies separately with node scripts/character-fallbacks.mjs <clean-checkout>. Do not change the island's approvals.");
       else steps.push(`In a clean OBL build run node scripts/personal-ooga.mjs complete ${login} <clean-checkout> untracked/my-review. Review the comparisons. If anything differs, stop and show me. Offer only the missing files listed above from additions/. Keep reference/ and reports local. Check the archive separately with node scripts/personal-ooga.mjs verify-legacy ${login} <clean-checkout>.`);
     }
+    if (source) steps.push("If my original builder uses older hands, props or rig settings, keep the live export. Check for shared OBL support before changing my source. Do not rebuild from a different island version to clear this reminder.");
+    if (source && !pinned) steps.push(`For a missing builder from my history, check its stamp without running it using node scripts/personal-ooga.mjs recover-source ${login} <clean-checkout> <fresh-published.json> <my-source.js> untracked/recovered. If the published file has no stamp, append a separate stamped JSON export I supply. Stop if unavailable or different. Review any match with me before copying.`);
     if (plan.uncertain) steps.push("Some file checks did not finish. Check again before proposing changes. Never assume an unreadable file is missing.");
     if (publish || source || missing) steps.push(`After sync, verify the live body independently with node scripts/personal-ooga.mjs verify ${login} <clean-checkout> <fresh-published.json> from the migration guide.`);
+    if (source || missing) steps.push(`Check each file separately with node scripts/personal-ooga.mjs verify-migration ${login} <clean-checkout> <fresh-published.json> untracked/my-check. Use a new output directory each time. Append my previous report.json if available to show progress. Show me the private comparison.png and report.json. Check the published body and historical backup separately. Keep my existing artwork and sources even when they differ. Never publish the report.`);
     steps.push("Preserve existing extras, history and default branch. Show me the diff and comparison. Ask before creating or pushing anything. After approval, verify the default branch and published body digest, then have me use Check now.");
     return steps.join("\n\n");
   };
@@ -170,6 +181,12 @@
       status.setAttribute("role", "status");
       node.append(element("b", "notification-move-title", titleOf(found)),
         element("p", "", summaryOf(found)), ask, text, status);
+      if (found.missing && !found.problem) {
+        const details = element("details", "notification-move-hand");
+        details.append(element("summary", "", found.upgrade ? "Backup paths after upgrading" : "Missing backup paths"));
+        for (const path of found.missing.split(", ")) details.append(element("p", "notification-text", path));
+        node.append(details);
+      }
       if (found.retry) ask.remove();
       first = null;
       go = element("button", "notification-move-go notification-rename-check", found.rename && !found.problem ? "Already renamed? " : "");
@@ -204,6 +221,9 @@
       if (changed) { node.remove(); node = null; }
       found = next;
       const was = needed;
+      if ((was || askedLately(account)) && next.checked)
+        BL.hud?.toast?.(next.reviewed ? "Ooga live. Backup files found. OBL has a reviewed offline copy."
+          : "Ooga live. Backup files found. Check their contents locally.", "move");
       needed = next.needed;
       if (needed) { if (!node) build(); paint(); }
       if (!needed || next.problem === "wait") { stopLooking(); remember(account, false); }
@@ -298,7 +318,7 @@
       if (next) {
         settle(next);
         if (!next.needed) {
-          if (next.published) BL.hud?.toast?.("Your Ooga is up to date.", "move");
+          if (next.published && !next.checked) BL.hud?.toast?.("Your Ooga is on file.", "move");
           return;
         }
         if (studio && next.publish && !next.problem && !next.uncertain && !blocked(next, net.state.me.login)) {

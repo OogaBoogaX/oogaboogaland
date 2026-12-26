@@ -5,6 +5,8 @@ import { compileFunction } from "node:vm";
 import * as cookies from "../src/cookies.js";
 import * as crypto from "../src/crypto.js";
 import * as db from "../src/db.js";
+import * as socketRoutes from "../src/socket-home.js";
+import * as worldHomes from "../src/world-homes.js";
 import * as revisions from "../src/appearance-revisions.js";
 import * as mainRoom from "../src/main-room.js";
 import { access as bedroomsEnabled } from "../src/bedroom-features.js";
@@ -32,6 +34,7 @@ import { announceRename } from "../src/renames.js";
 import { syncChatHosts } from "../src/chat-host-roster.js";
 import { syncRevisionModerators } from "../src/revision-moderators.js";
 import { teamMember } from "../src/poker-hosting.js";
+import { floorRoom } from "../src/high-rollers.js";
 
 const load = (name, dependencies, exports) => {
   const url = new URL(`../src/${name}.js`, import.meta.url);
@@ -56,11 +59,12 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const joining = load("open-joining", { ...access, oogatron }, ["openJoining", "accountDecision", "PAUSES", "paused", "publishingBlocked"]);
   const http = load("http", { ...cookies, ...db, ...joining }, ["json", "text", "redirect", "fromSite", "safeNext",
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "retiredCharacterAsset", "serviceSession", "asPlayer", "asWatcher"]);
+  Object.assign(http, socketRoutes, worldHomes);
   const app = load("character-app", {}, ["appConfigured", "appJwt", "appRead", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
   const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...bedroomLayouts, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);
   const moderation = load("character-moderation", { ...revisions, ...mainRoom, ...http, ...db, ...repos, ...joining, teamMember, revokeChats, CAST_ROWS: cast }, ["handleCharacterModeration", "pruneCharacterReports"]);
-  const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "keptSeat", "SUMMARY_MAX_AGE"]);
+  const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName, floorRoom }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "keptSeat", "SUMMARY_MAX_AGE"]);
   const reviewNotices = load("review-notices", http, ["handleGithubWebhook", "handleReviews", "createWebhookHandler", "createReviewsHandler", "pruneReviewNotices", "storeNotice", "noticeFrom", "mergedFrom", "signedBy", "RETAIN", "CAP", "MERGED_BASE", "retainNoticeStatements", "bedroomNotice", "pushNoticeToRoom"]);
   const bedrooms = load("bedroom-access", { bedroomsEnabled, ...mainRoom, ...bedroomLayouts, ...http, ...reviewNotices }, ["handleBedroom", "bedroomAccess", "bedroomOf", "knockRoom"]);
   const api = load("api", { bedroomsEnabled, refreshBedroomAccess: mainRoom.refreshBedroomAccess, ...bedrooms, ...cookies, ...db, ...http, ...equipmentModel, ...repos, ...joining, teamMember, announceRename, turnConfigured, GAME_KINDS, revokeChats, ...summaries }, ["handleApi"]);

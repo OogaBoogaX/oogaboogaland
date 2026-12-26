@@ -2637,7 +2637,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
-    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet);
+    headquarters.mainRooms.step(now, p, player?.camp?.seat?.beanbag ? player.camp.seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -8147,9 +8147,10 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
-  // A lying rig can put the inferred standing feet below the floor. Cave
-  // membership and the socket pose must agree or the zone change wakes it.
-  const presenceFeet = player => {
+  // Standing leg length can put a reclining Ooga's feet below the room.
+  // A zone change releases the seat or bunk, so use the same floor as the pose.
+  const presenceFeet = (player, gorilla = false) => {
+    if (gorilla) return player.root.position.y;
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
     if (player.camp?.seat?.beanbag) return Math.max(player.camp.seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
@@ -8446,6 +8447,12 @@
     setVec(PLAYER_PREVIOUS, p.x, p.y, p.z);
     setVec(PLAYER_POSITION, p.x, p.y, p.z);
     if (!travel || bedroom) pilot.navigate(destination);
+    // A detached camera look returned above. Only a successful relocation
+    // can request a public stop. Server coordinates replace the local guess.
+    if (player && /^(pile|gate|lab|mirror|factory|arcade|bca|leave-(sphere|rainforest|bifrost|repos|hq))$/.test(name)) {
+      BL.net.state.outsideCorrection = null;
+      BL.net.state.landmark = { name, body: gorilla ? gorilla.netBody : ooga.traits.name, until: performance.now() + 5000 };
+    }
     if (ooga && ooga.jet && !jetpackAllowed(ooga)) {
       crew.removeJetpack(ooga);
       pilot.showAct();
@@ -9997,7 +10004,7 @@
     return false;
   };
   const zoneOf = (cave, gorilla = false) => {
-    const p = cave.root.position, feet = p.y - (gorilla ? 0 : cave.baseY);
+    const p = cave.root.position, feet = presenceFeet(cave, gorilla);
     if (architectCave?.contains(p.x, feet, p.z, cave)) return "mirror";
     if (feet < island.headquarters.basement.hole.bottom && Math.hypot(p.x, p.z) <= island.disc.radius) return "disc";
     if (!gorilla && playerCaveIndex) return caveZone(playerCaveIndex, p.x, feet, p.z);
@@ -10026,7 +10033,7 @@
   // including off the island's edge and down HQ's ramps; the bridge waits for revocation before speaking. Only the
   // Sphere's shell is an interior on the surface.
   const shareScope = (driven, gorilla, zone) => {
-    const p = driven.root.position, feet = p.y - (gorilla ? 0 : driven.baseY);
+    const p = driven.root.position, feet = presenceFeet(driven, gorilla);
     const descending = levelOf(p.x, feet, p.z, zone, LEVEL_AT);
     const reason = BL.outdoorScope.hubReason(zone, insideSphere(p.x, feet, p.z), descending);
     BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
@@ -10084,7 +10091,7 @@
   // The level the driven body stands at, against nothing but where it is: its zone never changes what it hears.
   const shareBlend = (driven, gorilla, zone) => {
     if (zone === "mirror") { BL.net.setBlend(null, 0); return; }
-    const p = driven.root.position, feet = p.y - (gorilla ? 0 : driven.baseY);
+    const p = driven.root.position, feet = presenceFeet(driven, gorilla);
     if (levelOf(p.x, feet, p.z, zone, LEVEL_AT)) BL.net.setBlend(LEVEL_AT.to, LEVEL_AT.t);
     else BL.net.setBlend(null, 0);
   };
@@ -10135,6 +10142,27 @@
     if (cloudHopper?.active) return;
     const gorilla = clankerPlay && clankerPlay.player, driven = gorilla || crew.player;
     if (!driven) return;
+    const fix = BL.net.state.outsideCorrection;
+    if (fix) {
+      BL.net.state.outsideCorrection = null;
+      if (!zoneHeld && BL.net.state.zone === "outside" && fix.body === BL.net.state.body) {
+        const at = driven.root.position;
+        at.x = fix.x; at.y = fix.y + (gorilla ? 0 : driven.baseY); at.z = fix.z;
+        if (gorilla) gorilla.heading = fix.yaw;
+        else {
+          driven.root.rotation.y = fix.yaw;
+          const floor = playerSupportAt(fix.x, fix.z, fix.y, fix.y, driven);
+          if (Number.isFinite(floor)) driven.hop = Math.max(0, fix.y - floor);
+          if (!driven.hop || fix.landing) {
+            driven.hopV = driven.jumps = 0;
+            driven.leap.vx = driven.leap.vz = 0;
+          }
+        }
+        setVec(PLAYER_PREVIOUS, fix.x, fix.y, fix.z);
+        setVec(PLAYER_POSITION, fix.x, fix.y, fix.z);
+        BL.net.poseNow();
+      }
+    }
     if (!gorilla) noteSpot(driven);
     const p = driven.root.position;
     if (gorilla) {

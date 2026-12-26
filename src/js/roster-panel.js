@@ -1,5 +1,5 @@
 // Contributing Oogas, the island's (hud.js) and Ooga Chat's (#656) alike: `build(section, { ids })` writes the panel's
-// title, its Sorted by choice and its list into a panel section (ids only on the island's copy, which its tests and
+// title, its Sort by choice and its list into a panel section (ids only on the island's copy, which its tests and
 // labels name), and `create(section, hooks)` fills it. A row a contributor: the online dot with the host's dot behind it,
 // the name, which opens a darker strip of their stats under the row, the voice mark, how long ago they last contributed
 // and their state (clank, chill, sleep, away), every row in the chosen order (latest contribution by default, or most
@@ -78,14 +78,14 @@
       select.append(option);
     }
     select.dataset.roster = "sort";
-    const label = make("label", "roster-sort-label", "Sorted by");
+    const label = make("label", "roster-sort-label", "Sort by");
     const list = make("ul", "roster slab");
     list.setAttribute("aria-label", "Contributing Oogas");
     list.dataset.roster = "list";
     if (ids) {
       count.id = "roster-count"; select.id = "roster-sort"; list.id = "roster";
       label.htmlFor = "roster-sort";
-    } else select.setAttribute("aria-label", "Sorted by");
+    } else select.setAttribute("aria-label", "Sort by");
     section.prepend(make("header", "panel-title", make("h2", "", title), count), make("div", "roster-sort", label, select), list);
     return section;
   };
@@ -146,7 +146,7 @@
     const names = new Set(roster.map(contributor => contributor.name));
     for (const [name, row] of rosterNodes) if (!names.has(name)) { row.li.remove(); rosterNodes.delete(name); }
     // countAway rescans on every roster state flip and online toggle; skip the writes until they change.
-    count.textContent = `${roster.length} Oogas`;
+    count.textContent = String(roster.length);
     const updateAwayButton = () => {
       if (awayCount === awayShownCount && showAway === awayShownShow) return;
       awayShownCount = awayCount;
@@ -380,7 +380,7 @@
       for (const row of rosterRows.values()) if (row.state.dataset.state === "away") row.li.hidden = !showAway && !row.online;
       updateAwayButton();
     });
-    // The Sorted by choice orders the roster; online presence never changes a row's rank.
+    // The Sort by choice orders the roster; online presence never changes a row's rank.
     const rankOf = (row) => rosterRank(row.state.dataset.state);
     const countAway = () => {
       awayCount = 0;

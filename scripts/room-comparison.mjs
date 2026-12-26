@@ -7,8 +7,8 @@ import { outside, roomSource } from "./personal-ooga.mjs";
 const load = (repo, out, prefix) => {
   outside(repo, out);
   const { designs: { primary, alternatives }, file } = roomSource(repo);
-  const layouts = [{ name: "Home", base: primary }, ...alternatives].map(({ name, base }, i) => ({
-    name, base, image: prefix + i + ".png", overrides: i ? file.layouts[i - 1] : null
+  const layouts = [{ name: "Home", base: primary }, ...alternatives].map(({ name, base, art }, i) => ({
+    name, base, art, image: prefix + i + ".png", overrides: i ? file.layouts[i - 1] : null
   }));
   return { door: primary.room, layouts };
 };
@@ -23,7 +23,7 @@ const changes = (before, after) => {
   for (const field of fields) {
     const setting = entry => ({
       value: entry.base[field],
-      inherited: entry.overrides !== null && !Object.hasOwn(entry.overrides, field)
+      inherited: field !== "interior" && entry.overrides !== null && !entry.base.interior && !Object.hasOwn(entry.overrides, field)
     });
     const from = setting(before), to = setting(after);
     if (!isDeepStrictEqual(from, to)) result.push({ field, from, to });
@@ -38,8 +38,8 @@ export const previewPlan = (checkout, out, { compare, door } = {}) => {
   if (current && current.door !== proposed.door && door === undefined)
     throw new Error("The room files name different doors. Confirm your current assignment and use --door=<key> for both previews");
   const key = door ?? proposed.door;
-  const pictures = [...(current?.layouts || []), ...proposed.layouts].map(({ name, base, image }) =>
-    ({ name, image, layout: { ...base, room: key } }));
+  const pictures = [...(current?.layouts || []), ...proposed.layouts].map(({ name, base, image, art }) =>
+    ({ name, image, art, layout: { ...base, room: key } }));
   if (!current) return { pictures };
   const names = new Set([...proposed.layouts, ...current.layouts].map(entry => entry.name));
   const layouts = [];

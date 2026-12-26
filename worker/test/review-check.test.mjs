@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
+import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile, reachable } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const BOT = "private-app[bot]", HEAD = "a".repeat(40), OLD = "b".repeat(40), BASE = "c".repeat(40), QUEUED = "d".repeat(40);
@@ -43,7 +43,7 @@ const world = (files = [file("worker/src/auth.js")]) => {
 
 test("only protected files need a review", () => {
   const needs = (...files) => protectedFile(files);
-  for (const path of [".github/workflows/tests.yml", ".github/character-bundles/daily.json", "worker/src/auth.js", "worker/src/games/keep.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
+  for (const path of [".github/workflows/tests.yml", ".github/character-bundles/daily.json", "worker/src/auth.js", "worker/src/games/keep.js", "worker/motion/next.js", "worker/crowd/copy.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
     "package.json", "worker/package-lock.json", ".npmrc", "worker/.npmrc", "npm-shrinkwrap.json", ".env.production", "tsconfig.json", "worker/node_modules/a/index.js", ".wrangler/deploy/config.json", "src/js/donations.js", "src/js/factory-kiosk-model.js", "scripts/review-check.mjs"]) assert.equal(needs(file("README.md"), file(path)), path);
   assert.equal(needs(file("src/js/hud.js"), file("worker/test/auth.test.mjs"), file("worker/src/equipment-hat-data.gen.json")), null);
   assert.equal(needs(file("docs/old.js", [], { status: "renamed", previous_filename: "worker/src/auth.js" })), "worker/src/auth.js", "moving a protected file out");
@@ -59,6 +59,10 @@ test("what runs with a secret or builds the site is protected, through its impor
   const named = readdirSync(new URL(".github/workflows/", root)).flatMap((name) => [...text(`.github/workflows/${name}`).matchAll(/\bnode (?:(?:tooling|workflow)\/)?([\w./-]+\.mjs)/g)].map(([, path]) => path));
   assert.ok(named.length > 20);
   assert.deepEqual(open(named), [], "every script a workflow runs");
+  assert.deepEqual(open(["scripts/multiplayer-release.mjs", "scripts/multiplayer-tree.mjs", "scripts/partition-config.mjs"]), [], "deployment profile and preview checks");
+  // The companion PR supplies the child. Check the import walk independently of the filename rule.
+  if (readdirSync(new URL("scripts/", root)).includes("partition-config.mjs"))
+    assert.ok(reachable().has("scripts/partition-config.mjs"), "follow the release renderer's child process");
   assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
     "scripts/distribution-modules.mjs", "scripts/distribution-audio.mjs", "scripts/ooga-chat.mjs"]), [], "what they and the Workers import");
   assert.deepEqual(open(["src/js/equipment-hats.js", "src/js/equipment-wardrobe.js"]), [], "run by name");

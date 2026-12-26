@@ -5,6 +5,11 @@ name: Deploy OBL staging
 # bridge between them changed.
 on:
   workflow_dispatch:
+    inputs:
+      multiplayer_tree:
+        description: Optional reviewed tree from the seven-branch heads.json on codex/1491-rollout
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -15,18 +20,46 @@ concurrency:
   queue: max
 
 jobs:
+  preview-guard:
+    if: inputs.multiplayer_tree != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the isolated staging path and explicit multiplayer profile
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+          PROFILE: ${{ vars.MULTIPLAYER_STAGING_PROFILE }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/codex/1491-rollout
+          test -n "$PROFILE"
+          [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]
+
   # Holds no secret. All it runs is protected (docs/review-check.md), since the deploy takes the files it builds.
   build:
+    needs: preview-guard
+    if: ${{ !cancelled() && (inputs.multiplayer_tree == '' || needs.preview-guard.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: ${{ inputs.multiplayer_tree != '' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Materialize the exact reviewed multiplayer tree in the ephemeral runner
+        if: inputs.multiplayer_tree != ''
+        id: preview
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
+          git switch --detach "$revision"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - name: Refresh Oogatron activity snapshot
         run: node scripts/jumbotron-data.mjs "$OOGATRON_STATS_URL"
         env:
@@ -47,16 +80,31 @@ jobs:
 
   # The tests run whatever a PR put in them, so nothing this job leaves behind reaches the deploy.
   check:
+    needs: preview-guard
+    if: ${{ !cancelled() && (inputs.multiplayer_tree == '' || needs.preview-guard.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: ${{ inputs.multiplayer_tree != '' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Materialize the exact reviewed multiplayer tree in the ephemeral runner
+        if: inputs.multiplayer_tree != ''
+        id: preview
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
+          git switch --detach "$revision"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       # The generated cast and Tess's fact sheet (gitignored), which the checks import, as the pull request checks do.
       - name: Write the Worker's data
         run: npm run build:worker-data
@@ -65,20 +113,36 @@ jobs:
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks
-        run: node --test "worker/test/*.test.mjs"
+        run: node --test "worker/test/*.test.mjs" scripts/multiplayer-release.test.mjs
 
+  # An ordinary run skips `preview-guard`, and GitHub then skips everything after it too, unless a job's own condition
+  # says otherwise.
   deploy:
     needs: [build, check]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: ${{ inputs.multiplayer_tree != '' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Materialize the exact reviewed multiplayer tree in the ephemeral runner
+        if: inputs.multiplayer_tree != ''
+        id: preview
+        env:
+          TREE: ${{ inputs.multiplayer_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/codex/1491-rollout)" = "$GITHUB_SHA"
+          revision=$(node scripts/multiplayer-tree.mjs "$TREE")
+          git switch --detach "$revision"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: deploy-inputs
@@ -93,6 +157,27 @@ jobs:
       - name: Preserve published hat versions and wardrobe pieces
         id: equipment
         run: node scripts/equipment-retention.mjs preflight staging .
+      - name: Prepare the reviewed multiplayer release
+        id: multiplayer
+        if: vars.MULTIPLAYER_STAGING_PROFILE != ''
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ steps.preview.outputs.revision || github.sha }}
+          MULTIPLAYER_PROFILE: ${{ vars.MULTIPLAYER_STAGING_PROFILE }}
+          TARGET: staging
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          node scripts/multiplayer-release.mjs "$TARGET" prepare
+          npm ci --prefix worker --include=dev
+          for role in movement motion island; do
+            config=".multiplayer-$role.json"
+            if [[ -f "$config" ]]; then
+              worker/node_modules/.bin/wrangler deploy --dry-run --config "$config" --outdir "$RUNNER_TEMP/check-$role"
+            fi
+          done
+          echo 'config=.multiplayer-island.json' >> "$GITHUB_OUTPUT"
       - name: Apply D1 migrations
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
@@ -114,10 +199,20 @@ jobs:
         run: node scripts/equipment-retention.mjs saved staging .
         env:
           EQUIPMENT_RETENTION_RESULT: ${{ steps.equipment_versions.outputs.command-output }}
+      - name: Publish private placement then motion
+        if: steps.multiplayer.outcome == 'success' && fromJSON(vars.MULTIPLAYER_STAGING_PROFILE).mode == 'partitioned'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 1e5c1e8f7c343bf6cabced151b1ae2c6
+        run: |
+          set -euo pipefail
+          worker/node_modules/.bin/wrangler deploy --config .multiplayer-movement.json
+          worker/node_modules/.bin/wrangler deploy --config .multiplayer-motion.json
       - name: Deploy staging Worker
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 1e5c1e8f7c343bf6cabced151b1ae2c6
           wranglerVersion: '4.153.0'
-          command: deploy --config wrangler.staging.jsonc
+          command: deploy --config ${{ steps.multiplayer.outputs.config || 'wrangler.staging.jsonc' }}

@@ -25,8 +25,10 @@ const PROTECTED = [
   /(^|\/)\.(npmrc|env[^/]*|dev\.vars[^/]*)$/,
   /(^|\/)(node_modules|\.wrangler)\//,
   /^wrangler[^/]*$/,
+  /^scripts\/partition-config\.mjs$/,
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
+  /^worker\/motion\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
   /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs
@@ -52,13 +54,16 @@ export const reachable = () => {
     reached.add(path);
     if (!/\.m?js$/.test(path)) return;
     const source = text(path);
+    // The release renderer starts this script in a child process. Follow
+    // its imports just as we do for an ES module in the deployment job.
+    if (path === "scripts/multiplayer-release.mjs") follow("scripts/partition-config.mjs");
     // A script that runs the page's files through `vm` names them, and names more than it runs. Ooga Chat's build is
     // the exception: it names the files it copies, and the one it runs is in PROTECTED.
     if (path.startsWith("scripts/") && path !== "scripts/ooga-chat.mjs" && source.includes("node:vm"))
       for (const [, name] of source.matchAll(/["'/]([\w.-]+?)(?:\.js)?["'`]/g)) if (page.has(`${name}.js`)) reached.add(`src/js/${name}.js`);
     for (const [, from] of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
   };
-  for (const dir of ["worker/src/", "worker/chat/src/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
+  for (const dir of ["worker/src/", "worker/chat/src/", "worker/motion/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
   for (const name of readdirSync(new URL(".github/workflows/", root))) for (const [path] of text(`.github/workflows/${name}`).matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
   for (const [name, command] of Object.entries(JSON.parse(text("package.json")).scripts)) if (/^build(:|$)/.test(name)) for (const [path] of command.matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
   return reached;

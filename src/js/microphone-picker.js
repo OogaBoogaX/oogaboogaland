@@ -22,7 +22,8 @@
       button.setAttribute("aria-label", m?.active ? `Choose microphone. Current: ${m.label}` : "Choose microphone");
       if (!dialog) return;
       if (ready !== preparing || button.disabled && !m?.switching) { close(); return; }
-      active.textContent = preparing ? "Choose a microphone for when you join voice." : `Current: ${m.label}`;
+      active.hidden = !preparing;
+      if (preparing) active.textContent = "Choose a microphone for when you join voice.";
       select.disabled = m.switching || !select.options.length || preparing && select.options.length === 1;
       dialog.setAttribute("aria-busy", String(m.switching));
       if (m.switching) status.textContent = "Switching microphone…";
@@ -64,7 +65,7 @@
         }
         select.replaceChildren(...options); select.value = m.id;
         status.textContent = options.filter((o) => !o.disabled).length < 2
-          ? "Only the microphones made available by your browser are listed." : "Choose a microphone. Your mute setting stays the same.";
+          ? "Only available inputs are listed. Your mute setting stays the same." : "Your mute setting stays the same.";
         paint();
       } catch {
         if (dialog && opening === session && ticket === enumeration) {
@@ -116,7 +117,7 @@
         if (!dialog || opening !== session || c !== controller) return;
         await refresh();
         if (!dialog || opening !== session || c !== controller) return;
-        status.textContent = ok ? `Using ${c.microphone().label}.` : c.microphone().error || "Microphone unchanged. Try again when voice is connected.";
+        status.textContent = ok ? "Microphone changed. Your mute setting stays the same." : c.microphone().error || "Microphone unchanged. Try again when voice is connected.";
       });
       dialog.addEventListener("close", () => {
         navigator.mediaDevices?.removeEventListener?.("devicechange", refresh);

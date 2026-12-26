@@ -6,6 +6,7 @@ import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { sfuClient, turnCredentials } from "../src/sfu.js";
 import { getPlayer } from "../src/db.js";
+import { socketHome } from "../src/socket-home.js";
 
 const zones = ["dsb-outside", "dsb-studio", "dsb-maxis", "dsb-without-rulers", "dsb-proof-of-ink", "dsb-big-bitcoin", "dsb-meme-factory", "dsb-stackchain", "dsb-svrn"];
 test("every DSB venue isolates voice from other venues, hub and Bifrost", () => {
@@ -1146,6 +1147,45 @@ test("the alarm wakes at the earliest of sweep, door expiry and cleanup retry, a
   await room.alarm();
   assert.equal(attempts, 1); assert.equal(room.cleanupJobs.length, 0); assert.equal(room.cleanupAt, 0);
   assert.equal(alarms.at(-1), room.sweepAt);
+});
+
+test("regression: live traffic renews a home's seats once when the registered alarm stops firing", async t => {
+  let now = 100000, calls = 0;
+  t.mock.method(Date, "now", () => now);
+  const { room, add, pending } = studioRoom(), writes = [];
+  const p = add(1), q = add(2);
+  room.socketHome = socketHome(room);
+  for (const player of [p, q]) {
+    player.seat = { id: player.id, until: now + 45000 };
+    room.sockets.set(player.ws, player);
+    room.socketHome.changed(player);
+  }
+  room.env.MOVEMENT_CONTROL = { async command({ op, seats }) {
+    assert.equal(op, "socketRenew");
+    calls++;
+    return { ok: true, accepted: seats.map(s => s.id), expiresAt: now + 45000 };
+  } };
+  let registered = room.socketHome.deadline();
+  room.ctx.storage.getAlarm = async () => registered;
+  room.ctx.storage.setAlarm = async at => { writes.push(at); registered = at; };
+  const here = () => room.handleMessage(p.ws, '{"t":"here"}');
+  now = registered - 1;
+  here();
+  assert.equal(calls, 0);
+  now = registered + 3000;
+  here();
+  here();
+  await Promise.all(pending);
+  assert.equal(calls, 1);
+  assert.equal(p.seat.until, now + 45000);
+  assert.equal(q.seat.until, p.seat.until, "a quiet peer shares the batch");
+  assert.deepEqual(writes, [room.socketHome.deadline()], "repair the stuck alarm before the next renewal");
+  const evicted = [];
+  room.evict = (player, reason) => evicted.push([player.id, reason]);
+  now = p.seat.until;
+  here();
+  assert.deepEqual(evicted, [[1, "stale"]]);
+  assert.equal(calls, 1, "traffic cannot revive an expired seat");
 });
 
 test("a new cleanup repairs an overdue registered alarm without postponing a healthy earlier wake", async () => {

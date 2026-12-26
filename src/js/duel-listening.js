@@ -35,7 +35,7 @@
         add(msg);
         return true;
       }
-      if (msg.op === "end") {
+      if (msg.op === "end" || msg.op === "unwatch") {
         const d = duels.get(msg.id);
         if (!d) return false;
         duels.delete(msg.id); partners.delete(d[0]); partners.delete(d[1]);

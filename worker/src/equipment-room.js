@@ -67,6 +67,11 @@ const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equip
 const own = (room, p, move = 0) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment, ...(move ? { move } : {}) }); };
 const publish = (room, p, move = 0) => {
   if (!p.equipment || !p.equipmentReady) return;
+  if (room.venueRoster) {
+    room.venueRoster.looks(row);
+    own(room, p, move);
+    return;
+  }
   const message = { t: "equipment", ...row(p) };
   // Appearance spans linked floors, but the owner's glyph belongs only at the owner's end.
   const local = move ? { ...message, move } : message;
@@ -81,6 +86,9 @@ const apply = (room, p, record, tell = true, move = 0) => {
   if (record.trip > 0) p.pet = undefined;
   if (changed) {
     p.ws.serializeAttachment(room.attachment(p));
+    // Other Rooms only need the version for a currently open profile.
+    // The full private equipment record stays with the local owner.
+    if (tell && p.equipmentReady) room.roster?.changed();
     if (tell) publish(room, p, move);
   }
   return changed;
@@ -173,6 +181,11 @@ export const equipmentRoom = {
   },
   snapshot(room, p) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) {
+      room.venueRoster.looks(row);
+      own(room, p);
+      return;
+    }
     showHome(room, p);
     const rows = [];
     for (const other of room.players.values()) if (other !== p && other.equipment && room.equipmentVisible(other, p)) rows.push(row(other));
@@ -186,6 +199,7 @@ export const equipmentRoom = {
   },
   moved(room, p, from) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) return room.venueRoster.looks(row);
     for (const other of room.players.values()) if (other !== p) {
       const before = room.equipmentVisible(other, p, from), after = room.equipmentVisible(other, p);
       if (before !== after) equipmentRoom.peer(room, other, p, after);
@@ -195,6 +209,7 @@ export const equipmentRoom = {
   changed(room, p) { if (equipmentEnabled(room.env)) { showHome(room, p); publish(room, p); } },
   left(room, p) {
     if (!equipmentEnabled(room.env)) return;
+    if (room.venueRoster) return room.venueRoster.looks(row);
     for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other, p))
       room.send(other.ws, { t: "equipment", kind: "remove", ids: [p.id] });
   },

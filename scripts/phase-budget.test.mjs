@@ -170,12 +170,15 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   // at most once per hold minute, even if one reply never arrives.
   assert.equal(pair.operator, 18340 + 15);
   assert.equal(pair.pulses, 20800 + 2 * 15);
+  // One request a minute may use all the calls the service can add, and six more can be out.
+  assert.equal(pair.repeats, 10 * 21);
   assert.equal(pair.monitors, 510);
   assert.equal(pair.membership, 10912);
   assert.equal(pair.extensions, 2208);
   assert.equal(pair.polls, 4800);
   assert.equal(pair.maximum.workerRequests, 23140 + 15);
   assert.equal(pair.bounds.ms, 1200000);
+  assert.equal(pair.maximum.rpc, 363863);
   assert.ok(pair.maximum.rpc > initial.rows[0].budget.maximum.rpc);
   assert.equal(proposed.total, exposure(proposed.cumulative));
   assert.throws(() => phaseQuote([{ spec, limits: { ...limits, homes: 0 } }], setup));

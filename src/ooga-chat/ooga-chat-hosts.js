@@ -41,10 +41,15 @@
     words.textContent = toIsland.title = toIsland.textContent;
     toIsland.replaceChildren(BL.oogaChatMenu.icon("island"), words);
     head.querySelector(".hc-share").before(toIsland);
-    // The list tabs' footers end or leave the chat as the Ooga Chat tab's does (ooga-chat-panels.js `accountRow`).
-    ctx.actions.endChat = (at) => view.endFrom(at);
-    ctx.actions.leaveChat = (at) => view.leaveFrom(at);
-    ctx.actions.invitationsBefore = view.invitationsBefore;
+    // One live toolbar, even while the Messages tab replaces the stage. Mark its original
+    // position so a resize can restore it without re-creating listeners or reaction state.
+    const footer = space.parts.footRow, home = document.createComment("Stage controls");
+    footer.after(home);
+    ctx.actions.messageControls = (before, after) => {
+      if (before && footer.parentNode !== after.parentNode) after.after(footer);
+      else if (!before && footer.parentNode !== node) home.before(footer);
+      view.invitationsBefore(before || footer);
+    };
     // Every Sign out asks a chat's host first (chat-hosts.js `signOutFrom`).
     ctx.actions.signOutFrom = (at, go) => view.signOutFrom(at, go);
     // A shared chat's address (ooga-chat-app.js keeps its id in this tab): once signed in and in no chat, that chat's
@@ -68,7 +73,7 @@
       view.update(state);
     };
     const off = BL.oogaChatPortraits.onChange(() => { faces.clear(); view.redraw(); });
-    return { update, dispose() { off(); delete ctx.actions.endChat; delete ctx.actions.leaveChat; delete ctx.actions.invitationsBefore; delete ctx.actions.signOutFrom; view.dispose(); } };
+    return { update, dispose() { off(); ctx.actions.messageControls(null); delete ctx.actions.messageControls; home.remove(); delete ctx.actions.signOutFrom; view.dispose(); } };
   };
   const call = (ask, json, boot, init, query = "") => ask(boot.paths.chats + query, { ...init, headers: { "content-type": "application/json", accept: "application/json" } }, undefined, json)
     .then(({ response, data }) => response.ok ? data : data?.error || {}, () => ({}));

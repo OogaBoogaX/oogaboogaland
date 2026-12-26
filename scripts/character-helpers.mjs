@@ -1,6 +1,6 @@
-// Local authoring only. The reviewed fallback already holds these shared
-// routines. Refer to exact declarations so re-baking preserves made.source
-// and therefore the wardrobe and head fittings reviewed for that source.
+// Resolve exact declarations before building or baking. Keeping made.source
+// stable preserves the wardrobe and head fittings reviewed for that source.
+import { readFileSync } from "node:fs";
 import { sourceOf } from "./character-bake.mjs";
 
 const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", "collar", "pl", "snapback", "belt",
@@ -8,12 +8,16 @@ const helpers = new Set(["b", "onHead", "byH", "arms", "legs", "loft", "plate", 
   "twins", "modelled", "AXE", "U", "GLYPHS", "CROWN", "SHAPE", "CHUK_PALETTE", "STICK", "CHUK_TRAIL", "CHAIN_Y", "FLAME_GLOW"]);
 const marker = "// OBL helper ";
 
-// Only the outer declarations in the cast's existing layout. Leave any
-// differently written code alone. No parsing or execution of owner code.
-const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m);
+// Match the existing layout without evaluating any code. Within dress,
+// keep each property's trailing comma and leave the owner's skull in place.
+const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
+  block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block);
 const keyOf = block => {
   const name = /^  const (\w+) = /.exec(block)?.[1];
-  return helpers.has(name) ? name + " " + sourceOf(block) : null;
+  if (helpers.has(name)) return name + " " + sourceOf(block);
+  const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
+  return method ? method + " " + sourceOf(block) : null;
 };
 
 export const sharedHelpers = sources => {
@@ -30,13 +34,14 @@ export const sharedHelpers = sources => {
 
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
-  return shared.has(key) ? "  " + marker + key + block.slice(block.trimEnd().length) : block;
+  if (!shared.has(key)) return block;
+  return (block.startsWith("      ") ? "      " : "  ") + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
 export class HelperReferenceError extends Error {}
 
-// Use only this handle's reviewed fallback. A marker supplies neither a
-// path nor code. Missing, duplicated or edited references stop the preview.
+// For personal authoring, pass only this handle's expanded fallback. No
+// paths or code in markers. Missing, duplicated or edited references fail.
 export const expandHelpers = (source, fallback) => {
   if (!source.includes(marker)) return source;
   const available = new Map();
@@ -51,4 +56,21 @@ export const expandHelpers = (source, fallback) => {
     available.delete(key);
     return block + (line.endsWith("\r") ? "\r" : "");
   }).join("\n");
+};
+
+// Only checked-in island builders can draw from the full library. Read it
+// as text so each declaration still closes over the builder's own locals.
+let parts;
+export const expandCast = source => source.includes(marker)
+  ? expandHelpers(source, parts ??= readFileSync(new URL("./character-parts.js", import.meta.url), "utf8"))
+  : source;
+
+// A reviewed archive can outlive its local mirror. Recover short shared
+// declarations from the other reviewed builders and large ones from OBL.
+export const helperKeys = source => source.split("\n").filter(line => line.trim().startsWith(marker))
+  .map(line => line.trim().slice(marker.length));
+export const rebuildCast = (archived, compact, others) => {
+  const library = readFileSync(new URL("./character-parts.js", import.meta.url), "utf8");
+  const source = expandHelpers(archived, [library, ...others].join("\n"));
+  return personalSource(source, new Set(compact));
 };

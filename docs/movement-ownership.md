@@ -1,0 +1,482 @@
+# Movement ownership
+
+[Issue #1485](https://github.com/OogaBoogaX/oogaboogaland/issues/1485) starts with two movement owners serving the same
+`outside` coordinate frame. The logical zone stays the same when a player changes owner. One SQLite authority
+decides which owner can write for each account. No new island socket or live server currently uses this pilot.
+
+## Outside movement and aiming
+
+The local combined profile sets `MOVEMENT_AUTHORITY=1` on the island and directory together. This
+requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point
+and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
+a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
+falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
+The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
+edge of a tread. Only a grounded step of at most 60 cm can try a second route
+over a riser, with separate clearance for lift, traverse and settling.
+
+The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
+The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
+spending both together. It recharges on solid ground over four seconds. A three-metre reserve
+allows a double jump or upward coast. Releasing and immediately requesting thrust cannot compound
+that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
+After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
+height under gravity, sweeping down to the first floor. Powered time extends the allowance.
+A weapon request triggers the same check before firing. A silent client gets the correction on
+the existing renewal pass. The server applies shorter tanks from the trusted cast, requires
+more than 20% charge to restart a depleted pack on the ground and publishes corrected power
+and fuel. The home decodes the physics writer's absolute poses with the same quaternion codec
+and oriented support rays as a browser. A stale frame expires after nine seconds. Losing
+support resumes gravity, including for an idle player. Collision uses a common body envelope
+and does not model every limb or cosmetic accessory.
+
+Successful hub navigation can name the pile, gate, five cave approaches or the main island
+return from HQ, Merge Rock, the Sphere, ₿IFRÖST or the rainforest in a pose.
+The surface chooses the landing. A camera look, a remembered personal coordinate, a locked door
+or an active duel never grants that move. After travel there is a 500 ms weapon delay and 1.5 s
+between landmarks. Non-public transfers keep their own admission rules.
+
+Before releasing a traveller, the numbered Room saves its accepted position, heading, fuel,
+recharge lock and landmark cooldown under the
+current account, seat token and travel revision. A lost reply keeps the original connection in place.
+The directory returns that position only when committing a move to the numbered home, including a retry
+after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.
+Rejected displacement stays at the last safe position. A limited turn still advances. The newest
+correction for the current socket, body and zone is applied before the hub reports its next pose.
+
+The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
+with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
+per second. An older client's absolute segment supplies only an elevation request.
+The server supplies the muzzle one metre above the anchor, azimuth,
+range and first static obstruction. The last complete physics frame then clips the segment
+to the first loose piece. Direct prop shot and blow messages cannot bypass that path.
+Moving scenery, personal browser saves and scripted transfers outside the public landmark list may
+still disagree with the server. Check those, body takeovers and predicted camera/weapon alignment
+before considering deployment.
+
+## Boundary
+
+`wrangler.movement.staging.jsonc` describes an isolated Worker with public routes disabled. Its HTTP handler
+returns 404. Only the named `MovementControl` service entrypoint can forward trusted commands to the singleton
+`outside-v1` through its private binding. The entrypoint and object both require staging and `MOVEMENT_PILOT=1`.
+The checked-in values for this and `DENSITY_BALANCE` are both zero. The island has no binding to this service. A setting alone cannot route players.
+
+The island caller must verify the authenticated account, character ownership, current sign-in and access to the
+place before admission and again before commit. Never pass a player-supplied command to this service. The
+`session` field is an opaque server-assigned connection ID of 16–64 URL-safe characters. It cannot be a cookie,
+resume key, provider credential or login token. Names of objects and the pool size come from server configuration.
+The directory accepts only the public outside zone. Private venues, games and locked rooms keep
+their existing admission paths. A directory row grants no voice, pose visibility or permission to enter a venue.
+
+## Island socket lifecycle
+
+The staging Room has an optional adapter in `worker/src/island-motion.js`. Keep
+`MOVEMENT_HOST` off for normal play. The original island Room uses shadow or live mode. The
+private service bindings must be present alongside the pilot switches above.
+
+| Island binding | Staging service | Entrypoint |
+| --- | --- | --- |
+| `MOVEMENT_CONTROL` | `oogaboogaland-movement-staging` | `MovementControl` |
+| `MOTION_CONTROL` | `oogaboogaland-motion-staging` | `MotionControl` |
+
+With #1496 streams enabled, `shadow` follows real claims, validated movement,
+zone changes, close, resume, replacement and wake. A spectator has no assignment.
+Keep an opaque movement session in the attachment through a socket hold.
+A replacement record or new claim gets a different session. Never expose the
+session to the page or use its connection token for this purpose.
+
+The private motion counters identify the last failed operation as
+`reconcile`, `renew`, `topology`, `input`, `view` or `resync`. A new Room
+reports `none` until a pass fails. Recovery retains the code for inspection.
+The first failed stage, a fixed reason code and the time of that failure survive later recovery failures alongside the latest stage.
+The counters carry the time the adapter started. They reset on wake, so a later start means earlier failures were forgotten.
+No exception text or session identifiers are included.
+
+The existing Room alarm renews active groups every three seconds. One background
+pass coalesces concurrent changes, sends at most one pose per changed member
+per owner and reads ranked views in groups. New topology, transfer and expiry
+require a fresh graph. An uncertain reply invalidates the cached views. Read
+the original session, recover the committed owner, rebuild the graph and send
+current poses again with increasing sequences. A lost renewal, or an owner
+that answers without taking every pose, leaves that owner's members uncertain.
+A refused view read leaves every listener in the home uncertain. Only
+uncertain members lose the voice and action adapters, until each is read
+back. A pose write, view read or topology read with no answer changes no
+assignment: the pass counts as failed and waits. A listener's remote view
+survives one failed pass and replays from its acknowledged cursor. A second
+failure in a row clears it. A directory refusal delays only that member's next
+attempt. When a renewal names only some members, install those leases and
+read back only the missing members. Even repeated refusals leave the other
+listeners' views and renewals intact. Individual private calls have a
+two-second deadline. Retry delays range from half a second to five seconds.
+Hold, exit and revocation invalidate the voice and action adapters immediately.
+The optional interaction subclass can supply a receipt service and its expiry
+deadline to the same directory. Disabling commands preserves drain alarms.
+
+The `live` setting additionally permits the existing state frame to take
+coordinates from the recipient's authorized stream cache. Only a wholly
+admitted outside audience qualifies. Superseded samples fall back to the
+Room's current coordinates. The original frame shape, admission ceiling,
+special effects, private audiences and Room authority remain unchanged.
+This is a staged integration path. It still pays for the Room, directory
+control, view reads and duplicate pose work. Capacity-based admission works
+without telemetry. Numbered homes also request occupancy checks during
+renewal. If no fresh resource reading exists the directory can split or
+divert on sustained reserved seats alone. It marks this as `occupancyOnly`
+and cannot use such a window for merging. Concurrent occupancy splits
+can fill up to eight places on one newly opened owner within five seconds.
+The first pressure sample or a mismatched arrival count closes that opening.
+Otherwise an occupied target needs a current resource reading.
+Resource thresholds require a trusted calibrated `motionPressure(owner)` source.
+
+## Partitioned island sockets
+
+From a combined checkout, `node scripts/partition-config.mjs island partitioned`
+prints the proposed staging configuration without writing or uploading it.
+Use `movement` and `motion` in place of `island` for the private services.
+The island keeps provider ownership. The independent voice experiment remains
+disabled to prevent two writers. Use `drain` for the island to stop accepting
+new accounts while current connections and their return routes remain live.
+The combined renderer sets `VOICE_TRANSFER=1` for partitioned mode and
+`VOICE_TRANSFER=drain` during rollback. This stops offering new voice
+handoffs while retaining cleanup for interrupted transfers.
+Keep the service bindings and site directory during drain. Do not deploy from
+an isolated branch or treat the generated configuration as rollout approval.
+
+With all companion drafts integrated, staging can select `partitioned`. The
+authenticated edge reserves a socket seat before upgrading. It strips caller
+headers and sends a private key to the selected Room. Two numbered Rooms
+initially share the load. Additional Rooms open at 28 seats per active Room.
+Admission stops at 32 per numbered home, 32 homes or 1,000 accounts.
+An optional third argument on the island command sets staging destination
+capacity, for example `node scripts/partition-config.mjs island partitioned 200`.
+Use the same capacity during drain. Omission keeps the 32-person default.
+This changes neither the global account budget nor game or table seat limits.
+Each venue renews due leases in batches of at most 32, four in flight. A
+failed batch retries independently. Moving or replacing a seat invalidates
+outstanding replies, even if the same player object remains connected.
+Reservations
+expire after 15 seconds. A confirmed account renews in a batch about every
+20 seconds, with a 45-second lease. An account holds one home through
+reconnects and travel, including its return seat while in a destination.
+The alarm and every incoming action enforce expiry. Directory failure
+closes admission. A seat that lapses closes its socket with `stale`,
+which the page retries, whether the directory gave no answer or the home itself was
+held up. A seat the directory refuses before its end, or whose account has another seat by
+then, closes with `replaced`. Switching to `drain` allows existing reservations to
+return but stops new accounts. Wait for zero socket and movement counts
+before changing between numbered and single Room operation. Drain also
+blocks new venue entries. A reconnect to the same place or a return to
+the numbered home is allowed. For selective drain keep the venue enabled
+and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
+Remove a route only after its active, held and pending counts reach zero.
+
+Personal bedrooms stay with the one Room named `island`. It alone admits a
+visitor, holds a door and parts the voices behind it. The switches in
+`bedroom-features.js` stay off for the public edge and numbered homes during
+a split or drain. The original `island` Room keeps checking locks, guests and
+voice for sockets that wake during a drain with personal bedrooms enabled.
+A numbered home lets anyone into any bedroom, whatever its owner saved. A pet
+resting there shows to whoever stands inside, and voices carry as in the hall.
+The same holds with `PERSONAL_BEDROOMS` off. Bring admission, voices and
+presence to the homes before a split of an island with bedrooms.
+
+Enable density placement and the shared motion graph together. A numbered
+home uses the Room alarm to check for remote changes every 800 ms while
+idle, including the arrival of a second home. New poses start a 1,250 ms
+burst of reads 75 ms apart. The regular three-second lease renewal stays
+independent. New nodes never call back to a home. The receiving method
+remains available for older nodes during a rolling upgrade.
+The combined profile includes destination admission,
+the casino, Sphere, Studio and Arcade switches and site private messaging.
+The numbered home serializes travel. The directory holds the current physical
+Room and one revision per seat. A successful transfer compares the seat key,
+source and revision and advances the revision even for a replacement in place.
+The next admission reads the committed Room after a lost reply. A previous
+revision cannot renew or admit a new outside body. Voice cleanup requests use
+the issuing Room prefix and still require a full matching token.
+The composed profile enables participant duels on both sides of the private
+binding. Group action recovery for the duration of one movement pass so
+renewal of a crowded home can share a single directory command.
+The socket home remains stable while movement ownership changes. A remote
+state delta carries only public membership changes and eligible outside
+poses (position and yaw). This pilot keeps jetpack, weapon, pet, rest and
+gorilla stance details local to the socket home. A player on another home
+can see someone fly without seeing their pack. Local players win over delayed remote membership. A missing graph
+clears the remote view. Repeated resync requests back off. Three in a row on
+the same membership fail the pass. A newer membership revision restarts that
+count, and more than eight in a row with no view served fail it whatever the
+cause. A new generation
+replaces the previous interpolation history. The home acknowledges a listener
+cursor after queuing each state change on the page socket. A failed send
+clears that listener's membership and requests the latest poses again.
+
+The directory coordinates leases and snapshot revisions. It never receives
+each pose. This does not distribute all legacy Room features. In particular
+private zones and hosted chat stages need their own audience rules. Missing
+CPU telemetry cannot justify merging owners. Other measured congestion can
+still cause splits or diversion.
+
+Each active island socket home nominates one eligible hub page. The directory
+leases the incumbent for nine seconds and returns follower totals and eligible
+homes on each three-second renewal. It never receives simulation frames.
+The elected page's Room relays NPC and legacy loose prop frames directly to subscribed
+homes, retaining at most one newer frame per kind per busy link. Prop inputs
+take the reverse route. A lost lease, replacement or wake
+invalidates the old stream. This preserves the page-hosted simulation's trust
+model and best-effort updates. It cannot certify hits or award items.
+
+### Shared loose pieces
+
+The generated combined staging profile sets `SERVER_PROPS=1`. With the
+#1487 terrain installed, a private Room named `island-props` owns all ten
+loose pieces. No browser connects to it. The NPC election is independent.
+The server runs the same fixed-step solver and binary encoder as the page.
+After a hub layout change, build and run `node scripts/prop-catalog.mjs`
+to capture the ordered boxes. Use `--check` to compare a fresh offline
+capture and the solver signature with the committed catalog.
+
+Numbered homes coalesce inputs over 35 ms. A current movement assignment
+and socket seat are required to affect a piece. A batch holds at most 32
+actions and 32 nearby walkers. The writer checks the piece, distance,
+cooldown and static clearance for a poke. It selects the force and tests
+the first ray intersection for a shot. A blow uses the accepted heading
+and ordinary strength. The server ignores browser resets and physics
+frames. At most 48 nearby walkers enter each solver pass, rotating under
+contention. These transient physical effects cannot grant a score or an entitlement.
+
+Each interested home renews a nine-second subscription with the hub
+report. Each home requests the latest absolute frame with its subscription
+token and last received sequence. Only one read may wait at the writer
+per home, for at most one second or until expiry. Changes answer the read
+immediately. A slow reader skips to the newest frame. An interrupted read
+resumes on the next update. The writer never calls a home to deliver a frame.
+An arrival or restart gets a fresh baseline. A restart of
+the writer returns the pieces to their starting points. Lost impulses
+are never retried. With no further inputs the pieces return after 15
+seconds and the solver stops. Full terrain voxels and permanent cave
+masonry are available, including the baked window and ramp fragments in #1498.
+As in the browser's projectile hook, the first loose body stops the shot. The home
+offers the writer the original segment and the struck body index. If the writer's
+current ray no longer hits that piece first, the impulse is discarded. Movement
+renewals refresh the frame even without a prop subscriber. A missing or expired
+physics frame prevents a duel shot until a baseline returns.
+Disable the experiment only after drain so pages agree on one writer.
+
+The live World Map registers all numbered homes on the first watch. Polls
+use the occupied list. A login in two transfer samples counts once, while
+Inspector keeps the original Room's physical count separate. Character and
+score changes reach occupied homes and the public floors. A score notification
+stays pending if a Room RPC fails. Private review receipts and active wardrobe
+saves target the current physical Room. A wardrobe-only visit reserves no socket.
+
+The composed staging profile sets `SITE_COMMONS=1` to keep one public chat
+ring across numbered homes and ordinary venues. The original Commons
+authority accepts public text, deduplicates client retries and batches
+lines for occupied Rooms. A Room catches up from the last 100 lines on
+first use or a delivery gap. A woken Room fills its ring silently and shows its
+players what came after the writer's previous batch. Lines held back by an outage
+go out with the next one. A full ring can lose lines. Private suites keep their existing boundaries.
+This replaces the outside pilot's direct chat delivery only. Reactions,
+combat and movement do not depend on the Commons writer.
+
+## Admission and liveness
+
+`worker/src/movement-receipts.js` remembers the first result of a private
+control request, including a refusal. Only its time fence survives a restart.
+A retry that might repeat an earlier write then gets a refusal.
+
+* `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation
+  for a replacement). The account and the case-insensitive character claim are unique. A gorilla and its Ooga
+  share one claim. Retrying for the same session reads the existing assignment.
+  A `stale` refusal names the existing generation when the home sends the account's verified seat on the
+  account's latest connection, which the directory counts. A restarted home can then replace the membership
+  its lost connection left, instead of waiting for that lease to end. A replaced copy of that home knows only
+  an older connection: it is told nothing, and a replacement it asks for is refused.
+* `counts` reports active, held, returning and pending slots per owner. Each owner has 32 seats. A destination
+  reservation already costs one seat. A held player or a returning traveller also occupies one seat.
+* The trusted pool prefers a party member's owner, then a previous healthy owner and a nearby owner within a fill
+  band. It balances the rest by occupancy. The soft fill of 28 is a provisional comparison point. Full owners,
+  drains and the source of a transfer are excluded. When every eligible seat is taken, the directory returns
+  `full`. The current owner keeps its assignment.
+* Active leases last 45 seconds. An owner sends a bounded `renew` batch for its current members before expiry.
+  Each heartbeat checks every generation at the directory and owner and samples pressure as before.
+  A lease with over 30 seconds remaining keeps its stored deadline. At 30 seconds or less the directory
+  renews it to 45 seconds and the owner persists the matching deadline. Only accepted IDs may use the
+  returned `expiresAt`, the earliest deadline in the batch. A writer must stop before its local safe deadline, allowing
+  for clock uncertainty. Never infer renewal from sending a request. `hold` keeps a disconnected seat for ten
+  seconds and `travel` keeps a return seat for a minute. Both cancel pending transfers. `resume` fences the
+  prior generation. Sign-out and revocation use `release` on the exact assignment.
+* The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
+  can still clean up after disable. No idle polling or pose traffic reaches the directory.
+* `counts` also carries `health`: when the object started, how many commands it has run, the slowest one in
+  milliseconds, and how often scheduling after a command, the encounter sweep or the alarm failed. Such a failure is
+  counted and never leaves the directory's exclusive block. An alarm failure is raised after the block, so the
+  platform retries it. No account, session or owner name is recorded.
+
+## Transferring a player
+
+All mutating steps after admission use the verified account ID, session, numeric owner and generation.
+Use a new random transfer ID for each attempt. Keep all grant fields between trusted services.
+
+| Step | Caller obligation and authoritative result |
+| --- | --- |
+| Reserve | Choose a healthy numeric destination. `reserve` binds it to the source, transfer ID and a single-use ticket. Retries share the slot. It expires after five seconds or at the source lease deadline, whichever comes first. |
+| Prepare | Check destination admission and buffer eligible state without publishing it. `prepare` consumes the ticket once and returns the private readiness value. If this reply is lost, cancel or let the reservation expire. |
+| Commit | The source must freeze input at a known sequence before sending `commit` with readiness, final absolute motion, last accepted input sequence and action watermark. SQLite atomically changes the owner, advances generation, removes the reservation and saves the handoff checkpoint. |
+| Recover | If the reply is lost, retry the same commit or issue a session-scoped `read`. Only the matching committed receipt authorizes the destination to recover. On uncertainty, keep the source frozen until authoritative confirmation. A failed prepare can be cancelled while the source continues normally. |
+| Confirm | After the destination durably accepts its state, `confirm` clears the temporary pose. A retry remains safe. A destination that never confirms cannot renew, hold or transfer the seat. The lease expires. |
+
+## Coordination and limits
+
+With the private `MOVEMENT_OWNERS` binding, use `MovementControl.command` for admission and lifecycle requests.
+The directory makes these changes in order of arrival and one at a time, with one exception: it admits different
+players side by side, so in a crowd that arrives at once no home waits for the owners of the others. One player's
+admissions keep their order. Any other change waits for the admissions before it, and later ones wait for that change.
+While a change waits for its owner, the directory still answers `revision` and every seat call that cannot end a
+membership. A `socketRevoke`, a `socketMove` to a venue and any seat call that finds a lapsed seat take their turn
+instead, and later seat calls stay behind them. A change without an end resets the directory after 30 seconds.
+`input(owner, moves)` goes directly to the assigned object. Its
+batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
+Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
+poses by generation. A nonempty input batch writes that row once. Stale batches write
+nothing. For partitioned homes, an input still pending after one second may send one
+identical copy inside the original two-second deadline. Both calls spend batch credit.
+Only the live generation and session with exactly the same sequence and coordinates
+can recover a frame receipt without another write. One outstanding pair per owner
+per home is allowed. A refusal or error that arrives first still fails the pass.
+Lease rows still govern admission, freeze and expiry. A cold baseline overlays
+the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
+the matching entries. The private home counters `inputBatches` and `frameWrites`
+count acknowledged nonempty batches and their SQLite frame writes, even on a
+relay resync. An exact copy can confirm the original write while making zero
+new writes. Only the winning receipt reaches the counters. They reset on wake
+and omit lost receipts, lease writes and
+cleanup. Compare them with provider totals before estimating spend.
+Drain before reverting to code that only reads checkpoints.
+Measure write cost and batching before any live use. Do not forward private session fields to the page.
+
+Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
+freezes the source before reading its final pose, installs an inactive copy, confirms, then activates the destination.
+It ignores caller-supplied poses and action counters. A `recover` response requires a session-scoped `recover` command.
+This cancels a pending reservation, or reinstalls the committed owner after an uncertain reply. It never promotes
+an unverified destination. If the source has yet to send a pose, the move returns `no-pose` in place.
+
+The private `snapshot` operation returns an epoch and active, confirmed assignments for the #1486 relay.
+Held assignments appear separately in `held`. A successful `read` and a `snapshot` both include the
+directory's positive numeric `revision`. Bind each delivery plan to that revision. Reject the plan
+and refresh the snapshot when a current read fails or the revision differs. The revision advances
+atomically on membership changes, including stop intent before a remote freeze, a generation
+change, confirmation and expiry. Successive snapshots allocate separate epochs but leave the
+revision unchanged. A lease extension alone keeps the revision stable. Still enforce the original
+subscription deadline and independent voice and visibility policy checks.
+
+`outsideMembership(identity)` projects one private committed
+lookup for voice and a session-free roster view for the aggregate outside source. Feed it a trusted lookup
+by account and connection. Use a stable join time for that connection. On a newer snapshot, `replace`
+returns the IDs to notify via voice `changed`. Invalidate the roster source once per swap. Null means the
+snapshot was rejected. Revoke grants immediately on local policy changes and sweep leases on schedule.
+No polling or automatic live binding is installed.
+Replace the entire subscription after an assignment or membership change. Expire it at the earliest lease.
+Seed senders with `MovementControl.baseline(owner)` after each new snapshot. This restores stationary players
+from confirmed, unexpired positions even after a restart. The sender still checks the generation and session.
+Colocated #1487 actions use `current` and `advance` synchronously in the receipt transaction, preserving the
+action watermark across moves. These interfaces still require a trusted host to link the independent pilots.
+
+The control adapter must install the new generation in the roster, movement subscriptions and voice membership
+together. Keep the authenticated session stable. Invalidate the previous stream epoch. A stale source must lose
+write permission even if its socket remains connected. The sequence and action watermarks are recovery inputs.
+Exactly-once grabs, damage and other shared actions still need the authorities in #1487.
+
+## Automatic density balancing
+
+With both switches enabled, the directory uses a configurable pool of movement owners in the same
+outside coordinate frame. It reserves at most 1,000 seats including holds, returns and pending
+arrivals when evaluating new admissions. Each owner keeps its own hard limit of 32. Start with
+two owners. When all eligible open owners reach 28 seats, place the next arrival on an unused
+owner if available. Divert arrivals away from sustained overload. Later admissions can fill
+remaining hard seats when no spare owners exist. These are trial limits, with no measured
+capacity guarantee. Disabling only `DENSITY_BALANCE` keeps existing assignments beyond owner
+two readable and renewable while draining. New placements and transfer destinations then
+use the original two owners.
+
+A claim that carries a socket seat goes to its home's two owners first, because every pair of a
+socket home and an owner is an input stream of its own. The first is the owner numbered as the
+home. The second is an overflow owner above the homes that three homes share: 33 for homes 1
+to 3, up to 43 for homes 31 and 32. Each takes at most 25 seats, one under the split band, so
+occupancy alone moves nobody afterwards. Pairing all 32 homes needs 43 owners, and staging has 48. A
+pool that ends below a home's overflow owner sends the rest of that home to the shared pool as
+before. So does a claim that names a party or a prior owner, or one whose two owners are full
+or diverted. Only a seat this directory issued names a home. The two-owner result is for
+admission and steady renewal as measured. Churn, a full pair, resource pressure, a party or a
+prior owner can add a stream.
+
+The combined profile sets `MOVEMENT_OWNER_LIMIT=48`. To choose a value from
+32 to 64, set this environment variable for all invocations of the renderer
+and keep it unchanged during the corresponding drain. An omitted binding on an
+older deployment retains 32 owners. The socket layer stays at 32 homes. At
+1,000 accounts, ordinary packed admission opens 36 movement owners, leaving
+12 idle slots for density splits with the combined default. Each slot creates
+an object only on use. Saturation, cooldown and telemetry can still limit
+transfers. Expansion requires the companion motion transport first.
+
+Lowering the limit stops new placements and transfers to the retired range.
+The directory keeps any existing higher owner through its final departure,
+including in-flight arrivals. Drain before downgrading the transport.
+
+The pressure helper expects measured CPU, tick lateness, ingress, egress, transfer backlog and snapshot age as
+fractions of their respective budgets. It rejects missing, stale or out-of-order samples. A gap over five seconds
+resets continuity. The trial bands are 70% to prepare, 80% to split and 90% to divert after ten sustained seconds.
+Supply `sample` on an owner renewal with `at` in epoch milliseconds plus `cpu`, `tickLate`, `incoming`,
+`outgoing`, `backlog` and `snapshotAge`. The directory takes seat counts from its own ledger.
+The trial thresholds need calibrated budgets and the #1481 adapter.
+
+Only an accepted member marked `movable: true` can move automatically. The host must exclude
+players in protected actions or venues. One sample can move at most one eligible player. A
+split prefers an available lower-load destination or unused capacity. A split tries its
+mover's home's own two owners before the rest, under the same rules: an occupied one needs a
+current resource reading, an empty one may open. A merge moves a player
+from an overflow owner to a lower-numbered occupied owner after both stay below 25% for three
+minutes. A successful move clears the two histories and starts a 30-second cooldown. Use
+`moved` in the reply to replace the prior assignment. On `recover` or an uncertain reply,
+read the directory again before routing. Never assume all submitted members renewed.
+
+`counts.balancing` includes aggregate owner pressure and advice, cumulative successful automatic
+moves and overflow admissions, and the current number of pending repairs. Use before/after
+deltas for the two cumulative totals. Report outstanding repairs at drain. An empty owner
+needs no further samples or polling.
+
+## Failed handoffs and revocation
+
+Before a remote freeze or install, persist a repair job in the same SQLite directory. The
+alarm attempts up to four due jobs at once, starting after one second and backing off to
+eight seconds between attempts. A failed move is recovered against the committed assignment.
+An uncommitted reservation is cancelled. A committed destination is reinstalled and confirmed.
+Repairs can't extend a lost lease indefinitely.
+
+A pending `hold`, `travel` or `release` immediately fences that generation from renewal,
+ordinary reads, snapshots, replacement, movement and colocated encounter actions. Capacity
+stays occupied until completion or expiry. Only a matching stop retry or escalation to
+`release` can use the internal assignment to finish. Disabling the pilot retains this fence
+until expiry. A freeze request lost before it reaches an isolated owner can leave the old
+local input lease usable until the retry or its 45-second deadline. Stop forwarding input,
+invalidate stale subscriptions and revoke local voice permissions immediately when sign-out
+or access loss is known. Never infer membership from an owner baseline alone.
+
+Before wider use, validate the source freeze and destination recovery under sustained movement. Validate
+roster continuity, voice grants and cross-owner interactions. A drain must refuse new placements, move or expire
+remaining assignments, and verify every seat and pending slot released before restoring ordinary routing.
+Never start a second authority to recover a failed directory.
+
+## Inexpensive checks
+
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
+single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
+environments, sustained overload and quiet consolidation. The same book was exercised with
+200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
+no capacity, latency, audio or rendering guarantee for real users.
+
+### Private placement drills
+
+Only the isolated crowd subclass on staging can restrict placement to two socket homes or two movement owners. Each drill limits one pool and keeps the other dynamic. The hard seat limit, diversion under pressure, cleanup and authoritative admission are unchanged. In ordinary operation 64 arrivals can open a third home and a third owner when the first two reach their soft limits.

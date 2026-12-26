@@ -8,11 +8,14 @@ cannot change the check that judges it. The character App posts the status.
 
 ## Protected files
 
-- **By name** (`PROTECTED` in the script): the Workers' source and migrations, the payment files, `.github/`, the
+- **By name** (`PROTECTED` in the script): the Workers' source (including `worker/motion/`) and migrations, the payment files, `.github/`, the
   Wrangler, header and package files, and any settings file npm or Wrangler would read (`.npmrc`, `.env`, `tsconfig.json`).
 - **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, all that those
   and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.
 - **The page's content policy**, and anything before it in `src/index.html`.
+
+The multiplayer release renderer starts `scripts/partition-config.mjs` in a separate Node process.
+Its path is protected by name, and the import walk follows the helper's dependencies.
 
 Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
 the rest of the page's own code, which reaches visitors' browsers without a required review, and the tests. Three things

@@ -74,12 +74,13 @@ for (const voice of readdirSync(join(root, "src/media/genesis-voice"), { withFil
 // `npm run serve` answers them itself (scripts/serve.mjs).
 
 let shell = readFileSync(join(root, "oogaboogaland.html"), "utf8");
-// Only the explicit bedroom preview stages the audio worklet and permits
-// the privacy-enhanced iframe. Leave public and portable policies alone.
-if (/^[1-9]\d*$/.test(process.env.BEDROOM_LAPTOP_OWNER || "")) {
+// Worker pages need the same-origin screen share worklet. Only the
+// explicit local preview permits a third-party frame.
+const previewLaptop = /^[1-9]\d*$/.test(process.env.BEDROOM_LAPTOP_OWNER || "");
+if (previewLaptop)
   shell = shell.replace("worker-src 'self';", "worker-src 'self'; frame-src https://www.youtube-nocookie.com;");
-  copyFileSync(join(root, "src/js/bedroom-pcm.js"), join(out, "bedroom-pcm.js"));
-}
+if (previewLaptop || process.argv.includes("--worker-page"))
+  copyFileSync(join(root, "src/js/screen-share-pcm.js"), join(out, "screen-share-pcm.js"));
 // Search crawlers and browsers need fetchable favicon URLs: the portable page's exact PNG bytes at stable paths, with
 // /favicon.ico made from them and the existing Apple touch icon kept with its legacy alias (scripts/distribution-icons.mjs).
 shell = stageIcons(shell, out);
