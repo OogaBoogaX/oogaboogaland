@@ -26,12 +26,10 @@ export const read = (path, limit, encoding = "utf8") => {
   } finally { closeSync(fd); }
 };
 
-export const reproduce = (handle, files, pin, cast = join(src, "characters")) => {
+export const reproduce = (handle, files, pin) => {
   for (const [name, key] of [["voxel.js", "voxel"], ["fit.json", "fit"], ["portrait.png", "portrait"]])
     if (digest(files.get(name)) !== pin[key]) throw new Error("Unreviewed archive file " + name);
-  const others = readdirSync(cast).filter(f => f.endsWith(".js") && f !== handle + ".js")
-    .map(f => expandCast(read(join(cast, f), 1024 * 1024)));
-  const raw = rebuildCast(files.get("voxel.js").toString("utf8"), pin.compact, others);
+  const raw = rebuildCast(files.get("voxel.js").toString("utf8"), pin.compact);
   const source = expandCast(raw), identity = declaredIdentity(source);
   checkArchiveOrigin(handle, identity.github || identity.handle, pin);
   if (identity.handle !== handle || digest(raw) !== pin.builder || digest(source) !== pin.expanded)
