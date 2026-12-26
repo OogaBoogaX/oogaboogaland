@@ -1512,7 +1512,8 @@ const separateBodyRegistryProof = async () => {
     // The roster Ooga shares the bodies' skin: that descriptor must outlive every body.
     const skin = box(0.6, 0.8, 0.4), rosterHead = S.createNode({ geometry: box(0.5, 0.5, 0.5), position: { x: 0, y: 1, z: 0 } });
     const roster = { root: S.createNode({ position: { x: 6, y: 0, z: 8 } }), parts: { head: rosterHead }, headOpen: rosterHead.geometry, headClosed: box(0.5, 0.45, 0.5) };
-    S.addChild(roster.root, S.createNode({ geometry: skin }), rosterHead);
+    const openHand = box(0.2, 0.1, 0.2), rosterHand = S.createNode({ geometry: openHand });
+    S.addChild(roster.root, S.createNode({ geometry: skin }), rosterHead, rosterHand);
     const wall = S.createNode({ geometry: box(8, 8, 0.4), position: { x: 0, y: 0.5, z: 3 }, visible: false });
     S.addChild(root, roster.root, wall);
     // An Ooga body has its own heads and bed gear; a gorilla body is its rig alone. Both carry a sightHidden effect.
@@ -1578,16 +1579,23 @@ const separateBodyRegistryProof = async () => {
     const before = counts();
     let repeated = true;
     for (let take = 0; take < 3; take++) for (const ooga of [true, false]) {
-      const body = makeBody(ooga);
+      const body = makeBody(ooga), fist = box(0.15, 0.15, 0.15), hand = S.createNode({ geometry: fist });
+      S.addChild(body.root, hand);
       repeated &&= q.body(body, true) && owns(q, body) && look(q, body) && q.stats.owners === q.ownerRecords().length;
       if (ooga) { q.refresh(); body.parts.head.geometry = body.headClosed; repeated &&= look(q, body) && entryOf(q, body.parts.head).shown; }
       // Its own bakes raise the metrics, and its held gear leaves it before it is let go.
       for (const descriptor of q.geometryRecords().values()) void descriptor.triangleIndices;
       repeated &&= q.stats.triangles > JSON.parse(before).triangles;
+      // A fist opens onto a roster mesh. Release must drop the fist and keep the open hand even when
+      // the roster temporarily shows another pose.
+      hand.geometry = openHand;
+      if (take === 1) rosterHand.geometry = skin;
+      repeated &&= look(q, body) && entryOf(q, hand).geometry === q.geometryRecords().get(openHand);
       S.removeChild(body.root, body.held);
       repeated &&= q.body(body, false) && !owns(q, body) && !q.entryRecords().some(e => e.owner === body.root);
       detach(body);
-      repeated &&= counts() === before && users(q);
+      rosterHand.geometry = openHand;
+      repeated &&= !q.geometryRecords().has(fist) && q.geometryRecords().has(openHand) && counts() === before && users(q);
     }
     const last = makeBody(true); q.body(last, true); q.dispose();
     const disposed = q.entryRecords().length === 0 && q.ownerRecords().length === 0 && q.geometryRecords().size === 0 && !q.body(last, false);
