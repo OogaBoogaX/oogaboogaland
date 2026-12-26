@@ -252,7 +252,7 @@ export class Room extends DurableObject {
       ((this.casino || this.aquarium) && this.splitCasino || this.venues.includes(this.venue));
     const limit = env.DESTINATION_CAPACITY;
     this.capacity = enabled && typeof limit === "string" && /^[1-9]\d{1,3}$/.test(limit) &&
-      +limit > MAX_PLAYERS && +limit <= 1000 ? this.hq ? Math.min(64, +limit) : +limit : MAX_PLAYERS;
+      +limit > MAX_PLAYERS && +limit <= 1000 ? this.hq ? Math.min(128, +limit) : +limit : MAX_PLAYERS;
     this.departures = this.arrivals ? new Map() : null;
     // Pending entrants without a player record. The same account may
     // temporarily lose its record during replacement, but keeps its seat.

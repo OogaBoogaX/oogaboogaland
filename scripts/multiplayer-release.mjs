@@ -60,8 +60,9 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
   const bedrooms = mode === "partitioned" && island.vars.PERSONAL_BEDROOMS === "1";
   requireCondition(mode !== "partitioned" || !open.includes("hq") || bedrooms,
     "The HQ route requires personal bedrooms");
-  requireCondition(!bedrooms || siteLimit === 64 && capacity === 64 && open.includes("hq") && !drainVenues.includes("hq") &&
-    island.vars.CHARACTER_REPOS === "1", "Personal bedrooms require siteLimit and capacity 64, character repositories and an open HQ");
+  requireCondition(!bedrooms || (siteLimit === 64 || siteLimit === 128) && capacity === siteLimit &&
+    open.includes("hq") && !drainVenues.includes("hq") &&
+    island.vars.CHARACTER_REPOS === "1", "Personal bedrooms require matching siteLimit and capacity of 64 or 128, character repositories and an open HQ");
   for (const file of ["worker/src/multiplayer-runtime.js", "worker/src/site-roster.js", "worker/src/site-voice.js"]) {
     requireCondition(existsSync(join(root, file)), "Missing combined source " + file);
   }
@@ -123,7 +124,9 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
   // locks. Global drain already refuses all new seats and venue entrances.
   if (mode === "drain" && v.PERSONAL_BEDROOMS === "1") {
     v.DESTINATION_HQ = "1";
-    v.DESTINATION_CAPACITY = String(Math.max(capacity, 64));
+    // The previous release may be larger than the rollback profile. Keep
+    // room for every returning seat until the directory empties.
+    v.DESTINATION_CAPACITY = String(Math.max(capacity, 128));
   }
   requireCondition(!bedrooms || v.DESTINATION_HQ === "1" && v.DESTINATION_ADMISSION === "1",
     "Personal bedrooms require HQ destination admission");

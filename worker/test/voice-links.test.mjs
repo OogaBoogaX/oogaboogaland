@@ -260,6 +260,29 @@ test("contract: mixed table, rail, suite generation, blend and listener-only gro
     sendVenueAudience(room, plan);
     assert.deepEqual(received, expected);
   }
+
+  // Crossing the shared planner's profile bound must never truncate the
+  // audience or let callers in different suite generations hear each other.
+  room.capacity = 128;
+  room.aquarium = true;
+  room.links = links();
+  for (let id = 1; id <= 128; id++) {
+    const p = speaker(id, "emberden-aquarium", { ws: { id, serializeAttachment() {} } });
+    p.voice.pub = "tx";
+    p.voice.gen = id;
+    room.players.set(id, p);
+  }
+  const heard = new Map();
+  room.send = (ws, msg) => { heard.set(ws.id, (typeof msg === "string" ? JSON.parse(msg) : msg).peers); return true; };
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of heard) assert.equal(new Set([...peers, id]).size, 128);
+  for (let id = 1; id <= 64; id++) room.players.get(id).suite = { index: 0, generation: id };
+  heard.clear();
+  assert.equal(venueAudience(room), undefined);
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of room.voicePlan()) assert.deepEqual(heard.get(id), peers);
 });
 
 test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {

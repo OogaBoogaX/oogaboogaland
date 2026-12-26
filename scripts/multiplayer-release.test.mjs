@@ -94,14 +94,26 @@ test("rule: split bedrooms require an open HQ and the reviewed site limit, and a
       assert.equal(privacy(active.island.vars, name), false);
     assert.equal(active.island.vars.DESTINATION_ADMISSION, "1");
     assert.equal(active.movement.vars.SITE_PLAYER_LIMIT, "64");
+    const larger = { ...hq, siteLimit: 128, capacity: 128 };
+    for (const patch of [{ siteLimit: 64 }, { capacity: 64 }, { siteLimit: 129, capacity: 129 }, { venues: ["arcade"] }])
+      assert.throws(() => releaseConfigs(target, { ...larger, ...patch }, { sha }), /Personal bedrooms/);
+    for (const mode of ["partitioned", "drain"]) {
+      const { island, movement } = releaseConfigs(target, { ...larger, mode }, { sha });
+      assert.equal(island.vars.DESTINATION_CAPACITY, "128");
+      assert.equal(privacy(island.vars, "island-hq"), true);
+      assert.equal(privacy(island.vars, "island:1"), false);
+      assert.equal(movement.vars.SITE_PLAYER_LIMIT, "128");
+    }
     const drain = releaseConfigs(target, { ...hq, mode: "drain", drainVenues: ["hq"] }, { sha });
     assert.equal(drain.island.vars.DESTINATION_DRAIN, "island-hq");
     assert.equal(drain.island.vars.DESTINATION_HQ, "1");
     const { island } = releaseConfigs(target, { ...split, mode: "drain" }, { sha });
     const brief = releaseConfigs(target, { mode: "drain", sha }, { sha }).island.vars;
+    assert.equal(brief.DESTINATION_CAPACITY, "128");
+    assert.equal(drain.island.vars.DESTINATION_CAPACITY, "128");
     for (const vars of [brief, island.vars]) {
       assert.equal(vars.DESTINATION_HQ, "1");
-      assert.ok(+vars.DESTINATION_CAPACITY >= 64);
+      assert.ok(+vars.DESTINATION_CAPACITY >= 128);
       assert.equal(privacy(vars, "island-hq"), true);
       assert.equal(privacy(vars, "island:1"), false);
     }

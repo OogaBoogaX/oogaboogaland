@@ -186,7 +186,9 @@ and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
 Remove a route only after its active, held and pending counts reach zero.
 
 With hosted bedrooms enabled, the split profile gives the upstairs hall and
-basement to one Room called `island-hq`. It keeps door and window state, guest
+basement to one Room called `island-hq`. Its capacity matches the site limit
+of 64 or 128, so everyone can visit without splitting bedroom authority.
+It keeps door and window state, guest
 grants, departure grace, furniture and voice decisions together. The original
 `island` still enforces these rules for existing players during a drain.
 Numbered homes send closed gates, reject both HQ zones and keep bodies,

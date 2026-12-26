@@ -45,7 +45,7 @@ export class Island extends Room {
     return !!p?.body && p.zone === zone;
   }
   hqPopulation() {
-    requireState(this.ctx.id.name === "island-hq" && this.bedrooms && this.capacity === 64, "Wrong HQ authority");
+    requireState(this.ctx.id.name === "island-hq" && this.bedrooms && this.capacity === +this.env.DESTINATION_CAPACITY, "Wrong HQ authority");
     if (this.occupiedSeats() !== this.players.size) return -1;
     for (const p of this.players.values()) if (!this.entered(p.id, "hq") || p.held ||
       p.seat?.source !== this.ctx.id.name || p.seat.until <= Date.now()) return -1;
@@ -136,7 +136,7 @@ async function hunts(env) {
 // source class. A duplicate cannot satisfy the distinct-observer check.
 async function ramp(env, count) {
   const pages = [], homes = new Set();
-  const hq = env.ENVIRONMENT === "production" && count === 64;
+  const hq = env.ENVIRONMENT === "production" && (count === 64 || count === 128);
   const command = async op => {
     const result = await env.MOVEMENT_CONTROL.command({ op });
     result?.[Symbol.dispose]?.();
@@ -263,7 +263,8 @@ async function ramp(env, count) {
     // Fill the same door authority from every numbered home. The owner
     // and the uninvited visitor try the same point in the same locked room.
     const guests = [], rosters = pages.map(() => new Set());
-    let ownerInside = false, deniedAtCapacity = false;
+    let ownerToken = null, deniedAtCapacity = false, privateDelivery = false, leak = false;
+    const publicOwner = new Set();
     for (const [i, page] of pages.entries()) guests.push(await enter(page, m => {
       if (m.t === "venue-roster") {
         const roster = rosters[i];
@@ -274,7 +275,22 @@ async function ramp(env, count) {
           else roster.delete(id);
         }
       }
-      if (page === watcher && m.t === "bedrooms" && m.own?.locked && m.inside === "HQ-34" && m.token) ownerInside = true;
+      if (m.t === "site-roster") {
+        if (m.full || m.unavailable) publicOwner.delete(i);
+        for (const row of m.changes || []) if (row.id === watcher.id) {
+          if (row.left || row.zone !== "hq") publicOwner.delete(i);
+          else publicOwner.add(i);
+          if ("x" in row || "bedroom" in row || "token" in row || JSON.stringify(row).includes("HQ-34")) leak = true;
+        }
+      }
+      if (m.t === "bedrooms" && m.token) {
+        if (page !== watcher) leak = true;
+        else if (m.own?.locked && m.inside === "HQ-34") ownerToken = m.token;
+      }
+      if (m.t === "bedroom-line") {
+        if (page === watcher && m.token === ownerToken) privateDelivery = true;
+        else leak = true;
+      }
       if (page === actor && refused(m)) deniedAtCapacity = true;
     }));
     await until(async () => await authority.hqPopulation() === count, 10000, "HQ attendance incomplete");
@@ -283,7 +299,9 @@ async function ramp(env, count) {
     await until(() => rosters.every(rows => rows.size === count && pages.every(p => rows.has(p.id))),
       10000, "Incomplete HQ roster");
     guests[1].ws.send(bedroom);
-    await until(() => ownerInside, 5000, "Owner could not enter the locked bedroom");
+    await until(() => ownerToken, 5000, "Owner could not enter the locked bedroom");
+    guests[1].ws.send(JSON.stringify({ t: "bedroom", op: "say", token: ownerToken, text: "Private" }));
+    await until(() => privateDelivery && publicOwner.size === count, 10000, "Missing private delivery or public HQ presence");
     guests[0].ws.send(bedroom);
     await until(() => deniedAtCapacity, 5000, "Visitor was not returned to the hall at capacity");
     const together = await authority.hqPopulation();
@@ -291,7 +309,8 @@ async function ramp(env, count) {
     await until(() => watching("outside") && complete(), 30000, "Incomplete return from full HQ");
     const back = (await command("socketCounts")).total;
     requireState(await authority.hqPopulation() === 0 && back === count, "Orphan HQ seat or lost return");
-    visit = { denied, observers: observers.length, returned: true, together, ownerInside, deniedAtCapacity, back };
+    requireState(!leak, "Bedroom details reached another guest or the public roster");
+    visit = { denied, observers: observers.length, returned: true, together, ownerInside: !!ownerToken, privateDelivery, deniedAtCapacity, back };
   }
   for (const page of pages) page.ws.close(1000, "done");
   await until(async () => (await command("snapshot")).members.length === 0, 15000, "Orphan membership");

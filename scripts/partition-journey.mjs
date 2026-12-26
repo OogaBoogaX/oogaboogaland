@@ -15,19 +15,19 @@ const control = { name: "movement", entrypoint: "MovementControl" };
 const local = className => ({ className, useSQLite: true });
 const production = process.argv[2] === "--production-profile";
 const [count, ...other] = process.argv.slice(production ? 3 : 2);
-if (other.length || count !== undefined && !["64", "200", "500", "1000"].includes(count))
-  throw new Error("Usage: node scripts/partition-journey.mjs [--production-profile] [64|200|500|1000]");
+if (other.length || count !== undefined && !["64", "128", "200", "500", "1000"].includes(count))
+  throw new Error("Usage: node scripts/partition-journey.mjs [--production-profile] [64|128|200|500|1000]");
 
 // The approved revision is synthetic here. The runtime has no remote
 // namespaces, credentials or outbound fetch, including on the production path.
 const sha = "a".repeat(40);
-const hq = production && count === "64";
+const hq = production && (count === "64" || count === "128");
 let profiles;
 if (production) {
   const base = readJsonc(new URL("../wrangler.production.jsonc", import.meta.url));
-  // Only the 64-account release has a bedroom authority and disposable D1.
+  // Both bedroom profiles have a bedroom authority and disposable D1.
   if (!hq) base.vars.PERSONAL_BEDROOMS = "0";
-  const options = hq ? { capacity: 64, venues: ["casino", "arcade", "studio", "sphere", "hq"] } : { capacity: 200 };
+  const options = hq ? { capacity: Number(count), venues: ["casino", "arcade", "studio", "sphere", "hq"] } : { capacity: 200 };
   profiles = (await import("./multiplayer-release.mjs"))
     .releaseConfigs("production", { mode: "partitioned", sha, siteLimit: Number(count || 64), ...options }, { sha, base });
 }
@@ -74,7 +74,7 @@ async function seedBedrooms(db) {
   // Match the equipment session header issued by the offline edge for each player.
   const player = db.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,?,0,1)");
   await db.batch([
-    ...Array.from({ length: 64 }, (_, i) => player.bind(10001 + i, "fixture" + (10001 + i))),
+    ...Array.from({ length: Number(count) }, (_, i) => player.bind(10001 + i, "fixture" + (10001 + i))),
     db.prepare(`INSERT INTO sessions(token_hash,player_id,created_at,expires_at)
       SELECT printf('%064x',id),id,unixepoch(),unixepoch()+3600 FROM players`),
     db.prepare("INSERT INTO character_repos(player_id,repo_id) VALUES (10002,1)"),
@@ -100,8 +100,8 @@ try {
     const report = JSON.parse(result);
     assert.equal(report.sockets, Number(count));
     assert.ok(report.moves > 0 && report.drained && report.repaired && report.seen === report.sockets - 1);
-    if (hq) assert.deepEqual(report.hq, { denied: true, observers: 63, returned: true,
-      together: 64, ownerInside: true, deniedAtCapacity: true, back: 64, drained: true });
+    if (hq) assert.deepEqual(report.hq, { denied: true, observers: Number(count) - 1, returned: true,
+      together: Number(count), ownerInside: true, privateDelivery: true, deniedAtCapacity: true, back: Number(count), drained: true });
     process.stdout.write(result + "\n");
   } else if (production) {
     assert.deepEqual(JSON.parse(result), { revisions: [2, 3, 4, 5], huntPilot: false });
