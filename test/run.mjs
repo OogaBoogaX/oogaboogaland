@@ -10339,6 +10339,108 @@ const gameRulesChecks = async (pokerClub) => {
     B.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] }); D.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] });
     record("block live: the round's end returns everyone to the lobby role", B.live.role === "none" && D.live.role === "none");
     A.live.dispose(); B.live.dispose(); D.live.dispose();
+    {
+      // The word for landing under a parachute is for the rivals' side: nothing at home, where every round opens.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), body = src.match(/e\.type === "touchdown"\) \{ (.*?) \}\n/)[1], says = (team, z, me = true) => { let said = ""; new Function("e", "me", "notice", body)({ team, z }, me, (w) => { said = w; }); return said; };
+      const at = (t) => S.ARENA.stands[t].z, seen = { home: says("blue", at("blue")) + says("red", at("red")), away: [says("blue", at("red")), says("red", at("blue"))], other: says("blue", at("red"), false) };
+      record("block landing: only a landing on the rivals' side is called one, for either team", seen.home === "" && seen.away.every((w) => /their side/.test(w)) && seen.other === "", JSON.stringify(seen));
+    }
+    {
+      // B up on a tower: no crate appears on the ground far below, and none is used up. From a crate's top it still goes
+      // down in front, and on open ground as before.
+      const rows = [];
+      for (const map of S.MAPS) for (const team of S.TEAMS) {
+        const r = S.create({ map, team, seed: 4, size: 2, prep: 0 }), a = r.actors[0], z = S.ARENA.zips[team], made = [];
+        for (const c of r.crates) c.live = false;
+        Object.assign(a, { x: z.ax, z: z.az, y: S.CONFIG.TOWER_TOP, grounded: true, crates: 3 });
+        for (let k = 0; k < 8; k++) if (S.build(r, 0, k * Math.PI / 4)) made.push(k);
+        const up = made.length === 0 && a.crates === 3 && r.crates.every((c) => !c.live);
+        let low = false;
+        for (let k = 0; k < 40 && !low; k++) { const x = -14 + k * 0.7, gz = (team === "blue" ? 1 : -1) * 6; Object.assign(a, { x, z: gz, y: 0 }); if (S.groundAt(x, gz, 9) === 0 && S.build(r, 0, 0)) low = r.crates.filter((c) => c.live).length === 1 && r.crates.find((c) => c.live).y === 0 && a.crates === 2; }
+        const c = r.crates.find((q) => q.live); Object.assign(a, { x: c.x, z: c.z, y: S.CONFIG.CRATE_H });
+        const top = [0, 1, 2, 3].some((k) => S.build(r, 0, k * Math.PI / 2)) && r.crates.filter((q) => q.live).every((q) => q.y === 0) && a.crates === 1;
+        rows.push({ map, team, up, low, top });
+      }
+      record("block crates: placing one from a tower puts none on the ground below and keeps it, on every map; open ground and a crate's top work as before", rows.every((r) => r.up && r.low && r.top), JSON.stringify(rows.filter((r) => !(r.up && r.low && r.top))));
+    }
+    {
+      // A jump pressed flat on the ground or in a quiz is spent there; one pressed after it still jumps.
+      const late = (state) => {
+        const r = S.create({ map: "fort", team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], input = { ...still(), jump: 1 }; for (const b of r.actors) Object.assign(b, { bot: false, x: 18, z: b.id * 3, y: 0 });
+        r.inputs = r.actors.map((b) => b === a ? input : still()); Object.assign(a, { x: 14, z: 0 }, state); const run = (s) => { let top = 0; for (let t = 0; t < s; t += S.CONFIG.STEP) { S.tick(r, S.CONFIG.STEP, input); top = Math.max(top, a.y); } return top; };
+        const held = run(1); a.splat = a.trapped = 0; const after = run(0.5); input.jump = 1; return { held, after, fresh: run(0.3) > 0.5 };
+      };
+      const seen = [late({ splat: 1.5 }), late({ trapped: 9 })];
+      record("block jump: a press while splatted or in a quiz isn't kept for later, and the next one jumps", seen.every((q) => q.held === 0 && q.after === 0 && q.fresh), JSON.stringify(seen));
+    }
+    {
+      // Drifting onto a ladder under a parachute and climbing it: the parachute is put away at the top.
+      const rows = [];
+      for (const map of S.MAPS) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], L = S.ARENA.ladders.blue, zone = L.zone || L;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9 });
+        const input = { ...still(), x: L.dx, z: L.dz }; Object.assign(a, { x: (zone[0] + zone[1]) / 2, z: (zone[2] + zone[3]) / 2, y: 2, vy: -1, flight: 2, grounded: false });
+        let up = false; for (let n = 0; n < 20 / S.CONFIG.STEP && !up; n++) { r.eventCount = 0; S.tick(r, S.CONFIG.STEP, input); for (let i = 0; i < r.eventCount; i++) if (r.events[i].type === "climbed") up = true; }
+        rows.push({ map, up, flight: a.flight });
+      }
+      record("block parachute: climbing to a tower's top puts it away, on every map", rows.every((r) => r.up && r.flight === 0), JSON.stringify(rows));
+    }
+    {
+      // P in a live round can't hold it for everyone: it says so, and the Ooga stands still. Alone, it is paused as ever.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), say = (live) => { let said = ""; new Function("center", "live", `let phase = "play", paused = false, trigger = false, aiming = false; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: {} }, liveRound = () => live; ${(src.match(/const pauseLine = .*\n/) || [""])[0]} ${src.match(/const setPaused = [\s\S]*?\n  \};/)[0]} setPaused(true);`)((w) => { said = w; }, live); return said; };
+      const gate = src.match(/else if \(phase === "play"\) \{\s+if \((.*?)\) \{ controls\.read\(\); move\.x = move\.z = move\.sprint = move\.jump = move\.jet = move\.crouch = 0; \}/)[1];
+      const still2 = (paused, panel) => new Function("paused", "panelLive", `return ${gate};`)(paused, () => panel), seen = { live: say(true), solo: say(false), held: still2(true, false), panel: still2(false, true), free: !still2(false, false) };
+      // Whatever else the middle of the screen has to say (the countdown, a hit), that stays for as long as the pause does.
+      const mid = new Function(`let phase = "play", paused = false, trigger = false, aiming = false, centerTimer = 0, later = null; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: { hidden: true, note: false, toggleAttribute(n, on) { this.note = on; } } }, liveRound = () => true, window = { clearTimeout() { later = null; }, setTimeout(f) { later = f; } }; ${[/const pauseLine = .*\n/, /const setPaused = [\s\S]*?\n  \};/, /const center = [\s\S]*?\n  \};/].map((r) => (src.match(r) || [""])[0]).join("\n")}
+        const now = () => { if (later) later(); return el.center.hidden ? "" : el.center.textContent + (el.center.note ? " (note)" : ""); }, out = []; center("SPLAT!", 900); setPaused(true); out.push(now()); center("BUILD 15", 0); out.push(now()); center("BONK!", 900); out.push(now()); setPaused(false); out.push(now()); center("GO!", 0); out.push(now()); return out;`)();
+      const kept = mid.slice(0, 3).every((t) => /still running.*\(note\)$/.test(t)) && mid[3] === "" && mid[4] === "GO!";
+      record("block pause: in a live round it says the match runs on, for as long as it is paused, and holds the Ooga still; alone it says paused", kept && /still running/.test(seen.live) && !/PAUSED/.test(seen.live) && /^PAUSED/.test(seen.solo) && seen.held && seen.panel && seen.free, JSON.stringify({ ...seen, mid }));
+    }
+    {
+      // Reduced motion: the menu's camera on a narrow screen, the fire and its dancers, and the blocks hold still between
+      // two moments; without it each moves.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), take = (name) => src.match(new RegExp(`const ${name} = [\\s\\S]*?\\n  \\};`))[0];
+      const pose = (calm, elapsed) => {
+        const node = () => ({ position: {}, rotation: {}, scale: {}, target: {} }), camera = { ...node(), position: {}, target: {} }, fire = node(), dancer = { k: 1, body: node(), armL: node(), armR: node() }, blocks = { blue: { node: node(), tickRoot: node() }, red: { node: node(), tickRoot: node() } };
+        let bits = 0; const flags = { blue: { state: "home", x: 1, z: 2, y: 0 }, red: { state: "dropped", x: 3, z: 4, y: 0 } }, el = { previewName: {}, intro: {}, weaponCard: {}, oogaSlot: {} };
+        new Function("CLOUD_CALM", "elapsed", "camera", "fireNode", "dancers", "blocks", "fx", "sim", "el", "SIM", `const Math = Object.create(globalThis.Math, { random: { value: () => 0 } }), setVec = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; }, selection = { team: "blue" }, fpGun = null, PREVIEW_MIN_W = 900, window = { innerWidth: 400 }, preview = {}, show = {}, CLOUD_Y = 220, peelNodes = [], ORANGE_BITS = 0, TEAM_INDEX = { blue: 0, red: 1 }, ticks = { blue: [], red: [] };
+          ${take("poseBlocks")} ${take("poseFire")} ${take("boardView")} poseBlocks(elapsed); poseFire(elapsed); boardView(elapsed, 0.1);`)(calm, elapsed, camera, fire, [dancer], blocks, { burst: () => bits++ }, { map: "fort", flags, peels: [], actors: [] }, el, { TEAMS: S.TEAMS, ARENA: S.ARENA, ARENAS: { fort: { fire: [0, 0] } } });
+        return { menu: JSON.stringify(camera), fire: JSON.stringify([fire, dancer]), blocks: JSON.stringify(blocks), bits };
+      };
+      const [a, b, c, d] = [pose(true, 1), pose(true, 2.7), pose(false, 1), pose(false, 2.7)], parts = ["menu", "fire", "blocks"];
+      record("block reduced motion: the menu's camera, the fire, its dancers and the blocks hold still, and move without it", parts.every((k) => a[k] === b[k] && c[k] !== d[k]) && a.bits === 0 && c.bits > 0, JSON.stringify(parts.map((k) => [k, a[k] === b[k], c[k] !== d[k]])));
+    }
+    {
+      // One name for each action: whatever a hint tells a touch visitor to press is a button's own label, and no two
+      // buttons share one.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('id="block-paint"'), html.indexOf('<section', html.indexOf('id="block-tools"')));
+      const labels = [/id="block-paint"[^>]*>([^<]+)</.exec(html)[1], ...[...bar.matchAll(/data-tool="(?:crate|grab|pass|zip)"[^>]*>(?:<kbd>[^<]*<\/kbd>)?\s*([A-Za-z]+)/g)].map((m) => m[1]), "Jump", "Drop", "View", "Main menu"];
+      const asked = [...src.matchAll(/COARSE \? "([A-Z][a-z]+!?)" :/g)].map((m) => m[1]), wrong = asked.filter((w) => !labels.includes(w)), listed = /\["(\w+!?)"\], "Fire/.exec(src.slice(src.indexOf("const TOUCH_GROUPS")))?.[1] ?? /\[\["(Fire)"\], /.exec(src)?.[1];
+      // A button named inside a sentence too ("tap Fire at", "Lift sets it down"), in the hints and on the title card.
+      // Throw only throws what is carried, so no hint says to tap it at something.
+      const card = html.slice(html.indexOf('id="block-intro"'), html.indexOf('id="block-results"')), lit = "(?:\"[^\"\\n]*\"|`[^`\\n]*`)", told = [...src.matchAll(new RegExp(`COARSE \\? (${lit})`, "g"))].map((m) => m[1]).concat([...card.matchAll(/data-coarse="([^"]*)"/g)].map((m) => m[1]));
+      for (const t of told) for (const m of t.matchAll(/\b(?:[Tt]ap|[Hh]old|[Pp]ress) ([A-Z]\w+)|(?:^["`]?|[·!.] )([A-Z]\w+) (?:throws|passes|fires|shoots|places|picks|drops|puts|sets|lets|hops|rides|twice)\b/g)) { asked.push(m[1] || m[2]); if (!labels.includes(m[1] || m[2]) || m[1] === "Throw") wrong.push(t); }
+      // And no phone is told to use a key: a hint that names one has its own words for touch.
+      const keys = /\bSpace\b|\bSPACE\b|\bTab\b|\bClick\b|\bEnter\b|W A S D|\b[Pp]ress [A-Z]\b|\((?:\d|[A-Z])\)/, hints = src.split("\n").filter((l) => /\bnotice\(|\bcenter\(|const TIPS|const say = /.test(l) && !/^\s*\/\//.test(l));
+      for (const l of hints) { const touch = l.replace(new RegExp(`COARSE \\? (${lit}) : ${lit}`, "g"), "$1").replace(/\$\{keyed\([^)]*\)\}/g, ""); if (keys.test(touch)) wrong.push(touch.trim().slice(0, 160)); }
+      for (const m of card.matchAll(/<small>([^<]*)</g)) if (keys.test(m[1])) wrong.push(m[1]);
+      record("block words: every button a touch hint names is a real button's label, and each label is one button's", asked.length >= 4 && !wrong.length && labels.length === 9 && new Set(labels.map((w) => w.replace("!", ""))).size === labels.length && listed === labels[0], JSON.stringify({ labels, asked, wrong, listed }));
+    }
+    {
+      // The host leaves while a carrier falls past the edge: the next host, who only knows where they are now, drops the
+      // block at the edge beside them, not back by where they started. Alone, and on a teammate's shoulders.
+      const rows = [];
+      for (const map of S.MAPS) for (const pair of [false, true]) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], mate = r.actors.find((b) => b.team === "blue" && b !== a), f = r.flags.red, W0 = S.ARENA.W;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9, flight: 0 });
+        const down = pair ? mate : a; Object.assign(down, { x: W0 + 0.6, z: 0, y: -0.4, vy: -2, grounded: false });
+        if (pair) mate.rider = a.id + 1, Object.assign(a, { ride: mate.id + 1, x: W0 + 0.6, z: 0, y: 1, grounded: false });
+        a.carrying = "red"; f.state = "carried"; f.carrier = a.id;
+        S.settleHooks(r); for (let n = 0; n < 2 / S.CONFIG.STEP && f.state === "carried"; n++) S.tick(r, S.CONFIG.STEP, still());
+        rows.push({ map, pair, rode: !!a.ride, state: f.state, off: +Math.hypot(f.x - W0, f.z).toFixed(1) });
+      }
+      record("block handover: a carrier falling past the edge as the host leaves drops the block beside that edge, on every map, alone or on a teammate", rows.every((q) => q.state === "dropped" && q.off < 6 && q.rode === q.pair), JSON.stringify(rows));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
     const pairUp = (tag, arena) => {
       const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
@@ -25590,7 +25692,7 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
   if (!freed.paused) await b.key("Escape");
   // Held: the fortifying clock stands still however long the frames run.
   const held = await b.evaluate(`(() => { const B = window.__ooga, s = B.block.sim, before = s.prep; B.advance(1, 1 / 60); return { ...${blockState}, paused: B.block.paused, still: s.prep === before }; })()`);
-  // The real buttons while held: the touch Throw!, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
+  // The real buttons while held: the touch Fire, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
   // passes or rides; after P the same buttons act. `stage` puts the visitor's Ooga where each can act: a carried block
   // in hand, then up on its own tower by the zipline.
   const actions = `(() => {
@@ -25625,13 +25727,40 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
     fresh.card && fresh.phase === "board" && !closed.card && closed.phase === "board" && play.phase === "play" && !freed.locked
       && held.phase === "play" && held.paused && held.still && !resumed.paused && resumed.ran && back.phase === "board" && back.board && !back.paused && back.games === 0,
     JSON.stringify({ fresh, closed, play, freed, held, resumed, back }));
-  record("block pause: while paused the touch Throw!, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
+  record("block pause: while paused the touch Fire, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
     heldActions.paused && !heldActions.fired && !heldActions.placed && !heldActions.passed && !heldActions.rode
       && !liveActions.paused && liveActions.fired && liveActions.placed && liveActions.passed && liveActions.rode,
     JSON.stringify({ heldActions, liveActions }));
 } };
 // Steering measured on screen, as on the island: W A S D move the Ooga forward, back, left and right of where the
 // camera looks, and Q and E turn it, the chase camera following round, Q to the left on screen and E to the right.
+const blockTidy = { name: "block tidy start", why: "regression: a round's leftovers reached the next one", run: async (b) => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const scope = await b.evaluate(`(() => { const D = __ooga.block; D.showBoard(); D.start(11); __ooga.advance(21, 1 / 60); const was = D.cam.first;
+    D.chooseTool("sniper"); document.getElementById("scene").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2, buttons: 2 }));
+    const on = D.cam.first; D.showBoard(); D.start(12); __ooga.advance(0.1, 1 / 60); return { was, on, next: D.cam.first, tool: D.tool }; })()`);
+  record("block tidy start: a round left through the sniper scope starts the next one in the view from before it, paint in hand", !scope.was && scope.on && !scope.next && scope.tool === "paint", JSON.stringify(scope));
+  const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
+    const seen = {}; D.start(13); seen.inRound = open(); D.showBoard(); seen.board = box.hidden; seen.onBoard = open(); D.start(14); seen.round = box.hidden; box.hidden = true; return seen; })()`);
+  record("block tidy start: Help opens in a round and on the board, and closes as either gives way to the other", Object.values(help).every(Boolean), JSON.stringify(help));
+  // Help by keyboard: up, down and the page keys scroll it, and Escape closes it alone.
+  const keys = await b.evaluate(`(() => { const D = __ooga.block; D.start(15); __ooga.advance(21, 1 / 60); const h = document.getElementById("block-help-box"), key = (k) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    key("?"); const r = h.getBoundingClientRect(), k = h.querySelector("button").getBoundingClientRect(), out = { open: !h.hidden, fits: r.bottom <= innerHeight, close: k.bottom <= innerHeight && k.bottom <= r.bottom }; key("ArrowDown"); out.down = h.scrollTop > 0; key("End"); out.end = h.scrollTop + h.clientHeight >= h.scrollHeight - 2; key("Home"); out.home = h.scrollTop === 0;
+    key("Escape"); out.shut = h.hidden && !D.paused; return out; })()`);
+  record("block tidy start: Help fits the window with Close in reach, its keys scroll it, and Escape closes it without pausing", Object.values(keys).every(Boolean), JSON.stringify(keys));
+  // OBL's menu over Help keeps its own keys: Escape closes the menu first, and Home moves in a text field there.
+  const at = () => b.evaluate(`({ menu: !document.getElementById("game-menu").hidden, help: !document.getElementById("block-help-box").hidden, paused: __ooga.block.paused, phase: __ooga.block.phase })`);
+  await b.evaluate(`document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click(); 0`);
+  const over = [await at()];
+  for (let i = 0; i < 2; i++) { await b.key("Escape"); over.push(await at()); }
+  record("block tidy start: with the menu open over Help, Escape closes the menu first and Help second", over[0].menu && over[0].help && !over[1].menu && over[1].help && !over[2].help && over.every((o) => !o.paused && o.phase === "play"), JSON.stringify(over));
+  const field = await b.evaluate(`(() => { document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click();
+    const f = window.__field = document.createElement("input"); f.type = "text"; f.value = "ooga"; document.getElementById("game-menu").append(f); f.focus(); f.setSelectionRange(4, 4);
+    return { focused: document.activeElement === f, help: !document.getElementById("block-help-box").hidden }; })()`);
+  for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+  const caret = await b.evaluate(`(() => { const at = window.__field.selectionStart; window.__field.remove(); delete window.__field; document.getElementById("game-menu-close").click(); document.getElementById("block-help-box").hidden = true; return at; })()`);
+  record("block tidy start: with Help open, Home moves to the start of a text field in the menu", field.focused && field.help && caret === 0, JSON.stringify({ field, caret }));
+} };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {
   await b.key("Enter");
   const rows = {};
@@ -41791,7 +41920,7 @@ scene("race", { label:"optional rig link fallback",url:hubPage(src, "scene=hub")
 scene("race", { query: "rain=0&draw=0", steps: [raceStart, raceOwn, raceBench, { name: "race tracks", why: "regression: the 12-slot grid spawned a free banana on Banana Bay", run: async (b) => { await b.evaluate(`window.__ooga.race.toGarage()`); await raceTracks[1](b); } }, raceRigs, raceRigContext, racePause, play("race", "a whole cup under the autopilot: one drawn field of fifteen runs every race and finishes in order, the cup medal and every track's best are saved", cupRun), raceMirror, raceAgain, trip("race")] });
 scene("drop", { steps: [dropStart, dropSteering, play("drop", "a jump lands on the target, scores its own medal and is saved as the best", dropRun), dropCrash, trip("drop"), dropOwn] });
 
-scene("block", { steps: [blockStart, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
+scene("block", { steps: [blockStart, blockTidy, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
 scene("orbit", { steps: [{ name: "orbit flow", why: "regression: the spacewalk air bonus was missing from the flight log", run: orbitFlow }, orbitSteering, orbitMissed, orbitEscape, trip("orbit"), orbitOwn] });
 scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineTunnelCamera, mineOwn] });
 // ---- The Lightning Jet Hangar ----
@@ -50126,6 +50255,40 @@ scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, 
   }
   record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
+// Paused, and Help open, on every phone shape: the words are a small plate where the weapons were, Help fits and scrolls.
+scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const rows = [];
+  for (const [width, height] of [[390,844],[375,667],[360,640],[320,568],[844,390],[740,360],[667,375]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`(() => { const D=__ooga.block;D.start(604);D.sim.prep=0;Object.assign(D.sim.actors[0],{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60});__ooga.advance(.05,1/60); })()`);
+    await b.key("p"); await b.sleep(150);
+    rows.push({ width, height, bad: await b.evaluate(`(() => {
+      const bad=[],m=document.getElementById("block-center"),solo=m.textContent;
+      for(const words of [solo,"The match is still running · Main menu for the board"]){m.textContent=words;
+        const r=m.getBoundingClientRect(),s=getComputedStyle(m);if(!__ooga.block.paused||m.hidden||parseFloat(s.fontSize)>22||parseFloat(s.fontSize)<14||(s.backgroundColor.startsWith("rgba")&&+s.backgroundColor.split(",")[3].replace(")","")<.8))bad.push("not a small plate");
+        if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push("off the screen");
+        for(const e of document.querySelectorAll('.presets[data-scene="block"] button,#rail button,#block-strip .race-hud,#block-map,#block-tally,#block-feed,#block-notice,#block-tools button,#act,#block-paint,#joy-move')){
+          const q=e.getBoundingClientRect(),v=e.id==="block-feed"?!!e.textContent:true;if(v&&q.width&&getComputedStyle(e).visibility!=="hidden"&&r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)bad.push(words.slice(0,9)+" over "+(e.id||e.className||e.textContent))}}
+      m.textContent=solo;return bad; })()`) });
+    await b.key("p");
+  }
+  record("block phone pause: the pause message is a small plate clear of every panel and button, upright, sideways and narrow", rows.every(r => !r.bad.length), JSON.stringify(rows));
+} }, { name: "block phone help", why: "regression: Help ran off the bottom of the screen with its Close button and couldn't scroll", run: async b => {
+  const rows = [];
+  for (const [width, height] of [[390,844],[320,568],[844,390]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`__ooga.block.start(604);document.getElementById("block-help-box").hidden=true;document.getElementById("block-help-btn").click();0`); await b.sleep(150);
+    const at = await b.evaluate(`(() => { const h=document.getElementById("block-help-box"),r=h.getBoundingClientRect(),k=h.querySelector("button").getBoundingClientRect(),hit=document.elementFromPoint(k.x+k.width/2,k.y+k.height/2);return {fits:r.top>=0&&r.bottom<=innerHeight,over:h.scrollHeight-h.clientHeight,close:!!hit&&hit.closest("button")===h.querySelector("button"),x:r.x+r.width/2,y:r.y+r.height*.65,cx:k.x+k.width/2,cy:k.y+k.height/2}; })()`);
+    await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - i * 12 }] });
+    await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(200);
+    const moved = await b.evaluate(`document.getElementById("block-help-box").scrollTop`);
+    if (at.close) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.cx, y: at.cy }] }); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(150); }
+    rows.push({ width, height, fits: at.fits, over: at.over, close: at.close, moved, shut: await b.evaluate(`document.getElementById("block-help-box").hidden`) });
+  }
+  record("block phone help: Help fits the screen, a finger scrolls it and its Close button is always there to press", rows.every(r => r.fits && r.close && r.moved >= Math.min(20, r.over) - 1 && r.shut) && rows.some(r => r.over > 20), JSON.stringify(rows));
+} }] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
@@ -50162,7 +50325,7 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
       await b.evaluate(`(() => { const D=__ooga.block;D.sim.over=true;D.sim.winner=D.sim.team;D.simulate(.1);__ooga.advance(.1); })()`);
       rows.push({ map, width, phase: "results", bad: await b.evaluate(PHONE(['#block-results [data-action="block-again"]','#block-results [data-action="block-board"]','#block-results [data-role="leave"]'])) });
     }
-    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Throw taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
+    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Fire taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
   }
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });

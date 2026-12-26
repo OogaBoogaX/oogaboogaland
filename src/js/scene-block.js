@@ -12,7 +12,7 @@
 // left click or Enter throws the chosen tool (1 to 7 pick one, G steps through them), X or a click captures the
 // mouse, a right click aims (the scope with the sniper rifle out), Tab or T throws what is in hand, B drops a crate, F lifts, stacks and sets crates, K
 // drops the block, C crouches while held, V switches views, P pauses, and Escape steps back one thing at a time
-// (the mouse, the view, a pause, the board, the Arcade). On touch the act button jumps, `#block-paint` throws and the tool bar picks. A round
+// (the mouse, the view, a pause, the board, the Arcade). On touch the act button jumps, `#block-paint` fires and the tool bar picks. A round
 // opens with the sim's fortifying time. The intro card, the board (side and Ooga), the tool bar, the quiz card and the
 // results are in `src/index.html` under `#block`.
 //
@@ -415,6 +415,8 @@
 
   // P, or Escape once the mouse is free and the view is back on the chase camera, holds the round: nothing moves until
   // P or a click on the view. Escape while held gives the round up for the board, as Escape in play always did.
+  // A live round runs on for everyone: only the visitor's own Ooga stops.
+  const pauseLine = () => (liveRound() ? "The match is still running" : "PAUSED") + (COARSE ? " · Main menu for the board" : " · P or click to play on · Escape for the board");
   const setPaused = (on) => {
     if (phase !== "play" || paused === on) return;
     paused = on;
@@ -425,10 +427,12 @@
     controls.reset();
     if (on) {
       if (locked()) document.exitPointerLock();
-      center(COARSE ? "PAUSED · Main menu for the board" : "PAUSED · P or click to play on · Escape for the board", 0);
+      center(pauseLine(), 0);
     } else el.center.hidden = true;
   };
-  const TIPS = ["Hold Space in the air to jetpack back to the island.", "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", "Grabbed by a gorilla? Mash Space to fill the meter before it drains.", "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
+  const TIPS = [`Hold ${COARSE ? "Jump" : "Space"} in the air to jetpack back to the island.`, "Every block you mine wins a pair of Golden AKs, for you or a teammate.", "Hook the block on its stand from across the field.", `Grabbed by a gorilla? ${COARSE ? "Tap Jump fast" : "Mash Space"} to fill the meter before it drains.`, "A netted carrier's block can be taken by a touch.", "Paint knocks a carrier flat and drops the block."];
+  // A key after its action, for a page with a keyboard.
+  const keyed = (k) => COARSE ? "" : ` (${k})`;
   let tipK = 0;
   // The struggle meter, shown while a gorilla holds the visitor's Ooga. It repaints only when the bar moves a step or
   // the count of presses left changes.
@@ -455,7 +459,7 @@
     ["View and game", [[["X"], "Capture the mouse"], [["V"], "Change view"], [["Wheel"], "Zoom"], [["0"], "Level the camera"], [["U"], "Hide the weapons bar"], [["N"], "Hide the map"], [["Z"], "Everyone's tally (hold)"],
       [["1", "–", "4"], "Answer a quiz"], [["?"], "Help"], [["P"], "Pause"], [["Esc"], "Step back"]]]
   ];
-  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Drag"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Throw!"], "Fire"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
+  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Drag"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Fire"], "Shoot, or throw a held crate"], [["Throw"], "Throw the block"], [["Crate"], "Place a crate"], [["Lift"], "Lift or set a crate"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
   blockScene.controlsHelp = (touch) => ({ title: "Block Frenzy", rows: (touch ? TOUCH_GROUPS : CONTROL_GROUPS)
     .flatMap(([, rows]) => rows.map(([keys, what]) => BL.controlsHelp.row(touch ? [] : keys, what, touch ? keys.join(" / ") : ""))) });
   const SUMMARY = [[["W", "A", "S", "D"], "move"], [["Q", "E"], "turn"], [["Click"], "fires"], [["Space"], "jumps"], [["Tab"], "throws"], [["P"], "pauses"], [["Esc"], "steps back"]];
@@ -693,6 +697,7 @@
     el.tip.textContent = TIPS[tipK++ % TIPS.length];
     { const t = document.getElementById("block-intro-tip"); if (t) t.textContent = el.tip.textContent; }
     paused = aiming = false;
+    el.helpBox.hidden = true;
     closeQuiz();
     if (liveRound() && !sim.over) round.unregister();
     if (el.watch) el.watch.hidden = true;
@@ -747,7 +752,7 @@
     if (clankNodes && clankNodes.phantoms) { for (const P of clankNodes.phantoms) removeChild(mapRoot, P.root); clankNodes.phantoms = null; }
     trophyEnd();
     closeQuiz();
-    el.board.hidden = el.results.hidden = true;
+    el.board.hidden = el.results.hidden = el.helpBox.hidden = true;
     try { mapHidden = localStorage.getItem(MAP_KEY) === "1"; } catch { mapHidden = false; }
     el.strip.hidden = el.toolBar.hidden = el.feed.hidden = false;
     // The bar's icons wear the visitor's team colours.
@@ -767,13 +772,14 @@
     cam.warm = false;
     cam.lift = 0; cam.close = false; cam.dist = CAM.dist;
     controls.reset();
+    leaveScope();
     tool = "paint";
     updateTools();
     lockMouse();
     SIM.parachuteIn(sim);
     if (round && round.role === "host") for (let i = 1; i < sim.actors.length; i++) if (!sim.actors[i].bot) SIM.parachuteIn(sim, i);
     center(`BUILD ${Math.ceil(sim.prep)}`, 0);
-    notice(COARSE ? "Fortify! Crate drops one · walk into crates to push" : "Fortify! B drops a crate · F lifts and stacks", 0);
+    notice(COARSE ? "Fortify! Crate places one · Lift picks up and stacks" : "Fortify! B places a crate · F lifts and stacks", 0);
     updateStrip();
   };
   const finish = () => {
@@ -960,6 +966,10 @@
 
   let centerTimer = 0, noticeTimer = 0;
   const center = (text, ms) => {
+    // While paused the reason stays up: a live round's countdown and hits would write over it.
+    if (paused && phase === "play") { text = pauseLine(); ms = 0; }
+    // A pause reads as a small plate, not the big words of a moment (style.css).
+    el.center.toggleAttribute("data-paused", paused && phase === "play");
     el.center.textContent = text;
     el.center.hidden = false;
     window.clearTimeout(centerTimer);
@@ -1237,7 +1247,7 @@
         if (e.actor >= 0) say(e.actor, LINES.splat, 1.2);
       } else if (e.type === "pickup") {
         fx.burst(e.x, 1.2, e.z, 14, ORANGE_BITS, 2);
-        if (me) { center("GOT THE BLOCK!", 1100); notice(SIM.ARENA.goals ? "Run it to the glowing ring behind your house" : COARSE ? "Run it home · Drop hands it off" : "Run it home to your stand · K drops it", 4000); }
+        if (me) { center("GOT THE BLOCK!", 1100); notice(SIM.ARENA.goals ? "Run it to the glowing ring behind your house" : COARSE ? "Run it home · Drop puts it down" : "Run it home to your stand · K drops it", 4000); }
         // The block's side is the event's team; whose side picked it up is the carrier's.
         else if (sim.actors[e.actor].team === sim.team) notice("Teammate has the block! Cover them!", 2500);
         else { notice("They took your block! Paint the carrier!", 2500); say(1, LINES.lost); }
@@ -1261,12 +1271,12 @@
         notice(e.team === sim.team ? "Our block dropped at the edge · it goes home in a moment" : "Their block dropped at the edge · grab it before it goes home", 2500);
       } else if (e.type === "hookget") {
         fx.burst(e.x, e.y + 1, e.z, 14, ORANGE_BITS, 2);
-        if (me) { center("GRAPPLING HOOK!", 1100); notice(COARSE ? "Hook · pick it on the tool bar, tap Throw at a rock or a carrier" : "Hook · R fires at the crosshair: pull yourself up, or yank a block off a carrier", 3200); updateTools(); }
+        if (me) { center("GRAPPLING HOOK!", 1100); notice(COARSE ? "Hook · pick it on the tool bar, tap Fire at a rock or a carrier" : "Hook · R fires at the crosshair: pull yourself up, or yank a block off a carrier", 3200); updateTools(); }
       } else if (e.type === "hooksteal" || e.type === "goldhook") {
         // The two special weapons take each other out of a rival's hands: Golden AK fire takes a hook, a hook the AKs.
         const gold = e.type === "goldhook";
         fx.burst(e.x, e.y, e.z, 18, ORANGE_BITS, 2.6);
-        if (me) { center(gold ? "HOOKED THE AKs!" : "SHOT THE HOOK AWAY!", 1000); notice(gold ? "Your hook took their Golden Dual AKs! They're yours (6)" : "Golden AK fire took their grappling hook! It's yours (8)", 3000); audio.cues.rescue(); if (gold) chooseTool("gold"); }
+        if (me) { center(gold ? "HOOKED THE AKs!" : "SHOT THE HOOK AWAY!", 1000); notice(gold ? `Your hook took their Golden Dual AKs! They're yours${keyed(6)}` : `Golden AK fire took their grappling hook! It's yours${keyed(8)}`, 3000); audio.cues.rescue(); if (gold) chooseTool("gold"); }
         else if (e.by === you) {
           center(gold ? "AKs HOOKED!" : "HOOK SHOT AWAY!", 1000);
           notice(gold ? "A hook took your Golden Dual AKs" : "Golden AK fire took your grappling hook", 2600);
@@ -1278,7 +1288,7 @@
       } else if (e.type === "yank") {
         fx.burst(e.x, e.y, e.z, 12, ORANGE_BITS, 2.4);
         if (e.by === you) notice("Your block was yanked away!", 1800);
-        else if (e.actor === you) notice("Yanked it! Grab the block", 1800);
+        else if (e.actor === you) notice("You yanked the block!", 1800);
       } else if (e.type === "gorillahooked") {
         fx.burst(e.x, e.y, e.z, 10, STAR_BITS, 2);
       } else if (e.type === "hookmiss") {
@@ -1287,7 +1297,7 @@
         if (me) { center("BACK HOME", 1000); notice(COARSE ? "You fell off the island · hold Jump in the air to jetpack back next time" : "You fell off the island · hold Space in the air to jetpack back next time", 2600); }
       } else if (e.type === "go") {
         center("GO!", 900);
-        notice(`First to ${sim.target} · steal the ${sim.rival} block · bring it home · ${COARSE ? "Pass" : "Tab"} throws it to a friend or into your zone`, 4500);
+        notice(`First to ${sim.target} · steal the ${sim.rival} block · bring it home · ${COARSE ? "Throw" : "Tab"} throws it to a friend or into your zone`, 4500);
       } else if (e.type === "build") {
         fx.burst(e.x, 0.6, e.z, 8, WOOD_BITS, 1.6);
         if (me) updateTools();
@@ -1310,7 +1320,7 @@
         if (me && !trampSeen) { trampSeen = true; notice("BOING! Jump again at the top to go even higher", 2400); }
       } else if (e.type === "cache") { fx.burst(e.x, e.y + 0.5, e.z, 10, ORANGE_BITS, 1.6); if (me) { notice("Ammo cache! Grenades, rockets, nets and crates refilled", 1800); updateTools(); } }
       else if (e.type === "climbed") { if (me) updateTools(); }
-      else if (e.type === "zip") { if (me) { center("ZIP!", 700); notice("Space lets go early", 1600); } }
+      else if (e.type === "zip") { if (me) { center("ZIP!", 700); notice(`${COARSE ? "Jump" : "Space"} lets go early`, 1600); } }
       else if (e.type === "unzip") { if (me) updateTools(); }
       else if (e.type === "waiting") {
         if (me) { center("NOT YET!", 1200); notice(e.y ? "Your own block isn't home, so that throw can't score. Theirs lies where it landed" : "Your own block isn't home, so you can't score. Hold on here while your team brings it back, or go get it", 4000); }
@@ -1318,7 +1328,7 @@
       } else if (e.type === "lift" || e.type === "set") {
         if (e.actor === you) updateTools();
         if (e.type === "set") fx.burst(e.x, e.y + 0.2, e.z, 6, WOOD_BITS, 1.2);
-        if (e.type === "lift" && e.actor === you) notice("Crate up! Click throws it · F sets it down or stacks it", 2200);
+        if (e.type === "lift" && e.actor === you) notice(`Crate up! ${COARSE ? "Fire" : "Click"} throws it · ${COARSE ? "Lift" : "F"} sets it down or stacks it`, 2200);
       } else if (e.type === "smash") fx.burst(e.x, e.y + 0.4, e.z, 14, WOOD_BITS, 2.4);
       else if (e.type === "bonk") {
         fx.burst(e.x, e.y + 0.8, e.z, 14, STAR_BITS, 2.2);
@@ -1326,7 +1336,7 @@
         say(e.actor, LINES.bonk, 1.3);
       } else if (e.type === "pass") {
         if (me) notice("Block thrown! A teammate can catch it", 1500);
-        else if (mine) notice("Pass! Catch it", 1500);
+        else if (mine) notice("Block thrown! Catch it", 1500);
         else notice("They threw a block · intercept it!", 1500);
       } else if (e.type === "landed") fx.burst(e.x, e.y + 0.3, e.z, 8, e.team === "blue" ? PAINT_BITS.blue : PAINT_BITS.red, 1.4);
       else if (e.type === "winded") { if (me) notice("Out of breath! Sprint refills in a moment", 1400); }
@@ -1346,11 +1356,11 @@
       } else if (e.type === "enemycat") {
         for (const c of catapults) if (c.team === e.team) c.at = sceneTime;
         audio.cues.boing(1);
-        if (me) { center("WRONG CATAPULT!", 1100); notice("Jetpack back (Space), hook the rim, or fall and respawn at home", 2600); }
+        if (me) { center("WRONG CATAPULT!", 1100); notice(`Jetpack back${keyed("Space")}, hook the rim, or fall and respawn at home`, 2600); }
       } else if (e.type === "ziptrap") {
         fx.burst(e.x, e.y + 0.4, e.z, 14, WOOD_BITS, 2.4);
         audio.cues.boing(1);
-        if (me) { center("TRAP DOOR!", 1100); notice("Their zipline only carries you while your own block is home · jetpack back (Space), hook the rim, or fall", 3200); }
+        if (me) { center("TRAP DOOR!", 1100); notice(`Their zipline only carries you while your own block is home · jetpack back${keyed("Space")}, hook the rim, or fall`, 3200); }
       } else if (e.type === "launch") {
         for (const c of catapults) if (c.team === e.team) c.at = sceneTime;
         fx.burst(e.x, 1, e.z, 14, WOOD_BITS, 2.4);
@@ -1358,20 +1368,20 @@
         if (me) { center("LAUNCH!", 900); }
       } else if (e.type === "chute") {
         audio.cues.zipOn();
-        if (me) notice("Parachute open · steer with W A S D · shoot on the way down", 2600);
-      } else if (e.type === "touchdown") { if (me) notice("Touchdown in their fort!", 1400); }
+        if (me) notice(`Parachute open · steer with ${COARSE ? "the stick" : "W A S D"} · shoot on the way down`, 2600);
+      } else if (e.type === "touchdown") { if (me && (e.team === "blue" ? e.z : -e.z) < 0) notice("Touchdown on their side!", 1400); }
       else if (e.type === "gold") {
         fx.burst(e.x, e.y + 1.4, e.z, 24, ORANGE_BITS, 3);
         audio.cues.power();
         if (me) {
           if (!minedIt) center("GOLDEN DUAL AKs!", 1200);
-          notice(e.by >= 0 && e.by !== e.actor ? `${nameOf(e.by)} mined a block: the Golden Dual AKs are yours (6) · a hook can take them while they're out` : `${minedIt ? "Golden Dual AKs! " : ""}One in each hand, full auto! Hold ${COARSE ? "Paint" : "click (6)"} · a hook can take them while they're out`, 4000);
+          notice(e.by >= 0 && e.by !== e.actor ? `${nameOf(e.by)} mined a block: the Golden Dual AKs are yours${keyed(6)} · a hook can take them while they're out` : `${minedIt ? "Golden Dual AKs! " : ""}One in each hand, full auto! Hold ${COARSE ? "Fire" : "click (6)"} · a hook can take them while they're out`, 4000);
           chooseTool("gold");
         } else notice(mine ? `${nameOf(e.actor)} has the Golden Dual AKs!` : "They won the Golden Dual AKs · hook them away, or mine a block", 2600);
         updateTools();
       } else if (e.type === "goldsteal") {
         fx.burst(e.x, e.y, e.z, 18, ORANGE_BITS, 2.6);
-        if (me) { if (!minedIt) center("STOLEN!", 1000); notice("A mined block took their Golden Dual AKs! They're yours (6)", 3000); audio.cues.rescue(); chooseTool("gold"); }
+        if (me) { if (!minedIt) center("STOLEN!", 1000); notice(`A mined block took their Golden Dual AKs! They're yours${keyed(6)}`, 3000); audio.cues.rescue(); chooseTool("gold"); }
         else if (e.by === you) { center("AKs STOLEN!", 1000); notice("They mined a block and took your Golden Dual AKs", 2600); if (tool === "gold") chooseTool("paint"); }
         else if (mine) notice(`${nameOf(e.actor)} has the Golden Dual AKs!`, 2200);
         updateTools();
@@ -1384,7 +1394,7 @@
         if (me) { center("SLIP!", 900); notice("Banana peel! Spinning…", 1500); }
       } else if (e.type === "hopon") {
         audio.cues.jump(); audio.cues.pass(0.4);
-        if (me) { center("PIGGYBACK!", 800); notice(`On ${nameOf(e.by)}'s back · aim and shoot · Space (or H) hops off`, 2600); }
+        if (me) { center("PIGGYBACK!", 800); notice(`On ${nameOf(e.by)}'s back · aim and shoot · ${COARSE ? "Jump" : "Space (or H)"} hops off`, 2600); }
         else if (e.by === you) { center("PIGGYBACK!", 800); notice(`${nameOf(e.actor)} is on your back, shooting for you · they stay on even if you're splatted`, 2600); }
         else say(e.actor, ["Giddy up!", "Onward!", "Hup!"], 1.2);
       } else if (e.type === "hopoff") { if (me) notice("Back on your feet", 900); }
@@ -1414,7 +1424,7 @@
           notice("A gorilla has you by the feet! Fill the meter to break free", 2200);
         } else say(e.actor, LINES.bonk, 1.3);
       } else if (e.type === "breakfree") { fx.burst(e.x, e.y + 0.8, e.z, 10, STAR_BITS, 2); if (me) { center("FREE!", 800); notice("Run before it grabs you again!", 1500); } }
-      else if (e.type === "letgo") { if (me) notice("The gorilla got bored and dropped you", 1500); }
+      else if (e.type === "letgo") { if (me) notice("The gorilla let go of you", 1500); }
       else if (e.type === "puddle") { if (me) notice("Slipped in a puddle!", 900); }
       else if (e.type === "windup") { if (me) notice("It's swinging you! Mash!", 900); }
       else if (e.type === "thrown") { if (clankNodes) fx.sayAt(e.x, 3.3, e.z, CLANK_THROW[clankSaid++ % CLANK_THROW.length], 2.2); if (me) { center("THROWN!", 1000); notice(COARSE ? "Hold Jump to jetpack back over the edge" : "Hold Space to jetpack back over the edge", 2800); } }
@@ -1424,7 +1434,7 @@
         fx.burst(e.x, 0.4, e.z, 14, ORANGE_BITS, 2.4);
         if (me) {
           center("HOT FEET!", 1000);
-          notice(burnSeen ? "Hot feet! Jump 3 times to cool them" : "OUCH! You stepped in the fire · jump 3 times (Space) to cool your feet before you can run or throw", 3600);
+          notice(burnSeen ? "Hot feet! Jump 3 times to cool them" : `OUCH! You stepped in the fire · jump 3 times${keyed("Space")} to cool your feet before you can run or throw`, 3600);
           burnSeen = true;
         }
       } else if (e.type === "jump" && me && sim.actors[0].burnt > 0) notice(`Hop! ${sim.actors[0].burnt} more to cool off`, 900);
@@ -1522,8 +1532,8 @@
     const lob = tool === "grenade" ? 0.3 : tool === "rocket" || tool === "sniper" ? 0 : tool === "net" ? -0.02 : SIM.flatPitch(flat, SIM.TOOLS[tool]);
     const pitch = clamp(Math.atan2(q.y - oy, flat) + lob, -1.4, 1.4);
     const ok = acts("fire", 0, Math.atan2(dx, dz), pitch, tool);
-    // Say why a throw didn't go, so the tools never seem locked: paint on you, a quiz bubble, or an empty tool.
-    if (!ok && a.splat > 0) notice(`Splatted · throwing again in ${Math.ceil(a.splat)} s`, 900);
+    // Say why a shot didn't go, so the tools never seem locked: paint on you, a quiz bubble, or an empty tool.
+    if (!ok && a.splat > 0) notice(`Splatted · firing again in ${Math.ceil(a.splat)} s`, 900);
     else if (!ok && a.trapped > 0) notice("Answer the question to get out first", 1100);
     else if (!ok && tool === "gold" && !a.gold) notice("Mine a block to win the Golden Dual AKs, or hook them out of a rival's hands", 1800);
     else if (!ok && tool !== "paint" && a[tool] <= 0) notice(`Out of ${tool}s · refill on your stand or an ammo cache`, 1400);
@@ -1559,13 +1569,15 @@
     el.toolName.dataset.show = "true";
     placeToolName();
   };
+  // The rifle put away: the view goes back if the scope changed it.
+  const leaveScope = () => {
+    if (scope.on && !scope.first && cam.first) setMode(scope.island ? "island" : "chase", true);
+    scope.on = false;
+  };
   const chooseTool = (k) => {
-    // The rifle out starts at the scope's widest step; put away, the view goes back if the scope changed it.
+    // The rifle out starts at the scope's widest step.
     if (k === "sniper" && tool !== "sniper") scope.zoom = 0;
-    else if (k !== "sniper" && tool === "sniper") {
-      if (scope.on && !scope.first && cam.first) setMode(scope.island ? "island" : "chase", true);
-      scope.on = false;
-    }
+    else if (k !== "sniper" && tool === "sniper") leaveScope();
     // Say the new weapon, whatever changed it, so it shows with the bar hidden too.
     tool = k;
     showToolName(k);
@@ -1605,7 +1617,7 @@
     }
     const a = sim.actors[0];
     const ownHalf = (a.team === "blue" ? a.z : -a.z) >= 2;
-    notice(a.crates <= 0 ? "No crates left · your stand or an ammo cache gives you 3 more" : !a.grounded ? "Land first, then drop a crate" : !ownHalf ? "Crates only go down on your own half" : "No room there · face open ground and try again", 1600);
+    notice(a.crates <= 0 ? "No crates left · your stand or an ammo cache gives you 3 more" : !a.grounded ? "Land first, then place a crate" : !ownHalf ? "Crates only go down on your own half" : a.y > C.CRATE_H * 2 + 0.05 ? "Too high up here · place crates from near the ground" : "No room there · face open ground and try again", 1600);
     return false;
   };
   let hookBusy = false;
@@ -1682,7 +1694,7 @@
     saveView();
     if (quiet) return;
     notice(cam.first ? (COARSE ? "First person · drag to aim" : "First person · move the mouse to aim · V for the Island view")
-      : cam.island ? (COARSE ? "Island view · the stick runs where the screen faces" : "Island view · W A S D run where the screen faces · Q E or ← → turn the camera · click throws at the pointer · V for the chase camera")
+      : cam.island ? (COARSE ? "Island view · the stick runs where the screen faces" : "Island view · W A S D run where the screen faces · Q E or ← → turn the camera · click fires at the pointer · V for the chase camera")
       : (COARSE ? "Chase camera" : "Chase camera · W A S D move · X or a click captures the mouse to turn · V for first person"), 3200);
   };
   const setView = (first) => setMode(first ? "first" : "chase");
@@ -1726,7 +1738,7 @@
     if (e.button === 0 || e.type === "pointerup" || e.type === "pointercancel" || e.type === "blur") trigger = false;
     if (e.button === 2 || e.type === "pointercancel" || e.type === "blur") aiming = false;
   };
-  // In a round Tab (or T, or the Pass button) throws what is in hand, wherever the focus is: caught first, before the
+  // In a round Tab (or T, or the Throw button) throws what is in hand, wherever the focus is: caught first, before the
   // page's own key routing (which leaves Tab on a focused button to the browser) and before the browser moves the focus.
   // A game choice: on the island the first Tab frees a captured mouse; here Escape or X does.
   const onTabKey = (e) => {
@@ -1739,6 +1751,17 @@
   // B places a crate.
   // Caught first, as Tab is: a menu control left focused (the Ooga picker, a button) would otherwise take the key, and
   // only a text field keeps it.
+  // While Help is open its keys come first: up, down, the page keys, Home and End scroll it, and Escape closes it alone.
+  const HELP_SCROLL = { ArrowUp: -0.15, ArrowDown: 0.15, PageUp: -0.8, PageDown: 0.8, Home: -Infinity, End: Infinity };
+  const onHelpKey = (e) => {
+    const box = el.helpBox, by = HELP_SCROLL[e.key];
+    // The menu, a dialog or a text field over Help keeps its own keys.
+    if (box.hidden || (!by && e.key !== "Escape") || panelLive() || e.metaKey || e.ctrlKey || e.altKey || BL.controls.uiKey(e)) return;
+    if (!by) box.hidden = true;
+    else box.scrollTop = Math.abs(by) < 1 ? box.scrollTop + by * box.clientHeight : by > 0 ? box.scrollHeight : 0;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
   const onBuildKey = (e) => {
     if ((e.key !== "b" && e.key !== "B" && e.code !== "KeyB") || !inRound() || quiz.open || e.metaKey || e.ctrlKey || e.altKey || panelLive()) return;
     const t = e.target;
@@ -1764,7 +1787,7 @@
     if (!inRound()) return false;
     if (acts("grab", 0, cam.face)) return true;
     const a = sim.actors[0];
-    notice(a.holding ? "No room to set it there (stacks go three high)" : a.carrying ? "Hands full with the block" : "No crate in reach · face one and press F", 1200);
+    notice(a.holding ? "No room to set it there (stacks go three high)" : a.carrying ? "Hands full with the block" : `No crate in reach · face one and ${COARSE ? "tap" : "press"} ${COARSE ? "Lift" : "F"}`, 1200);
     return false;
   };
   // Throw whatever is in hand: a held crate toward the crosshair, or the carried block straight ahead
@@ -1773,7 +1796,7 @@
     if (!inRound()) return false;
     if (sim.actors[0].holding) return paint();
     if (acts("pass", 0, cam.face)) return true;
-    notice("Nothing to throw · pick up a block or a crate with F", 1100);
+    notice(`Nothing to throw · touch a block, or pick up a crate with ${COARSE ? "Lift" : "F"}`, 1100);
     return false;
   };
   // Ride your tower's zipline down into the rival fort, from the platform by its gap.
@@ -1784,7 +1807,7 @@
     if ((!guest || SIM.nearCatapult(sim, a) || SIM.nearEnemyCatapult(sim, a)) && acts("launch", 0)) return true;
     if (acts("zip", 0, cam.face)) return true;
     if (cam.island) return false;
-    notice(sim.prep > 0 ? "The zipline opens when the round starts" : a.holding ? "Put the crate down first (F)" : "Climb a tower's ladder and stand by the cable to ride", 1600);
+    notice(sim.prep > 0 ? "The zipline opens when the round starts" : a.holding ? COARSE ? "Put the crate down first · tap Lift" : "Put the crate down first (F)" : "Climb a tower's ladder and stand by the cable to ride", 1600);
     return false;
   };
   // Piggyback: H climbs on the nearest teammate's back (H again, or Space, gets down); J calls a bot teammate to
@@ -2087,6 +2110,7 @@
     }
   };
   const poseBlocks = (elapsed) => {
+    if (CLOUD_CALM) elapsed = 0;
     for (const t of SIM.TEAMS) {
       const f = sim.flags[t], b = blocks[t];
       let y = 1.3 + Math.sin(elapsed * 2.2 + TEAM_INDEX[t]) * 0.08;
@@ -2181,7 +2205,7 @@
       updateTools();
       if (near) {
         const line = SIM.nearZip(sim, sim.actors[0]), home = line !== sim.team;
-        notice(SIM.zipSprings(sim, sim.actors[0], line) ? "Trap door! Our block isn't home · their zipline would throw you off the island" : `${COARSE ? "Zip" : "Space"} rides the zipline ${home ? "home to our fort" : "into their fort"}`, 2200);
+        notice(SIM.zipSprings(sim, sim.actors[0], line) ? "Trap door! Our block isn't home · their zipline would throw you off the island" : `${COARSE ? "Ride" : "Space"} rides the zipline ${home ? "home to our fort" : "into their fort"}`, 2200);
       }
     }
   };
@@ -2370,7 +2394,7 @@
     if (el.oogaSlot.hidden !== preview.wide) el.oogaSlot.hidden = preview.wide;
     // Up in the clouds, far above the map, whose island lies below the view.
     if (!preview.wide) {
-      const a = elapsed * 0.12;
+      const a = CLOUD_CALM ? 0 : elapsed * 0.12;
       setVec(camera.position, Math.sin(a) * 16, CLOUD_Y + 4, Math.cos(a) * 16);
       setVec(camera.target, 0, CLOUD_Y + 5, 0);
       return;
@@ -2431,7 +2455,7 @@
     if (round) round.lobbyTick(dt);
     if (phase === "play" && paused && !liveRound()) controls.read();
     else if (phase === "play") {
-      if (panelLive()) { controls.read(); move.x = move.z = move.sprint = move.jump = move.jet = move.crouch = 0; }
+      if (panelLive() || paused) { controls.read(); move.x = move.z = move.sprint = move.jump = move.jet = move.crouch = 0; }
       else readInput(dt);
       // The rules ask what's in hand when an Ooga is splatted.
       if (!round || round.role !== "guest") sim.actors[0].wield = tool;
@@ -2987,11 +3011,12 @@
   };
   // The fire flickers and spits embers; the potato Oogas dance round it, hopping and waving.
   const poseFire = (elapsed) => {
+    if (CLOUD_CALM) elapsed = 0;
     const [cx, cz] = SIM.ARENAS[sim.map].fire;
     fireNode.scale.y = 1 + 0.18 * Math.sin(elapsed * 13) + 0.08 * Math.sin(elapsed * 31);
     fireNode.scale.x = fireNode.scale.z = 1 + 0.06 * Math.sin(elapsed * 17);
     fireNode.rotation.y = elapsed * 1.7;
-    if (Math.random() < 0.12) fx.burst(cx + (Math.random() - 0.5) * 0.4, 1, cz + (Math.random() - 0.5) * 0.4, 1, ORANGE_BITS, 0.9);
+    if (!CLOUD_CALM && Math.random() < 0.12) fx.burst(cx + (Math.random() - 0.5) * 0.4, 1, cz + (Math.random() - 0.5) * 0.4, 1, ORANGE_BITS, 0.9);
     // A peel someone slipped on is kicked away; a dancer drops a fresh one after a while.
     for (let i = 0; i < peelNodes.length; i++) peelNodes[i].visible = sim.peels[i].dark <= 0;
     for (const d of dancers) {
@@ -3157,6 +3182,7 @@
     el.canvas.addEventListener("mousedown", onRightDown);
     el.canvas.addEventListener("contextmenu", noMenu);
     window.addEventListener("keydown", onCrouchKey);
+    window.addEventListener("keydown", onHelpKey, true);
     window.addEventListener("keydown", onBuildKey, true);
     window.addEventListener("keydown", onTabKey, true);
     window.addEventListener("keyup", onCrouchKey);
@@ -3287,7 +3313,7 @@
     el.help = document.getElementById("block-help");
     el.controlsList = document.getElementById("block-controls-list");
     // The board keeps one short line; the whole list waits behind "All controls", so it never crowds the choices.
-    if (COARSE) el.help.textContent = "Left stick moves · drag turns · Throw! fires · View · Main menu";
+    if (COARSE) el.help.textContent = "Left stick moves · drag turns · Fire shoots · View · Main menu";
     else paintSummary(el.help);
     paintControls(el.controlsList);
     showBoard();
@@ -3366,7 +3392,7 @@
     window.removeEventListener("pointercancel", onTriggerUp);
     window.removeEventListener("blur", onTriggerUp);
     trigger = false;
-    el.toolBar.hidden = true;
+    el.toolBar.hidden = el.helpBox.hidden = true;
     for (const b of el.tools) b.removeEventListener("click", el.onTool);
     for (const b of el.details) b.removeEventListener("click", el.onDetail);
     for (const b of el.weaponSteps) b.removeEventListener("click", onWeaponStep);
@@ -3387,6 +3413,7 @@
     el.canvas.removeEventListener("mousedown", onRightDown);
     el.canvas.removeEventListener("contextmenu", noMenu);
     window.removeEventListener("keydown", onCrouchKey);
+    window.removeEventListener("keydown", onHelpKey, true);
     window.removeEventListener("keydown", onBuildKey, true);
     window.removeEventListener("keydown", onTabKey, true);
     window.removeEventListener("keyup", onCrouchKey);

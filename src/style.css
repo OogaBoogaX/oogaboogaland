@@ -15080,7 +15080,7 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 
 }
 
-/* The weapons bar starts above the move stick and the Jump and Throw pair. */
+/* The weapons bar starts above the move stick and the Jump and Fire pair. */
 @media (pointer: coarse) and (max-width: 720px) {
   .block-tools { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 60px + var(--safe-bottom)); }
 }
@@ -15369,8 +15369,37 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
   #block-strip > .race-hud span { font-size: 9px; }
 }
 
+/* Paused: small words on a dark plate, as Help has. On a phone they stand where the weapons were, which do nothing meanwhile. */
+#block-center[data-paused] {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 8px 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: rgba(18, 11, 6, 0.92);
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-align: center;
+  text-shadow: none;
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  #block-center[data-paused] { top: auto; bottom: calc(10px + var(--safe-bottom)); transform: translateX(-50%); max-width: calc(100% - 232px); }
+  #block:has(#block-center[data-paused]:not([hidden])) :is(.block-tools, #block-notice) { visibility: hidden; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  #block-center[data-paused] { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 14px + var(--safe-bottom)); max-width: calc(100% - 24px); }
+}
+
+@media (pointer: coarse) and (max-width: 340px), (pointer: coarse) and (max-height: 340px) {
+  #block-center[data-paused] { font-size: 15px; }
+}
+
 /* Sideways: the two panels share a row, the weapons bar stands along the bottom between the move stick and the Jump and
-   Throw pair, the map left of the pair, and the notice between the feed and the tally. */
+   Fire pair, the map left of the pair, and the notice between the feed and the tally. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
   #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); }
   #block-strip:not([hidden]) { justify-content: space-between; padding: calc(64px + var(--safe-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
@@ -16664,14 +16693,31 @@ body.dsb-active #destination-return:not([hidden]) ~ #destination-waypoint {
   position: absolute;
   z-index: 15;
   left: 50%;
-  top: 20%;
+  top: calc(56px + var(--safe-top));
   transform: translateX(-50%);
+  box-sizing: border-box;
   width: min(460px, calc(100% - 24px));
+  /* Longer than most screens: it scrolls, and Close stays at its foot. */
+  max-height: calc(100% - 68px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  pointer-events: auto;
   padding: 12px 14px;
   border-radius: 10px;
   background: rgba(18, 11, 6, 0.92);
   color: #f7ecd8;
   font-size: 13px;
+}
+
+.block-help > button {
+  position: sticky;
+  bottom: 0;
+}
+
+/* Upright the place's buttons are a row lower. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  .block-help { top: calc(100px + var(--safe-top)); max-height: calc(100% - 112px - var(--safe-top) - var(--safe-bottom)); }
 }
 
 .block-tip {

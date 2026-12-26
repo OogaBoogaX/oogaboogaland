@@ -1209,9 +1209,11 @@
     const a = sim.actors[id];
     if (sim.over || a.splat > 0 || a.trapped > 0 || a.crates <= 0 || !a.grounded) return false;
     const x = a.x + Math.sin(yaw) * 1.4, z = a.z + Math.cos(yaw) * 1.4;
-    if ((a.team === "blue" ? z : -z) < 2 || !addCrate(sim, a.team, x, z)) return false;
+    // On the surface in front, no higher than a stack, and none far below the feet: a tower's crate landed on the ground.
+    const y = groundAt(x, z, a.y + 0.1, 0);
+    if ((a.team === "blue" ? z : -z) < 2 || y > MAX_STACK_Y || a.y - y > MAX_STACK_Y || !addCrate(sim, a.team, x, z, y)) return false;
     a.crates--;
-    emit(sim, "build", a.team, id, x, 0, z);
+    emit(sim, "build", a.team, id, x, y, z);
     return true;
   };
   // Pick up the nearest top crate in front of actor `id`, or, holding one, set it down a step ahead along `yaw`: on top
@@ -1891,6 +1893,8 @@
     for (const t of TEAMS) sim.flags[t].thrower = -1;
     // Nor a rider's line or how far along it they are: both are read back from where they hang.
     use(sim);
+    // Nor where anyone last stood: one in the air or falling is taken to have left the ground beside where they are.
+    for (const a of sim.actors) { a.edgeX = a.x; a.edgeZ = a.z; }
     for (const a of sim.actors) if (a.riding) {
       let near = Infinity;
       for (const t of TEAMS) {
@@ -3057,7 +3061,7 @@
         // press in the air is the double jump.
         jump = !!input.jump;
         input.jump = 0;
-      }
+      } else input.jump = 0;
       // Flung by a catapult: no steering, nothing in the way, until the top of the arc opens the parachute.
       if (a.flight === 1) {
         a.vy -= CONFIG.FALL * dt;
@@ -3127,7 +3131,7 @@
         a.jumps = 0;
         if (a.y >= ladder.top) {
           a.x += ladder.dx * 0.9; a.z += ladder.dz * 0.9;
-          a.grounded = true; a.climbing = false;
+          a.grounded = true; a.climbing = false; a.flight = 0;
           emit(sim, "climbed", a.team, a.id, a.x, a.y, a.z);
         }
       } else if (a.vy !== 0 || a.y > ground) {
