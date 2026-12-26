@@ -308,6 +308,13 @@ test("contract: local previews toggle seats, reverse a turn in place and feed on
   control.sample(2);
   assert.equal(nodes.get("chair").visible, false);
   assert.equal(nodes.get("couch").glow, 0.4);
+  assert.ok(control.use("bowl", 2, 1));
+  control.sample(3, true);
+  assert.equal(nodes.get("couch").glow, 1);
+  control.sample(4, true);
+  assert.equal(nodes.get("couch").glow, data.nodes[0].night);
+  control.sample(5, false);
+  assert.equal(nodes.get("couch").glow, data.nodes[0].day);
   data.interactions.push({ ...feed, id: "second" });
   assert.throws(() => check(data), /shared target/);
   data.interactions.pop();
