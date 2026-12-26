@@ -1,4 +1,7 @@
+# Report only. Check unexpected origins locally in developer tools. No report endpoint receives URLs.
+# Keep schemes and hosts in sync with docs/external-sources.md. The island enforces src/index.html's policy.
 /*
+  Content-Security-Policy-Report-Only: connect-src 'self' https://mempool.space wss://mempool.space https://blockstream.info https://api.exchange.coinbase.com wss://ws-feed.exchange.coinbase.com https://api.coinbase.com https://api.kraken.com wss://2140data.io https://api.timechainindex.com https://oogatron.wickedsmartbitcoin.workers.dev https://api.github.com https://stream.noderunnersradio.com https://noderunnersradio.com https://s2.radio.co https://public.radio.co
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Permissions-Policy: microphone=(self), camera=(), geolocation=()

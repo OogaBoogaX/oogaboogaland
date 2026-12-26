@@ -25,23 +25,33 @@ No YouTube player script is added to the island.
 - Nothing else unless the table says so. None of these requests names the visitor, their account, their Ooga or where they are on the island.
 - Voice and Go Live carry a person's own content (the last row). A visitor's microphone audio is sent only while they have voice on. The voices they hear can arrive without it, since a signed-in visitor overhears some places and Ooga Chat listens on its own. Starting Go Live also sends public gameplay video and game audio while broadcasting, independently of the microphone.
 
-The content policy in `src/index.html` lets fetches and sockets reach any `https:` or `wss:` host, an owner decision so the feeds can be polled. Audio is limited to the two radio streams below, and images to the page itself and `data:` URLs. Scripts, styles and fonts never come from another origin.
+The island's enforced policy in `src/index.html` allows HTTPS requests and secure WebSockets. The report-only
+`connect-src` in `worker/_headers` lists the expected origins by scheme. Browsers can flag other connections in
+developer tools. This policy blocks nothing and sends no reports. Audio has its own `media-src` restriction.
+Scripts, styles and fonts stay on the site's origin. Images may also use `data:`.
+
+Before enforcing the list, check the header on the staged island and map. Exercise sign-in, room sockets, voice,
+price and chain fallbacks, DSB TV, both radios and their redirects. Check Ooga Chat separately under its own policy.
+The optional `?chain=https://…` provider can intentionally fall outside the list. Agree on how to handle custom
+providers before enforcing it. Record only schemes and hosts, never full URLs, account data or payment details.
+With maintainer approval after staging, promote the verified directive to an enforced response header and repeat
+the checks, including a blocked connection to a test origin.
 
 ## Hosts
 
-| Host | Used by | What for | When | Sends beyond the basics |
+| Origin or WebRTC host | Used by | What for | When | Sends beyond the basics |
 | --- | --- | --- | --- | --- |
-| `mempool.space` | `chain.js`, `mempool.js` | Blocks, fees and the transaction backlog (REST and the `/api/v1/ws` socket); a last-resort BTC/USD price | Whole page life | Nothing |
-| `blockstream.info` | `chain.js` | Esplora fallback for the same chain snapshot, used when mempool.space keeps failing or `?chain=esplora` asks for it | Only on fallback | Nothing |
-| `api.exchange.coinbase.com`, `ws-feed.exchange.coinbase.com`, `api.coinbase.com` | `chain.js`, `donation-rate.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
-| `api.kraken.com` | `chain.js`, `poker-market.js` | Price fallback; the Ember Den's market record (OHLC) | Fallback; every five minutes during an Ember Den visit | Nothing |
-| `2140data.io` | `donation-rate.js` | Price socket fallback for donation rates | Only on fallback | Nothing |
-| `api.timechainindex.com` | `timechain-data.js` | The Timechain Sphere's distribution and UTXO boards | During a Timechain Sphere visit | Nothing |
-| `oogatron.wickedsmartbitcoin.workers.dev` | `oogatron-live.js` | The jumbotron's stats | Every minute | Nothing |
-| `api.github.com` | `jet-feed.js`, `totem-feed.js` | The Lightning Jet Hangar's boards read their repository once a page life. Merge Rock's older totem feed reads public pull requests only when the site's Worker can't answer (a static host or a file page) | Once; fallback only | Nothing |
-| `stream.noderunnersradio.com` | `dsb-radio.js`, `dsb-audio.js` | Noderunners Radio's audio stream, outdoors in DSB Land when music is on, respecting mute and the browser's play rules, with a Play button when the browser asks for one | While it plays | A cache-busting timestamp |
-| `noderunnersradio.com` | `dsb-tv.js` | DSB TV: now playing and history, polled at most every 15 s and only while the TV screen is in view or the TV is open; song search; a song request's Lightning invoice and its payment status | Polling while watched; the rest only on the visitor's action | The text typed into search; the chosen song (artist, title, source, track id) when requesting it; the invoice's payment hash while its status is checked, until queued or 15 minutes |
-| `s2.radio.co`, `public.radio.co` | `timechain-party-radio.js` | The Block Party's EDM Sessions stream and its now-playing status | While the Block Party radio plays | Nothing |
+| `https://mempool.space`, `wss://mempool.space` | `chain.js`, `mempool.js` | Blocks, fees and the transaction backlog (REST and the `/api/v1/ws` socket); a last-resort BTC/USD price | Whole page life | Nothing |
+| `https://blockstream.info` | `chain.js` | Esplora fallback for the same chain snapshot, used when mempool.space keeps failing or `?chain=esplora` asks for it | Only on fallback | Nothing |
+| `https://api.exchange.coinbase.com`, `wss://ws-feed.exchange.coinbase.com`, `https://api.coinbase.com` | `chain.js`, `donation-rate.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
+| `https://api.kraken.com` | `chain.js`, `poker-market.js` | Price fallback; the Ember Den's market record (OHLC) | Fallback; every five minutes during an Ember Den visit | Nothing |
+| `wss://2140data.io` | `donation-rate.js` | Price socket fallback for donation rates | Only on fallback | Nothing |
+| `https://api.timechainindex.com` | `timechain-data.js` | The Timechain Sphere's distribution and UTXO boards | During a Timechain Sphere visit | Nothing |
+| `https://oogatron.wickedsmartbitcoin.workers.dev` | `oogatron-live.js` | The jumbotron's stats | Every minute | Nothing |
+| `https://api.github.com` | `jet-feed.js`, `totem-feed.js` | The Lightning Jet Hangar's boards read their repository once a page life. Merge Rock's older totem feed reads public pull requests only when the site's Worker can't answer (a static host or a file page) | Once; fallback only | Nothing |
+| `https://stream.noderunnersradio.com` | `dsb-radio.js`, `dsb-audio.js` | Noderunners Radio's audio stream, outdoors in DSB Land when music is on, respecting mute and the browser's play rules, with a Play button when the browser asks for one | While it plays | A cache-busting timestamp |
+| `https://noderunnersradio.com` | `dsb-tv.js` | DSB TV: now playing and history, polled at most every 15 s and only while the TV screen is in view or the TV is open; song search; a song request's Lightning invoice and its payment status | Polling while watched; the rest only on the visitor's action | The text typed into search; the chosen song (artist, title, source, track id) when requesting it; the invoice's payment hash while its status is checked, until queued or 15 minutes |
+| `https://s2.radio.co`, `https://public.radio.co` | `timechain-party-radio.js` | The Block Party's EDM Sessions stream and its now-playing status | While the Block Party radio plays | Nothing |
 | `stun.cloudflare.com`, `turn.cloudflare.com`, Cloudflare Realtime SFU | `voice.js`, `src/ooga-chat/ooga-chat-media.js`, `chat-gameplay.js` | Voice chat on the island and in Ooga Chat: STUN finds a route, a TURN relay over TLS on port 443 is offered when a direct path is blocked, and the SFU carries the media. Every SFU session and the relay's short-lived credentials are set up through the site's Worker (`/api/voice/*`, `worker/src/sfu.js`), so the page never holds Cloudflare credentials | While a signed-in player has voice on. Without voice, a receive-only session with no microphone (`overhear`, `voice.js`) opens after the player's first click or key press while they stand outdoors on the main island or watch an Ember Den table. Ooga Chat's receive-only listener runs on every signed-in page with a live audience feed | The visitor's microphone audio, only while voice is on and unmuted. Every session, including a receive-only one, makes STUN and SFU connections, and the voices heard come back over them. Go Live also sends the host’s gameplay canvas and Soundscape to the SFU. A viewer receives them only after choosing Watch gameplay. The page and Worker do not record these streams |
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
