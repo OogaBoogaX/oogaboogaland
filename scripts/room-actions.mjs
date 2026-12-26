@@ -10,8 +10,10 @@ export const roomActions = (data, nodes, reduced) => {
     const state = { action: a, start: -Infinity, active: false };
     actions.set(a.id, state);
     if (a.kind === "turn") {
-      state.node = nodes.get(a.node);
-      state.rest = data.nodes.find(n => n.name === a.node).rotation[1];
+      state.parts = (a.nodes || [a.node]).map(name => {
+        const part = data.nodes.find(n => n.name === name);
+        return { node: nodes.get(name), rest: part.rotation[1], x: part.position[0], z: part.position[2] };
+      });
       state.from = 0;
       turns.push(state);
     } else if (a.kind === "feed") {
@@ -43,7 +45,18 @@ export const roomActions = (data, nodes, reduced) => {
   };
   const sample = time => {
     sway(time);
-    for (const s of turns) s.node.rotation.y = s.rest + angle(s, time);
+    for (const s of turns) {
+      const yaw = angle(s, time), pivot = s.action.pivot;
+      const sin = pivot && Math.sin(yaw), cos = pivot && Math.cos(yaw);
+      for (const part of s.parts) {
+        part.node.rotation.y = part.rest + yaw;
+        // A single-node turn keeps its local origin and any sway.
+        if (!pivot) continue;
+        const x = part.x - pivot[0], z = part.z - pivot[2];
+        part.node.position.x = yaw ? pivot[0] + x * cos + z * sin : part.x;
+        part.node.position.z = yaw ? pivot[2] + z * cos - x * sin : part.z;
+      }
+    }
     for (const s of feeds) {
       const elapsed = time - s.start, feeding = elapsed >= 0 && elapsed < 2;
       for (const node of s.treats) node.visible = feeding;

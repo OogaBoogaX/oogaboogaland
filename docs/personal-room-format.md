@@ -62,9 +62,9 @@ cost on a phone. Keep real player rooms unchanged until that review.
 The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
 establish the following requirements for future versions of the shared
 format. They apply to all personal bedrooms, not just the first pilots.
-The switch, floor-art and grouped-turn changes are planned capabilities,
-**not accepted by the current checker or available in the live game yet**.
-The existing picture limit is unchanged.
+The checker uses the selected OBL layout for switches and accepts flat
+floor art and grouped turns. The picture limit is unchanged.
+These checks grant no live activation.
 
 - **Light switches:** reserve clear access to the switches actually installed
   by OBL, using their positions in the selected layout, including any
@@ -203,7 +203,7 @@ height (each within ±16), and optional `add` from 0 to 1.
 
 ### Parts
 
-Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
+Each node has a unique `name`, `place` equal to `"room"` or `"floor"`, a `geometry`
 index, `position`, `rotation` and `scale` triples, and `day` and `night`
 brightnesses in 0–1. Optional `visible` is boolean. Use local scale
 (positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
@@ -211,6 +211,17 @@ engine’s Z, X, Y order), then
 translation (within ±16 m). There is no parent graph. Optional `bed`
 takes a decoration geometry index and `mattress` equal to `"plain"`.
 Its frame is the existing OBL bed. The island defines sleep and wake.
+
+For a rug or painted floor detail use `"place": "floor"`. Every mesh
+vertex must have local y equal to zero. Set the node height to 0.001–0.005 m
+above the floor to avoid flicker and rotate only about y. Flat art may
+cross an aisle. It cannot move, turn, participate in feeding, add collision
+or extend outside the room. The shared walking surface stays unchanged.
+
+OBL supplies the master and lamp switch positions from the architecture
+it installs, including partition offsets. A standalone interior has no
+inherited switches. With an unknown layout, clearance checks reserve
+all four standard positions. The artwork cannot supply a switch list.
 
 ### Decorative motion
 
@@ -239,7 +250,23 @@ shared behavior. They confer no ability to move or occupy anything.
 | --- | --- | --- |
 | seat | yaw | One proposed seat facing an absolute heading |
 | turn | node, yaw | Turn a named part about its local vertical axis by this angle |
+| turn | nodes, pivot, yaw | Turn several parts together around one vertical axis |
 | feed | reach, eaters, treats, label, hint, seenBy | Local visual response only |
+
+For a picture and its frame, keep the interaction point separate from
+the hinge. Give two or more distinct names in `nodes` and one `pivot`
+in room coordinates. Omit `node`.
+
+```json
+{"kind":"turn","id":"picture","at":[2,1,-2],"nodes":["panel","frame"],"pivot":[2,1,-1],"yaw":1.5}
+```
+
+Each part keeps its offset and orientation relative to the others.
+Group members cannot sway or belong to another turn. Clearance includes
+every intermediate angle. Each member's swept box must also clear the
+swept faces of unrelated parts, including hidden ones. Conservative boxes
+can reject a close fit. Reduced motion jumps to the same final pose after
+the same clearance checks. These interactions run only in detached previews.
 
 Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
 16 distinct node names in each disjoint group, label `FEED`, a plain

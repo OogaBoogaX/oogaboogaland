@@ -52,7 +52,7 @@
         && (p.add === undefined || range(p.add, 0, pilot ? 2 : 1)), at + ".picture");
       if (p.add > 1) review.push(at + " uses additive brightness above 1. Review before conversion.");
     }
-    return { vertices: v.length / 3, faces: sizes.length, triangles: indices.length - 2 * sizes.length };
+    return { flat: v.every((value, i) => i % 3 !== 1 || value === 0), vertices: v.length / 3, faces: sizes.length, triangles: indices.length - 2 * sizes.length };
   };
 
   const reviewRoom = (text, pilot = false) => {
@@ -82,7 +82,7 @@
       return result;
     });
     requireField(vertices <= 40000 && faces <= 30000, "mesh budget");
-    const names = new Set(), hidden = new Set(), passage = [];
+    const names = new Set(), floor = new Set(), hidden = new Set(), passage = [];
     const draw = (index, at) => {
       requireField(count(index, meshes.length - 1), at + ".geometry");
       triangles += meshes[index].triangles;
@@ -94,12 +94,19 @@
       names.add(n.name);
       if (n.visible === false) hidden.add(n.name);
       if (pilot && n.place === "passage") passage.push(n.name);
-      else requireField(n.place === "room", n.name + ".place");
+      else requireField(n.place === "room" || !pilot && n.place === "floor", n.name + ".place");
       requireField(vector(n.position, 3, 16) && vector(n.rotation, 3, 8) && vector(n.scale, 3, 16)
         && n.scale.every(s => s > 0), n.name + ".transform");
       requireField(range(n.day, 0, 1) && range(n.night, 0, 1)
         && (n.visible === undefined || typeof n.visible === "boolean"), n.name + ".appearance");
       draw(n.geometry, n.name);
+      if (n.place === "floor") {
+        // A painted surface has no height. Test every vertex, including
+        // unused ones, before exempting the part from standing clearances.
+        requireField(meshes[n.geometry].flat && !n.rotation[0] && !n.rotation[2]
+          && range(n.position[1], 0.001, 0.005), n.name + ".floor");
+        floor.add(n.name);
+      }
     }
     requireField(names.size > 0, "empty room");
     if (data.bed !== undefined) {
@@ -118,7 +125,7 @@
     const moving = new Set();
     if (data.motions !== undefined) for (const motion of list(data.motions, 16, "motions")) {
       fields(motion, ["kind", "node", "move", "period"], "motion");
-      requireField(motion.kind === "sway" && names.has(motion.node) && !moving.has(motion.node)
+      requireField(motion.kind === "sway" && names.has(motion.node) && !floor.has(motion.node) && !moving.has(motion.node)
         && vector(motion.move, 3, 0.5) && range(motion.period, 2, 60), "sway");
       moving.add(motion.node);
     }
@@ -126,7 +133,8 @@
     const ids = new Set(), feeding = new Set();
     for (const a of actions) {
       const base = ["id", "kind", "at"];
-      const extra = a?.kind === "seat" ? ["yaw"] : a?.kind === "turn" ? ["node", "yaw"]
+      const grouped = !pilot && a?.kind === "turn" && a.nodes !== undefined;
+      const extra = a?.kind === "seat" ? ["yaw"] : grouped ? ["nodes", "pivot", "yaw"] : a?.kind === "turn" ? ["node", "yaw"]
         : ["reach", "label", "hint", "eaters", "treats", "seenBy"];
       fields(a, base.concat(extra), "interaction");
       requireField(id(a.id) && !ids.has(a.id) && anchor(a.at), "interaction anchor");
@@ -138,7 +146,7 @@
         for (const group of [a.eaters, a.treats]) {
           requireField(list(group, 16, "feed targets").length, "feed targets");
           for (const name of group) {
-            requireField(names.has(name) && !targets.has(name), "feed targets");
+            requireField(names.has(name) && !floor.has(name) && !targets.has(name), "feed targets");
             if (!pilot) {
               requireField(!feeding.has(name) && hidden.has(name) === (group === a.treats), "feed visibility or shared target");
               feeding.add(name);
@@ -146,8 +154,12 @@
             targets.add(name);
           }
         }
+      } else if (grouped) {
+        requireField(list(a.nodes, names.size, "turn group").length >= 2 && new Set(a.nodes).size === a.nodes.length
+          && a.nodes.every(name => names.has(name) && !floor.has(name) && !moving.has(name))
+          && anchor(a.pivot) && range(a.yaw, -Math.PI, Math.PI), "turn group");
       } else {
-        requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node)))
+        requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node) && !floor.has(a.node)))
           && range(a.yaw, -Math.PI, Math.PI), "interaction");
       }
     }
@@ -192,8 +204,16 @@
       ["window", [-1.75, 1, back - 0.2, 1.75, 3, back]],
       ["bed approach", [0.5, 0, bed.z - 1.2, bed.x - 0.8, 2.4, bed.z + 0.34]]
     ];
-    const switches = BL.bedroomDesign.anchors(width, depth);
-    for (const key of ["window", "entry", "side", "near"]) {
+    // Only OBL supplies the selected layout, independently of the art.
+    // With no layout information reserve every standard switch position.
+    const design = room.layout?.architecture;
+    if (design !== undefined) requireField(BL.bedroomDesign.valid(design), "architecture");
+    const partition = design?.partition ? BL.bedroomDesign.partitionDepth(room) : 0;
+    requireField(Number.isFinite(partition), "partition");
+    const switches = BL.bedroomDesign.anchors(width, depth, partition);
+    const installed = !room.layout ? ["window", "entry", "side", "near"] :
+      design?.lights ? [design.master, ...design.lights.map(l => l.switch)] : [];
+    for (const key of installed) {
       const [sx, sz, angle] = switches[key], dx = .36 * Math.sin(angle), dz = .36 * Math.cos(angle);
       zones.push(["switch " + key, [sx + Math.min(0, dx) - .2, 0, sz + Math.min(0, dz) - .2,
         sx + Math.max(0, dx) + .2, 2.4, sz + Math.max(0, dz) + .2]]);
@@ -219,8 +239,10 @@
     };
     for (const action of data.interactions) {
       if (action.kind === "turn") {
-        if (turns.has(action.node)) issues.add(action.node + ": multiple turn requests");
-        turns.set(action.node, action.yaw);
+        for (const name of action.nodes || [action.node]) {
+          if (turns.has(name)) issues.add(name + ": multiple turn requests");
+          turns.set(name, action);
+        }
       }
       const [ax, ay, az] = action.at, radius = action.kind === "seat" ? 0.34 : 0;
       const bounds = [ax - radius, ay, az - radius, ax + radius, ay + (radius ? 1.5 : 0), az + radius];
@@ -237,19 +259,22 @@
     if (data.bed) nodes.push({ name: "bed decoration", geometry: data.bed.geometry,
       position: [bed.x, 0, bed.z], rotation: [0, Math.PI, 0], scale: [1, 1, 1] });
     const { mat4 } = BL.math, matrix = mat4.create(), p = [];
+    const groups = data.interactions.some(a => a.kind === "turn" && a.nodes);
+    const obstacles = [];
     let work = 0;
     for (const n of nodes) {
       const { verts, sizes, index } = geometry[n.geometry];
       work += verts.length / 3 + index.length;
       if (work > 400000) throw new Error("Excessive instanced bedroom geometry");
-      const position = triple(n.position), yaw = turns.get(n.name), move = motion.get(n.name);
+      const position = triple(n.position), action = turns.get(n.name), move = motion.get(n.name);
+      const pivot = action?.pivot ? triple(action.pivot) : position, yaw = action?.yaw;
       mat4.fromTRS(matrix, position, triple(n.rotation), triple(n.scale));
       const corners = [];
       for (let i = 0; i < verts.length; i += 3) {
         mat4.transformPoint(p, matrix, verts[i], verts[i + 1], verts[i + 2]);
         const b = box();
         include(b, ...p);
-        if (yaw) turn(b, p, position, yaw);
+        if (yaw) turn(b, p, pivot, yaw);
         // Bound the whole translation in either direction, including at
         // every point on the turn. Extrema may occur between samples.
         if (move) for (let axis = 0; axis < 3; axis++) {
@@ -267,6 +292,8 @@
       }
       if (total[0] < -side || total[3] > side || total[1] < 0 || total[4] > height || total[2] < front || total[5] > back)
         issues.add(n.name + ": outside bedroom");
+      const faces = groups && n.place !== "floor" ? [] : null;
+      if (faces) obstacles.push({ name: n.name, action, total, faces });
       let cursor = 0, number = 0;
       for (const size of sizes) {
         const face = box();
@@ -275,9 +302,21 @@
           include(face, b[0], b[1], b[2]);
           include(face, b[3], b[4], b[5]);
         }
-        inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
+        if (faces) faces.push(face);
+        if (n.place !== "floor") inspect(n.name, face, n.name === "bed decoration", n.geometry, number);
         if ((move || yaw) && seats.some(seat => overlaps(face, seat))) flag(n.name + ": moving through a seat", face, n.geometry, number);
         number++;
+      }
+    }
+    // Each rigid member sweeps a conservative box. Compare that box
+    // with other parts' swept faces, including hidden or swaying pieces.
+    // Never cross-multiply face counts. Parts in one turn move together.
+    for (const member of obstacles) {
+      if (!member.action?.nodes) continue;
+      for (const other of obstacles) {
+        if (member.action === other.action || !overlaps(member.total, other.total)) continue;
+        if (other.faces.some(face => overlaps(member.total, face)))
+          issues.add(member.name + ": turn blocked by " + other.name);
       }
     }
     return { ...report, roomKey, issues: [...issues], preview: !pilot && !issues.size };
@@ -291,7 +330,8 @@
   const publication = text => {
     requireField(typeof text === "string" && new TextEncoder().encode(text).length <= MAX_ART, "publication size");
     const report = inspect(text, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
-      x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
+      // The standalone art slot never inherits Home lighting or a partition.
+      layout: { format: 1 }, x: 0, z: 0, entrance: { x: 0, z: -4.75 } });
     requireField(report.preview, report.issues[0]);
     requireField(report.nodes <= limits.nodes && report.meshes <= limits.meshes && report.triangles <= limits.triangles, "publication budget");
     const data = JSON.parse(text);
