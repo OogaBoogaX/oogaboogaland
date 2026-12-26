@@ -69,9 +69,12 @@ test("rule: builds accept only the approved offline cast, without a personal che
   const root = mkdtempSync(join(tmpdir(), "ooga-fallback-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const paths = ["character-fallbacks.json", "characters-baked/sources.json", "js/character-fits.js"];
-  const { characters } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  const { characters, archives = {} } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
   for (const handle of Object.keys(characters)) paths.push("characters/" + handle + ".js", "ooga-chat/art/" + handle.toLowerCase() + ".png");
-  for (const path of paths) {
+  for (const handle of Object.keys(archives)) paths.push("characters/" + handle + ".js");
+  // Only the named atlas pixels are pinned. Appending whitespace to the
+  // sheet or index is not a change to a reviewed character's tile.
+  for (const path of [...paths, "ooga-chat/ooga-chat-faces.js", "ooga-chat/art/ooga-faces.png"]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     copyFileSync(new URL("../../src/" + path, import.meta.url), join(root, path));
   }
