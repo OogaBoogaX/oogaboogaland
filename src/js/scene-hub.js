@@ -8147,9 +8147,10 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
-  // A lying rig can put the inferred standing feet below the floor. Cave
-  // membership and the socket pose must agree or the zone change wakes it.
-  const presenceFeet = player => {
+  // Standing leg length can put a reclining Ooga's feet below the room.
+  // A zone change releases the seat or bunk, so use the same floor as the pose.
+  const presenceFeet = (player, gorilla = false) => {
+    if (gorilla) return player.root.position.y;
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
     if (player.camp?.seat?.beanbag) return Math.max(player.camp.seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
@@ -10003,7 +10004,7 @@
     return false;
   };
   const zoneOf = (cave, gorilla = false) => {
-    const p = cave.root.position, feet = p.y - (gorilla ? 0 : cave.baseY);
+    const p = cave.root.position, feet = presenceFeet(cave, gorilla);
     if (architectCave?.contains(p.x, feet, p.z, cave)) return "mirror";
     if (feet < island.headquarters.basement.hole.bottom && Math.hypot(p.x, p.z) <= island.disc.radius) return "disc";
     if (!gorilla && playerCaveIndex) return caveZone(playerCaveIndex, p.x, feet, p.z);
@@ -10032,7 +10033,7 @@
   // including off the island's edge and down HQ's ramps; the bridge waits for revocation before speaking. Only the
   // Sphere's shell is an interior on the surface.
   const shareScope = (driven, gorilla, zone) => {
-    const p = driven.root.position, feet = p.y - (gorilla ? 0 : driven.baseY);
+    const p = driven.root.position, feet = presenceFeet(driven, gorilla);
     const descending = levelOf(p.x, feet, p.z, zone, LEVEL_AT);
     const reason = BL.outdoorScope.hubReason(zone, insideSphere(p.x, feet, p.z), descending);
     BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
@@ -10090,7 +10091,7 @@
   // The level the driven body stands at, against nothing but where it is: its zone never changes what it hears.
   const shareBlend = (driven, gorilla, zone) => {
     if (zone === "mirror") { BL.net.setBlend(null, 0); return; }
-    const p = driven.root.position, feet = p.y - (gorilla ? 0 : driven.baseY);
+    const p = driven.root.position, feet = presenceFeet(driven, gorilla);
     if (levelOf(p.x, feet, p.z, zone, LEVEL_AT)) BL.net.setBlend(LEVEL_AT.to, LEVEL_AT.t);
     else BL.net.setBlend(null, 0);
   };

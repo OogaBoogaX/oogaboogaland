@@ -69,7 +69,9 @@ is optional. The island never requires a pet, outfit, movement or bedroom for mi
 The copied message asks owners with a standard 1 checkout to
 [plan and verify the move](character-repos.md#upgrade-a-standard-1-checkout)
 before adding backups. For missing source it preserves the published body
-even when an older rig needs authoring help. Owners can compare the
+even when an older rig needs authoring help. The message includes a local
+source check for a missing editable file. For older bodies without a stamp,
+only the owner can supply a new export for comparison. Owners can compare the
 [individual files](character-repos.md#check-a-published-migration) locally.
 
 The [completion tool](character-repos.md#finish-a-partial-migration) prepares additions outside
@@ -82,7 +84,8 @@ repository IDs match OBL's approval. The current design may have changed.
 
 GitHub file headers cannot verify file contents. The copied backup instructions
 include a [private comparison](character-repos.md#check-your-progress-privately)
-that checks your files and original archive independently. Keep that output local.
+that checks your files and original archive independently. A previous report
+can show how the remaining work changed. Keep both reports local.
 
 The private [repository status](character-repos.md) is read on sign-in and when the player's
 character changes. **Check now** also finds a rename, layout change or file-only commit.

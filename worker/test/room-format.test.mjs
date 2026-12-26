@@ -97,6 +97,51 @@ test("rule: turns must fit for the full arc, even if both ends fit", () => {
   assert.equal(inspect(data).preview, false);
 });
 
+test("contract: a picture and frame share one reversible pivot and clear the whole arc together", () => {
+  const data = screen();
+  const part = (name, x, z) => ({ ...node(name), position: [x, 1, z], scale: [0.1, 0.1, 0.1] });
+  const group = { kind: "turn", id: "picture", nodes: ["screen", "frame"], pivot: [2, 1, -1], at: [2, 1, -2], yaw: -Math.PI };
+  data.nodes = [part("screen", 2, -1), part("frame", 3, -1)];
+  data.interactions = [group];
+  assert.deepEqual(globalThis.BL.roomData.publication(JSON.stringify(data)), data);
+  const local = reduced => {
+    const nodes = new Map(data.nodes.map(n => [n.name, { position: { y: 1 }, rotation: {} }]));
+    const control = roomActions(data, nodes, reduced);
+    control.use("picture", 0, 1);
+    control.sample(0.3);
+    return { control, frame: nodes.get("frame"), panel: nodes.get("screen") };
+  };
+  const { control, frame, panel } = local(false);
+  assert.equal(frame.rotation.y, -Math.PI / 2);
+  assert.equal(panel.rotation.y, frame.rotation.y);
+  assert.deepEqual(frame.position, { x: 2, y: 1, z: 0 });
+  assert.deepEqual(panel.position, { x: 2, y: 1, z: -1 });
+  control.use("picture", 0.3, 1);
+  control.sample(0.3);
+  assert.equal(frame.position.z, 0);
+  control.sample(1);
+  assert.deepEqual(frame.position, { x: 3, y: 1, z: -1 });
+  assert.equal(local(true).frame.position.x, 1);
+
+  data.nodes.push({ ...part("post", 2, 0), visible: false });
+  assert.ok(inspect(data).issues.includes("frame: turn blocked by post"));
+  data.nodes.pop();
+  data.interactions.push({ kind: "seat", id: "seat", at: [2, 0.5, 0], yaw: 0 });
+  assert.ok(inspect(data).issues.includes("frame: moving through a seat"));
+  data.interactions.pop();
+  data.motions = [{ kind: "sway", node: "frame", move: [0.1, 0, 0], period: 4 }];
+  assert.throws(() => check(data), /turn group/);
+  delete data.motions;
+  for (const patch of [{ node: "screen" }, { nodes: ["frame", "frame"] }, { nodes: ["screen", "unknown"] },
+    { nodes: ["screen"] }, { pivot: [0, 1, 5] }, { pivot: undefined }]) {
+    data.interactions = [{ ...group, ...patch }];
+    assert.throws(() => check(data), /Invalid room/);
+  }
+  data.nodes = [part("screen", 3, -1), part("frame", 3, 0)];
+  data.interactions = [{ ...group, pivot: [3, 1, -1], yaw: Math.PI }];
+  assert.ok(inspect(data).issues.includes("frame: outside bedroom"));
+});
+
 test("rule: reject stale destinations, hidden obstructions, spanning faces and seats across a bed exit", () => {
   const data = screen(), panel = data.nodes[0];
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
@@ -104,8 +149,21 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
   assert.throws(() => inspectInterior(text, reserved), /destination/);
   assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
-  const result = migrationReview(text, reserved);
+  const result = migrationReview(text, reserved, false, door);
+  assert.equal(result.reserved, true);
+  assert.equal(result.portable, true);
+  assert.equal(result.comparison.reserved, false);
   assert.equal(result.preview, true);
+  assert.throws(() => migrationReview(text, door, false, door), /different doors/);
+  assert.throws(() => migrationReview(text, door, false, { ...reserved, radius: 21 }), /destination/);
+  panel.position = [1, 0, -3.5];
+  const short = { ...door, roomKey: "B1-10", radius: 21, floor: -23.5, z: -21, entrance: { x: 0, z: -16.25 } };
+  const paired = migrationReview(JSON.stringify(data), door, false, short);
+  assert.equal(paired.preview, true);
+  assert.equal(paired.portable, false);
+  assert.deepEqual(paired.comparison.otherOnly, ["screen: entrance"]);
+  assert.deepEqual(paired.comparison.primaryOnly, []);
+  assert.equal(paired.comparison.examples[0].issue, "screen: entrance");
   assert.equal(result.activation, false);
   assert.match(result.blockers[0], /Reserved door/);
   assert.deepEqual(migrationReview(text, door).blockers, []);
@@ -115,7 +173,8 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   panel.position = [-2, 0, 0];
   panel.scale[0] = 4;
   assert.deepEqual(inspect(data).issues, ["screen: walking path"]);
-  const blocked = migrationReview(JSON.stringify(data), door);
+  const blocked = migrationReview(JSON.stringify(data), door, false, short);
+  assert.deepEqual(blocked.comparison.shared, ["screen: walking path"]);
   assert.deepEqual(blocked.examples, [{ issue: "screen: walking path", mesh: 0, face: 0, bounds: [-2, 0, 0, 2, 1, 0] }]);
   assert.ok(!("examples" in inspect(data)));
   panel.scale[0] = 1;
@@ -131,6 +190,50 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
     panel.position = position;
     assert.ok(inspect(data).issues.includes("screen: " + zone));
   }
+});
+
+test("rule: only the installed switches reserve space, following the partition and compact desk", () => {
+  const data = screen(), panel = data.nodes[0];
+  const architecture = { master: "entry", lights: [
+    { kind: "ceiling", at: "centre", switch: "side", color: "#ffeedd", brightness: 1 }
+  ] };
+  const layout = { format: 1, room: door.roomKey, architecture };
+  const review = () => inspectInterior(JSON.stringify(data), { ...door, layout });
+  panel.position = [-3.3, 0, 0];
+  assert.ok(inspect(data).issues.includes("screen: switch near"));
+  assert.ok(review().preview);
+  panel.position[2] = -3.26;
+  assert.ok(review().issues.includes("screen: switch entry"));
+  architecture.partition = { material: "stone" };
+  assert.ok(review().preview);
+  panel.position = [1.56, 0, -3.44];
+  assert.ok(review().issues.includes("screen: switch entry"));
+  panel.position = [-3.3, 0, 1.94];
+  const compact = { ...door, entrance: { x: 0, z: -28.25 }, layout };
+  assert.ok(inspectInterior(JSON.stringify(data), compact).issues.includes("screen: switch side"));
+  data.layout = {};
+  assert.throws(review, /document/);
+});
+
+test("rule: floor paint stays flat, static and bounded across the walking path", () => {
+  const data = screen(), panel = data.nodes[0], g = data.geometries[0];
+  panel.place = "floor";
+  panel.position = [0, 0.003, 0];
+  assert.throws(() => check(data), /floor/);
+  g.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const publish = () => globalThis.BL.roomData.publication(JSON.stringify(data));
+  assert.ok(inspect(data).preview);
+  assert.deepEqual(publish(), data);
+  for (const patch of [{ position: [0, 0.1, 0] }, { rotation: [0.01, 0, 0] }, { position: [3.7, 0.003, 0], rotation: [0, 0, 0] }]) {
+    data.nodes = [{ ...panel, ...patch }];
+    assert.throws(publish, /floor|outside/);
+  }
+  data.nodes = [panel];
+  data.interactions.push({ kind: "turn", id: "picture", at: [0, 0, 0], node: panel.name, yaw: 1 });
+  assert.throws(publish, /interaction/);
+  data.interactions = [];
+  data.motions = [{ kind: "sway", node: panel.name, move: [0, 0.25, 0], period: 4 }];
+  assert.throws(publish, /sway/);
 });
 
 test("rule: instance work includes unused vertices even on a mesh with only one face", () => {
