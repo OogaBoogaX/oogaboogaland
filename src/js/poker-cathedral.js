@@ -38,7 +38,7 @@
     const canvas=document.createElement("canvas");canvas.width=cw;canvas.height=ch;
     if(paint)paint(canvas.getContext("2d",{willReadFrequently:read}),cw,ch);
     g.castShadow=false;
-    g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1};
+    g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1,rests:true};
     return g;
   };
   // Cut the inscription and border into one height field. The two lips of

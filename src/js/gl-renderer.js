@@ -5696,6 +5696,7 @@ void main() {
       lost = false;
     };
     canvas.addEventListener("webglcontextlost", onLost);
+    if (BL.pictureRest) BL.pictureRest.gpu = true;
     canvas.addEventListener("webglcontextrestored", onRestored);
     // The canvas's CSS is absolute inset:0 at 100% x 100%: only a viewport change moves it, so the frame loop
     // never re-reads its client box (a layout probe there lands right after the scene's HUD writes).
@@ -6002,12 +6003,19 @@ void main() {
         rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
         return;
       }
+      if (BL.pictureRest?.resting(canvas, true)) return;
       uploadCanvas(rec, PAINTING, canvas, version);
       rec.pictureShare = keepPicture(canvas, rec.imageTexture);
+      if (rec.geometry.imageSurface.rests || BL.pictureRest?.known(canvas)) BL.pictureRest?.rest(canvas, !!rec.geometry.imageSurface.blend);
     };
     const PAINTING = { pixelScreen: true, smooth: true };
     // One owned texture per canvas surface. Painting changes its revision; geometry and GPU buffers stay put.
     const uploadCanvas = (rec, surface, canvas, version) => {
+      // A picture put away keeps the texture it has. One without shows the thumbnail until its picture is back.
+      if (surface.rests && rec.canvasVersion === version && BL.pictureRest?.resting(canvas, !rec.imageTexture || rec.canvasWidth === canvas.width) && rec.imageTexture) {
+        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
+        return;
+      }
       if (!rec.imageTexture) {
         rec.imageTexture = gl.createTexture();
         imageTextures++;
@@ -6031,6 +6039,7 @@ void main() {
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
       // So does fine artwork seen from far off (`mips`: the Cursed's sails).
       if (surface.pixelScreen || surface.mips) gl.generateMipmap(gl.TEXTURE_2D);
+      if (surface.rests && !BL.pictureRest?.resting(canvas, true)) BL.pictureRest?.rest(canvas, !!surface.blend);
     };
     const canvasOwner = (rec, surface) => {
       if (surface.sharedAtlas) {

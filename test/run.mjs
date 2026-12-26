@@ -45628,6 +45628,14 @@ scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=l
     const count = () => { const shows = painted(); return { settled: settled(), shared: [...shows].filter(([source, meshes]) => meshes.size > 1 && copies(source)).length, twice: [...shows.keys()].filter(source => copies(source) > 1).length, survey: survey(), again: again() }; };
     await until(settled);
     const first = count();
+    // The paintings' canvases give up their pixels once their textures are up, and each texture keeps its size.
+    const held = () => [...painted().keys()].filter(copies).reduce((sum, source) => sum + source.width * source.height * 4 / 1048576, 0);
+    const width = source => { let w = 0; for (const t of live.values()) if (t.source === source) w = Math.max(w, t.width); return w; };
+    const sizes = new Map(), widths = () => [...painted().keys()].map(width).filter(Boolean).sort((a, b) => a - b);
+    const whole = () => [...painted().keys()].every(source => !copies(source) || !sizes.has(source) || width(source) === sizes.get(source));
+    await until(() => held() < 8);
+    for (const source of painted().keys()) if (copies(source)) sizes.set(source, width(source));
+    const rested = { held: +held().toFixed(1), widths: widths() };
     // One mesh of a shared painting leaves: the others keep it. The last one leaves: so does the texture.
     const [source, meshes] = [...painted()].find(([canvas, set]) => set.size > 1 && copies(canvas));
     const [gone, ...rest] = [...meshes].filter(mesh => R.geometryRecords().includes(mesh));
@@ -45637,12 +45645,14 @@ scene("poker", { label: "chapel pictures", query: "character=portlandhodl&room=l
     const left = copies(source);
     const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
     lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
-    await until(() => survey() >= 2048 && [...painted().keys()].some(copies));
-    return { first, kept, left, restored: count(), error: gl.getError() };
+    await until(() => survey() >= 2048 && [...painted().keys()].some(copies) && widths().at(-1) >= 1024 && whole() && held() < 8);
+    return { first, rested, kept, left, restored: count(), again: { whole: whole(), held: +held().toFixed(1), widths: widths() }, error: gl.getError() };
   })()`);
   const right = v => !v.twice && v.survey === 2048;
   record("chapel on a phone: a painting several meshes show goes up once, stays for the last of them, and the city below comes at half size, before and after a lost context",
     result.first.settled && right(result.first) && result.kept === 1 && result.left === 0 && right(result.restored) && !result.error, JSON.stringify(result));
+  record("chapel on a phone: a painting on the GPU gives up its canvas, and comes back whole after a lost context",
+    result.rested.held < 8 && result.again.held < 8 && result.rested.widths.at(-1) >= 1024 && result.again.whole && result.again.widths.at(-1) >= 1024, JSON.stringify(result.rested) + JSON.stringify(result.again));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
