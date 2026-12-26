@@ -78,6 +78,29 @@ test("regression: an alarm's cleanup runs after its sweep, a few jobs at once, n
   assert.equal(r.cleanupJobs.length, 0);
 });
 
+test("regression: a burst visits untouched sessions promptly and keeps uncertain closes for a later sweep", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const seen = new Set();
+  const r = room({ closeTracks: async id => {
+    seen.add(id);
+    await Promise.resolve();
+    now += 5000 / CLEANUP_PARALLEL;
+    throw Object.assign(new Error("still connecting"), { status: 425 });
+  } });
+  for (let i = 0; i < 48; i++) r.cleanupJobs.push(job("listener" + i));
+  await r.retryCleanup();
+  assert.ok(seen.size > 0 && seen.size < 48);
+  assert.ok(r.cleanupAt > now && r.cleanupAt < now + protocol.SWEEP_MS);
+  for (let wake = 0; wake < 4 && seen.size < 48; wake++) {
+    now = r.cleanupAt;
+    await r.retryCleanup();
+  }
+  assert.equal(seen.size, 48);
+  assert.equal(r.cleanupJobs.length, 48);
+  assert.equal(r.cleanupAt, now + protocol.SWEEP_MS);
+});
+
 test("a merge keeps the job's first time, so a job the SFU keeps refusing is given up after CLEANUP_MS", async () => {
   const r = room({ closeTracks: async () => { throw Object.assign(new Error("no answer"), { status: 0 }); }, getSession: async () => ({ tracks: [] }) });
   const first = Date.now() - protocol.CLEANUP_MS - 1000;

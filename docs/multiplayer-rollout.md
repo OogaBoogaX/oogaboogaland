@@ -65,24 +65,32 @@ Do not run the single-Worker package deploy scripts on an active split site.
 | Profile example | Expected result |
 |---|---|
 | `{"mode":"roster"}` | Current island and aquarium with cross-room public presence, messaging and eligible voice. No private placement services. |
-| `{"mode":"partitioned","owners":48}` | Install placement, then motion, then the island with all public routes. Destination capacity stays 32. |
-| `{"mode":"partitioned","owners":48,"capacity":200,"suppress":true}` | Use only after the lower gate. Larger public rooms and the optional explicit silence optimization. |
-| `{"mode":"partitioned","owners":48,"capacity":200,"drainVenues":["arcade"]}` | Keep the Arcade route for returns while blocking entry. |
-| `{"mode":"drain","owners":48,"capacity":200}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
+| `{"mode":"partitioned","owners":48,"siteLimit":64,"capacity":64,"venues":["casino","arcade","studio","sphere","hq"]}` | Smaller split profile with bedrooms. Up to 64 accounts across all homes and destinations, including up to 64 together at a destination. |
+| `{"mode":"partitioned","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}` | Larger candidate with bedrooms. One HQ authority serves both floors even if everyone enters. |
+| `{"mode":"drain","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
 | `{"mode":"legacy"}` | After verified drain, disable the split while retaining v7 and its binding. |
 
-`partitioned` is refused while `PERSONAL_BEDROOMS` is on, as it is on both
-sites. A split island has nobody to hold a bedroom's door (see
-[partitioned island sockets](movement-ownership.md#partitioned-island-sockets)).
-Bring the bedrooms to the numbered homes first. Switching them off also lifts
-the refusal, but it opens every room, so it is the maintainer's decision and
-never a way to keep one private. `drain` is never refused. The original
-`island` Room keeps enforcing bedroom privacy for its existing connections
-during a drain. Check those connections as well as new admissions.
+In production add the full approved `sha`. While `PERSONAL_BEDROOMS` is on,
+a new split requires both limits set to the same value (64 or 128), character repositories, destination
+admission and an explicitly open `hq` route. Both floors use `island-hq`.
+[Partitioned island sockets](movement-ownership.md#partitioned-island-sockets)
+describes admission, door ownership and voice restarts. A drain remains
+available for rollback. Keep the same routes and limits while draining.
+Check the original `island` Room for surviving connections as well.
 
-Use the same owner count, capacity and enabled venues when draining.
-The optional `venues` list selects among `casino`, `arcade`, `studio` and
-`sphere`. The aquarium retains its original presence boundary. Never shrink
+`siteLimit` defaults to 32. The directory checks `SITE_PLAYER_LIMIT` in the
+same transaction as the seat reservation. Pending arrivals, reconnect
+holds and travellers each take one seat. A return or replacement reuses
+it. Lowering the limit blocks new accounts until enough have left. Missing
+or invalid production limits refuse new accounts. Unprofiled staging
+campaigns retain their previous 1,000-account limit. Leave `HOME_SEATS`
+unset. The per-owner limit stays at 32. HQ takes at most 128 players.
+A drain retains HQ and keeps room for 128 returning players even if the
+rollback profile omits the route or names the smaller size. This grants no
+new admissions.
+
+The optional `venues` list selects among `casino`, `arcade`, `studio`,
+`sphere` and `hq`. The aquarium retains its original presence boundary. Never shrink
 the pool or withdraw a route with live, held or returning accounts. To turn
 off the handoff optimization alone set `transfer` to false. To return to
 local voice set `voice` to false with suppression and transfer off.
@@ -90,29 +98,35 @@ The alternate voice provider, synthetic campaign and separate Hunt pilot
 remain outside the production profile.
 
 Run these checks from a combined tree. The production rehearsal uses
-temporary local bindings, synthetic sessions, no bedrooms and disabled
-outbound traffic. The last command must fail while bedrooms are on.
+temporary local bindings, synthetic sessions and disabled
+outbound traffic. Each bedroom run (64 or 128) keeps bedrooms enabled, creates a
+temporary D1 database from the migrations and checks a locked door while
+the other players follow the travelling account in their rosters. All players then
+travel to HQ together. Check each roster, the owner's access and the
+visitor's refusal, return to the original homes and let the reservations
+expire. The other sizes exercise public areas only. The final two commands
+check a valid staging configuration and rejection of an incomplete one.
 
 ```sh
 node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs \
   scripts/campaign-browser.test.mjs scripts/phase-b-startup.test.mjs \
   scripts/operator-clock.test.mjs
 node scripts/partition-journey.mjs --production-profile
-node scripts/partition-journey.mjs --production-profile 200
-MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
+node scripts/partition-journey.mjs --production-profile 64
+node scripts/partition-journey.mjs --production-profile 128
+node --test worker/test/hq-destination.test.mjs
+MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48,"siteLimit":128,"capacity":128,"venues":["casino","arcade","studio","sphere","hq"]}' node scripts/multiplayer-release.mjs staging island
+# Negative check with bedrooms on. This must reject the missing HQ route and limits.
+! MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
 ```
 
 ### Staging handoff
 
-For an unmerged rehearsal use the manual staging workflow at
-`codex/1491-rollout` with `multiplayer_tree` set to the exact `tree` from
-the reviewed `heads.json`. The runner calls `scripts/multiplayer-tree.mjs`
-to combine the seven remaining remote refs
-on the current `rock` and refuses a different tree or conflict before
-building. It changes only its ephemeral checkout. Leave `sha` out of the
-staging variable for this rehearsal. The build, check and deploy jobs each
-reconstruct and verify that tree in a fresh checkout. Only the site files
-and generated data cross from the build job into deployment.
+For a consolidated PR, select its branch in the manual staging workflow and
+leave `multiplayer_tree` empty. Check the workflow run's head against the
+reviewed commit. Leave `sha` out of the staging variable. The separate
+`multiplayer_tree` input is for rehearsing multiple unmerged branches with
+`scripts/multiplayer-tree.mjs` and the reviewed tree from `heads.json`.
 Production has no unmerged preview path.
 
 For every production profile include `sha` with the full approved commit

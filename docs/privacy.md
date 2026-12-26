@@ -438,6 +438,10 @@ private socket attachment. Corrections go to that socket alone. The attachment e
 record and its reconnect hold. When leaving a numbered island for a shared venue, the last accepted
 outside position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
 private socket lease until its expiry or revocation.
+The Room also sends that position, heading, fuel, recharge lock, cooldown and the time to the player's own page as a signed
+note. The browser keeps the latest under the account's id (localStorage `oogaboogaland.place.<id>`, written when the page
+hides) and sends it in the address of its next island connection, so the player starts where they were. The server
+stores no copy, only the key that signs them, and accepts one for 24 hours.
 Only the returning numbered home receives that position. The browser keeps one pending public landmark
 request for up to five seconds of play and sends the stop name on its next eligible pose. A shot sends
 two aim angles. No input or travel history is recorded.
@@ -460,7 +464,14 @@ move and overflow counts. These summaries have no account, connection or charact
 
 The two private movement owners (up to 32 with automatic placement) keep the last accepted position, heading and sequence for each assigned account
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
+With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
+A numbered home shares an accepted outdoor pose and its public drawing details
+only with the relevant movement services and observers. Owners keep the latest
+appearance for each live generation in memory and request it again on recovery.
+The pose path excludes private interiors, cameras, private pet positions, voice
+data, messages and door permissions. The site roster reports the HQ floor without
+identifying a bedroom. The private knock request follows its owner's active seat.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
 Never pass these identifiers to clients, Inspector or logs.
 
@@ -468,9 +479,12 @@ In the staging partition pilot the private socket directory also holds the
 account ID, login, display name, numbered home, random lease key, expiry,
 current physical Room and a revision to reject delayed handoffs. Changing
 rooms replaces that location in place. There is no travel history.
-An unconfirmed seat lasts 15 seconds. A confirmed seat lasts up to 45 seconds
-after renewal, including the return seat during travel. An alarm removes
-expired seats. The key also travels in private upgrade headers and the
+An unconfirmed seat lasts 15 seconds. A confirmed seat normally lasts up to
+45 seconds after renewal, including the return seat during travel. With
+`LEASE_AHEAD_MS` enabled, stored seat and movement membership deadlines
+can run up to five minutes ahead to reduce writes. A restart can extend a
+lease beyond 45 seconds, and repeated restarts can repeat the extension.
+An alarm removes expired seats. The key also travels in private upgrade headers and the
 socket attachment. Only public identity, body and generation accompany
 eligible outside poses to players on other island Rooms.
 

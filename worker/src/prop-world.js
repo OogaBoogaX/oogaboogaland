@@ -4,6 +4,7 @@ import "../../src/js/physics.js";
 import "../../src/js/prop-sync.js";
 import { pieces, signature } from "./prop-catalog.js";
 import { homeName, rpcValue } from "./socket-home.js";
+import { MOST } from "./partition-policy.js";
 const { physics, propSync } = globalThis.BL;
 
 export const PROP_ROOM = "island-props";
@@ -39,12 +40,14 @@ export function propWorld(room, surface) {
     return buffer.slice(0, HEADER + RECORD * count);
   }
   // A home pulls absolute frames. Calling it back would let the writer's
-  // request depth leak into overlapping work there. Keep just the newest
+  // request depth leak into overlapping work there. An open socket carries
+  // none, so a linked home is sent each frame (island-relay.js). Keep just the newest
   // frame and one bounded read per subscription, never an impulse history.
   function send(h, data) {
     h.seq = Math.max(h.seq + 1, h.request * 256);
     h.data = data;
     h.finish?.();
+    room.homeLinks?.push(h.home, "props", [h.token, h.seq], data);
   }
   function read(h, q, now) {
     if (!h || h.token !== q.token || h.until <= now || h.finish ||
@@ -128,7 +131,7 @@ export function propWorld(room, surface) {
     if (!homeName(q.home)) return false;
     let h = homes.get(q.home);
     if (q.after !== undefined) return read(h, q, now);
-    if (!fresh(q, now) || q.actions.length > 32 || q.walkers.length > 32) return false;
+    if (!fresh(q, now) || q.actions.length > MOST || q.walkers.length > MOST) return false;
     if (!h || h.token !== q.token || h.until <= now) {
       const prior = h;
       h = { home: q.home, token: q.token, seq: 0, request: 0, walkUntil: 0 };
@@ -184,7 +187,7 @@ export function propHome(room) {
     (!room.authority || room.authority.current(p)) && room.motion.assignment(p);
   function enqueue(p, k, a, piece) {
     const assignment = actor(p);
-    if (!assignment || actions.length >= 32) return;
+    if (!assignment || actions.length >= MOST) return;
     const { x, y, z, yaw } = p;
     actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k, a, piece } });
     schedule();
@@ -196,7 +199,9 @@ export function propHome(room) {
   async function readFrames() {
     reading = true;
     try {
-      while (Date.now() < subscribed) {
+      // Read once more after the socket opens. A frame just before that was not sent on it.
+      for (let linked = false; Date.now() < subscribed && !linked;) {
+        linked = !!room.islandRelay?.ready;
         const reply = await rpcValue(room.env.ROOM.getByName(PROP_ROOM).propsUpdate({ home, token, after: seen }));
         if (!reply || Date.now() >= subscribed) break;
         if (reply.data && !client.receive(token, reply.seq, reply.data)) break;
@@ -216,9 +221,9 @@ export function propHome(room) {
     renew = false;
     busy = true;
     try {
-      if (await room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q) === true) {
+      if (await (room.islandRelay?.props(q) || room.env.ROOM.getByName(PROP_ROOM).propsUpdate(q)) === true) {
         subscribed = q.until;
-        if (!reading) room.background(readFrames());
+        if (!reading && !room.islandRelay?.ready) room.background(readFrames());
       }
     } catch { /* Do not replay a possibly committed impulse. */ }
     finally {
@@ -271,7 +276,7 @@ export function propHome(room) {
     },
     walk(p) {
       const assignment = actor(p);
-      if (!assignment || walks.size >= 32) return;
+      if (!assignment || walks.size >= MOST) return;
       const { x, y, z } = p, now = Date.now(), old = previous.get(p);
       if (!old) { previous.set(p, { x, z, now }); return; }
       if (old.now === now) return;

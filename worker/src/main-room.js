@@ -1,6 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
-import { privacy as bedroomPrivacy } from "./bedroom-features.js";
+import { bedroomHost, privacy as bedroomPrivacy } from "./bedroom-features.js";
 import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
@@ -71,6 +71,8 @@ for (const [key, bearing, radius, floor] of [
   const a = bearing * Math.PI / 180;
   boundaries.set(key, { zone: radius === 33 ? "hq" : "hq-basement", floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
 }
+// A connecting page has no door permissions until the HQ authority replies.
+export const closedBedroomGates = [...boundaries.keys()].map(key => [key, 0, false, false, false]);
 export const bedroomBoundary = key => boundaries.get(key);
 export const bedroomFrame = key => bedrooms.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
@@ -91,8 +93,13 @@ export const nearBedroomDoor = (key, p, hearing = false) => {
 // Stage 2 owns the admission snapshot. Wait for its input gate before
 // acknowledging a write. The standalone access preview has no door service.
 export const refreshBedroomAccess = async env => {
-  if (bedroomPrivacy(env))
-    await env.ROOM.getByName("island").refreshBedrooms();
+  if (!bedroomPrivacy(env)) return;
+  const host = bedroomHost(env);
+  const refresh = env.ROOM.getByName(host).refreshBedrooms();
+  // Old sockets still use the original island's doors while the split drains.
+  if (env.MOVEMENT_HOST === "drain" && host === "island-hq")
+    await Promise.all([refresh, env.ROOM.getByName("island").refreshBedrooms()]);
+  else await refresh;
 };
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);

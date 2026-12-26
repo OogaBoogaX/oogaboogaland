@@ -2,9 +2,21 @@
 // destination group. The ordered membership lives on the reliable control path. Only absolute
 // movement goes here. Neither the island Worker nor its clients negotiate this prototype yet.
 import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, NOWHERE, ZONE_NAME, seenTogether, pokerSuites, poseTier, POSE_HELD } from "./protocol.js";
+import { readLook } from "./outside-look.js";
 
 export const MOTION_VERSION = 1, MAX_BODIES = 1000, MAX_OWNERS = 64;
 const HEADER = 16, ROW = 21, BASE = 0x80000000;
+// v2 is the relay envelope. A v3 frame keeps the v1 rows, then a
+// uint32 byte count and one length-prefixed appearance per row.
+const APPEARANCE = 3;
+export function packetBytes(d, at) {
+  if (at + HEADER > d.byteLength) return 0;
+  const version = d.getUint8(at), n = d.getUint16(at + 2, true), base = HEADER + n * ROW;
+  if (version === MOTION_VERSION) return base;
+  if (version !== APPEARANCE || at + base + 4 > d.byteLength) return 0;
+  const extra = d.getUint32(at + base, true);
+  return extra > n && extra <= 256 * n ? base + 4 + extra : 0;
+}
 const REPAIR_MS = 250, KEYFRAME_MS = 2000, MAX_REPAIRS = 3;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const sequence = n => Number.isSafeInteger(n) && n >= 0;
@@ -73,11 +85,13 @@ export const publisher = ({ epoch, owners, listener }, owner) => {
       const p = pending.get(move?.id);
       if (!p || p.generation !== move.generation || p.session !== move.session || p.owner !== move.owner || p.zone !== move.zone
           || !sequence(move.sequence) || move.sequence <= p.latest || !validPose(move)) return false;
+      if (move.look && (p.zone !== "outside" || typeof move.look !== "string" || move.look.length > 255)) return false;
       p.latest = move.sequence;
       if (p.held && p.x === move.x && p.y === move.y && p.z === move.z) return false;
       if (!p.dirty) dirty++;
       p.dirty = true;
       p.sequence = move.sequence;
+      p.look = move.look || "";
       p.x = move.x; p.y = move.y; p.z = move.z; p.yaw = move.yaw;
       return true;
     },
@@ -104,8 +118,12 @@ export const publisher = ({ epoch, owners, listener }, owner) => {
         keyframe = now + KEYFRAME_MS;
       }
       if (serial === confirmed || late || force) due = now + REPAIR_MS;
-      const d = new DataView(new ArrayBuffer(HEADER + ROW * n));
-      d.setUint8(0, MOTION_VERSION);
+      let extra = 0;
+      for (const p of rows) if (p.sequence >= 0 && (full || p.dirty)) extra += p.look.length;
+      let tail = HEADER + ROW * n;
+      const d = new DataView(new ArrayBuffer(tail + (extra ? 4 + n + extra : 0)));
+      d.setUint8(0, extra ? APPEARANCE : MOTION_VERSION);
+      if (extra) { d.setUint32(tail, n + extra, true); tail += 4; }
       d.setUint8(1, owner);
       d.setUint16(2, n, true);
       d.setFloat64(4, epoch, true);
@@ -113,6 +131,10 @@ export const publisher = ({ epoch, owners, listener }, owner) => {
       let i = HEADER;
       for (const p of rows) if (p.sequence >= 0 && (full || p.dirty)) {
         write(d, i, p);
+        if (extra) {
+          d.setUint8(tail++, p.look.length);
+          for (let j = 0; j < p.look.length; j++) d.setUint8(tail++, p.look.charCodeAt(j));
+        }
         i += ROW;
         p.dirty = false;
       }
@@ -142,8 +164,9 @@ export const receiver = ({ epoch, owners }, owner) => {
       changed.length = 0;
       if (closed || !(buffer instanceof ArrayBuffer) || buffer.byteLength < HEADER) return null;
       const d = new DataView(buffer), n = d.getUint16(2, true);
-      if (d.getUint8(0) !== MOTION_VERSION || d.getUint8(1) !== owner || d.getFloat64(4, true) !== epoch
-          || n > rows.length || buffer.byteLength !== HEADER + n * ROW) return null;
+      if (d.getUint8(1) !== owner || d.getFloat64(4, true) !== epoch
+          || n > rows.length || buffer.byteLength !== packetBytes(d, 0)) return null;
+      let tail = d.getUint8(0) === APPEARANCE ? HEADER + n * ROW + 4 : 0;
       const counter = d.getUint32(12, true), full = counter >= BASE, serial = counter & (BASE - 1);
       if (serial <= last) return null;
       if (!full && (!last || gap || serial !== last + 1)) {
@@ -160,9 +183,22 @@ export const receiver = ({ epoch, owners }, owner) => {
         p.sequence = d.getFloat64(at + 2, true);
         p.x = metres(d, at + 10); p.y = metres(d, at + 13); p.z = metres(d, at + 16);
         p.yaw = d.getInt16(at + 19, true) * Math.PI / 32767;
+        p.look = "";
+        if (tail) {
+          if (tail >= buffer.byteLength) return null;
+          const length = d.getUint8(tail++);
+          if (tail + length > buffer.byteLength) return null;
+          if (length) {
+            p.look = String.fromCharCode(...new Uint8Array(buffer, tail, length));
+            if (was.zone !== "outside" || !readLook(p.look)) return null;
+          }
+          tail += length;
+        }
         if (!validPose(p) || Math.abs(p.yaw) > Math.PI || !sequence(p.sequence) || p.sequence < was.sequence) return null;
-        if (p.sequence === was.sequence && (!full || p.x !== was.x || p.y !== was.y || p.z !== was.z || p.yaw !== was.yaw)) return null;
+        if (p.sequence === was.sequence && (!full || p.x !== was.x || p.y !== was.y || p.z !== was.z ||
+            p.yaw !== was.yaw || p.look !== (was.look || ""))) return null;
       }
+      if (tail && tail !== buffer.byteLength) return null;
       if (full) {
         let j = 0;
         for (let i = 0; i < rows.length; i++) {
@@ -174,6 +210,7 @@ export const receiver = ({ epoch, owners }, owner) => {
         const p = scratch[i], dest = rows[p.slot];
         if (dest.sequence !== p.sequence) changed.push(dest);
         dest.sequence = p.sequence;
+        if (p.look || dest.look) dest.look = p.look;
         dest.x = p.x; dest.y = p.y; dest.z = p.z; dest.yaw = p.yaw;
       }
       gap = false;

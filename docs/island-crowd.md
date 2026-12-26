@@ -835,7 +835,8 @@ including renewals and cleanup, still need their own allowances.
 Each occupied home's private view reports cumulative input batches and
 selection units used, including failed dispatches. On wake any unused
 credit in a reserved block counts as spent. Reading the view consumes no
-credit. A lost generator reports its machine number and a fixed reason,
+credit. A home that sends these calls over private links pays the same units
+from the same blocks before each send, and again if it repeats one by RPC. A lost generator reports its machine number and a fixed reason,
 including `restarted` when its durable start survived but its sockets did
 not. It cannot resume a lost lease.
 

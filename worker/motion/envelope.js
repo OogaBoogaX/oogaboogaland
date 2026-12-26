@@ -1,8 +1,7 @@
 // A shared relay can have several independent batches ready in one pump.
-// Version 1 stays byte-identical on a quiet or direct link. Version 2 is a
-// count and consecutive v1 records, each already carrying its own row count.
-import { MOTION_VERSION } from "../src/motion-batches.js";
-const PACKED = 2, HEADER = 16, ROW = 21;
+// Version 2 wraps consecutive v1 or v3 records. Each carries its own length.
+import { packetBytes } from "../src/motion-batches.js";
+const PACKED = 2, HEADER = 16;
 export const MAX_PACKETS = 8;
 
 export function pack(packets) {
@@ -31,10 +30,10 @@ export function unpack(buffer, sources, epoch) {
   const packets = [];
   let at = packed ? 2 : 0, seen = 0, upper = 0;
   for (let i = 0; i < count; i++) {
-    if (at + HEADER > d.byteLength || d.getUint8(at) !== MOTION_VERSION ||
-        d.getFloat64(at + 4, true) !== epoch) return null;
+    const size = packetBytes(d, at);
+    if (!size || d.getFloat64(at + 4, true) !== epoch) return null;
     const origin = d.getUint8(at + 1), bit = 1 << (origin - 1);
-    const rows = d.getUint16(at + 2, true), end = at + HEADER + rows * ROW;
+    const rows = d.getUint16(at + 2, true), end = at + size;
     if ((origin <= 32 ? seen : upper) & bit || !sources.includes(origin) || rows > 32 || end > d.byteLength) return null;
     if (origin <= 32) seen |= bit;
     else upper |= bit;

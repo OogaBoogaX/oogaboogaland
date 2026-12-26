@@ -118,7 +118,7 @@ test("rule: unauthorized bodies never reach a slot, even if prioritized across a
   assert.deepEqual(view.pick(0, who, new Set([2, 3, 4])).map(p => p.id), [1]);
   view.close();
   assert.equal(view.receive(1, packet), null);
-  assert.equal(view.pick(1, who).length, 0);
+  assert.equal(view.pick(1, who, null, -1).length, 0);
 });
 
 test("rule: 199 peers share one tier budget across seven owners and the furthest still gets a final step", () => {
@@ -147,12 +147,57 @@ test("rule: 199 peers share one tier budget across seven owners and the furthest
   assert.equal(view.due, Infinity);
 });
 
+test("rule: every rate keeps its share of a large crowd, also right after the listener jumps", () => {
+  const players = Array.from({ length: 299 }, (_, i) => player(i + 1, { owner: 1 + Math.floor(i / 32) }));
+  const sub = route(players), view = motionView(sub), senders = new Map(), who = { ...listener };
+  for (const owner of sub.owners.keys()) senders.set(owner, publisher(sub, owner));
+  let tick = 0, got;
+  // How many rows each of the next ticks sends. Everybody moves all the time.
+  const run = (ticks = 30) => {
+    const counts = [];
+    got = new Map();
+    for (const end = tick + ticks; tick < end; tick++) {
+      for (const p of players) senders.get(p.owner).offer({ ...p, sequence: tick, yaw: tick });
+      for (const [owner, source] of senders) source.ack(view.receive(owner, source.flush(tick * 1000 / 30)), tick * 1000 / 30);
+      const rows = view.pick(tick, who);
+      counts.push(rows.length);
+      for (const p of rows) got.set(p.id, (got.get(p.id) || 0) + 1);
+    }
+    return counts;
+  };
+  const sum = counts => counts.reduce((a, b) => a + b);
+  // 12 at 15 a second, 20 at 10, 40 at 5, 60 at 2 and the other 167 at 1.
+  assert.equal(sum(run()), 867);
+  const usual = run();
+  assert.deepEqual([1, 12, 13, 32, 33, 72, 73, 132, 133, 299].map(id => got.get(id)), [15, 15, 10, 10, 5, 5, 2, 2, 1, 1]);
+  // Straight up: everybody is further off and nobody has changed places, so nothing is sent early.
+  run(1);
+  who.y = 90;
+  assert.deepEqual(run(29), usual.slice(1));
+  who.y = 0;
+  for (const x of [5000, -40, 15]) {
+    who.x = x;
+    run();
+    assert.equal(sum(run()), 867, "at " + x);
+  }
+  // In the middle of the row, the nearest are on both sides.
+  assert.deepEqual([150, 154, 147, 160, 141, 165, 118, 90, 210, 80, 299].map(id => got.get(id)), [15, 15, 15, 10, 10, 10, 5, 2, 2, 1, 1]);
+});
+
 test("rule: a different table reveals a changed chair spot only, even for a targeted player", () => {
   const seat = player(2, { zone: "emberden", pokerVoice: 0 }), who = player(1, { zone: "emberden", pokerVoice: 1 });
   const sub = route([seat], 1, who), source = publisher(sub, 1), view = motionView(sub);
   for (const [sequence, x, expected] of [[0, 2, 1], [1, 2, 0], [2, 3, 1]]) {
     source.offer({ ...seat, x, yaw: sequence, sequence });
-    view.receive(1, source.flush(sequence * 50));
+    source.ack(view.receive(1, source.flush(sequence * 50)), sequence * 50);
     assert.equal(view.pick(sequence * 2, who, new Set([2])).length, expected);
+  }
+  // A shared source also carries turns, for whoever sits at that table. This view leaves them out by itself.
+  const shared = publisher(route([seat], 1, { ...who, pokerVoice: 0 }), 1), apart = motionView(sub);
+  for (const [sequence, x, expected] of [[0, 2, 1], [1, 2, 0], [2, 3, 1]]) {
+    shared.offer({ ...seat, x, yaw: sequence, sequence });
+    const ack = apart.receive(1, shared.flush(sequence * 50));
+    assert.ok(shared.ack(ack, sequence * 50));
+    assert.equal(apart.pick(sequence * 2, who).length, expected);
   }
 });

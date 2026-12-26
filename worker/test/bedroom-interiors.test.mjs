@@ -243,6 +243,23 @@ test("contract: moved assemblies grant use at the new handles and lock only thei
   assert.equal((await act(guest, 12, { version: 2 })).ok, false);
 });
 
+test("regression: a furniture poll or light switch cannot displace a guest during a layout edit", () => {
+  const user = { interiorBusy: { key, i: -1 } };
+  for (const i of [-1, 0, 5, 6, 10]) {
+    user.interiorBusy.i = i;
+    assert.equal(interiors.usingMovedItem(user, key, ["worktop", "cabinet", "fireplace"]), false);
+  }
+  user.interiorBusy.i = 16;
+  assert.ok(interiors.usingMovedItem(user, key, ["worktop"]));
+  user.interiorBusy.i = 18;
+  assert.ok(interiors.usingMovedItem(user, key, ["bed"]));
+  user.interiorBusy = null;
+  user.interior = { key, i: 17, until: Date.now() + 1000 };
+  assert.ok(interiors.usingMovedItem(user, key, ["sofa"]));
+  user.interior.until = Date.now() - 1;
+  assert.equal(interiors.usingMovedItem(user, key, ["sofa"]), false);
+});
+
 test("regression: the study guest keeps the teal beanbag after sitting back from a distant approach", async t => {
   const { room, move, act, guest } = await fixture(t, { sofa: { x: -2, z: -2, yaw: 0 } }, ["none", "none", "none"]);
   Object.assign(room.env, { ENVIRONMENT: "local", BEDROOM_EDITOR: "1", BEDROOM_LAPTOP_OWNER: "1" });

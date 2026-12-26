@@ -9,7 +9,7 @@ import { propHome } from "../src/prop-world.js";
 import { pieces } from "../src/prop-catalog.js";
 
 // A socket home with only what the adapter touches. `ownerOf` places a player on a movement owner.
-function home(t, ownerOf = () => 1) {
+function home(t, ownerOf = () => 1, { env, streams } = {}) {
   let now = 100000, epoch = 0, revision = 1, generation = 0;
   t.mock.method(Date, "now", () => now);
   const leases = new Map(), calls = [], voice = [], frames = [], players = new Map();
@@ -19,7 +19,7 @@ function home(t, ownerOf = () => 1) {
   const room = {
     islandName: "island:1", players,
     env: {
-      MOVEMENT_HOST: "partitioned",
+      MOVEMENT_HOST: "partitioned", ...env,
       MOVEMENT_CONTROL: { async command(q) {
         calls.push(q.op);
         if (q.op === "renew") {
@@ -46,7 +46,8 @@ function home(t, ownerOf = () => 1) {
           if (fail.refuse) { fail.refuse--; return { ok: false, code: "stale" }; }
           if (fail.resync) { fail.resync--; return { ok: false, code: "resync" }; }
           return { ok: true, views: listeners.map(l => ({ id: l.key.id, rows: [], cursor: epoch })) };
-        }
+        },
+        ...streams
       }
     },
     send(ws, frame) { frames.push(frame); return true; },
@@ -74,6 +75,260 @@ function home(t, ownerOf = () => 1) {
     resets: () => frames.filter(f => f.outside?.reset).length
   };
 }
+
+// The far side of a home's links: each call's owner and name, in order. A hook can keep an answer back.
+// `offer` is what the topology adds, `answer` what a node changes in its reply to a pass.
+function linked(h, hook = () => true, offer = {}, answer = () => ({})) {
+  const calls = [], open = new Set(), shared = h.streams.shared;
+  let opened = 0;
+  h.streams.shared = async () => ({ ...await shared(), links: true, copies: 0, ...offer });
+  h.streams.fetch = async request => {
+    const owner = Number(request.headers.get("x-owner")), on = { message: [], close: [], error: [] };
+    assert.equal(request.headers.get("x-home"), "1");
+    opened++;
+    const ws = { accept() { open.add(ws); }, addEventListener(type, f) { on[type].push(f); },
+      close() { if (open.delete(ws)) for (const f of on.close) f(); },
+      send(data) {
+        const [n, op, ...args] = JSON.parse(data);
+        calls.push(owner + ":" + op);
+        if (!hook(ws, op)) return;
+        const value = op === "pass" ? { inputs: args[1].map(moves => ({ ok: true, accepted: moves.length, inputBatches: 1, frameWrites: 0 })),
+          view: { ok: true, poses: [], lists: args[2].map(l => [l.key.id, 1]) }, ...answer(args) } :
+          op === "revision" ? { ok: true, revision: 1 } :
+          op === "input" ? { ok: true, accepted: args[1].length, inputBatches: 1, frameWrites: 0 } :
+          { ok: true, views: args[1].map(l => ({ id: l.key.id, rows: [], cursor: 1 })) };
+        queueMicrotask(() => { for (const f of on.message) f({ data: JSON.stringify([n, value]) }); });
+      } };
+    return { webSocket: ws };
+  };
+  return { calls, open, opened: () => opened };
+}
+async function stroll(h, p, passes) {
+  for (let i = 0; i < passes; i++) { p.x += .1; p.poseSeq++; await h.pass(100); }
+}
+
+test("rule: a busy home repeats its calls over links, keeps to RPC without an offer and closes them at rest", async t => {
+  const plain = home(t, id => id);
+  let asked = 0;
+  plain.streams.fetch = () => { asked++; };
+  await stroll(plain, await plain.join(1), 5);
+  assert.equal(asked, 0);
+
+  const h = home(t, id => id), link = linked(h), rpc = t.mock.method(h.streams, "input");
+  const p = await h.join(1);
+  await h.join(2);
+  await stroll(h, p, 3);
+  assert.equal(link.open.size, 3, "Two nodes and the directory");
+  const inputs = rpc.mock.callCount(), picks = h.picks();
+  link.calls.length = 0;
+  await stroll(h, p, 5);
+  assert.equal(rpc.mock.callCount(), inputs);
+  assert.equal(h.picks(), picks);
+  assert.deepEqual(link.calls.slice(0, 4), ["1:input", "0:revision", "1:pick", "2:pick"]);
+  assert.equal(link.calls.length, 20);
+  assert.equal(link.opened(), 3);
+  await h.pass(1300);
+  assert.equal(link.open.size, 0, "An open socket would hold a resting home awake");
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+test("rule: a link that closes under a call costs one RPC, never the pass", async t => {
+  let cut = null;
+  const h = home(t), link = linked(h, (ws, op) => op !== cut || void ws.close());
+  const rpc = t.mock.method(h.streams, "input"), p = await h.join(1);
+  await stroll(h, p, 3);
+  const inputs = rpc.mock.callCount(), picks = h.picks();
+  cut = "input";
+  await stroll(h, p, 1);
+  assert.equal(rpc.mock.callCount(), inputs + 1);
+  cut = null;
+  await stroll(h, p, 10);
+  assert.equal(link.opened(), 2, "A lost link is not opened again at once");
+  assert.equal(rpc.mock.callCount(), inputs + 11);
+  assert.ok(h.picks() > picks);
+  await stroll(h, p, 45);
+  assert.equal(link.opened(), 3);
+  const s = h.motion.stats(), calls = link.calls.filter(call => !call.endsWith("pick")).length;
+  assert.deepEqual([s.failures, s.linkRepeats, s.inputHedges, s.viewHedges, s.linkOpens, s.linkCalls], [0, 1, 0, 0, 3, calls]);
+});
+
+test("contract: offered passes, a busy home sends each node one message a pass, and takes poses, view and refusals from its reply", async t => {
+  let reply = {};
+  const nodes = new Map([[1, 1], [2, 1], [3, 3]]), h = home(t, id => id);
+  const link = linked(h, () => true, { passes: true, nodes }, args => {
+    // Each reply is for one pass that brings poses.
+    const once = args[1].length ? reply : {};
+    if (args[1].length) reply = {};
+    return once;
+  });
+  const p = await h.join(1), q = await h.join(2);
+  await h.join(3);
+  await stroll(h, p, 3);
+  const rpc = t.mock.method(h.streams, "input"), picks = h.picks(), before = h.motion.stats();
+  link.calls.length = 0;
+  for (let i = 0; i < 5; i++) { q.poseSeq++; await stroll(h, p, 1); }
+  assert.deepEqual(link.calls, Array(5).fill(["1:pass", "3:pass"]).flat());
+  assert.deepEqual([rpc.mock.callCount(), h.picks()], [0, picks]);
+  const after = h.motion.stats();
+  assert.deepEqual([after.moves - before.moves, after.inputBatches - before.inputBatches, after.failures], [10, 10, 0]);
+
+  // What the reply holds reaches the page.
+  h.frames.length = 0;
+  h.streams.shared = (shared => async () => ({ ...await shared(), profiles: [{ id: 9, generation: 4, owner: 3, home: 2, login: "nine", display: "Nine", body: "nine" }] }))(h.streams.shared);
+  h.motion.changed(p);
+  await h.motion.settled();
+  reply = { view: { ok: true, poses: [9, 3, 4, 1, 2, 3, .5], lists: [[1, 7, 0], [2, 7]] } };
+  await stroll(h, p, 1);
+  assert.deepEqual(h.frames.at(-1).ps, [9, 1, 2, 3, .5]);
+  // A resync asks for a new graph. A refused pose or view puts its players in doubt, as by RPC.
+  const plans = after.resyncs;
+  reply = { inputs: [{ ok: false, code: "resync" }], view: null };
+  await stroll(h, p, 1);
+  assert.equal(h.motion.stats().resyncs, plans + 1);
+  await stroll(h, p, 2);
+  assert.equal(h.motion.stats().failures, 0);
+  reply = { inputs: [{ ok: false, code: "input" }], view: null };
+  await stroll(h, p, 1);
+  assert.deepEqual([h.motion.stats().failures, h.motion.stats().firstReason], [1, "pose"]);
+});
+
+test("rule: a pass that is late or lost goes by RPC once, and never once membership has changed", async t => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const mode of ["late", "lost", "changed"]) {
+    let hold = false;
+    const h = home(t), link = linked(h, ws => !hold || mode === "lost" && void ws.close(), { passes: true });
+    const p = await h.join(1), sent = t.mock.method(h.streams, "input");
+    await stroll(h, p, 3);
+    const calls = sent.mock.callCount(), picks = h.picks(), before = h.motion.stats();
+    // Nothing answers after the first send, the copies included: a third would be one too many.
+    hold = true;
+    let answer = null;
+    const real = h.streams.input;
+    h.streams.input = (...call) => new Promise(resolve => { answer = () => resolve(real(...call)); });
+    p.poseSeq++;
+    const pass = h.pass(100);
+    await flush();
+    assert.equal(link.calls.at(-1), "1:pass");
+    if (mode === "changed") h.motion.changed({ ...p, id: 5 });
+    if (mode !== "lost") {
+      assert.equal(link.open.size, 2);
+      t.mock.timers.tick(1000);
+      await flush();
+      if (mode === "late") assert.equal(link.open.size, 1, "Only the directory's link is left");
+    }
+    if (mode === "changed") {
+      hold = false;
+      await pass;
+      assert.equal(answer, null);
+      assert.equal(h.motion.stats().linkRepeats, before.linkRepeats);
+      continue;
+    }
+    assert.ok(answer);
+    t.mock.timers.tick(1100);
+    await flush();
+    const s = h.motion.stats();
+    assert.deepEqual([s.linkRepeats - before.linkRepeats, s.inputHedges, s.viewHedges], [1, 0, 0]);
+    hold = false;
+    answer();
+    await pass;
+    assert.equal(sent.mock.callCount(), calls + 1);
+    assert.equal(h.picks(), picks + 1);
+    assert.equal(h.motion.stats().failures, 0);
+  }
+});
+
+test("rule: a linked call is sent twice at most, late or lost, and never again once membership has changed", async t => {
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  // The next linked input is left silent, or loses its link. RPC answers wait for answer().
+  async function held(mode) {
+    let hold = false;
+    const h = home(t), link = linked(h, ws => !hold || mode === "lost" && void ws.close());
+    const p = await h.join(1), input = h.streams.input, sent = [], waiting = [];
+    await stroll(h, p, 3);
+    const before = h.motion.stats();
+    h.streams.input = (...call) => {
+      sent.push(structuredClone(call));
+      return new Promise(resolve => waiting.push(() => resolve(input(...call))));
+    };
+    hold = true;
+    p.x = 7;
+    p.poseSeq++;
+    const pass = h.pass(100);
+    await flush();
+    assert.equal(link.calls.at(-1), "1:input");
+    return { h, link, p, sent, pass, answer() { hold = false; for (const f of waiting) f(); },
+      counts() {
+        const s = h.motion.stats();
+        return [sent.length, s.linkRepeats - before.linkRepeats, s.inputHedges - before.inputHedges, s.failures];
+      } };
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  const late = await held("silent");
+  assert.deepEqual(late.counts(), [0, 0, 0, 0]);
+  t.mock.timers.tick(1000);
+  await flush();
+  // Dropping the late link repeats nothing. The directory's owed no answer and stays.
+  assert.deepEqual(late.counts(), [1, 0, 1, 0]);
+  assert.equal(late.link.open.size, 1);
+  late.answer();
+  await late.pass;
+  assert.deepEqual(late.counts(), [1, 0, 1, 0]);
+
+  const lost = await held("lost");
+  assert.deepEqual(lost.counts(), [1, 1, 0, 0]);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepEqual(lost.counts(), [1, 1, 0, 0], "The repeat gets no copy of its own");
+  lost.answer();
+  await lost.pass;
+  assert.equal(lost.sent[0][2][0].x, 7);
+
+  for (const cut of [true, false]) {
+    const old = await held("silent");
+    old.h.motion.changed(old.p);
+    if (cut) for (const ws of old.link.open) ws.close();
+    t.mock.timers.tick(2000);
+    await flush();
+    assert.deepEqual(old.counts(), [0, 0, 0, 1], "An old membership's call is not sent again");
+    old.answer();
+  }
+});
+
+test("rule: a metered home pays for each linked call first, and stays on RPC if it cannot", async t => {
+  const env = { ENVIRONMENT: "staging", CROWD_MOTION_LIMITS: "{}" }, paid = { batches: 0, picks: 0 };
+  const unpaid = home(t, () => 1, { env }), never = linked(unpaid);
+  await stroll(unpaid, await unpaid.join(1), 5);
+  assert.equal(never.opened(), 0);
+
+  const h = home(t, () => 1, { env, streams: { charge(key, units) { paid[key] += units; } } }), link = linked(h);
+  await stroll(h, await h.join(1), 8);
+  const count = op => link.calls.filter(call => call.endsWith(op)).length;
+  assert.ok(count("input") >= 5);
+  assert.deepEqual(paid, { batches: count("input"), picks: count("revision") + count("pick") });
+});
+
+test("regression: a player who stops is sent once more after the owner's save, so an owner that restarted before it cannot leave them behind", async t => {
+  const h = home(t), sent = [], input = h.streams.input;
+  h.streams.input = (owner, epoch, updates) => { sent.push(updates); return input(owner, epoch, updates); };
+  const p = await h.join(1);
+  for (let i = 0; i < 80; i++) {
+    p.x = i / 10;
+    p.poseSeq++;
+    await h.pass(100);
+  }
+  const count = sent.length, [last] = sent.at(-1);
+  assert.ok(count <= 82, "A moving player is never sent twice");
+  for (let i = 0; i < 7; i++) await h.pass(800);
+  assert.equal(sent.length, count);
+  await h.pass(800);
+  assert.equal(sent.length, count + 1);
+  assert.equal(sent.at(-1)[0].x, last.x);
+  assert.ok(sent.at(-1)[0].sequence > last.sequence);
+  for (let i = 0; i < 40; i++) await h.pass(800);
+  assert.equal(sent.length, count + 1);
+});
 
 test("regression: on a busy home a change is applied by the pass behind the one in flight, which passing() names while settled() waits for traffic to stop", async t => {
   const h = home(t), first = await h.join(1);
@@ -256,6 +511,37 @@ test("regression: a home run by its alarm alone keeps its probes and renewals wi
   await h.motion.settled();
   assert.deepEqual([h.picks(), h.motion.deadline()], [8, a.registered()]);
   assert.deepEqual(a.earlier, []);
+  assert.equal(h.motion.stats().failures, 0);
+});
+
+test("contract: with PROBE_TIMER a home probes as often from its own timer, and its alarm runs for renewals alone", async t => {
+  const h = home(t, undefined, { env: { PROBE_TIMER: "1" } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await h.join(1);
+  const a = alarmed(h), first = h.picks(), probes = [];
+  const until = async at => {
+    while (Date.now() < at) {
+      h.advance(100);
+      const before = h.picks();
+      t.mock.timers.tick(100);
+      await h.motion.settled();
+      if (h.picks() > before) probes.push(Date.now());
+      if (a.registered() <= Date.now()) { a.alarm(); await h.motion.settled(); }
+    }
+  };
+  await until(106000);
+  assert.deepEqual(a.runs, [103000, 106000]);
+  assert.deepEqual(probes, [100800, 101600, 102400, 103200, 104000, 104800, 105600]);
+  assert.deepEqual([h.picks() - first, renewals(h), a.earlier.length], [9, 3, 0]);
+  // Everyone gone: nothing left to wake for.
+  h.room.players.clear();
+  h.motion.tick();
+  await h.motion.settled();
+  const last = h.picks();
+  h.advance(5000);
+  t.mock.timers.tick(5000);
+  await h.motion.settled();
+  assert.deepEqual([h.picks(), h.motion.deadline()], [last, Infinity]);
   assert.equal(h.motion.stats().failures, 0);
 });
 

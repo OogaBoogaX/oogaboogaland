@@ -21,7 +21,7 @@ export async function relayStage(room, id) {
   const route = await within(() => room.env.MOVEMENT_CONTROL.command({ op: "socketLookup", id }));
   if (!route?.ok) return { ok: route?.code === "stale" };
   const source = route.source;
-  if (source !== "island:" + route.home && !["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"].includes(source))
+  if (source !== "island:" + route.home && !["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade", "island-hq"].includes(source))
     return { ok: false };
   // Only invalidate. The receiving Room must prove its current lease before
   // obtaining even the boolean. A failure leaves the Audience's retry armed.

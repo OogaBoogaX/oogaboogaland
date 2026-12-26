@@ -32,6 +32,31 @@ test("rule: only public scripted approaches land at verified outside stops", () 
     assert.equal(Math.sign(point.x), side);
     assert.ok(sweep(point.x, point.y, point.z, point.x, point.y, point.z, .3, 1.55));
   }
+  for (const id of ["c5", "c730"]) {
+    const [x, z] = at(id, 1, -4);
+    const stop = { x, y: -.95, z, yaw: .7 };
+    const top = arrival("hq-exit", stop);
+    assert.equal(top.x, stop.x);
+    assert.equal(top.z, stop.z);
+    assert.equal(top.yaw, stop.yaw);
+    assert.ok(top.y >= stop.y && top.y <= stop.y + .3);
+    assert.ok(sweep(x, top.y, z, x, top.y + .01, z, .3, 1.55));
+    assert.deepEqual(arrival("hq-exit", top), top);
+    const landing = arrival("hq-exit", { ...stop, y: -7 });
+    assert.ok(landing.y >= -1 && Math.hypot(x - landing.x, z - landing.z) > 3);
+    // Bearing 90.97 degrees is a window. A spot at z=8 is solid wall.
+    const window = { x: Math.sign(x) * 42, y: -10, z: .71, yaw: .2 };
+    assert.deepEqual(arrival("hq-exit", window), window);
+    const basement = { x: Math.sign(x) * 32, y: -21.5, z: 0, yaw: .5 };
+    assert.deepEqual(arrival("hq-exit", { ...basement, zone: "hq-basement" }), basement);
+    const [wallX, wallZ] = at(id, 1.65, .1);
+    for (const invalid of [{ ...window, z: 8 }, { ...window, x: 76 }, { x: 0, y: 0, z: 5 },
+      { x: wallX, y: 0, z: wallZ }, { x, y: 25, z }, { x, y: -48, z }, basement]) {
+      const a = arrival("hq-exit", { ...invalid, yaw: .5 });
+      assert.ok(a.y >= -1 && a.y <= .3 && Math.abs(a.z - 28.5) < 1 && Math.abs(a.x) > 20);
+      assert.ok(sweep(a.x, a.y, a.z, a.x, a.y + .01, a.z, .3, 1.55));
+    }
+  }
   assert.equal(arrival("leave-hq"), null);
   for (const privateStop of ["suite-p2", "timechain-sphere", "spot", "constructor", "island:2"]) assert.equal(arrival(privateStop), null);
 });

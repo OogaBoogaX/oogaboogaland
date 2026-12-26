@@ -13,7 +13,8 @@ const venues = [
   ["emberden-casino", "DESTINATION_CASINO", "casino:"],
   ["timechain-sphere", "DESTINATION_SPHERE", "sphere:"],
   ["dsb-studio", "DESTINATION_STUDIO", "studio:"],
-  ["arcade", "DESTINATION_ARCADE", "arcade:"]
+  ["arcade", "DESTINATION_ARCADE", "arcade:"],
+  ["island-hq", "DESTINATION_HQ", "hq:"]
 ];
 export const venueName = name => name === "emberden-aquarium" || venues.some(v => v[0] === name);
 export const openVenues = env => venues.filter(v => multiplayerRuntime(env) && env[v[1]] === "1").map(v => v[0]);
@@ -106,6 +107,12 @@ export function socketHome(room) {
       }
       return true;
     },
+    async exitHq(p) {
+      const landing = room.constructor.propSurface.arrival("hq-exit", p);
+      if (!landing) return false;
+      const { x, y, z, yaw } = landing;
+      return (await seatCommand(room.env, { ...p.seat, op: "socketHqExit", anchor: [x, y, z, yaw] })).ok;
+    },
     async move(who, destination) {
       const s = who.seat;
       if (!canEnter(who, destination)) return false;
@@ -113,7 +120,11 @@ export function socketHome(room) {
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
       if (room.authority && r.anchor && destination === room.islandName) {
-        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0] = r.anchor;
+        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0, saved] = r.anchor;
+        // Retain the landing through a lost welcome. Once home, a later
+        // accepted position on the page supersedes that departure.
+        if (s.source === destination && who.placeAt > saved) return true;
+        who.outsideAnchor = null;
         Object.assign(room.authority.anchor(who, { x, y, z, yaw }), { fuel, recovering: !!recovering, nextTravel });
       }
       return true;

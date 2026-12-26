@@ -7,8 +7,8 @@ decides which owner can write for each account. No new island socket or live ser
 ## Outside movement and aiming
 
 The local combined profile sets `MOVEMENT_AUTHORITY=1` on the island and directory together. This
-requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point
-and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
+requires #1487's collision surface and attack hooks. The numbered Room starts from its spawn point,
+or from the player's signed note of their last spot (below), and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
 The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
@@ -40,7 +40,26 @@ Before releasing a traveller, the numbered Room saves its accepted position, hea
 recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
-after a lost welcome. Another venue cannot overwrite the anchor. Expiring the seat removes it.
+after a lost welcome. A page that gets no welcome within 12 seconds closes that socket and retries
+with its usual backoff, preserving the arrival or resume key. An upstairs HQ exit keeps the last
+public pose, including a stop on the upper ramp or a flight past the window. A private pose
+selects only the nearer public doorway, whose landing and heading replace it. Fuel
+and travel limits stay with the seat. Expiry removes the anchor.
+
+A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
+for it. So as the Room saves a pose, once a second at most and once more when the player stops, it also
+sends that player a note (`{ t: "place", note }`, `worker/src/place-note.js`): the accepted position, heading, fuel,
+recharge lock, landmark cooldown and time, signed for that account. The page hands it back when
+it next connects to the island (`/room?place=`), and the Room starts the player there. That covers a reload, a
+deploy and a return within 24 hours. An older note, an altered one, another account's, or one for a spot that is
+now inside something solid is ignored. The live player record and a landing in progress take
+precedence. Once home, a later valid note supersedes the saved departure on reload. With
+neither position available the player starts at the spawn point.
+A note proves the player stood there within the day, not that it was the last place, so a changed client can use an
+older one to return to an earlier spot, with the fuel and the travel pause it had then. The directory makes the
+signing key once and gives it to the homes privately (`socketPlaceKey`). A home asks for it once. After a failed
+answer it gives no notes for 5 seconds, while a returning player's note still asks. Deleting its `place_key` row and restarting the homes ends every note.
+
 Rejected displacement stays at the last safe position. A limited turn still advances. The newest
 correction for the current socket, body and zone is applied before the hub reports its next pose.
 
@@ -171,22 +190,48 @@ the numbered home is allowed. For selective drain keep the venue enabled
 and set `DESTINATION_DRAIN` to the comma-separated physical Room names.
 Remove a route only after its active, held and pending counts reach zero.
 
-Personal bedrooms stay with the one Room named `island`. It alone admits a
-visitor, holds a door and parts the voices behind it. The switches in
-`bedroom-features.js` stay off for the public edge and numbered homes during
-a split or drain. The original `island` Room keeps checking locks, guests and
-voice for sockets that wake during a drain with personal bedrooms enabled.
-A numbered home lets anyone into any bedroom, whatever its owner saved. A pet
-resting there shows to whoever stands inside, and voices carry as in the hall.
-The same holds with `PERSONAL_BEDROOMS` off. Bring admission, voices and
-presence to the homes before a split of an island with bedrooms.
+With hosted bedrooms enabled, the split profile gives the upstairs hall and
+basement to one Room called `island-hq`. Its capacity matches the site limit
+of 64 or 128, so everyone can visit without splitting bedroom authority.
+It keeps door and window state, guest
+grants, departure grace, furniture and voice decisions together. The original
+`island` still enforces these rules for existing players during a drain.
+Numbered homes send closed gates, reject both HQ zones and keep bodies,
+pets and broadcast cameras outside HQ. The movement owner never accepts a
+private return point. The Disc below the shaft remains a public zone.
+
+The page crosses from a numbered home to HQ with the usual single-use
+arrival and seat revision. It keeps the same connection between HQ floors.
+Voice starts fresh at the public boundary in either direction. Admission,
+resumption and the first accepted pose precede linked audio in HQ. The
+roster still publishes one account and its public zone. It never contains a
+door key, a guest list or a private position. Bedroom edits and revocations
+reach the same Room. During a drain the original island also refreshes its
+doors for surviving connections. Live lock changes reach both Rooms after the
+writer releases its local gate. A move or accepted swap clears both doors
+in both Rooms before the editor reports success. Both Rooms clear replaced designs
+and relocate occupants affected by a placement. Knocks from a legacy socket use
+its original door authority when the directory confirms it has no numbered seat. A reloading page with a
+current HQ seat stays there until the first scene reports its actual zone. A knock checks the visitor there and delivers the
+private request to the owner's current socket.
 
 Enable density placement and the shared motion graph together. A numbered
 home uses the Room alarm to check for remote changes every 800 ms while
 idle, including the arrival of a second home. New poses start a 1,250 ms
 burst of reads 75 ms apart. The regular three-second lease renewal stays
-independent. New nodes never call back to a home. The receiving method
+independent. With `PROBE_TIMER=1` on the island Worker, a timer in the Room makes
+that check and the alarm only runs the renewals, since each alarm is a billed
+write and request. The timer is set as a pass ends. One lost with the Room is set
+again by the next renewal. To go back, unset it. New nodes never call back to a home. The receiving method
 remains available for older nodes during a rolling upgrade.
+
+`HOME_TIMER=1` on the island Worker does the same for everything a numbered home has due while it has
+players: its renewals, its report to the directory, its sweeps. A timer starts each pass, and the alarm is a
+backup up to 20 seconds ahead. A home that loses its memory wakes by that alarm, well inside every
+45-second lease. One pass runs at a time. A wake that comes meanwhile is made up for as it ends, and a pass still
+running after a whole lease is given up. What another object's call makes due still goes by the alarm, so no
+chain of calls grows. An empty home has the alarm alone. To go back, unset it: the backup alarm runs the
+next pass and registers the usual one. Set it with `PROBE_TIMER`, or every probe is a whole pass.
 The combined profile includes destination admission,
 the casino, Sphere, Studio and Arcade switches and site private messaging.
 The numbered home serializes travel. The directory holds the current physical
@@ -198,11 +243,12 @@ the issuing Room prefix and still require a full matching token.
 The composed profile enables participant duels on both sides of the private
 binding. Group action recovery for the duration of one movement pass so
 renewal of a crowded home can share a single directory command.
-The socket home remains stable while movement ownership changes. A remote
-state delta carries only public membership changes and eligible outside
-poses (position and yaw). This pilot keeps jetpack, weapon, pet, rest and
-gorilla stance details local to the socket home. A player on another home
-can see someone fly without seeing their pack. Local players win over delayed remote membership. A missing graph
+The socket home remains stable while movement ownership changes. Remote
+updates carry public membership, position, heading and the visible parts
+of a pose. Those can include jetpack fuel, weapon and aim, effects, a public
+pet, resting posture or a gorilla's stance. These are drawing samples. They
+grant no equipment, hits, seats or access to private rooms.
+Local players win over delayed remote membership. A missing graph
 clears the remote view. Repeated resync requests back off. Three in a row on
 the same membership fail the pass. A newer membership revision restarts that
 count, and more than eight in a row with no view served fail it whatever the
@@ -237,8 +283,8 @@ to capture the ordered boxes. Use `--check` to compare a fresh offline
 capture and the solver signature with the committed catalog.
 
 Numbered homes coalesce inputs over 35 ms. A current movement assignment
-and socket seat are required to affect a piece. A batch holds at most 32
-actions and 32 nearby walkers. The writer checks the piece, distance,
+and socket seat are required to affect a piece. A batch holds at most 64
+actions and 64 nearby walkers, a home's most players. The writer checks the piece, distance,
 cooldown and static clearance for a poke. It selects the force and tests
 the first ray intersection for a shot. A blow uses the accepted heading
 and ordinary strength. The server ignores browser resets and physics
@@ -251,6 +297,7 @@ token and last received sequence. Only one read may wait at the writer
 per home, for at most one second or until expiry. Changes answer the read
 immediately. A slow reader skips to the newest frame. An interrupted read
 resumes on the next update. The writer never calls a home to deliver a frame.
+A home with an open relay socket is sent each frame instead (below).
 An arrival or restart gets a fresh baseline. A restart of
 the writer returns the pieces to their starting points. Lost impulses
 are never retried. With no further inputs the pieces return after 15
@@ -307,6 +354,29 @@ A retry that might repeat an earlier write then gets a refusal.
   for clock uncertainty. Never infer renewal from sending a request. `hold` keeps a disconnected seat for ten
   seconds and `travel` keeps a return seat for a minute. Both cancel pending transfers. `resume` fences the
   prior generation. Sign-out and revocation use `release` on the exact assignment.
+* `LEASE_AHEAD_MS` on the movement Worker stores renewed deadlines ahead of the true ones, up to 300000. Unset
+  or 0 writes every renewal, as above. When set, memberships and connection seats keep their true 45-second deadline
+  in memory (`worker/src/lease-clock.js`). A renewal is written only when its answer would promise more than
+  the row holds, and then that many milliseconds ahead: with 120000, about once in 75 seconds, and with 300000,
+  about once in 255. Holds, returns, new seats and transfers still store the exact deadline.
+  * The directory goes by the deadline in memory, so the players of a home that dies are freed after 45 seconds,
+    however far ahead their leases were just stored.
+  * A new directory object knows only the stored deadline. It gives an active lease until then or
+    50 seconds from its start, whichever is sooner. That is never earlier than a player was told.
+    A vanished player's seat can stay taken that much longer, and until the stored deadline if the directory keeps
+    restarting. The account itself can still return at once, by replacing the membership its lost
+    connection left (above).
+  * Eight seconds after the last call the directory stores the true deadlines once, because an idle object
+    loses its memory after ten. An abandoned directory therefore still empties on time.
+  * Each owner keeps its renewed deadlines beside the poses in its frame row. It never stores one the
+    directory did not give. A crowd at rest has a save made for it while 30 seconds are left.
+  * Each owner's load reading stays in memory too, since every heartbeat replaces it. After a restart the directory
+    has none, so an advised move waits out ten seconds of pressure, or three minutes of quiet, from the start.
+    When an owner last changed is still stored.
+  * So does the page in each home that could run the crew (`hub_home`), which every home reports again within three
+    seconds. The first report after a restart elects a host under a new epoch.
+  * To go back to code without this, set it to 0, wait two leases or the old setting, whichever is longer,
+    then deploy. Older owner code ignores the deadlines in the frame and would drop those poses.
 * The service sweeps expired records on each command and schedules the earliest outstanding expiry. An alarm
   can still clean up after disable. No idle polling or pose traffic reaches the directory.
 * `counts` also carries `health`: when the object started, how many commands it has run, the slowest one in
@@ -339,8 +409,20 @@ instead, and later seat calls stay behind them. A change without an end resets t
 `input(owner, moves)` goes directly to the assigned object. Its
 batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
 Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
-poses by generation. A nonempty input batch writes that row once. Stale batches write
-nothing. For partitioned homes, an input still pending after one second may send one
+poses by generation. The owner keeps that frame in memory, answers every read from it and
+saves the row at most once every five seconds (`SAVE_MS`) while poses arrive, with an alarm
+for the last one. A freeze, a departure and an expiry save it at once, so a transfer
+always starts from the exact pose. A restart can lose up to five seconds of accepted
+poses. The next input replaces a moving player's. A home sends a resting player's last
+pose once more, a second after the save was due, so nobody stays behind. With `POSE_RESEND=1`
+on the movement Worker, no pose is saved at all. A restarted owner leaves the poses it lost
+out of its baseline, refuses to transfer them, and names them in its answer to the next renewal
+(`lost`). The home then sends them again, within three seconds of the restart. An installation
+still stores where a transferred player arrived, and the frame row holds only the deadlines
+of `LEASE_AHEAD_MS`. Deploy the island Worker that understands `lost` before turning it on.
+To go back, set it to 0 and then deploy the island Worker, so every home sends its players'
+poses to be saved. Stale batches
+write nothing. For partitioned homes, an input still pending after one second may send one
 identical copy inside the original two-second deadline. Both calls spend batch credit.
 Only the live generation and session with exactly the same sequence and coordinates
 can recover a frame receipt without another write. One outstanding pair per owner
@@ -348,13 +430,60 @@ per home is allowed. A refusal or error that arrives first still fails the pass.
 Lease rows still govern admission, freeze and expiry. A cold baseline overlays
 the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
 the matching entries. The private home counters `inputBatches` and `frameWrites`
-count acknowledged nonempty batches and their SQLite frame writes, even on a
-relay resync. An exact copy can confirm the original write while making zero
-new writes. Only the winning receipt reaches the counters. They reset on wake
+count acknowledged nonempty batches and the owner's SQLite frame saves, even on a
+relay resync. A receipt names every save since the one before it, including an alarm's,
+so `frameWrites` is normally far below `inputBatches`. An exact copy can confirm a
+saved frame while making zero new writes. Only the winning receipt reaches the
+counters. Each save alarm is billed as one more row, which neither counter includes. They reset on wake
 and omit lost receipts, lease writes and
 cleanup. Compare them with provider totals before estimating spend.
 Drain before reverting to code that only reads checkpoints.
 Measure write cost and batching before any live use. Do not forward private session fields to the page.
+
+### Links for repeated calls
+
+A partitioned home repeats four calls while poses flow: input and publication for each owner, one
+directory revision and one view per owner. Each is billed as a request. When the topology's answer
+carries `links: true` (`MOTION_LINKS=1` on the motion Worker, #1496), the home opens a private WebSocket to
+the directory and to each of its nodes, and sends those calls as messages, billed at a twentieth of a request
+each way (`worker/src/motion-links.js`, `worker/crowd/link.js`). Everything else stays an RPC. Without the
+offer nothing opens.
+
+- The answering object runs the same method an RPC would, so sessions, generations, epochs and
+  revisions are checked as before. The owner accepts only `input` on a link and the directory only `revision`.
+- A home sends its input to the node, and the node asks the owner itself. It publishes what the owner accepted,
+  never what the home sent.
+- The first pass of a burst uses RPC while links open. A link that closes under a call repeats it by RPC.
+  An answer a second late does the same and drops the link. Only the home repeats, under the rules above for a
+  second send, so a call is sent twice at most and never again once membership has changed. A node that loses
+  its owner's link closes the home's. A lost link is not opened again within five seconds.
+- `stats()` counts `linkOpens` (requests to open one), `linkCalls` and `linkRepeats` (calls sent again because
+  their link was lost). A late call's copy counts in `inputHedges` or `viewHedges` as before, never in both.
+- Links close 1.25 seconds after the last pose, so a resting home, owner or node can sleep. Its probes use RPC.
+- Links hold no player data and are never reachable from a page.
+
+- When the topology's answer also carries `nodes` (`MOTION_GROUPS`, #1496), several owners share a node. A home
+  then opens one link to it, and one view read covers its players on all of them.
+- When it carries `passes: true` (`MOTION_PASS=1` on the motion Worker), a home sends each node one message per
+  pass, with its owners' new poses and its listeners, and one comes back with the receipts and the view (`worker/crowd/view.js`). The node
+  asks the owners and the directory's revision (`x-node` opens that link). A pass that is lost, or a second late,
+  gives up its links and is sent once more by RPC, under the same rules. `linkCalls` and `linkRepeats` count it once.
+
+### One relay between homes
+
+With `HOME_RELAY=1` beside `SERVER_PROPS=1`, off by default, each numbered home keeps one private WebSocket to
+the `island-props` Room while a player there follows the pieces (`worker/crowd/island-relay.js`). It replaces two
+kinds of call, each billed as a request:
+
+- Loose pieces. A home sends its updates over the socket and is sent every new frame, with no read waiting.
+- Public events between homes (#1487), whose calls grow with the square of the number of homes. A home sends one
+  message with each home's own batch, and the props Room passes them on.
+
+The props Room forwards what a home sent and decides nothing. The receiving home checks an event's actor, recipient
+and age exactly as for a call. The props Room calls a home that has no open socket, and a home that cannot send makes
+the calls itself. When a socket is lost the home reads frames by RPC at once and tries another after five seconds.
+An update left unanswered for two seconds drops the socket at the next report. The socket keeps a home awake no
+longer than the waiting read did. No page can reach it. Remove the setting to return everything to RPC.
 
 Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
 freezes the source before reading its final pose, installs an inactive copy, confirms, then activates the destination.
@@ -410,6 +539,15 @@ before. So does a claim that names a party or a prior owner, or one whose two ow
 or diverted. Only a seat this directory issued names a home. The two-owner result is for
 admission and steady renewal as measured. Churn, a full pair, resource pressure, a party or a
 prior owner can add a stream.
+
+With `HOME_SEATS=64`, off by default, a socket home holds 64 players instead of 32 and a thousand players fill 16
+homes instead of 32. A home is billed for every second one of its players moves, and most of what homes send grows with
+their number. An owner still holds 32, so home n claims owners n, n + 16 and n + 32, all three its own. That
+needs `MOVEMENT_OWNER_LIMIT` at 48 or more. A new home opens once every open one has 56. Set it on the
+movement and motion Workers, in either order, once the islands have this code. Only the directory limits a home: the home
+itself takes 64 at any setting, so that after a change everybody in a fuller one can come back to it. It gets nobody new. On
+one Mac, offline, sending 64 players their share of a crowd of 1,000 took a home about 7% of a core. Measure it on staging
+before relying on it.
 
 The combined profile sets `MOVEMENT_OWNER_LIMIT=48`. To choose a value from
 32 to 64, set this environment variable for all invocations of the renderer
@@ -470,10 +608,12 @@ Never start a second authority to recover a failed directory.
 
 ## Inexpensive checks
 
-Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
+Run `node --test worker/test/partition-policy.test.mjs worker/test/movement-directory.test.mjs worker/test/place-note.test.mjs worker/test/lease-ahead.test.mjs worker/test/pose-resend.test.mjs worker/test/directory-memory.test.mjs worker/test/island-motion-partitioned.test.mjs` with Node 22.
 The offline host runs the actual SQL in memory. It covers the final seat, held and returning players, tab replacement,
 single-use grants, interrupted commits, missed freezes, lost replies, alarm recovery, disabled
-environments, sustained overload and quiet consolidation. The same book was exercised with
+environments, sustained overload and quiet consolidation. `lease-ahead.test.mjs` covers restarts, rollbacks and
+an abandoned directory with `LEASE_AHEAD_MS` set, and `pose-resend.test.mjs` owner restarts with `POSE_RESEND` set. `directory-memory.test.mjs`
+covers the member counts, load readings and crew candidates the directory keeps between heartbeats. `place-note.test.mjs` runs the real Room and page client through reloads, deploys and forged notes. The same book was exercised with
 200 accounts across seven owners, 500 across 16 and 1,000 across 32. These are allocation checks. They establish
 no capacity, latency, audio or rendering guarantee for real users.
 

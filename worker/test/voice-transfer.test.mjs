@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as transfer from "../src/voice-transfer.js";
+import { siteVoice } from "../src/site-voice.js";
 
 function pair() {
   const rooms = new Map(), retired = [], tasks = [], linked = [2];
@@ -21,8 +22,8 @@ function pair() {
       } },
       players: new Map([[1, p]]), socketHome: {}, capacity: 32, sfu: {},
       links: new Map([[1, new Set([2])], [2, new Set([1])]]),
-      onChatStage: () => false, siteBridge: () => ({ allocated() {} }), scheduleAlarm() {},
-      roster: { voices: () => new Map([[2, { source, gen: 4 }]]) },
+      onChatStage: () => false, siteBridge: () => ({ allocated() {}, prepareTransfer: () => true }), scheduleAlarm() {},
+      roster: { voices: () => new Map([[1, { source: name }], [2, { source, gen: 4 }]]) },
       voiceSource: () => ({ gen: 4 }), siteVersions: () => [{ id: 2, gen: 4 }],
       async queueClose(session, mids, inspect) { retired.push([session, mids, !!inspect]); },
       background(promise) { tasks.push(promise); }, saveAttachment() {},
@@ -67,13 +68,16 @@ test("contract: only the next committed seat receives the existing sessions and 
 });
 
 test("rule: stale consent, publisher replacement, stage takeover and lost confirmations fail closed", async () => {
-  for (const reason of ["consent", "publisher", "listener paused", "speaker paused", "late pause", "stage", "ack"]) {
+  for (const reason of ["consent", "publisher", "moved", "listener paused", "speaker paused", "late pause", "stage", "ack"]) {
     const f = pair();
     f.reserve();
     if (reason === "consent") f.linked.length = 0;
     if (reason === "listener paused") f.b.p.linksPaused = true;
     if (reason === "speaker paused") f.a.room.siteVersions = () => [{ id: 2, gen: 4, paused: true }];
     if (reason === "publisher") f.a.room.siteVersions = () => [{ id: 2, gen: 5 }];
+    if (reason === "moved") f.b.room.roster.voices = () => new Map([
+      [1, { source: f.b.room.ctx.id.name }], [2, { source: f.b.room.ctx.id.name, gen: 4 }]
+    ]);
     if (reason === "late pause") f.a.room.siteVersions = () => { f.b.p.linksPaused = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "stage") f.a.room.siteVersions = () => { f.b.p.call = true; return [{ id: 2, gen: 4 }]; };
     if (reason === "ack") {
@@ -84,6 +88,37 @@ test("rule: stale consent, publisher replacement, stage takeover and lost confir
     assert.equal(f.b.p.voice.sub, undefined);
     assert.equal(f.a.values.size + f.b.values.size, 0);
     assert.deepEqual(f.retired.slice(1), [["tx", [], true], ["rx", [], true]]);
+  }
+});
+
+test("regression: the first linked listener in an empty aquarium waits for its own route and the link snapshot", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const outcome of ["live", "paused", "missing"]) {
+    const f = pair(), { room, p } = f.b, routes = new Map();
+    const island = room.env.ROOM.getByName("island");
+    island.linkRevision = () => 1;
+    let requested = false;
+    room.roster = { voices: () => routes, changed() { requested = true; } };
+    room.enforceStudio = () => {};
+    room.refreshLinks = async () => {};
+    const bridge = siteVoice(room);
+    room.siteBridge = () => bridge;
+    f.reserve();
+    const arriving = f.accept();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(requested);
+    assert.equal(p.voice.sub, undefined);
+    if (outcome === "missing") t.mock.timers.tick(1201);
+    else {
+      routes.set(1, { source: room.ctx.id.name });
+      routes.set(2, { source: f.a.room.ctx.id.name, gen: 4 });
+      if (outcome === "paused") p.linksPaused = true;
+      bridge.changed();
+    }
+    await arriving;
+    assert.equal(p.voice.sub, outcome === "live" ? "rx" : undefined);
+    assert.equal(f.a.values.size + f.b.values.size, 0);
+    if (outcome !== "live") assert.deepEqual(f.retired.slice(1), [["tx", [], true], ["rx", [], true]]);
   }
 });
 

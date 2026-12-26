@@ -44,6 +44,13 @@ export class Island extends Room {
     const p = this.players.get(id);
     return !!p?.body && p.zone === zone;
   }
+  hqPopulation() {
+    requireState(this.ctx.id.name === "island-hq" && this.bedrooms && this.capacity === +this.env.DESTINATION_CAPACITY, "Wrong HQ authority");
+    if (this.occupiedSeats() !== this.players.size) return -1;
+    for (const p of this.players.values()) if (!this.entered(p.id, "hq") || p.held ||
+      p.seat?.source !== this.ctx.id.name || p.seat.until <= Date.now()) return -1;
+    return this.players.size;
+  }
 }
 
 const headers = id => ({ Upgrade: "websocket", "x-player-id": String(id),
@@ -129,17 +136,18 @@ async function hunts(env) {
 // source class. A duplicate cannot satisfy the distinct-observer check.
 async function ramp(env, count) {
   const pages = [], homes = new Set();
+  const hq = env.ENVIRONMENT === "production" && (count === 64 || count === 128);
   const command = async op => {
     const result = await env.MOVEMENT_CONTROL.command({ op });
     result?.[Symbol.dispose]?.();
     return result;
   };
-  async function until(read, ms, reason) {
+  async function until(read, ms, reason, interval = 100) {
     const end = Date.now() + ms;
     do {
       const value = await read();
       if (value) return value;
-      await pause(100);
+      await pause(interval);
     } while (Date.now() < end);
     throw new Error(reason);
   }
@@ -155,11 +163,15 @@ async function ramp(env, count) {
         if (on) seen[slot] |= mask;
         else seen[slot] &= ~mask;
       };
-      const page = await connect(env, id, "", m => {
+      const observe = m => {
         if (m.t === "welcome") for (const p of m.players) set(p.id, 1, true);
         if (m.t === "join") set(m.p.id, 1, true);
         if (m.t === "leave") set(m.id, 1, false);
         if (m.t === "outside-correction") observer.correction = m;
+        if (hq && m.t === "site-roster") {
+          if (m.full || m.unavailable) observer.traveller = null;
+          for (const row of m.changes || []) if (row.id === 10001) observer.traveller = row.left ? null : row;
+        }
         if (!m.outside) return;
         if (m.outside.reset) for (let i = 0; i < count; i++) seen[i] &= 1;
         for (const p of m.outside.add) set(p.id, 2, true);
@@ -167,9 +179,10 @@ async function ramp(env, count) {
         if (id === 10002) for (let i = 0; i < m.ps.length; i += 5) {
           if (m.ps[i] === 10001 && Math.abs(m.ps[i + 1] - .123) < .0001) observer.repaired = true;
         }
-      });
+      };
+      const page = await connect(env, id, "", observe);
       homes.add(page.home);
-      pages.push({ ...page, observer });
+      pages.push({ ...page, observer, observe });
     }
     for (let i = start; i < pages.length; i++) {
       const p = pages[i];
@@ -177,26 +190,30 @@ async function ramp(env, count) {
       p.ws.send(JSON.stringify({ t: "hub", on: true, crew: true, props: true }));
     }
   }
-  await grow(200);
+  const initial = Math.min(count, 200);
+  await grow(initial);
   // Placement now stops filling an owner below its split threshold.
   // Sustain pressure on one occupied owner through real lease renewals.
   const first = await until(async () => {
     const { owners } = await command("counts");
-    return owners.reduce((n, o) => n + o.seats, 0) === 200 && owners.find(o => o.seats > 1);
+    return owners.reduce((n, o) => n + o.seats, 0) === initial && owners.find(o => o.seats > 1);
   }, 30000, "Initial movement admission");
   for (const name of homes) await env.ROOM.getByName(name).loadOwner(first.owner);
   await until(async () => (await command("counts")).balancing.moves > 0, 30000, "No transfer with headroom");
   for (const name of homes) await env.ROOM.getByName(name).loadOwner(null);
-  if (count > 200) await grow(count);
+  if (count > initial) await grow(count);
   const active = await until(async () => {
     const state = await command("counts");
     return state.owners.reduce((n, o) => n + o.seats, 0) === count && state;
   }, 30000, "Movement admission");
-  await until(() => pages.every(({ observer, id }) => {
+  const extra = await routeUpgrade(env, { id: 10001 + count, login: "extra" });
+  requireState(extra.code === "full", "Extra account passed the site limit");
+  const complete = () => pages.every(({ observer, id }) => {
     const seen = observer.seen;
     for (let i = 0; i < count; i++) if (10001 + i !== id && seen[i] !== 1 && seen[i] !== 2) return false;
     return true;
-  }), 30000, "Incomplete or duplicated view");
+  });
+  await until(complete, 30000, "Incomplete or duplicated view");
   const [actor, watcher] = pages;
   requireState(actor.home !== watcher.home, "Expected observers on different homes");
   actor.ws.send(JSON.stringify({ t: "pose", x: 77, y: 2, z: 3, yaw: 0 }));
@@ -205,10 +222,105 @@ async function ramp(env, count) {
   actor.ws.send(JSON.stringify({ t: "pose", x: .123, y: c.y, z: c.z, yaw: c.yaw }));
   await until(() => watcher.observer.repaired, 10000, "Missing final step");
   requireState(await watcher.room.lostFrame(), "Missing loss injection");
+  let visit;
+  if (hq) {
+    requireState(env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1" && env.DESTINATION_HQ === "1" &&
+      actor.welcome.venues.includes("island-hq") && !actor.welcome.interiors, "Missing private HQ configuration");
+    const observers = pages.slice(1);
+    const watching = zone => observers.every(({ ws, observer }) => ws.readyState === 1 &&
+      observer.traveller?.zone === zone && observer.traveller.profile === "fixture10001");
+    const authority = env.ROOM.getByName("island-hq");
+    const enter = async (page, observe) => {
+      const guest = await connect(env, page.id, "room=island-hq&arrival=" + page.welcome.nextArrival, observe);
+      requireState(guest.home === page.home && guest.welcome.destination === "island-hq" &&
+        guest.welcome.interiors && !guest.welcome.voiceTransferred, "Wrong HQ welcome");
+      guest.ws.send(JSON.stringify({ t: "body", name: "fixture" + page.id }));
+      return guest;
+    };
+    const leave = async (page, guest) => {
+      page.observer.seen.fill(0);
+      page.observer.traveller = null;
+      const back = await connect(env, page.id, "arrival=" + guest.welcome.nextArrival, page.observe);
+      requireState(back.home === page.home && !back.welcome.destination && !back.welcome.interiors &&
+        !back.welcome.voiceTransferred, "Wrong return home");
+      Object.assign(page, back);
+      page.ws.send(JSON.stringify({ t: "body", name: "fixture" + page.id }));
+      page.ws.send(JSON.stringify({ t: "hub", on: true, crew: true, props: true }));
+    };
+    const bedroom = JSON.stringify({ t: "pose", x: 0, y: -7, z: 37, yaw: 0 });
+    const refused = m => m.t === "bedroom-return" && m.key === "HQ-34" && m.z < 25;
+    await until(() => watching("outside"), 10000, "Missing outside roster");
+    let denied = false;
+    const away = await enter(actor, m => { if (refused(m)) denied = true; });
+    await until(() => authority.entered(actor.id, "hq"), 5000, "HQ body not active");
+    away.ws.send(bedroom);
+    await until(() => denied, 5000, "Missing locked bedroom correction");
+    await until(() => watching("hq") && observers.every(p => !p.observer.seen[0]), 10000, "HQ roster or movement mismatch");
+    requireState((await command("socketCounts")).total === count, "Lost HQ reservation");
+    await leave(actor, away);
+    await until(() => watching("outside") && complete(), 30000, "Missing or duplicate observer after HQ return");
+
+    // Fill the same door authority from every numbered home. The owner
+    // and the uninvited visitor try the same point in the same locked room.
+    const guests = [], rosters = pages.map(() => new Set());
+    let ownerToken = null, deniedAtCapacity = false, privateDelivery = false, leak = false;
+    const publicOwner = new Set();
+    for (const [i, page] of pages.entries()) guests.push(await enter(page, m => {
+      if (m.t === "venue-roster") {
+        const roster = rosters[i];
+        if (m.full) roster.clear();
+        for (const id of m.gone) roster.delete(id);
+        for (const [id, , , zone] of m.players) {
+          if (zone === "hq") roster.add(id);
+          else roster.delete(id);
+        }
+      }
+      if (m.t === "site-roster") {
+        if (m.full || m.unavailable) publicOwner.delete(i);
+        for (const row of m.changes || []) if (row.id === watcher.id) {
+          if (row.left || row.zone !== "hq") publicOwner.delete(i);
+          else publicOwner.add(i);
+          if ("x" in row || "bedroom" in row || "token" in row || JSON.stringify(row).includes("HQ-34")) leak = true;
+        }
+      }
+      if (m.t === "bedrooms" && m.token) {
+        if (page !== watcher) leak = true;
+        else if (m.own?.locked && m.inside === "HQ-34") ownerToken = m.token;
+      }
+      if (m.t === "bedroom-line") {
+        if (page === watcher && m.token === ownerToken) privateDelivery = true;
+        else leak = true;
+      }
+      if (page === actor && refused(m)) deniedAtCapacity = true;
+    }));
+    await until(async () => await authority.hqPopulation() === count, 10000, "HQ attendance incomplete");
+    requireState(guests.every(p => p.ws.readyState === 1) && (await command("socketCounts")).total === count,
+      "Missing HQ seat at capacity");
+    await until(() => rosters.every(rows => rows.size === count && pages.every(p => rows.has(p.id))),
+      10000, "Incomplete HQ roster");
+    guests[1].ws.send(bedroom);
+    await until(() => ownerToken, 5000, "Owner could not enter the locked bedroom");
+    guests[1].ws.send(JSON.stringify({ t: "bedroom", op: "say", token: ownerToken, text: "Private" }));
+    await until(() => privateDelivery && publicOwner.size === count, 10000, "Missing private delivery or public HQ presence");
+    guests[0].ws.send(bedroom);
+    await until(() => deniedAtCapacity, 5000, "Visitor was not returned to the hall at capacity");
+    const together = await authority.hqPopulation();
+    for (let i = 0; i < pages.length; i++) await leave(pages[i], guests[i]);
+    await until(() => watching("outside") && complete(), 30000, "Incomplete return from full HQ");
+    const back = (await command("socketCounts")).total;
+    requireState(await authority.hqPopulation() === 0 && back === count, "Orphan HQ seat or lost return");
+    requireState(!leak, "Bedroom details reached another guest or the public roster");
+    visit = { denied, observers: observers.length, returned: true, together, ownerInside: !!ownerToken, privateDelivery, deniedAtCapacity, back };
+  }
   for (const page of pages) page.ws.close(1000, "done");
   await until(async () => (await command("snapshot")).members.length === 0, 15000, "Orphan membership");
+  if (visit) {
+    // Allow normal reconnect reservations to expire without revoking them.
+    await until(async () => (await command("socketCounts")).total === 0, 75000, "Orphan socket seat", 1000);
+    visit.drained = true;
+  }
   return Response.json({ sockets: count, homes: homes.size, owners: active.owners.filter(o => o.seats).length,
-    moves: active.balancing.moves, seen: count - 1, repaired: true, drained: true });
+    moves: active.balancing.moves, seen: count - 1, repaired: true, drained: true, hq: visit });
 }
 
 export default {

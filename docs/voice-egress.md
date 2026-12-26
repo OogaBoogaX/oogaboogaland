@@ -17,8 +17,13 @@ the answer. A speaker who left, walked away or published again since the pull lo
 track, and the provider must confirm its close before the answer can stand. Any other failure, a
 timeout or, with `VOICE_VERIFY_ROOM=1`, any change retires that receiver through normal cleanup. A failed answer
 or a pull or close without a usable reply gets a fresh receiver on retry, even if the Room has since
-sent an empty peer list. An explicit capacity refusal keeps the working tracks and retries
-the missing speakers on the same session when the list changes or the slow timer fires.
+sent an empty peer list. An explicit capacity refusal, too many requests or a cleanup backlog keeps
+the working tracks and retries the rest on the same session when the list changes or the slow timer fires.
+The edge limits an account's voice requests (`VOICE_LIMITER`). Past `PASS_FREE` of them in a minute the
+page leaves a gap after its last request before it takes up the next changes, all of them at once. Each
+further request adds `PASS_STEP_MS` to the gap, up to `PASS_GAP_MS`.
+A receiver just rebuilt takes its voices without that gap, and a publication that changed during its pull rebuilds nothing.
+A pass that waited leaves a lost receiver to its rebuild and asks nothing while the socket is down.
 A replacement with an empty list keeps the slower retry delay until a nonempty plan
 succeeds. No audio is sampled.
 
@@ -92,6 +97,10 @@ that cannot be read resets the Room, so a later save cannot drop the closes it s
 Small Rooms store a manifest and one slot per receiver in the same write. An enlarged destination
 uses one cleanup record per outstanding session and a threshold of two jobs per admitted seat.
 Only changed sessions are written. Recovery reads 32 records at a time, even during a drain.
+When an alarm runs out of time partway through the cleanup queue, the
+Room requests another pass in two seconds for the sessions it has yet
+to reach. After that round, outstanding failures keep the usual sweep
+interval. A timeout or a 425 response leaves the job pending.
 Use `VOICE_WIDE=drain` to recover outstanding records before disabling.
 A local 999-source test covers allocation, wake, close and retirement. Another verifies recovery
 of 2,000 synthetic cleanup jobs and a one-record update. A separate page check exercises sequential

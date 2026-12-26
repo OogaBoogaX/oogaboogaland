@@ -380,6 +380,11 @@ test("contract: provider windows meter SQLite rows once, forward physical CPU an
   assert.equal(report.counters.otherUnits.cpuMs, 0);
   assert.equal(report.reading.spentMicros, 3);
   assert.throws(() => poseStorage({ ...storage, ...input.rows, rowsWritten: 3 }), /storage/);
+  // Saves are fewer than batches in a moving crowd, and a transfer can save without one.
+  for (const [inputBatches, frameWrites] of [[95, 1], [0, 2]]) {
+    const priced = poseStorage({ ...storage, ...input.rows, inputBatches, frameWrites });
+    assert.deepEqual([priced.inputBatches, priced.frameWrites, priced.unassignedWrites], [inputBatches, frameWrites, 6 - frameWrites]);
+  }
   now += 2000;
   input.counters.ordinary += 5;
   input.counters.otherUnits.durationGBs += .5;
@@ -388,6 +393,33 @@ test("contract: provider windows meter SQLite rows once, forward physical CPU an
   await assert.rejects(send({ ...input, start: now - 2000, end: now }), /CPU delivery/);
   await assert.rejects(send(input), /unavailable/);
   assert.equal(calls, 2);
+});
+
+test("rule: batches that keep arriving with no save end a run, but one lost first receipt does not", async t => {
+  const runId = "b".repeat(32), startMs = 60000;
+  let now = startMs;
+  t.mock.method(Date, "now", () => now);
+  const { objectRequests, ...otherUnits } = empty();
+  // Each step is one two-second window: the run's total batches and saves at its end.
+  const run = async steps => {
+    now = startMs;
+    const send = operationsFeed({ observe: () => true }, {
+      reportIslandUsage: () => ({ status: "ready", accepted: 1, expected: 1 })
+    }, { runId, startMs, prior: empty(), storage: { freeWrites: 0, freeReads: 0, writeMillion: 1, readMillion: 1 } });
+    for (const [n, [inputBatches, frameWrites]] of steps.entries()) {
+      now += 2000;
+      await send({ run: runId, start: now - 2000, end: now, tail: empty(),
+        owners: [{ owner: 1, requests: 1, errors: 0, cpuMs: 1, wallMs: 1, rowsRead: 0, rowsWritten: 0, durationGBs: 0 }],
+        counters: { ordinary: n + 1, rpc: 0, received: 0, otherUnits },
+        rows: { inputBatches, frameWrites, rowsRead: 0, rowsWritten: 100 } });
+    }
+  };
+  // Players first move eight seconds in, and the first receipt is lost.
+  const rest = [[0, 0], [0, 0], [0, 0], [0, 0]];
+  await run([...rest, [20, 0], [40, 0], [60, 0], [80, 1], [100, 1]]);
+  // They move once and leave before the next receipt.
+  await run([...rest, [1, 0], [1, 0], [1, 0], [1, 0], [1, 0], [1, 0]]);
+  await assert.rejects(run([...rest, [20, 0], [40, 0], [60, 0], [80, 0], [100, 0]]), /Missing pose saves/);
 });
 
 test("rule: reconcile observed supervision and two-pass drain without hiding a reserve shortfall", () => {

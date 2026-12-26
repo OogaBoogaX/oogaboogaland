@@ -104,6 +104,11 @@ const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors 
     m.version, m.slot, row.owner, row.token, row.layout).first();
 
 const affected = (id, i) => !id || furniture(i) === id;
+export const usingMovedItem = (p, key, items) => {
+  const seat = p.interior, pending = p.interiorBusy;
+  return seat?.key === key && seat.until > Date.now() && items.includes(furniture(seat.bagSeat ? 20 : seat.i)) ||
+    pending?.key === key && pending.i >= 13 && (items.includes(furniture(pending.i)) || pending.i === 18 && items.includes("bed"));
+};
 export const occupied = (room, key, id) => {
   if ((!id || id === "bed") && atHome(room, key)) return true;
   for (const p of room.players.values()) {

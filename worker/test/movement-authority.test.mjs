@@ -61,6 +61,31 @@ test("rule: a silent walker on moving support falls when the piece leaves", t =>
   assert.equal(p.y, 0);
 });
 
+test("rule: gravity, an old outside anchor and a remembered place all respect the HQ boundary", t => {
+  const { p, room, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground: () => -12.5, sweep: () => true, ray: () => true,
+    arrival: () => ({ x: 0, y: -18, z: 0, yaw: 0 }) });
+  const privateSpot = { x: 0, y: -12.5, z: 0, yaw: 0 };
+  authority.place(p, privateSpot, { fuel: .25 });
+  assert.equal(p.outsideAnchor.y, 0);
+  authority.pose(p, { landmark: "leave-hq" });
+  assert.equal(p.y, 0);
+  t.mock.timers.tick(5000);
+  assert.ok(authority.settle(p, Date.now()));
+  assert.ok(p.y >= -1 && p.y < 0);
+  assert.equal(sent.at(-1).y, p.y);
+  p.y = -1.1;
+  authority.pose(p);
+  assert.ok(p.y >= -1);
+  Object.assign(p.outsideAnchor, privateSpot, { fuel: .3, revision: 9, nextTravel: 8000 });
+  Object.assign(p, privateSpot);
+  assert.equal(authority.current(p), false);
+  authority.restore(p);
+  assert.equal(p.y, 0);
+  assert.deepEqual([p.outsideAnchor.fuel, p.outsideAnchor.revision, p.outsideAnchor.nextTravel], [.3, 9, 8000]);
+  assert.equal(authority.anchor({ id: 2 }, privateSpot).y, 0);
+});
+
 test("contract: the actual network client requests a named stop and angles, discarding old or mismatched corrections", t => {
   const { p, authority, sent } = fixture(t), inputs = [];
   let socket;
