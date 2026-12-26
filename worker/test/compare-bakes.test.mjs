@@ -20,6 +20,11 @@ test("contract: distinguish encoding, rig and identity changes before opening an
   assert.deepEqual(report.sections, []);
   assert.deepEqual(report.grip, []);
   assert.deepEqual(report.stance.reference, report.stance.candidate);
+  const finger = data.geometries[data.nodes[data.parts.fingersR].geometry];
+  finger.pointing = data.nodes[data.parts.fingersL].geometry;
+  writeFileSync(fresh, JSON.stringify(data));
+  assert.deepEqual((await compare()).report.grip, ["fingersR.pointing"]);
+  delete finger.pointing;
   data.build.headOffset += 0.001;
   data.nodes[data.parts.club].position[0] += 0.001;
   data.nodes[data.parts.fingersL].position[1] += 0.001;

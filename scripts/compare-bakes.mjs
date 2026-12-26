@@ -11,14 +11,16 @@ import { ownerCast } from "./personal-ooga.mjs";
 
 // Compare the actual meshes and local transforms. An exporter can renumber
 // every node and geometry while leaving a hand and its pointing twin intact.
+const surface = ({ pointing, tinted, ...mesh }) => mesh;
 const grip = body => {
   const result = {};
   for (const key of ["armR", "armL", "forearmR", "forearmL", "fingersR", "fingersL", "club", "snack"]) {
     const node = body.nodes[body.parts[key]];
     const { position, rotation, quaternion, scale } = node;
-    const { pointing, tinted, ...mesh } = body.geometries[node.geometry];
-    result[key] = { position, rotation, quaternion, scale, mesh };
-    if (key.startsWith("fingers")) result[key + ".pointing"] = body.geometries[pointing] ?? null;
+    const mesh = body.geometries[node.geometry];
+    result[key] = { position, rotation, quaternion, scale, mesh: surface(mesh) };
+    if (key.startsWith("fingers"))
+      result[key + ".pointing"] = mesh.pointing === undefined ? null : surface(body.geometries[mesh.pointing]);
   }
   return result;
 };

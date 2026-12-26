@@ -363,12 +363,17 @@ node scripts/compare-bakes.mjs your-login reference.json fresh.json untracked/co
 Both files must validate for the same cast member. The tool reads only
 data. Open `comparison.png` to compare the reference (top) with the new
 body (bottom). The columns show portrait, standing, walking, seated,
-aiming, reloading, bare head, axe and stride. Check hands, props, feet
-and head alignment in both rows.
+aiming, reloading, bare head, axe, stride and the right and left sides of
+the Block Party disco point. A hand without a pointing mesh keeps its
+fist. Check hands, props, feet and head alignment in both rows.
 
 In `report.json`, `sameFile` compares the original bytes. The two digests
 identify the validated bodies. Review changed top-level `sections` and
-`rig` fields even when `differences` is empty. A difference in the sampled
+`rig` fields even when `differences` is empty. Compare `stance` for the
+standing root height, hip and head offset. Use `grip` to locate changed
+arm, forearm, hand, club or snack meshes and local transforms. For
+example, `fingersR.pointing` identifies a change to the right hand's
+pointing mesh, even if another part hides it. A difference in the sampled
 views or poses sets exit status 1 and leaves the evidence for review.
 Matching samples cannot prove every animation or that the second file
 came from a fresh build. Nothing is installed or published.
