@@ -41,7 +41,8 @@ recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
 after a lost welcome. On an upstairs HQ exit, the last accepted HQ pose selects one of two
-public doorways. Only the doorway landing replaces the stored position and heading. Fuel
+public doorways. The last public step on the upper ramp, or the doorway landing if the
+player was still below the surface, replaces the stored position and heading. Fuel
 and travel limits stay with the seat. Expiry removes the anchor.
 
 A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
@@ -205,8 +206,10 @@ resumption and the first accepted pose precede linked audio in HQ. The
 roster still publishes one account and its public zone. It never contains a
 door key, a guest list or a private position. Bedroom edits and revocations
 reach the same Room. During a drain the original island also refreshes its
-doors for surviving connections. A reloading page with a current HQ seat
-returns there before deciding whether to leave. A knock checks the visitor there and delivers the
+doors for surviving connections. Live lock changes reach both Rooms after the
+writer releases its local gate. A move or accepted swap clears both doors
+in both Rooms before the editor reports success. A reloading page with a
+current HQ seat stays there until the first scene reports its actual zone. A knock checks the visitor there and delivers the
 private request to the owner's current socket.
 
 Enable density placement and the shared motion graph together. A numbered

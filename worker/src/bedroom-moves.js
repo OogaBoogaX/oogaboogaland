@@ -2,7 +2,7 @@
 // admitted set and the safe return to the hall. Never trust a client list.
 import { changeRoom, insideBedroom } from "./main-room.js";
 import { editing, editLayout } from "./bedroom-layouts.js";
-import { personalArt } from "./bedroom-features.js";
+import { personalArt, refreshOtherDoors } from "./bedroom-features.js";
 import { pilot } from "./bedroom-laptop.js";
 import * as protocol from "./protocol.js";
 
@@ -43,6 +43,21 @@ const replaced = (room, key) => {
   changed(room, key);
 };
 
+// Evacuate both doors even if the new owner's guest list would admit a
+// former occupant. Never carry furniture, seats or lighting over a swap.
+export const transferred = async (room, keys) => {
+  for (const key of keys) clear(room, key);
+  await room.bedrooms?.refresh();
+  for (const key of keys) replaced(room, key);
+};
+
+export const commitAndRefresh = async (room, id, body) => {
+  const result = await room.ctx.blockConcurrencyWhile(() => commit(room, id, body));
+  if (result && (body.action === "move" || body.action === "accept"))
+    await refreshOtherDoors(room, [body.source, body.room]);
+  return result;
+};
+
 // The input gate covers the occupancy decision, conditional D1 commit,
 // relocation and admission refresh. A losing write never expels anyone.
 export const commit = async (room, id, body) => {
@@ -56,11 +71,7 @@ export const commit = async (room, id, body) => {
     // Already inside the island input gate. Stage 1's external caller
     // refreshes by RPC, but waiting on ourselves would stall this transfer.
     if (!await changeRoom(room.env, id, body, false)) return null;
-    clear(room, source);
-    clear(room, key);
-    await gates?.refresh();
-    replaced(room, source);
-    replaced(room, key);
+    await transferred(room, [source, key]);
     return true;
   }
   if (action !== "layout") return null;

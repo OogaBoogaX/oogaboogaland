@@ -46,6 +46,22 @@ test("rule: continuous motion at a single point cannot starve any of 1,000 guest
   assert.ok(before.deferred > 0 && before.bytes > 0 && before.rows <= 96 * before.receivers);
   r.tick();
   assert.equal(r.venueMotion.stats().receivers, before.receivers);
+  // A door can revoke a stationary pet without another input or pose sequence.
+  const owner = r.players.get(2);
+  owner.pet = [1, -7, 37, 0, 0];
+  const changes = [];
+  r.send = (id, data) => {
+    if (id === 1) changes.push(JSON.parse(data));
+    return true;
+  };
+  r.tick();
+  owner.pet = owner.pet.slice();
+  r.tick();
+  owner.pet = undefined;
+  r.tick();
+  assert.deepEqual(changes.map(m => ids(m)), [[2], [2]]);
+  assert.deepEqual(changes[0].pets, [2, 1, -7, 37, 0, 0]);
+  assert.equal(changes[1].pets, undefined);
 });
 
 test("contract: packed delivery repairs one receiver and excludes unfinished crossings and private rows", () => {

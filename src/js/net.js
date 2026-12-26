@@ -445,6 +445,7 @@
   };
 
   let npcFrame = null, inHub = false, hubCrew = false, hubSent = null, visibleSent = null;
+  let sceneReported = false;
   let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
   const gSent = new Float64Array(6);
   // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
@@ -1009,6 +1010,10 @@
       splitStudio = venues && venues.includes("dsb-studio");
       splitArcade = venues && venues.includes("arcade");
       splitHq = venues && venues.includes("island-hq");
+      // A drain can return the HQ seat before the first scene has loaded.
+      // Neither the page default nor the hub's temporary "none" is an exit.
+      if (!sceneReported && splitHq && msg.destination === "island-hq")
+        zone = state.zone = msg.you?.zone === "hq-basement" ? "hq-basement" : "hq";
       // A deep link or a zone change while connecting may predate the first capability.
       if (venueFor(zone) !== (msg.destination || "") ||
           splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden")) {
@@ -1713,6 +1718,7 @@
   };
   const setZone = (name) => {
     if (cabinetAnchor) return;
+    if (name !== "none") sceneReported = true;
     if (name === zone) return;
     petActive = false;
     if (name !== `sphere-${state.roomPinRoom}`) forgetRoomPin();

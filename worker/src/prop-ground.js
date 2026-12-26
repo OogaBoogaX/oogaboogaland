@@ -20,6 +20,14 @@ export function arrival(name, previous) {
       const d = Math.hypot(previous.x - m.x, previous.z - m.z);
       if (d >= distance) continue;
       distance = d;
+      // The surface takes over at the top metre of the 4 m wide ramp,
+      // before the portal. A walker can stop or reverse on that stretch.
+      // Only keep a public pose beside this doorway, never an interior one.
+      if (name === "hq-exit" && previous.y >= -1 && previous.y <= 1 && d <= 6) {
+        const dx = previous.x - m.x, dz = previous.z - m.z;
+        if (Math.abs(dx * m.c - dz * m.s) <= 2.5)
+          return { x: previous.x, y: previous.y, z: previous.z, yaw: previous.yaw };
+      }
       const step = name === "hq-exit" ? .5 : grid.leaveStep;
       x = m.x + m.s * step; z = m.z + m.c * step;
       yaw = Math.atan2(m.s, m.c);

@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import * as protocol from "../src/protocol.js";
 import { ownerLayouts } from "../src/bedroom-layouts.js";
-import { publishRoom, refreshBedroomAccess } from "../src/main-room.js";
+import { changeRoom, publishRoom, refreshBedroomAccess } from "../src/main-room.js";
 import { routeUpgrade } from "../src/socket-home.js";
 import { reserveTransfer, cancelTransfer, acceptTransfer } from "../src/voice-transfer.js";
 
@@ -207,10 +207,18 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.ok(resumed.resumed && resumed.interiors && resumed.destination === hq);
   assert.ok(room.players.get(1).linksPaused);
   const fresh = browser();
-  fresh.net.setZone("hq");
   fresh.sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
+  assert.equal(fresh.net.state.zone, "hq", "the welcome beats the landscape build");
+  fresh.net.setZone("none");
+  fresh.net.setZone("hq");
   fresh.net.setZone("hq-basement");
   assert.equal(fresh.sockets.length, 1, "the cold page knows its existing HQ socket");
+  const entering = browser();
+  entering.net.setZone("none");
+  entering.sockets[0].onmessage({ data: JSON.stringify(resumed) });
+  assert.equal(entering.sockets.length, 1);
+  entering.net.setZone("outside");
+  assert.equal(entering.sockets.length, 2, "an actual exit still goes home");
   await send(room, 1, { ...pose(28), x: -21.6, y: 0 });
   sockets.at(-1).onmessage({ data: JSON.stringify(resumed) });
   net.setZone("outside");
@@ -237,6 +245,47 @@ test("contract: numbered homes share one locked HQ through a reload, a basement 
   assert.equal((await dial(3, "https://island.invalid/room")).status, 101);
   assert.ok(home3.players.has(3) && !room.players.has(3));
   assert.equal((await directory.command({ op: "socketCounts" })).total, 3);
+});
+
+test("regression: live privacy edits and an accepted swap reach both door authorities during drain", async t => {
+  const { rooms, env, start, dial } = await host(t);
+  const source = "HQ-34", room = "HQ-33", { DB } = env;
+  DB.raw.exec("UPDATE players SET last_login_at = unixepoch(); INSERT INTO character_repos(player_id,repo_id) VALUES(2,2)");
+  await DB.batch(publishRoom(DB, 1, 1, { format: 1, room: source }));
+  await DB.batch(publishRoom(DB, 2, 2, { format: 1, room }));
+  const island = rooms.get(hq);
+  assert.equal((await dial(1, "https://island.invalid/room?room=" + hq)).status, 101);
+  env.MOVEMENT_HOST = "off";
+  await start("emberden-aquarium");
+  const legacy = await start("island");
+  const headers = { upgrade: "websocket", "x-player-id": "2", "x-player-login": "guest", "x-player-contributor": "1" };
+  assert.equal((await legacy.fetch(new Request("https://island.invalid/room", { headers }))).status, 101);
+  env.MOVEMENT_HOST = "drain";
+  const flag = (r, id, key, op, on) => r.webSocketMessage(r.players.get(id).ws, JSON.stringify({ t: "bedroom", key, op, on }));
+  await Promise.all([flag(island, 1, source, "locked", false), flag(legacy, 2, room, "dnd", true)]);
+  assert.equal(legacy.bedrooms.rooms.get(source).locked, false);
+  assert.equal(island.bedrooms.rooms.get(room).dnd, true);
+  const refresh = t.mock.method(legacy, "refreshBedrooms");
+  refresh.mock.mockImplementationOnce(async () => { throw Object.assign(new Error("Restarted"), { retryable: true }); });
+  island.players.get(1).nextBedroom = 0;
+  await flag(island, 1, source, "locked", true);
+  assert.equal(refresh.mock.callCount(), 2);
+  assert.ok(legacy.bedrooms.rooms.get(source).locked);
+  const offer = { action: "offer", source, room, other: "guest" };
+  assert.equal(await changeRoom(env, 1, offer), false, "Do Not Disturb also protects the offer inbox");
+  legacy.players.get(2).nextBedroom = 0;
+  await flag(legacy, 2, room, "dnd", false);
+  assert.equal(island.bedrooms.rooms.get(room).dnd, false);
+  assert.ok(await changeRoom(env, 1, offer));
+  const { token } = DB.raw.prepare("SELECT token FROM main_room_offers").get();
+  const cleared = t.mock.method(legacy.bedrooms, "evacuate");
+  assert.ok(await island.commitBedroom(2, { action: "accept", source, room, other: "owner", token }));
+  assert.deepEqual(cleared.mock.calls.map(c => c.arguments[0]), [source, room]);
+  for (const r of [legacy, island]) {
+    assert.equal(r.bedrooms.rooms.get(source).owner, 2);
+    assert.equal(r.bedrooms.rooms.get(room).owner, 1);
+    assert.ok(r.bedrooms.rooms.get(room).locked);
+  }
 });
 
 test("contract: owner layout writes follow the same HQ authority as door admission", async t => {

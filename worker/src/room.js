@@ -1393,8 +1393,9 @@ export class Room extends DurableObject {
   relocateBedroom(key, ids = null) { return this.bedrooms?.evacuate(key, ids) || 0; }
 
   // Binding only. A roster writer must await this before acknowledging a change.
-  refreshBedrooms() {
+  refreshBedrooms(moved) {
     if (this.bedrooms) return this.ctx.blockConcurrencyWhile(async () => {
+      if (moved) return bedroomMoves.transferred(this, moved);
       await this.bedrooms.refresh();
       this.refreshBedroomLighting?.();
     });
@@ -1411,7 +1412,7 @@ export class Room extends DurableObject {
   // Binding only. The account comes from the authenticated Worker route.
   commitBedroom(id, body) {
     if (this.ctx.id.name !== bedroomHost(this.env)) return null;
-    return this.ctx.blockConcurrencyWhile(() => bedroomMoves.commit(this, id, body));
+    return bedroomMoves.commitAndRefresh(this, id, body);
   }
 
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.

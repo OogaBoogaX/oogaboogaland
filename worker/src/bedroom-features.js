@@ -7,6 +7,22 @@ import { splitIsland } from "./socket-home.js";
 const hosted = env => env?.ENVIRONMENT === "staging" || env?.ENVIRONMENT === "production";
 export const bedroomHost = env => !splitIsland(env) ? "island" :
   env.DESTINATION_HQ === "1" && env.DESTINATION_ADMISSION === "1" ? "island-hq" : null;
+// Both may still hold sockets during rollback. Call only after releasing
+// the local input gate. Simultaneous writes must never wait on one another.
+export const refreshOtherDoors = async (room, moved) => {
+  const env = room.env;
+  if (env.MOVEMENT_HOST !== "drain" || bedroomHost(env) !== "island-hq") return;
+  const host = room.ctx.id.name;
+  if (host !== "island" && host !== "island-hq") return;
+  const peer = host === "island" ? "island-hq" : "island";
+  // A retiring stub may fail during the rollout. Retry only the refresh
+  // on a fresh stub, never the write, and never acknowledge a stale door.
+  try { await env.ROOM.getByName(peer).refreshBedrooms(moved); }
+  catch (e) {
+    if (!e.retryable || e.overloaded) throw e;
+    await env.ROOM.getByName(peer).refreshBedrooms(moved);
+  }
+};
 const live = (env, name) => {
   if (env.PERSONAL_BEDROOMS !== "1" || env.CHARACTER_REPOS !== "1") return false;
   if (name === "island" && env.MOVEMENT_HOST === "drain") return true;

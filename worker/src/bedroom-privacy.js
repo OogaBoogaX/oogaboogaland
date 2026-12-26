@@ -1,6 +1,6 @@
 // One island authority. No D1 reads on movement. Private decisions never
 // come from a character, a displayed login, or a door's animation.
-import { access as bedroomsEnabled, editing } from "./bedroom-features.js";
+import { access as bedroomsEnabled, editing, refreshOtherDoors } from "./bedroom-features.js";
 import "../../src/js/bedroom-window.js";
 import { bedroomBoundary, inactiveRooms } from "./main-room.js";
 import { visibleRevisions } from "./appearance-revisions.js";
@@ -490,7 +490,8 @@ export class BedroomPrivacy {
       if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
       await this.refresh();
       if (result.meta.changes) room.refreshBedroomLighting?.(r.key);
-    });
+      return result.meta.changes;
+    }).then(changed => changed ? refreshOtherDoors(room) : undefined);
   }
 
   // Applied after the ordinary voice plan, including pull and answer
