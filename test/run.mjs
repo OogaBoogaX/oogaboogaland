@@ -10234,10 +10234,10 @@ const gameRulesChecks = async (pokerClub) => {
         JSON.stringify({ fresh, out, owned, settled, slots: slots.map((m) => m[1]), named }));
     }
     // The session over a fake room: a guest's input moves its actor on the host, a leaver becomes an NPC, the host hands over.
-    const session = (selfId, arena = "fort") => {
+    const session = (selfId, arena = "fort", resolveBody = () => {}) => {
       const subs = new Set(), frames_ = new Set(), sent = [], bins = [];
       const net = { state: { selfId }, serverNow: () => context.clock + (context.skew || 0), subscribeBf: f => { subs.add(f); return () => subs.delete(f); }, subscribeBfFrame: f => { frames_.add(f); return () => frames_.delete(f); }, sendBf: m => { sent.push(m); return true; }, sendBfInput: m => { sent.push({ ...m, a: m.a && m.a.slice() }); return true; }, sendBfFrame: b => { bins.push(b.slice().buffer); } };
-      const seen = { sim: null, started: 0 }, live = L.create({ net, now: () => context.clock, resolveBody: () => {}, onMatch: () => {}, onHost: () => { seen.tookOver = true; },
+      const seen = { sim: null, started: 0 }, live = L.create({ net, now: () => context.clock, resolveBody, onMatch: () => {}, onHost: () => { seen.tookOver = true; },
         onStart: (m, role, map) => { seen.started++; seen.role = role; const s = S.create({ team: map.team, seed: m.seed, size: m.size, map: arena, prep: 0 }); seen.sim = s; s.anyTime = W.RULES[m.rule] === "any"; S.reset(s, m.seed); live.bind(s); } });
       return { live, sent, bins, seen, tell: m => { for (const f of subs) f({ k: "match", ...m }); }, input: m => { for (const f of subs) f({ k: "input", ...m }); }, frame: b => { for (const f of frames_) f(b); } };
     };
@@ -10339,14 +10339,363 @@ const gameRulesChecks = async (pokerClub) => {
     B.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] }); D.tell({ ...handed, phase: "lobby", reg: [20], ready: [0], seats: [] });
     record("block live: the round's end returns everyone to the lobby role", B.live.role === "none" && D.live.role === "none");
     A.live.dispose(); B.live.dispose(); D.live.dispose();
+    {
+      // The word for landing under a parachute is for the rivals' side: nothing at home, where every round opens.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), body = src.match(/e\.type === "touchdown"\) \{ (.*?) \}\n/)[1], says = (team, z, me = true) => { let said = ""; new Function("e", "me", "notice", body)({ team, z }, me, (w) => { said = w; }); return said; };
+      const at = (t) => S.ARENA.stands[t].z, seen = { home: says("blue", at("blue")) + says("red", at("red")), away: [says("blue", at("red")), says("red", at("blue"))], other: says("blue", at("red"), false) };
+      record("block landing: only a landing on the rivals' side is called one, for either team", seen.home === "" && seen.away.every((w) => /their side/.test(w)) && seen.other === "", JSON.stringify(seen));
+    }
+    {
+      // B up on a tower: no crate appears on the ground far below, and none is used up. From a crate's top it still goes
+      // down in front, and on open ground as before.
+      const rows = [];
+      for (const map of S.MAPS) for (const team of S.TEAMS) {
+        const r = S.create({ map, team, seed: 4, size: 2, prep: 0 }), a = r.actors[0], z = S.ARENA.zips[team], made = [];
+        for (const c of r.crates) c.live = false;
+        Object.assign(a, { x: z.ax, z: z.az, y: S.CONFIG.TOWER_TOP, grounded: true, crates: 3 });
+        for (let k = 0; k < 8; k++) if (S.build(r, 0, k * Math.PI / 4)) made.push(k);
+        const up = made.length === 0 && a.crates === 3 && r.crates.every((c) => !c.live);
+        let low = false;
+        for (let k = 0; k < 40 && !low; k++) { const x = -14 + k * 0.7, gz = (team === "blue" ? 1 : -1) * 6; Object.assign(a, { x, z: gz, y: 0 }); if (S.groundAt(x, gz, 9) === 0 && S.build(r, 0, 0)) low = r.crates.filter((c) => c.live).length === 1 && r.crates.find((c) => c.live).y === 0 && a.crates === 2; }
+        const c = r.crates.find((q) => q.live); Object.assign(a, { x: c.x, z: c.z, y: S.CONFIG.CRATE_H });
+        const top = [0, 1, 2, 3].some((k) => S.build(r, 0, k * Math.PI / 2)) && r.crates.filter((q) => q.live).every((q) => q.y === 0) && a.crates === 1;
+        rows.push({ map, team, up, low, top });
+      }
+      record("block crates: placing one from a tower puts none on the ground below and keeps it, on every map; open ground and a crate's top work as before", rows.every((r) => r.up && r.low && r.top), JSON.stringify(rows.filter((r) => !(r.up && r.low && r.top))));
+    }
+    {
+      // A jump pressed flat on the ground or in a quiz is spent there; one pressed after it still jumps.
+      const late = (state) => {
+        const r = S.create({ map: "fort", team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], input = { ...still(), jump: 1 }; for (const b of r.actors) Object.assign(b, { bot: false, x: 18, z: b.id * 3, y: 0 });
+        r.inputs = r.actors.map((b) => b === a ? input : still()); Object.assign(a, { x: 14, z: 0 }, state); const run = (s) => { let top = 0; for (let t = 0; t < s; t += S.CONFIG.STEP) { S.tick(r, S.CONFIG.STEP, input); top = Math.max(top, a.y); } return top; };
+        const held = run(1); a.splat = a.trapped = 0; const after = run(0.5); input.jump = 1; return { held, after, fresh: run(0.3) > 0.5 };
+      };
+      const seen = [late({ splat: 1.5 }), late({ trapped: 9 })];
+      record("block jump: a press while splatted or in a quiz isn't kept for later, and the next one jumps", seen.every((q) => q.held === 0 && q.after === 0 && q.fresh), JSON.stringify(seen));
+    }
+    {
+      // Drifting onto a ladder under a parachute and climbing it: the parachute is put away at the top.
+      const rows = [];
+      for (const map of S.MAPS) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], L = S.ARENA.ladders.blue, zone = L.zone || L;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9 });
+        const input = { ...still(), x: L.dx, z: L.dz }; Object.assign(a, { x: (zone[0] + zone[1]) / 2, z: (zone[2] + zone[3]) / 2, y: 2, vy: -1, flight: 2, grounded: false });
+        let up = false; for (let n = 0; n < 20 / S.CONFIG.STEP && !up; n++) { r.eventCount = 0; S.tick(r, S.CONFIG.STEP, input); for (let i = 0; i < r.eventCount; i++) if (r.events[i].type === "climbed") up = true; }
+        rows.push({ map, up, flight: a.flight });
+      }
+      record("block parachute: climbing to a tower's top puts it away, on every map", rows.every((r) => r.up && r.flight === 0), JSON.stringify(rows));
+    }
+    {
+      // P in a live round can't hold it for everyone: it says so, and the Ooga stands still. Alone, it is paused as ever.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), say = (live) => { let said = ""; new Function("center", "live", `let phase = "play", paused = false, trigger = false, aiming = false; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: {} }, liveRound = () => live; ${(src.match(/const pauseLine = .*\n/) || [""])[0]} ${src.match(/const setPaused = [\s\S]*?\n  \};/)[0]} setPaused(true);`)((w) => { said = w; }, live); return said; };
+      const gate = src.match(/else if \(phase === "play"\) \{\s+if \((.*?)\) \{ controls\.read\(\); move\.x = move\.z = move\.sprint = move\.jump = move\.jet = move\.crouch = 0; \}/)[1];
+      const still2 = (paused, panel) => new Function("paused", "panelLive", `return ${gate};`)(paused, () => panel), seen = { live: say(true), solo: say(false), held: still2(true, false), panel: still2(false, true), free: !still2(false, false) };
+      // Whatever else the middle of the screen has to say (the countdown, a hit), that stays for as long as the pause does.
+      const mid = new Function(`let phase = "play", paused = false, trigger = false, aiming = false, centerTimer = 0, later = null; const move = {}, controls = { reset() {} }, locked = () => false, COARSE = false, el = { center: { hidden: true, note: false, toggleAttribute(n, on) { this.note = on; } } }, liveRound = () => true, window = { clearTimeout() { later = null; }, setTimeout(f) { later = f; } }; ${[/const pauseLine = .*\n/, /const setPaused = [\s\S]*?\n  \};/, /const center = [\s\S]*?\n  \};/].map((r) => (src.match(r) || [""])[0]).join("\n")}
+        const now = () => { if (later) later(); return el.center.hidden ? "" : el.center.textContent + (el.center.note ? " (note)" : ""); }, out = []; center("SPLAT!", 900); setPaused(true); out.push(now()); center("BUILD 15", 0); out.push(now()); center("BONK!", 900); out.push(now()); setPaused(false); out.push(now()); center("GO!", 0); out.push(now()); return out;`)();
+      const kept = mid.slice(0, 3).every((t) => /still running.*\(note\)$/.test(t)) && mid[3] === "" && mid[4] === "GO!";
+      record("block pause: in a live round it says the match runs on, for as long as it is paused, and holds the Ooga still; alone it says paused", kept && /still running/.test(seen.live) && !/PAUSED/.test(seen.live) && /^PAUSED/.test(seen.solo) && seen.held && seen.panel && seen.free, JSON.stringify({ ...seen, mid }));
+    }
+    {
+      // Reduced motion: the menu's camera on a narrow screen, the fire and its dancers, and the blocks hold still between
+      // two moments; without it each moves.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), take = (name) => src.match(new RegExp(`const ${name} = [\\s\\S]*?\\n  \\};`))[0];
+      const pose = (calm, elapsed) => {
+        const node = () => ({ position: {}, rotation: {}, scale: {}, target: {} }), camera = { ...node(), position: {}, target: {} }, fire = node(), dancer = { k: 1, body: node(), armL: node(), armR: node() }, blocks = { blue: { node: node(), tickRoot: node() }, red: { node: node(), tickRoot: node() } };
+        let bits = 0; const flags = { blue: { state: "home", x: 1, z: 2, y: 0 }, red: { state: "dropped", x: 3, z: 4, y: 0 } }, el = { previewName: {}, intro: {}, weaponCard: {}, oogaSlot: {} };
+        new Function("CLOUD_CALM", "elapsed", "camera", "fireNode", "dancers", "blocks", "fx", "sim", "el", "SIM", `const Math = Object.create(globalThis.Math, { random: { value: () => 0 } }), setVec = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; }, selection = { team: "blue" }, fpGun = null, PREVIEW_MIN_W = 900, window = { innerWidth: 400 }, preview = {}, show = {}, CLOUD_Y = 220, peelNodes = [], ORANGE_BITS = 0, TEAM_INDEX = { blue: 0, red: 1 }, ticks = { blue: [], red: [] };
+          ${take("poseBlocks")} ${take("poseFire")} ${take("boardView")} poseBlocks(elapsed); poseFire(elapsed); boardView(elapsed, 0.1);`)(calm, elapsed, camera, fire, [dancer], blocks, { burst: () => bits++ }, { map: "fort", flags, peels: [], actors: [] }, el, { TEAMS: S.TEAMS, ARENA: S.ARENA, ARENAS: { fort: { fire: [0, 0] } } });
+        return { menu: JSON.stringify(camera), fire: JSON.stringify([fire, dancer]), blocks: JSON.stringify(blocks), bits };
+      };
+      const [a, b, c, d] = [pose(true, 1), pose(true, 2.7), pose(false, 1), pose(false, 2.7)], parts = ["menu", "fire", "blocks"];
+      record("block reduced motion: the menu's camera, the fire, its dancers and the blocks hold still, and move without it", parts.every((k) => a[k] === b[k] && c[k] !== d[k]) && a.bits === 0 && c.bits > 0, JSON.stringify(parts.map((k) => [k, a[k] === b[k], c[k] !== d[k]])));
+    }
+    {
+      // One name for each action: whatever a hint tells a touch visitor to press is a button's own label, and no two
+      // buttons share one.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8"), bar = html.slice(html.indexOf('id="block-paint"'), html.indexOf('<section', html.indexOf('id="block-tools"')));
+      const labels = [/id="block-paint"[^>]*>([^<]+)</.exec(html)[1], ...[...bar.matchAll(/data-tool="(?:crate|grab|pass|zip)"[^>]*>(?:<kbd>[^<]*<\/kbd>)?\s*([A-Za-z]+)/g)].map((m) => m[1]), "Jump", "Drop", "View", "Main menu"];
+      const asked = [...src.matchAll(/COARSE \? "([A-Z][a-z]+!?)" :/g)].map((m) => m[1]), wrong = asked.filter((w) => !labels.includes(w)), listed = /\["(\w+!?)"\], "Fire/.exec(src.slice(src.indexOf("const TOUCH_GROUPS")))?.[1] ?? /\[\["(Fire)"\], /.exec(src)?.[1];
+      // A button named inside a sentence too ("tap Fire at", "Lift sets it down"), in the hints and on the title card.
+      // Throw only throws what is carried, so no hint says to tap it at something.
+      const card = html.slice(html.indexOf('id="block-intro"'), html.indexOf('id="block-results"')), lit = "(?:\"[^\"\\n]*\"|`[^`\\n]*`)", told = [...src.matchAll(new RegExp(`COARSE \\? (${lit})`, "g"))].map((m) => m[1]).concat([...card.matchAll(/data-coarse="([^"]*)"/g)].map((m) => m[1]));
+      for (const t of told) for (const m of t.matchAll(/\b(?:[Tt]ap|[Hh]old|[Pp]ress) ([A-Z]\w+)|(?:^["`]?|[·!.] )([A-Z]\w+) (?:throws|passes|fires|shoots|places|picks|drops|puts|sets|lets|hops|rides|twice)\b/g)) { asked.push(m[1] || m[2]); if (!labels.includes(m[1] || m[2]) || m[1] === "Throw") wrong.push(t); }
+      // And no phone is told to use a key: a hint that names one has its own words for touch.
+      const keys = /\bSpace\b|\bSPACE\b|\bTab\b|\bClick\b|\bEnter\b|W A S D|\b[Pp]ress [A-Z]\b|\((?:\d|[A-Z])\)/, hints = src.split("\n").filter((l) => /\bnotice\(|\bcenter\(|const TIPS|const say = /.test(l) && !/^\s*\/\//.test(l));
+      for (const l of hints) { const touch = l.replace(new RegExp(`COARSE \\? (${lit}) : ${lit}`, "g"), "$1").replace(/\$\{keyed\([^)]*\)\}/g, ""); if (keys.test(touch)) wrong.push(touch.trim().slice(0, 160)); }
+      for (const m of card.matchAll(/<small>([^<]*)</g)) if (keys.test(m[1])) wrong.push(m[1]);
+      record("block words: every button a touch hint names is a real button's label, and each label is one button's", asked.length >= 4 && !wrong.length && labels.length === 9 && new Set(labels.map((w) => w.replace("!", ""))).size === labels.length && listed === labels[0], JSON.stringify({ labels, asked, wrong, listed }));
+    }
+    {
+      // The host leaves while a carrier falls past the edge: the next host, who only knows where they are now, drops the
+      // block at the edge beside them, not back by where they started. Alone, and on a teammate's shoulders.
+      const rows = [];
+      for (const map of S.MAPS) for (const pair of [false, true]) {
+        const r = S.create({ map, team: "blue", seed: 2, size: 2, prep: 0 }), a = r.actors[0], mate = r.actors.find((b) => b.team === "blue" && b !== a), f = r.flags.red, W0 = S.ARENA.W;
+        for (const b of r.actors) Object.assign(b, { bot: false, guard: 1e9, flight: 0 });
+        const down = pair ? mate : a; Object.assign(down, { x: W0 + 0.6, z: 0, y: -0.4, vy: -2, grounded: false });
+        if (pair) mate.rider = a.id + 1, Object.assign(a, { ride: mate.id + 1, x: W0 + 0.6, z: 0, y: 1, grounded: false });
+        a.carrying = "red"; f.state = "carried"; f.carrier = a.id;
+        S.settleHooks(r); for (let n = 0; n < 2 / S.CONFIG.STEP && f.state === "carried"; n++) S.tick(r, S.CONFIG.STEP, still());
+        rows.push({ map, pair, rode: !!a.ride, state: f.state, off: +Math.hypot(f.x - W0, f.z).toFixed(1) });
+      }
+      record("block handover: a carrier falling past the edge as the host leaves drops the block beside that edge, on every map, alone or on a teammate", rows.every((q) => q.state === "dropped" && q.off < 6 && q.rode === q.pair), JSON.stringify(rows));
+    }
+    {
+      // The rules read only the walls nearby. A copy whose squares each cover the whole map reads every wall, in order, as
+      // the rules once did: seeded rounds on every map, against normal and expert NPCs, play out exactly alike on both, and
+      // a check at one spot reads a small part of the map.
+      const src = readFileSync(new URL("../src/js/block-sim.js", import.meta.url), "utf8"), copy = (code) => { const c = { window: {} }; for (const name of ["math", "grapple"]) runGame(readFileSync(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), c); runGame(code, c); return c.window.BL.blockSim; };
+      const near = copy(src), whole = copy(src.replace("NEAR_CELL = 3,", "NEAR_CELL = 1e6,")), rows = [], state = (r) => JSON.stringify([r.actors, r.flags, r.crates, r.shots.filter((q) => q.live), r.gorillas, r.ghosts, r.hooks, r.score]);
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) for (const skill of ["normal", "expert"]) {
+        const [a, b] = [near, whole].map((R) => { const r = R.create({ map, skill, seed: 77, size: 3, prep: 1 }); r.actors[0].bot = true; return r; });
+        let same = 0;
+        for (let n = 1; n <= 600; n++) { near.tick(a, S.CONFIG.STEP, still()); whole.tick(b, S.CONFIG.STEP, still()); a.eventCount = b.eventCount = 0; if (n % 60 === 0 && state(a) === state(b)) same++; }
+        rows.push({ map, skill, same });
+      }
+      const read = new Set(), M = near.ARENAS.town.BLOCKS, all = M.length;
+      near.reset(near.create({ map: "town" })); M.forEach((box, i) => { M[i] = new Proxy(box, { get: (t, k) => { read.add(i); return t[k]; } }); });
+      near.resolve({ x: 0, y: 0, z: 10 }, 0.45); near.groundAt(0, 10, 9); near.ceilingAt(0, 10, 0); near.solidAt(0, 1, 10); near.clearLine(-2, 10, 2, 10, 0.4);
+      record("block walls: a check reads only the walls nearby, and seeded rounds on every map, normal and expert, are exactly the ones a look at every wall gives", src.includes("NEAR_CELL = 3,") && rows.every((r) => r.same === 10) && read.size < all / 4, JSON.stringify({ rows: rows.filter((r) => r.same !== 10), read: read.size, all }));
+      // Pushed out of one square into the next, a body is held by that one's walls too: any spot on any map, pushed out
+      // of the walls near it, ends where a look at every wall puts it.
+      const pushed = W.MAPS.slice(W.FIRST_MAP).map((map) => {
+        const boxes = near.ARENAS[map].BLOCKS; let unlike = 0;
+        near.reset(near.create({ map })); whole.reset(whole.create({ map }));
+        boxes.forEach((b, i) => { for (let n = 0; n < 60; n++) { const u = (i * 7 + n * 0.618034) % 1, v = (i * 3 + n * 0.414214) % 1, q = { x: b[0] - 0.5 + u * (b[1] - b[0] + 1), y: Math.max(0, b[5]), z: b[2] - 0.5 + v * (b[3] - b[2] + 1) }, w = { ...q }; near.resolve(q, 0.45); whole.resolve(w, 0.45); if (q.x !== w.x || q.z !== w.z) unlike++; } });
+        return { map, unlike };
+      });
+      record("block walls: a body pushed from one square into the next is held by the walls there too", pushed.every((r) => r.unlike === 0), JSON.stringify(pushed));
+      // The first dropped block and the first gorilla's grab need tables of the whole map: `warm` works them out a little a
+      // frame, and with them ready the first of each reads only the walls round it. The answers are those worked out at once.
+      const warmed = [];
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) {
+        const R = copy(src), r = R.create({ map, seed: 5, size: 2, prep: 0 }), boxes = R.ARENAS[map].BLOCKS;
+        let reads = 0, worst = 0, calls = 0, done = false;
+        boxes.forEach((box, i) => { boxes[i] = new Proxy(box, { get: (t, k) => { reads++; return t[k]; } }); });
+        while (!done && calls++ < 5000) { reads = 0; done = R.warm ? R.warm(r) : true; worst = Math.max(worst, reads); }
+        reads = 0;
+        const a = r.actors[0], g = r.gorillas[0], at = { ...R.restSpot(3, 9, 0) };
+        for (const b of r.actors) b.bot = false;
+        Object.assign(g, { state: 2, holding: 0, held: 0, x: a.x, z: a.z }); a.grabbed = 1; R.tick(r, S.CONFIG.STEP, still());
+        S.reset(S.create({ map })); const straight = S.restSpot(3, 9, 0);
+        warmed.push({ map, calls, worst, first: reads, same: at.x === straight.x && at.z === straight.z, held: a.grabbed === 1 && g.state === 2 && g.holding === 0 && Math.hypot(g.vx, g.vz) > 0 });
+      }
+      const sceneSrc = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
+      record("block first drop and first grab: the tables they need are worked out beforehand, a little a frame, so neither stops the round", warmed.every((r) => r.calls > 100 && r.worst < 20000 && r.first < 20000 && r.same && r.held) && /if \(SIM\.warm\(sim\)\) warmed = sim\.map;/.test(sceneSrc), JSON.stringify(warmed));
+      // A hidden hook under a roof: an NPC up on that roof goes on its way instead of standing over the hook for good.
+      const over = [];
+      for (const map of W.MAPS.slice(W.FIRST_MAP)) for (const side of [1, -1]) for (const spot of (S.reset(S.create({ map })), S.ARENA.hookSpots)) {
+        const x = spot[0] * side, z = spot[2] * side, r = S.create({ map, seed: 6, size: 2, prep: 0 }), top = S.groundAt(x, z, 9);
+        if (spot[1] > 0.5 || top < 2) continue;
+        const b = r.actors[1]; b.role = "attack"; Object.assign(b, { x, z, y: top, grounded: true });
+        for (const o of r.actors) if (o !== b) Object.assign(o, { bot: false, guard: 1e9 });
+        r.gorillas.length = 0;
+        r.hooks.forEach((h) => Object.assign(h, { state: 0, holder: -1, x, y: 0, z }));
+        let near = 0; for (let n = 0; n < 15 / S.CONFIG.STEP; n++) { S.tick(r, S.CONFIG.STEP, still()); r.eventCount = 0; b.guard = 1e9; if (b.y > 1.5 && Math.hypot(b.x - x, b.z - z) < 2) near += S.CONFIG.STEP; }
+        over.push({ map, x, z, near: +near.toFixed(1) });
+      }
+      record("block NPCs: one up on a roof doesn't stand there over a hook hidden underneath, on every map", over.length > 0 && over.every((o) => o.near < 5), JSON.stringify(over));
+    }
     // A round of two pages, and the frame that carries one page's sim to the other.
-    const pairUp = (tag, arena) => {
-      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena), G = session(52, arena);
+    const pairUp = (tag, arena, walls) => {
+      const m = { s: "0a0b0c0d0a0b0c0d", phase: "play", size: 2, map: 0, reg: [], ready: [], seats: [51, 0, 52, 0], host: 51, epoch: 1, tag, seed: 9 }, H = session(51, arena, walls), G = session(52, arena, walls);
       H.tell(m); G.tell(m);
       let q = 0;
       const send = () => { const v = new DataView(new ArrayBuffer(W.FRAME_MAX)), n = L.encode(H.seen.sim, H.live.map, m.tag, m.epoch, ++q, v); G.frame(v.buffer.slice(0, n)); };
       return { m, H, G, send, hs: H.seen.sim, gs: G.seen.sim, end() { H.live.dispose(); G.live.dispose(); } };
     };
+    // Two pages of one round, `trip` ms apart each way, at `fps`: `guest` plays the guest's stick each frame, and each
+    // frame's places, the guest's shots as its host let them go and the messages sent come back.
+    const lineUp = ({ trip = 60, fps = 60, secs = 3, at = [-14, 3], arena = "town", guest }) => {
+      context.clock = 0;
+      const p = pairUp(97, arena, S.resolve), away = [], h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], move = { ...still() }, log = [];
+      for (const b of p.hs.actors) if (b.bot) Object.assign(b, { bot: false, x: 15 + b.id, z: -14, guard: 1e9 });
+      for (const b of [h, g]) Object.assign(b, { x: at[0], z: at[1], y: 0, gold: true, guard: 1e9 });
+      let shots = 0, sentH = 0, sentG = 0;
+      for (let n = 1; n <= secs * fps; n++) {
+        context.clock = n * 1000 / fps;
+        while (away.length && away[0].due <= context.clock) away.shift().go();
+        guest(n / fps, move, p.G.live, g, h); p.G.live.after(1 / fps, move);
+        const heard = p.gs.events.slice(0, p.gs.eventCount).filter((e) => e.actor === 0).map((e) => e.type); p.gs.eventCount = 0;
+        p.H.live.hostStep(); S.step(p.hs, 1 / fps, still()); shots += p.hs.events.slice(0, p.hs.eventCount).filter((e) => e.type === "gunfire" && e.actor === h.id).length;
+        p.H.live.after(1 / fps, still()); p.hs.eventCount = 0; h.guard = 1e9;
+        for (const b of p.H.bins.splice(0)) { sentH++; away.push({ due: context.clock + trip, go: () => p.G.frame(b) }); }
+        for (const m of p.G.sent.splice(0)) if (m.k === "input") { sentG++; away.push({ due: context.clock + trip, go: () => p.H.input({ ...m, from: 2 }) }); }
+        log.push({ t: n / fps, x: g.x, y: g.y, z: g.z, hx: h.x, hy: h.y, hz: h.z, burnt: g.burnt, rode: g.riding, heard });
+      }
+      p.end();
+      const pace = (a, b) => log.filter((q, i) => i && q.t > a && q.t < b).map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) * fps : null).slice(1);
+      return { log, shots, sentH, sentG, pace, off: Math.hypot(g.x - h.x, g.z - h.z) };
+    };
+    {
+      const rows = [60, 30, 50, 144].map((fps) => { const r = lineUp({ fps, secs: 6, guest: () => {} }); return { fps, host: +(r.sentH / 6).toFixed(1), guest: +(r.sentG / 6).toFixed(1) }; });
+      record("block live: the host's frames and a guest's messages go out as often as the round means them to, whatever the frame rate, and far enough under the room's allowance that a line held up for 1.5 s loses nothing",
+        rows.every((r) => r.host >= W.HZ - 0.4 && r.host <= W.HZ + 0.4 && r.guest >= 15.6 && r.guest * 1.5 <= W.INPUT_HZ + 4 + 0.6 && r.host < W.FRAME_HZ), JSON.stringify(rows));
+    }
+    {
+      // A block that fell at the edge goes home three seconds later, also when its host leaves meanwhile. One dropped
+      // inland still stays where it lies.
+      const lie = (edge) => {
+        context.clock = 0;
+        const p = pairUp(96, "town"), h = p.hs.actors[p.H.live.map.toLocal[2]], f = p.gs.flags[p.hs.team], W0 = S.ARENA.W;
+        for (const sim of [p.hs, p.gs]) for (const b of sim.actors) Object.assign(b, { bot: false, x: -14, z: 3 + b.id * 2, guard: 1e9 });
+        const mine = p.hs.flags[p.hs.team]; mine.state = "carried"; mine.carrier = h.id; h.carrying = p.hs.team;
+        Object.assign(h, edge ? { x: W0 + 1, z: 0, y: -1, vy: -2, grounded: false, edgeX: W0 - 1, edgeZ: 0 } : { x: 14, z: 3 });
+        if (!edge) S.drop(p.hs, h.id);
+        S.tick(p.hs, S.CONFIG.STEP, still()); p.send(); p.hs.eventCount = 0; h.y = 0; h.x = -14; h.vy = 0; h.grounded = true; for (let n = 0; n < 60; n++) p.G.live.after(1 / 60, still()); p.gs.eventCount = 0;
+        const dropped = f.state === "dropped"; p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); for (const b of p.gs.actors) b.bot = false;
+        let t = 1; while (f.state !== "home" && t < 6) { S.tick(p.gs, S.CONFIG.STEP, still()); p.gs.eventCount = 0; t += S.CONFIG.STEP; }
+        p.end(); return { dropped, home: +t.toFixed(1) };
+      };
+      const seen = { edge: lie(true), inland: lie(false) };
+      record("block live: a block dropped at the edge still goes home by itself when the host leaves, and one dropped inland still waits", seen.edge.dropped && Math.abs(seen.edge.home - S.CONFIG.EDGE_HOME_S) < 0.3 && seen.inland.dropped && seen.inland.home >= 6, JSON.stringify(seen));
+    }
+    {
+      // A guest is told why nothing happened, as the host is: an empty tool, no crates, no room.
+      const p = pairUp(95, "town"), a = p.gs.actors[0], act = (name, x = 0, k) => p.G.live.act(name, 0, x, 0, k), z = p.gs.team === "blue" ? 1 : -1;
+      Object.assign(a, { x: -14, z: 6 * z, y: 0, grounded: true, grenade: 1, crates: 1, cooldown: 0 });
+      const seen = { thrown: act("fire", 0, "grenade"), placed: act("build"), left: a.crates, none: act("build") };
+      a.cooldown = 0; a.grenade = 0; seen.empty = act("fire", 0, "grenade"); a.crates = 2; a.z = -6 * z; seen.theirHalf = act("build"); p.end();
+      record("block live: a guest out of grenades or crates, or on the rivals' half, hears so and sends nothing", seen.thrown && seen.placed && seen.left === 0 && !seen.none && !seen.empty && !seen.theirHalf, JSON.stringify(seen));
+    }
+    {
+      // The room gives a hidden guest's seat to an NPC, and at once when its connection drops: the page goes back to the
+      // board, says which it was once it is looked at and in touch again, and offers the round to watch if it still goes
+      // on. It never plays on alone in a copy.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), nodes = {}, node = () => ({ hidden: false, textContent: "", classList: { toggle() {} }, append() {}, setAttribute() {}, querySelectorAll: () => [] });
+      const el = new Proxy(nodes, { get: (t, k) => t[k] ??= node() });
+      let hear, role = () => "none";
+      const live = L.create({ net: { state: { selfId: 7 }, serverNow: () => context.clock, subscribeBf: (f) => { hear = f; return () => {}; }, subscribeBfFrame: () => () => {} }, onMatch: (...said) => page.renderLive(...said), onStart: (m) => page.begin(m), onHost() {} });
+      role = () => live.role;
+      const begin = src.match(/const start = \(seed[\s\S]*?\n  \};/)[0].includes('seatLost = "";') ? 'seatLost = "";' : "";
+      const page = new Function("el", "BL", "WIRE", "role", `let phase = "board", kept = null, chairsFull = false, watchVisit = false, deckLive = false; const sim = { over: false }, round = {}, toasts = [], hud = { toast: (t) => toasts.push(t) }, onDeck = () => false, liveRound = () => role() === "host" || role() === "guest", isReady = () => false, sizeOf = () => 2, matchLine = () => "", whoName = () => "", followMatchMap = () => {}, boardFollowsMatch = () => {}, showBoard = () => { phase = "board"; kept = null; };
+        ${src.match(/  (?:const SEAT_AWAY|let seatLost) = [\s\S]*?\n(?=  const renderLive = )/)?.[0] || ""} ${src.match(/const renderLive = [\s\S]*?\n  \};/)[0]}
+        return { renderLive, begin(m) { if (liveRound()) { ${src.match(/seatLost = ""; liveTag = m\.tag;[^\n]*/)[0]} kept = {}; phase = "play"; } }, solo() { ${begin} phase = "play"; }, over(on) { sim.over = on; }, say(m) { ${src.match(/if \(seatLost && round\) saySeat\(round\.match\);/)[0].replace("round.match", "m")} }, get at() { return { phase, toasts: toasts.splice(0) }; } };`)(el, { net: { state: { selfId: 7 } } }, W, () => role());
+      // The room's own messages (`worker/src/block.js`): a round, the seat gone from it, the lobby after it, no match at
+      // all, and the line cut, which is `net.js`'s word.
+      let tag = 100;
+      const back = (seats, ...said) => {
+        tag += 10; page.over(false);
+        const base = { k: "match", phase: "play", tag, reg: [], ready: [], seats, size: 2, map: 1, rule: 0, host: seats[0], epoch: 1, win: -1, seed: 5 };
+        hear(base); const seated = page.at;
+        for (const make of said) make(base);
+        for (let n = 0; n < 3; n++) page.say(live.match);
+        const r = page.at; return { seated: seated.phase === "play" && !seated.toasts.length, phase: r.phase, said: r.toasts.join(" | "), status: el.liveStatus.textContent, watch: el.liveWatch.hidden === false };
+      };
+      const two = [5, 7, 0, 0], one = [7, 0, 0, 0], gone = (b) => hear({ ...b, seats: [5, 0, 0, 0] }), empty = () => hear({ k: "match", phase: "empty" }), cut = () => hear({ k: "lost" }), next = (b) => hear({ ...b, tag: b.tag + 1, seats: [5, 0, 0, 0] });
+      const lobby = (reg, win = -1) => (b) => hear({ ...b, phase: "lobby", seats: [], host: 0, reg, ready: reg.map(() => 0), win }), solo = () => page.solo(), won = () => page.over(true);
+      const NPC = "so an NPC took your place.", AWAY = "You were away too long,", CUT = "Your connection dropped,", WATCH = "Watch the round, or join the next one.", OVER = "That round is over. You can join the next one.", ENDED = "so the round ended. You can join the next one.";
+      const want = {
+        away: [back(two, gone), `${AWAY} ${NPC} ${WATCH}`], awayOver: [back(two, gone, lobby([5])), `${AWAY} ${NPC} ${OVER}`],
+        cut: [back(two, cut, gone), `${CUT} ${NPC} ${WATCH}`], cutOver: [back(two, cut, lobby([5])), `${CUT} ${NPC} ${OVER}`], cutNext: [back(two, cut, next), `${CUT} ${NPC} ${OVER}`], stillCut: [back(two, cut), ""],
+        // The only one in the round: someone presses Join, or was waiting for the next round already.
+        aloneAway: [back(one, empty, lobby([5])), `${AWAY} ${ENDED}`], aloneWaited: [back(one, lobby([5])), `${AWAY} ${ENDED}`], aloneCut: [back(one, cut, empty), `${CUT} ${ENDED}`],
+        // A round alone, begun while the line is out, is left in peace; so is a round that ends as rounds do.
+        solo: [back(two, cut, solo, gone), ""], ended: [back(two, won, lobby([7, 5], 0)), ""], endedUnseen: [back(two, lobby([7, 5], 0)), ""], endedFull: [back(two, lobby([5], 1)), ""]
+      };
+      live.dispose();
+      const wrong = Object.entries(want).filter(([, [r, text]]) => !r.seated || r.said !== text);
+      record("block live: a guest who lost their seat is back on the board, told once and truly why, also when the round ended first or nobody else was in it, never in a round alone, and can watch one still going",
+        !wrong.length && [want.away, want.cut].every(([r, text]) => r.phase === "board" && r.watch && r.status.startsWith(text.slice(0, text.indexOf(".") + 1))) && [want.awayOver, want.cutNext, want.aloneAway].every(([r]) => !/took your place|round ended/.test(r.status)) && want.stillCut[0].phase === "board" && want.solo[0].phase === "play", JSON.stringify(wrong.length ? wrong : Object.values(want).slice(0, 3)));
+    }
+    {
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8");
+      // A notice leaves nothing behind when its time is up.
+      const gone = new Function(`let noticeTimer = 0, later = null; const el = { notice: { hidden: true, textContent: "" } }, window = { clearTimeout() {}, setTimeout(f) { later = f; } }; ${src.match(/const notice = [\s\S]*?\n  \};/)[0]} notice("Reloading…", 1000); const up = !el.notice.hidden; later(); return { up, box: !el.notice.hidden };`)();
+      record("block notice: no empty box is left on the screen when a notice's time is up", gone.up && !gone.box, JSON.stringify(gone));
+    }
+    {
+      // A guest's own Ooga runs steadily, jumps on the frame it is told to and as high as on its host, and ends where the
+      // host has it; its gun fires as fast as a host's own would, and an altered page that asks more gets no more.
+      const C = S.CONFIG, rows = [];
+      for (const [trip, fps] of [[20, 60], [60, 60], [60, 30], [150, 60]]) {
+        const run = lineUp({ trip, fps, secs: 3.5, at: [0, 20.5], guest: (t, m) => { m.x = t > 0.5 && t < 2.5 ? -1 : 0; } }), v = run.pace(1.1, 2.4);
+        let press = 0;
+        const jump = lineUp({ trip, fps, secs: 2.5, guest: (t, m) => { if (!press && t > 1) { m.jump = 1; press = t; } } }), up = jump.log.find((q) => q.y > 0.05), top = (k) => Math.max(...jump.log.map((q) => q[k]));
+        const fire = (kind) => lineUp({ trip, fps, secs: 3, guest: (t, m, live, g) => { if (t > 0.5 && g.cooldown <= 0) live.act("fire", 0, 0, 0, kind); } }).shots;
+        const own = (kind) => { const r = S.create({ map: "town", seed: 4, size: 2, prep: 0 }), a = r.actors[0]; for (const b of r.actors) Object.assign(b, { bot: false, x: 15 + b.id, z: -14 }); a.gold = true; let n = 0; for (let k = 0; k < 2.5 * fps; k++) { if (a.cooldown <= 0 && S.fire(r, 0, 0, 0, kind)) n++; r.eventCount = 0; S.step(r, 1 / fps, still()); } return n; };
+        rows.push({ trip, fps, slow: +Math.min(...v).toFixed(2), fast: +Math.max(...v).toFixed(2), off: +run.off.toFixed(2), wait: Math.round((up.t - press) * fps), top: +top("y").toFixed(2), hostTop: +top("hy").toFixed(2), jumps: jump.log.flatMap((q) => q.heard).filter((e) => e === "jump").length,
+          ak: [fire("ak"), own("ak")], gold: [fire("gold"), own("gold")] });
+      }
+      const flood = lineUp({ secs: 3, guest: (t, m, live, g) => { g.cooldown = 0; if (t > 0.5) for (let k = 0; k < 4; k++) { g.cooldown = 0; live.act("fire", 0, 0, 0, "gold"); } } }).shots;
+      record("block live: a guest's own Ooga keeps its pace, jumps at once and is heard once, ends where its host has it, and its guns fire as fast as a host's and no faster, whatever a page asks",
+        rows.every((r) => r.slow > C.SPEED - 0.5 && r.fast < C.SPEED + 0.5 && r.off < 0.4 && r.wait <= 1 && Math.abs(r.top - r.hostTop) < 0.15 && r.jumps === 1 && [r.ak, r.gold].every(([n, own]) => n <= own + 1 && n >= own * 0.85)) && flood <= 2.5 / S.TOOLS.gold.cool + 1, JSON.stringify({ rows, flood }));
+      // What the host alone decides still rules a guest: splatted there, it stops here; moved there, it follows.
+      const hit = lineUp({ secs: 4, at: [0, 20.5], guest: (t, m, live, g, h) => { m.x = t < 3 ? -0.4 : 0; if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.splat = 1; } } });
+      const moved = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = 6; } } });
+      record("block live: a guest's own Ooga follows its host's word when the host stops it or puts it elsewhere", hit.off < 0.4 && Math.max(...hit.pace(1.5, 1.9)) < 1 && moved.off < 0.3 && Math.abs(moved.log.at(-1).x - 6) < 0.3, JSON.stringify({ hit: hit.off, moved: moved.off }));
+    }
+    {
+      // The host's Ooga ends up on the other side of a thin wall, near enough that no jump there is called for: this
+      // page's own can't walk through, so it is put there soon, and drawn sliding over. Thrown up, it goes up with it.
+      const rows = [];
+      for (const arena of W.MAPS.slice(W.FIRST_MAP)) for (const trip of [20, 100]) {
+        S.reset(S.create({ map: arena }));
+        const free = (x, z) => { const q = { x, y: 0, z }; S.resolve(q, S.CONFIG.BODY_R); return Math.hypot(q.x - x, q.z - z) < 1e-6 && S.groundAt(x, z, 1) < 0.05; };
+        const b = S.ARENA.BLOCKS.find((b) => b[5] < 0.1 && b[4] > 1.5 && b[1] - b[0] < 1.4 && b[3] - b[2] > 2 && [-1.25, 1.25].every((k) => free((b[0] + b[1]) / 2 + k, (b[2] + b[3]) / 2)));
+        if (!b) continue;
+        const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2, run = lineUp({ trip, secs: 3, arena, at: [x - 1.25, z], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.x = x + 1.25; } } });
+        const there = run.log.find((q) => q.t > 1 && q.x > x + 0.3), step = Math.max(...run.log.map((q, i, l) => i ? Math.abs(q.x - l[i - 1].x) : 0));
+        rows.push({ arena, trip, took: there ? +(there.t - 1).toFixed(2) : null, step: +step.toFixed(2), off: +run.off.toFixed(2) });
+      }
+      const up = lineUp({ secs: 3, at: [0, 20.5], guest: (t, m, live, g, h) => { if (t > 1 && !h.hitOnce) { h.hitOnce = true; h.vy = 11; h.grounded = false; } } }), top = (k) => +Math.max(...up.log.map((q) => q[k])).toFixed(2);
+      record("block live: a guest's own Ooga on the wrong side of a wall is on its host's side in half a second, sliding, not hopping, and one thrown up goes up", rows.length >= 4 && rows.every((r) => r.took !== null && r.took < 0.5 && r.step < 0.6 && r.off < 0.3) && top("hy") > 2 && top("y") > top("hy") * 0.7, JSON.stringify({ rows, up: [top("y"), top("hy")] }));
+      // A guest who takes over stays where its page has it, not where the last frame did; and off a hook in the air it
+      // keeps its speed as the rules say.
+      const p = pairUp(93, "town"), a = p.gs.actors[0], h = p.hs.actors[p.H.live.map.toLocal[2]];
+      Object.assign(h, { x: 0, z: 20.5, y: 0 }); p.send(); for (let n = 0; n < 40; n++) p.G.live.after(1 / 60, still());
+      for (let n = 0; n < 20; n++) p.G.live.after(1 / 60, { ...still(), x: -1 });
+      const at = a.x; p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); const kept = Math.abs(a.x - at) < 0.01 && Math.abs(at) > 1; p.end();
+      const f = pairUp(94, "town"), hook = f.hs.actors[f.H.live.map.toLocal[2]], g = f.gs.actors[0]; hook.hk = S.H_BIT; f.send(); f.G.live.after(1 / 60, still()); const held = g.flingT || 0; hook.hk = 0; f.send(); const flung = g.flingT; f.end();
+      record("block live: a guest who takes over keeps the place its page has it at, and one let go of a hook keeps its speed a while", kept && held === 0 && flung === S.CONFIG.HOOK_FLING_S, JSON.stringify({ at, now: a.x, held, flung }));
+    }
+    {
+      // A whole zipline ride on a guest's page, on every map and both lines: the cable carries it at the cable's own speed
+      // from the tower to the line's end, never held back by what it passes and then thrown forward.
+      const rows = [];
+      for (const arena of S.MAPS) for (const line of ["blue", "red"]) for (const [trip, fps] of [[20, 60], [100, 60], [60, 30]]) {
+        const z = S.ARENAS[arena].zips[line], pace = S.CONFIG.ZIP_SPEED / fps;
+        const run = lineUp({ trip, fps, secs: z.len / S.CONFIG.ZIP_SPEED + 1.5, arena, at: [z.ax, z.az], guest: (t, m, live, g, h) => { if (t > 0.5 && !h.hitOnce) { h.hitOnce = true; Object.assign(h, { riding: true, zipLine: line, zipT: 0, climbing: false, grounded: false }); } else if (t <= 0.5) h.y = z.ay - S.CONFIG.ZIP_HANG; } });
+        const from = run.log.findIndex((q) => q.rode) + Math.ceil(fps * 0.3), to = run.log.findLastIndex((q) => q.rode), step = run.log.map((q, i, l) => i ? Math.hypot(q.x - l[i - 1].x, q.z - l[i - 1].z) : 0);
+        rows.push({ arena, line, trip, fps, most: +Math.max(...step.slice(from, to + fps)).toFixed(2), least: +Math.min(...step.slice(from, to)).toFixed(2), pace: +pace.toFixed(2), rode: +((to - from) / fps).toFixed(1) });
+      }
+      const bad = rows.filter((r) => r.most > r.pace * 1.5 || r.least < r.pace * 0.5);
+      record("block live: a guest's own zipline ride goes at the cable's speed all the way, with no stop and no leap, on every map and both lines", rows.length === S.MAPS.length * 6 && rows.every((r) => r.rode > 2) && !bad.length, JSON.stringify(bad.length ? bad : rows.slice(0, 6)));
+    }
+    {
+      // The host leaves at each frame of that slide: the new host's own Ooga is on the far side of the wall, not back on
+      // the near one.
+      S.reset(S.create({ map: "town" }));
+      const b = S.ARENA.BLOCKS.find((b) => { const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2; return b[5] < 0.1 && b[4] > 1.5 && b[1] - b[0] < 1.4 && b[3] - b[2] > 2 && [-1.25, 1.25].every((k) => { const q = { x: x + k, y: 0, z }; S.resolve(q, S.CONFIG.BODY_R); return Math.hypot(q.x - x - k, q.z - z) < 1e-6 && S.groundAt(x + k, z, 1) < 0.05; }); });
+      const x = (b[0] + b[1]) / 2, z = (b[2] + b[3]) / 2, ends = [];
+      for (let n = 1; n <= 30; n++) {
+        const p = pairUp(89, "town", S.resolve), h = p.hs.actors[p.H.live.map.toLocal[2]], g = p.gs.actors[0], dt = 1 / 60;
+        for (const sim of [p.hs, p.gs]) for (const a of sim.actors) { a.bot = false; a.guard = 1e9; }
+        Object.assign(h, { x: x - 1.25, z, y: 0 }); Object.assign(g, { x: x - 1.25, z, y: 0 });
+        for (let i = 0; i < 30 + n; i++) { if (i === 30) h.x = x + 1.25; if (i % 6 === 0) p.send(); context.clock += dt * 1000; p.G.live.after(dt, still()); }
+        // Well into the wall, further than easing toward the host's place gets it.
+        const sliding = Math.abs(g.x - x) < 0.35;
+        p.G.tell({ ...p.m, seats: [0, 0, 52, 0], host: 52, epoch: 2 }); for (const a of p.gs.actors) a.bot = false;
+        for (let i = 0; i < 20; i++) S.step(p.gs, dt, still());
+        if (sliding) ends.push(+(g.x - x).toFixed(2));
+        p.end();
+      }
+      record("block live: a guest who takes over while it is sliding past a wall ends on its host's side", ends.length >= 3 && ends.every((d) => d > 0.3), JSON.stringify(ends));
+    }
+    {
+      // Hot feet on a guest's page: it sees the hop the fire gives, and counts its own jumps down as the host does.
+      const src = readFileSync(new URL("../src/js/scene-block.js", import.meta.url), "utf8"), hop = src.match(/\(e\.type === "jump" && me && [\s\S]*?(?=\n      else if \(e\.type === "cooled"\))/)[0];
+      const say = new Function("e", "me", "sim", "round", "notice", `if ${hop}`);
+      const rows = [20, 100].map((trip) => {
+        let fire = false, wait = 0;
+        const said = [], run = lineUp({ trip, secs: 7, at: [S.ARENAS.town.fire[0], S.ARENAS.town.fire[1]], guest: (t, m, live, g) => { if (g.burnt > 0) fire = true; if (fire && g.grounded && t > wait && t > 1 && g.burnt > 0) { m.jump = 1; wait = t + 0.6; } m.x = t > 1 ? 0.8 : 0; } });
+        for (const q of run.log) for (const type of q.heard) { if (type === "cooled") said.push("cooled"); say({ type }, true, { actors: [{ burnt: q.burnt }] }, { role: "guest" }, (s) => said.push(Number(s.match(/\d+/)[0]))); }
+        const lit = run.log.findIndex((q) => q.heard.includes("burn"));
+        return { trip, said: said.join(), up: +Math.max(...run.log.slice(lit, lit + 40).map((q) => q.y)).toFixed(2), host: +Math.max(...run.log.slice(0, lit + 40).map((q) => q.hy)).toFixed(2) };
+      });
+      record("block live: a guest with hot feet hops from the fire and is told the hops left as the host counts them", rows.every((r) => r.said === "2,1,cooled" && r.up > r.host * 0.6), JSON.stringify(rows));
+    }
     {
       // A guest names a mined block only when its own feed has the height the host announced; it never reuses an earlier one.
       // Every other page runs its own rules and has the number, a solo player beside a live round (role `watch`) included.
@@ -10510,7 +10859,7 @@ const gameRulesChecks = async (pokerClub) => {
       record("block live: a frame naming no Ooga where one is required is refused; legal no-Ooga events pass", !L.validFrame(frameOf(event("pickup", -1)), viewS, viewM) && L.validFrame(frameOf(event("go", -1)), viewS, viewM));
       record("regression: Enter, Space and Play share one menu helper that does nothing from the chairs and leaves a live results screen for the shared menu", scene.includes('if (e.key === "Enter" && phase !== "play") beginFromMenu();') && scene.includes('return beginFromMenu();') && /beginFromMenu = \(\) => \{\s*if \(onDeck\(\)\) return false;\s*if \(phase === "results" && kept\) \{ showBoard\(\); return true; \}/.test(scene));
       record("regression: the zoom keys work from the chairs, ahead of the check that ends key handling outside play", scene.indexOf('if (onDeck()) { if (e.key === "+"') > 0 && scene.indexOf('if (onDeck()) { if (e.key === "+"') < scene.indexOf('if (phase !== "play" || e.repeat'));
-      record("regression: the last frame's winning capture is heard before the reset, and a thrown event can't leave the queue full", /renderLive = \(m\) => \{[\s\S]{0,200}hearCaptures\(\)/.test(scene) && scene.includes("} finally { sim.eventCount = 0; }"));
+      record("regression: the last frame's winning capture is heard before the reset, and a thrown event can't leave the queue full", /renderLive = \(m, lost = false\) => \{[\s\S]{0,200}hearCaptures\(\)/.test(scene) && scene.includes("} finally { sim.eventCount = 0; }"));
       record("regression: chairs-full clears out of play and a no-room visit has no dead Register button", scene.includes("if (!play) chairsFull = false;") && scene.includes("el.watchReg.hidden = !round;"));
     }
     {
@@ -25590,7 +25939,7 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
   if (!freed.paused) await b.key("Escape");
   // Held: the fortifying clock stands still however long the frames run.
   const held = await b.evaluate(`(() => { const B = window.__ooga, s = B.block.sim, before = s.prep; B.advance(1, 1 / 60); return { ...${blockState}, paused: B.block.paused, still: s.prep === before }; })()`);
-  // The real buttons while held: the touch Throw!, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
+  // The real buttons while held: the touch Fire, the tool bar's Crate, Throw and Ride, and B. Nothing fires, places,
   // passes or rides; after P the same buttons act. `stage` puts the visitor's Ooga where each can act: a carried block
   // in hand, then up on its own tower by the zipline.
   const actions = `(() => {
@@ -25625,13 +25974,40 @@ const blockStart = { name: "block start", why: "rule: Space only closes the titl
     fresh.card && fresh.phase === "board" && !closed.card && closed.phase === "board" && play.phase === "play" && !freed.locked
       && held.phase === "play" && held.paused && held.still && !resumed.paused && resumed.ran && back.phase === "board" && back.board && !back.paused && back.games === 0,
     JSON.stringify({ fresh, closed, play, freed, held, resumed, back }));
-  record("block pause: while paused the touch Throw!, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
+  record("block pause: while paused the touch Fire, the tool bar's Crate, Throw and Ride, and B do nothing; after P each acts",
     heldActions.paused && !heldActions.fired && !heldActions.placed && !heldActions.passed && !heldActions.rode
       && !liveActions.paused && liveActions.fired && liveActions.placed && liveActions.passed && liveActions.rode,
     JSON.stringify({ heldActions, liveActions }));
 } };
 // Steering measured on screen, as on the island: W A S D move the Ooga forward, back, left and right of where the
 // camera looks, and Q and E turn it, the chase camera following round, Q to the left on screen and E to the right.
+const blockTidy = { name: "block tidy start", why: "regression: a round's leftovers reached the next one", run: async (b) => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const scope = await b.evaluate(`(() => { const D = __ooga.block; D.showBoard(); D.start(11); __ooga.advance(21, 1 / 60); const was = D.cam.first;
+    D.chooseTool("sniper"); document.getElementById("scene").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2, buttons: 2 }));
+    const on = D.cam.first; D.showBoard(); D.start(12); __ooga.advance(0.1, 1 / 60); return { was, on, next: D.cam.first, tool: D.tool }; })()`);
+  record("block tidy start: a round left through the sniper scope starts the next one in the view from before it, paint in hand", !scope.was && scope.on && !scope.next && scope.tool === "paint", JSON.stringify(scope));
+  const help = await b.evaluate(`(() => { const D = __ooga.block, box = document.getElementById("block-help-box"), open = () => { box.hidden = true; document.getElementById("block-help-btn").click(); return !box.hidden; };
+    const seen = {}; D.start(13); seen.inRound = open(); D.showBoard(); seen.board = box.hidden; seen.onBoard = open(); D.start(14); seen.round = box.hidden; box.hidden = true; return seen; })()`);
+  record("block tidy start: Help opens in a round and on the board, and closes as either gives way to the other", Object.values(help).every(Boolean), JSON.stringify(help));
+  // Help by keyboard: up, down and the page keys scroll it, and Escape closes it alone.
+  const keys = await b.evaluate(`(() => { const D = __ooga.block; D.start(15); __ooga.advance(21, 1 / 60); const h = document.getElementById("block-help-box"), key = (k) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    key("?"); const r = h.getBoundingClientRect(), k = h.querySelector("button").getBoundingClientRect(), out = { open: !h.hidden, fits: r.bottom <= innerHeight, close: k.bottom <= innerHeight && k.bottom <= r.bottom }; key("ArrowDown"); out.down = h.scrollTop > 0; key("End"); out.end = h.scrollTop + h.clientHeight >= h.scrollHeight - 2; key("Home"); out.home = h.scrollTop === 0;
+    key("Escape"); out.shut = h.hidden && !D.paused; return out; })()`);
+  record("block tidy start: Help fits the window with Close in reach, its keys scroll it, and Escape closes it without pausing", Object.values(keys).every(Boolean), JSON.stringify(keys));
+  // OBL's menu over Help keeps its own keys: Escape closes the menu first, and Home moves in a text field there.
+  const at = () => b.evaluate(`({ menu: !document.getElementById("game-menu").hidden, help: !document.getElementById("block-help-box").hidden, paused: __ooga.block.paused, phase: __ooga.block.phase })`);
+  await b.evaluate(`document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click(); 0`);
+  const over = [await at()];
+  for (let i = 0; i < 2; i++) { await b.key("Escape"); over.push(await at()); }
+  record("block tidy start: with the menu open over Help, Escape closes the menu first and Help second", over[0].menu && over[0].help && !over[1].menu && over[1].help && !over[2].help && over.every((o) => !o.paused && o.phase === "play"), JSON.stringify(over));
+  const field = await b.evaluate(`(() => { document.getElementById("block-help-btn").click(); document.getElementById("rail-menu").click();
+    const f = window.__field = document.createElement("input"); f.type = "text"; f.value = "ooga"; document.getElementById("game-menu").append(f); f.focus(); f.setSelectionRange(4, 4);
+    return { focused: document.activeElement === f, help: !document.getElementById("block-help-box").hidden }; })()`);
+  for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+  const caret = await b.evaluate(`(() => { const at = window.__field.selectionStart; window.__field.remove(); delete window.__field; document.getElementById("game-menu-close").click(); document.getElementById("block-help-box").hidden = true; return at; })()`);
+  record("block tidy start: with Help open, Home moves to the start of a text field in the menu", field.focused && field.help && caret === 0, JSON.stringify({ field, caret }));
+} };
 const blockWalk = { name: "block walk", why: "rule: W A S D move the visitor's Ooga their way on screen, and Q and E turn it and the camera their way", run: async (b) => {
   await b.key("Enter");
   const rows = {};
@@ -41791,7 +42167,7 @@ scene("race", { label:"optional rig link fallback",url:hubPage(src, "scene=hub")
 scene("race", { query: "rain=0&draw=0", steps: [raceStart, raceOwn, raceBench, { name: "race tracks", why: "regression: the 12-slot grid spawned a free banana on Banana Bay", run: async (b) => { await b.evaluate(`window.__ooga.race.toGarage()`); await raceTracks[1](b); } }, raceRigs, raceRigContext, racePause, play("race", "a whole cup under the autopilot: one drawn field of fifteen runs every race and finishes in order, the cup medal and every track's best are saved", cupRun), raceMirror, raceAgain, trip("race")] });
 scene("drop", { steps: [dropStart, dropSteering, play("drop", "a jump lands on the target, scores its own medal and is saved as the best", dropRun), dropCrash, trip("drop"), dropOwn] });
 
-scene("block", { steps: [blockStart, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
+scene("block", { steps: [blockStart, blockTidy, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
 scene("orbit", { steps: [{ name: "orbit flow", why: "regression: the spacewalk air bonus was missing from the flight log", run: orbitFlow }, orbitSteering, orbitMissed, orbitEscape, trip("orbit"), orbitOwn] });
 scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineTunnelCamera, mineOwn] });
 // ---- The Lightning Jet Hangar ----
@@ -50126,6 +50502,40 @@ scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, 
   }
   record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
+// Paused, and Help open, on every phone shape: the words are a small plate where the weapons were, Help fits and scrolls.
+scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {
+  if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
+  const rows = [];
+  for (const [width, height] of [[390,844],[375,667],[360,640],[320,568],[844,390],[740,360],[667,375]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`(() => { const D=__ooga.block;D.start(604);D.sim.prep=0;Object.assign(D.sim.actors[0],{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60});__ooga.advance(.05,1/60); })()`);
+    await b.key("p"); await b.sleep(150);
+    rows.push({ width, height, bad: await b.evaluate(`(() => {
+      const bad=[],m=document.getElementById("block-center"),solo=m.textContent;
+      for(const words of [solo,"The match is still running · Main menu for the board"]){m.textContent=words;
+        const r=m.getBoundingClientRect(),s=getComputedStyle(m);if(!__ooga.block.paused||m.hidden||parseFloat(s.fontSize)>22||parseFloat(s.fontSize)<14||(s.backgroundColor.startsWith("rgba")&&+s.backgroundColor.split(",")[3].replace(")","")<.8))bad.push("not a small plate");
+        if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push("off the screen");
+        for(const e of document.querySelectorAll('.presets[data-scene="block"] button,#rail button,#block-strip .race-hud,#block-map,#block-tally,#block-feed,#block-notice,#block-tools button,#act,#block-paint,#joy-move')){
+          const q=e.getBoundingClientRect(),v=e.id==="block-feed"?!!e.textContent:true;if(v&&q.width&&getComputedStyle(e).visibility!=="hidden"&&r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)bad.push(words.slice(0,9)+" over "+(e.id||e.className||e.textContent))}}
+      m.textContent=solo;return bad; })()`) });
+    await b.key("p");
+  }
+  record("block phone pause: the pause message is a small plate clear of every panel and button, upright, sideways and narrow", rows.every(r => !r.bad.length), JSON.stringify(rows));
+} }, { name: "block phone help", why: "regression: Help ran off the bottom of the screen with its Close button and couldn't scroll", run: async b => {
+  const rows = [];
+  for (const [width, height] of [[390,844],[320,568],[844,390]]) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    await b.evaluate(`__ooga.block.start(604);document.getElementById("block-help-box").hidden=true;document.getElementById("block-help-btn").click();0`); await b.sleep(150);
+    const at = await b.evaluate(`(() => { const h=document.getElementById("block-help-box"),r=h.getBoundingClientRect(),k=h.querySelector("button").getBoundingClientRect(),hit=document.elementFromPoint(k.x+k.width/2,k.y+k.height/2);return {fits:r.top>=0&&r.bottom<=innerHeight,over:h.scrollHeight-h.clientHeight,close:!!hit&&hit.closest("button")===h.querySelector("button"),x:r.x+r.width/2,y:r.y+r.height*.65,cx:k.x+k.width/2,cy:k.y+k.height/2}; })()`);
+    await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+    for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - i * 12 }] });
+    await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(200);
+    const moved = await b.evaluate(`document.getElementById("block-help-box").scrollTop`);
+    if (at.close) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.cx, y: at.cy }] }); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await b.sleep(150); }
+    rows.push({ width, height, fits: at.fits, over: at.over, close: at.close, moved, shut: await b.evaluate(`document.getElementById("block-help-box").hidden`) });
+  }
+  record("block phone help: Help fits the screen, a finger scrolls it and its Close button is always there to press", rows.every(r => r.fits && r.close && r.moved >= Math.min(20, r.over) - 1 && r.shut) && rows.some(r => r.over > 20), JSON.stringify(rows));
+} }] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
@@ -50162,7 +50572,7 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
       await b.evaluate(`(() => { const D=__ooga.block;D.sim.over=true;D.sim.winner=D.sim.team;D.simulate(.1);__ooga.advance(.1); })()`);
       rows.push({ map, width, phase: "results", bad: await b.evaluate(PHONE(['#block-results [data-action="block-again"]','#block-results [data-action="block-board"]','#block-results [data-role="leave"]'])) });
     }
-    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Throw taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
+    record("block phone: portrait, landscape and narrow screens keep the controls reachable, real Fire taps fire, held Jump climbs with flame and fuel use, release/cancel cuts thrust, and the results names and actions fit", rows.every(r => r.bad ? !r.bad.length : r.fired), JSON.stringify(rows));
   }
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
