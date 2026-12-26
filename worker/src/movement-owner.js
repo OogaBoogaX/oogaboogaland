@@ -248,12 +248,16 @@ export class MovementOwner extends DurableObject {
 
   // Seed a new delivery epoch even if a transferred player has stopped moving. A pose lost to a restart is left
   // out until its home sends it, like that of a player who has not sent one yet.
-  baseline(owner) {
+  baseline(owner, generations) {
     if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
     const frame = this.#frame();
     const now = Date.now();
+    // Older motion Workers ask for every live seat. A current plan names
+    // the directory's unique generations before any seat limit is applied.
+    const wanted = generations === undefined ? null : new Set(generations);
     const poses = this.ctx.storage.sql.exec("select * from pose where live=1 order by id").toArray()
-      .filter(p => this.#until(p) > now && (!resend(this.env) || this.#known.has(p.generation))).slice(0, SEATS);
+      .filter(p => (!wanted || wanted.has(p.generation)) && this.#until(p) > now &&
+        (!resend(this.env) || this.#known.has(p.generation))).slice(0, SEATS);
     const accepted = [];
     for (const p of poses) if (latest(p, frame).x !== null) accepted.push(this.#row(p, owner));
     return { ok: true, accepted };

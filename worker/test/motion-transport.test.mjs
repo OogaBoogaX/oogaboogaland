@@ -64,7 +64,10 @@ async function network(t) {
       return { revision: this.revision, ...members.find(p => p.id === q.id && p.session === q.session) };
     },
     input(owner, moves) { poses.set(owner, moves); return batch(moves); },
-    baseline(owner) { return batch(structuredClone(poses.get(owner) || [])); }
+    baseline(owner, generations) {
+      const rows = poses.get(owner) || [];
+      return batch(structuredClone(generations ? rows.filter(p => generations.includes(p.generation)) : rows));
+    }
   };
   const env = { ENVIRONMENT: "staging", MOTION_STREAMS: "1", MOVEMENT_CONTROL: directory,
     MOTION: { getByName: name => nodes.get(name) } };
@@ -209,6 +212,29 @@ for (const op of ["snapshot", "install", "baseline", "publish"]) test(
     await a.abort(reply.epoch);
     assert.equal(await a.install(saved, request), false);
   });
+
+test("regression: a venue departure cannot strand the other outdoor homes until the old pose expires", async t => {
+  const { control, members, directory, wake, a } = await network(t);
+  const visitor = { ...actor(3), owner: 1 };
+  members.push(visitor);
+  const first = await control.shared();
+  const moves = [members[0], visitor].map(p => ({ ...p, ...at, sequence: 1 }));
+  assert.equal((await control.input(1, first.epoch, moves)).accepted, 2);
+  // socketMove removes the directory entry before the movement owner's lease elapses.
+  members.pop();
+  directory.revision++;
+  const next = await control.shared();
+  assert.ok(next.ok, next.code);
+  assert.ok(next.epoch > first.epoch);
+  const read = async () => {
+    const result = await control.pickHome(next.epoch, [{ key: members[1], position: at, ack: 0 }]);
+    return result.views?.[0].rows.map(p => p.id);
+  };
+  await until(() => a.stats().transport.replies === 1);
+  assert.deepEqual(await read(), [1]);
+  for (const owner of [1, 2]) assert.ok((await wake(owner)).stats().ok);
+  assert.deepEqual(await read(), [1]);
+});
 
 test("rule: no public upgrades, mixed audiences, repeated edges or partially installed epochs", async t => {
   const { a, b, control, members, stores, directory } = await network(t);

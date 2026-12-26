@@ -54,9 +54,9 @@ export class MovementControl extends WorkerEntrypoint {
     return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).input(owner, moves, repeatable));
   }
 
-  baseline(owner) {
+  baseline(owner, generations) {
     if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS || !Number.isInteger(owner) || owner < 1 || owner > OWNERS) return disabled();
-    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner));
+    return rpcValue(this.env.MOVEMENT_OWNERS.getByName(ownerName(owner)).baseline(owner, generations));
   }
 
   // A socket for the calls each side repeats (worker/crowd/link.js): a node's input to its owner, and the

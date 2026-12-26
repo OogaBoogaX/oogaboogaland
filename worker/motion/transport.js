@@ -62,6 +62,14 @@ async function receipt(batch, publish) {
 const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.isSafeInteger(q.until) &&
   q.until > Date.now() && q.until <= Date.now() + 2500;
 
+// Leaving for a venue ends directory membership immediately. The old pose
+// may outlive it. Seed only the generations in this plan, also on a cold wake.
+function seed(env, owner, members) {
+  const generations = [];
+  for (const p of members) if (p.owner === owner) generations.push(p.generation);
+  return env.MOVEMENT_CONTROL.baseline(owner, generations);
+}
+
 async function installGraph(env, snapshot, edges, retired, rotation, round) {
   const { epoch, revision, members } = snapshot;
   if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
@@ -106,7 +114,7 @@ async function installGraph(env, snapshot, edges, retired, rotation, round) {
   };
   if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
   const seeded = await Promise.allSettled([...routes.values()].flatMap(route => route.owners.map(async owner => {
-    const batch = await call(round, () => env.MOVEMENT_CONTROL.baseline(owner));
+    const batch = await call(round, () => seed(env, owner, members));
     return call(round, () => peer(env, route.owner).publish(epoch, batch));
   })));
   if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
@@ -332,7 +340,7 @@ export class MotionNode extends DurableObject {
         try {
           const origins = grants(saved);
           await Promise.all([...saved.owners, ...origins.keys()].map(async owner => {
-            const batch = await record(env.MOVEMENT_CONTROL.baseline(owner));
+            const batch = await record(seed(env, owner, saved.members));
             if (!batch.ok || !this.#live(saved.epoch)) throw new Error("Missing baseline");
             if (saved.owners.includes(owner)) {
               if (!this.publish(saved.epoch, batch).ok) throw new Error("Stale local owner");

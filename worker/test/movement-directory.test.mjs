@@ -579,6 +579,14 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
     assert.deepEqual(wake().input(1, [{ ...moves[0], ...patch }], true).accepted, []);
   assert.equal(writes() - before, 1);
   assert.deepEqual(wake().baseline(1).accepted.map(p => p.x), moves.map(p => p.x));
+  // A departed seat can still have a leased pose. It cannot displace its
+  // replacement from the 32 that seed a new graph.
+  const replacement = { ...moves[0], id: 33, generation: 33, sequence: 0 };
+  assert.ok(await wake().install(replacement));
+  assert.equal(wake().input(1, [{ ...replacement, sequence: 1 }]).accepted.length, 1);
+  const current = moves.map(p => p.generation + 1);
+  assert.deepEqual(wake().baseline(1, current).accepted.map(p => p.generation), current);
+  wake().retire(replacement);
   wake().retire(moves[0]);
   assert.equal(wake().baseline(1).accepted.length, 31);
   now += 45001;
