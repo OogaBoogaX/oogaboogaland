@@ -395,7 +395,7 @@
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
     cachingHub = KEEP_HUB && next === scenes.hub;
-    ctx.from = active ? active.id : null;
+    ctx.from = (active || transition?.departed)?.id ?? null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
     for (const el of sceneSections) el.hidden = el.dataset.scene !== next.id;
@@ -474,17 +474,22 @@
     audioAwake = true;
     new AudioContext().close().catch(() => {});
   };
-  // The swap's last part: the arrived scene's live set decides what of the departed one stays.
-  const releaseLeft = (leaving, next) => {
+  // The arrived scene's live set (`retained`) decides what of the departed one stays; null while none has arrived.
+  const releaseCaches = (leaving, next, retained) => {
     // Scene-only builder caches go with the visit; only the keep policy preserves the inactive hub's owners.
     // Preserve only the retained hub's owners and the destination's explicit warm builders.
-    const retained = liveGeometry(), keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || [])] : [next.id, ...(next.keeps || [])];
+    const keptScenes = KEEP_HUB ? ["hub", next.id, ...(next.keeps || [])] : [next.id, ...(next.keeps || [])];
     if (leaving.id !== "hub" || !KEEP_HUB) {
       models.release(leaving.id, keptScenes, retained);
       // What it kept warm for its own doors goes with it, so a door readied and never walked through pins nothing.
       for (const id of leaving.keeps || []) if (!keptScenes.includes(id)) { models.release(id, keptScenes, retained); window.BL.scenes[id]?.cachesReleased?.(); }
       if (DEBUG && leaving.id !== next.id && !keptScenes.includes(leaving.id)) models.assertReleased(leaving.id);
     }
+  };
+  // The swap's last part.
+  const releaseLeft = (leaving, next) => {
+    const retained = liveGeometry();
+    releaseCaches(leaving, next, retained);
     renderer.releaseUnused(retained);
     if (DEBUG && renderer.stats.records > live.size) throw new Error(`${next.id}: ${renderer.stats.records} GPU records for ${live.size} live geometries`);
   };
@@ -533,11 +538,10 @@
     $("reload-notice").querySelector("button").focus({ preventScroll: true });
     reportError(error);
   };
-  // True once the next scene has entered. A scene with `enterSteps` (a released hub, rebuilding its island's whole
-  // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
-  // holds black until the last slice, when `done` carries the transition on.
-  // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
-  const swapScenes = (next, place, done, handoff = false) => {
+  // Leaves the active scene. A device that does not keep the hub has no room for two places, so there the old one's
+  // caches and meshes go at once, before the next is built or entered; between games of one hall (`hall`), which share
+  // theirs, they go when the next has arrived.
+  const depart = (next, hall) => {
     const leaving = active;
     wakeAudio();
     agentPlay.stop(true);
@@ -551,6 +555,18 @@
     if (DEBUG && left.targets) throw new Error(`${leaving.id}.leave left ${left.targets} input targets`);
     clearTweens();
     if (DEBUG && tweenCount()) throw new Error(`${tweenCount()} tweens survived clearTweens`);
+    if (!KEEP_HUB && !hall) {
+      releaseCaches(leaving, next, null);
+      renderer.releaseUnused(new Set());
+    }
+    return leaving;
+  };
+  // True once the next scene has entered. A scene with `enterSteps` (a released hub, rebuilding its island's whole
+  // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
+  // holds black until the last slice, when `done` carries the transition on.
+  // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
+  const swapScenes = (next, place, done, handoff = false) => {
+    const leaving = transition.departed || depart(next, handoff);
     if (handoff || !next.enterSteps) {
       const t = transition;
       try { enter(next, place); }
@@ -583,11 +599,10 @@
     }).catch(error => entryFailed(t, error));
     return false;
   };
-  const swap = (next, place, done) => {
-    // Physical games keep their player and voice in the hall through both sides of the scene handoff.
-    const arcade = active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
-    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
-  };
+  // Physical games keep their player and voice in the hall through both sides of the scene handoff.
+  const inHall = (next) => active?.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
+  const swap = (next, place, done) => inHall(next)
+    ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
   // Where a settled transition lands: its own scene, or where its preparation redirected it.
   const landing = (t) => t.redirect ? { next: scenes[t.redirect.scene], place: t.redirect.place ?? null } : { next: t.next, place: t.place };
   // A chunk a deploy removed can never load: the HUD's reload offer replaces "try again" (see deferred.js).
@@ -598,6 +613,8 @@
   };
   // Pure model construction happens before leaving the complete old visit. Only a finished cache is published;
   // no partial HUD, input, crew, or network state belongs to a scene that has not been entered.
+  // Where the hub is not kept the old visit goes first (`depart`), so a build that fails has nothing to return to and
+  // offers Reload, as a failed entry does.
   const buildLanding = (t) => {
     if (t.failed || t.buildStarted) return t.ready;
     t.buildStarted = true;
@@ -609,18 +626,29 @@
     holdInput(true);
     t.ready = false;
     const buildCtx = { ...ctx, place, from: active.id, signal: t.controller.signal };
+    if (!KEEP_HUB && !inHall(next)) {
+      try {
+        t.departed = depart(next, false);
+        active = null;
+        t.entering = true;
+      } catch (error) { entryFailed(t, error); return false; }
+    }
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
-    catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    catch (error) {
+      if (t.departed) { entryFailed(t, error); return false; }
+      t.failed = error; t.ready = true; t.building = false; return true;
+    }
     if (next === scenes.hub && parked.size) steps = restoreHub(steps);
     runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
-      t.building = false;
+      t.entering = t.building = false;
     }, error => {
       t.failed = error;
       t.ready = true;
       t.building = false;
       if (destroyed) { models.release(next.id, []); return; }
+      if (t.departed) { entryFailed(t, error); return; }
       const keep = [active.id];
       if (scenes.hub.retained && active.id !== "hub") keep.push("hub");
       models.release(next.id, keep, liveGeometry());
@@ -1041,7 +1069,7 @@
       return;
     }
     stopHidden();
-    if (!raf && (active || transition && transition.entering)) {
+    if (!raf && (active || transition)) {
       // The time away is no frame interval: the first one back would close a tier window as slow on its own.
       skipTime(performance.now());
       lastTime = lastRender = performance.now();

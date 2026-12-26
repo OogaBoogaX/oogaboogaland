@@ -22147,9 +22147,10 @@ const gamepadBindingsProof = async () => {
 
 const hubRetentionProof = async () => {
   const director = await readFile(join(root, "src/js/director.js"), "utf8"), hub = await readFile(join(root, "src/js/scene-hub.js"), "utf8");
-  const start = director.indexOf("    // Preserve only"), end = director.indexOf("renderer.releaseUnused(retained);", start);
+  const start = director.indexOf("  const releaseCaches ="), end = director.indexOf("renderer.releaseUnused(retained);", start);
   if (start < 0 || end < 0) throw Error("Destination ownership release block missing");
-  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", director.slice(start, end + "renderer.releaseUnused(retained);".length));
+  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", `${director.slice(start, end + "renderer.releaseUnused(retained);".length)} };
+releaseLeft(leaving, next);`);
   let cases = 0, failures = 0;
   for (const keep of [false, true]) for (const destination of ["factory", "hub", "lab"]) {
     const context = { window: {} };
@@ -36096,6 +36097,28 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
   record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
+scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = {};
+    const settle = async done => { const end = performance.now() + 30000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
+    const look = () => ({ visit: !!H.debug, nodes: H.root.children.length, records: B.renderer.stats.records });
+    try {
+      L.buildSteps = function* (ctx) { seen.build = look(); seen.from = ctx.from; yield; yield* steps(ctx); };
+      B.go("lab");
+      seen.arrived = await settle(() => B.scene === "lab" && !B.transitioning);
+      B.go("hub");
+      seen.back = await settle(() => B.scene === "hub" && !B.transitioning);
+      L.buildSteps = function* () { yield; throw new Error("held back"); };
+      seen.errors = []; window.reportError = error => seen.errors.push(error.message);
+      B.go("lab");
+      const notice = document.getElementById("reload-notice");
+      seen.offered = await settle(() => !notice.hidden && notice.contains(document.activeElement));
+    } finally { L.buildSteps = steps; }
+    return seen;
+  })()`);
+  record("island on a phone: the visit and its meshes are gone before the next place is built", result.arrived && result.back && result.from === "hub" && !result.build.visit && result.build.nodes === 0 && result.build.records === 0, JSON.stringify(result));
+  record("island on a phone: a place that fails to build after the old one has gone offers Reload", result.offered && result.errors.join() === "held back", JSON.stringify(result));
+} }] });
 scene("hub", { label: "entry failure", query: "hubcache=release", steps: [{ name: "hub entry failure", why: "regression: entry errors before or after the first yield left input held with no way to recover", run: async (b) => {
   await hubEntryFailure(b, "later");
   await hubEntryFailure(b, "first");
