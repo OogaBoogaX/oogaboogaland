@@ -378,9 +378,22 @@
   let resumeKey = "";
   // Staging crossing only. The source offers a fresh destination key, independent
   // of its own resume key. Keep it through socket retries until the first welcome.
-  let nextArrival = "", arrival = "", arrivalTimer = 0;
+  let nextArrival = "", arrival = "", welcomeTimer = 0;
   let splitCasino = false;
-  let splitSphere = false, splitStudio = false, splitArcade = false, venueSocket = "";
+  let splitSphere = false, splitStudio = false, splitArcade = false, splitHq = false, venueSocket = "";
+  // The island's signed note of where it last accepted this Ooga outside (worker/src/place-note.js), handed back with the
+  // next connection so the room starts it there. Kept under the account's id once the page hides, for a reload.
+  let placeNote = "";
+  const placeKey = () => "oogaboogaland.place." + state.me.id;
+  const keepPlace = () => {
+    if (!placeNote || !state.me) return;
+    try { window.localStorage.setItem(placeKey(), placeNote); } catch { /* Storage may be unavailable. */ }
+  };
+  const placeOf = () => {
+    if (placeNote) return placeNote;
+    try { return window.localStorage.getItem(placeKey()) || ""; } catch { return ""; }
+  };
+  window.addEventListener("pagehide", keepPlace);
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -432,6 +445,7 @@
   };
 
   let npcFrame = null, inHub = false, hubCrew = false, hubSent = null, visibleSent = null;
+  let sceneReported = false;
   let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
   const gSent = new Float64Array(6);
   // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
@@ -554,6 +568,7 @@
     if (room !== "live") state.outdoorVoice = false;
     if (room !== "live") commonVoice = null;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
+    if (room === "off") state.hqFence = state.splitHq = splitHq = false;
     if (lost || room === "off") BL.bedroomSession?.disconnect(room === "off");
     if (lost) privateHeard({ op: "lost" });
     if (lost) outdoorHeard({ op: "lost" });
@@ -592,6 +607,7 @@
     // or between two interiors. Keep the same socket and its server-held pass.
     if (name === "none") return venueSocket;
     if (splitSphere && (name === "sphere" || /^sphere-[0-9]$/.test(name))) return "timechain-sphere";
+    if (splitHq && (name === "hq" || name === "hq-basement")) return "island-hq";
     if (splitStudio && name === "dsb-studio") return "dsb-studio";
     if (splitArcade) {
       const group = BLEND.group(name);
@@ -838,15 +854,21 @@
         state.correctionRevision = msg.revision;
         state.outsideCorrection = msg;
       }
+    } else if (msg.t === "place") {
+      if (typeof msg.note === "string" && msg.note.length <= 200) placeNote = msg.note;
     } else if (msg.t === "characters") {
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "bedroom-changed") {
+      if (msg.beds && state.bedReporter) {
+        state.bedReporter = msg.beds;
+        BL.bedroomUse.requestReport();
+      }
       BL.roomPlacement?.receive?.(msg.key);
     } else if (msg.t === "feed") {
       for (const fn of feedSubscribers) fn(msg);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
-    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock")) {
+    } else if (state.bedroomAccess && (msg.t === "bedroom-request" || msg.t === "bedroom-knock" || msg.t === "bedroom-sync")) {
       BL.bedroomAccess.receive(msg);
     } else if (msg.t === "review") {
       if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
@@ -983,8 +1005,8 @@
       if (changed) moved();
     } else if (msg.t === "welcome") {
       const crossing = !!arrival;
-      window.clearTimeout(arrivalTimer);
-      arrivalTimer = 0;
+      window.clearTimeout(welcomeTimer);
+      welcomeTimer = 0;
       arrival = "";
       nextArrival = typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
       splitCasino = !!nextArrival && msg.splitCasino === true;
@@ -992,6 +1014,13 @@
       splitSphere = venues && venues.includes("timechain-sphere");
       splitStudio = venues && venues.includes("dsb-studio");
       splitArcade = venues && venues.includes("arcade");
+      splitHq = venues && venues.includes("island-hq");
+      state.splitHq = splitHq && !msg.hqDraining;
+      state.hqFence = msg.hqFence === true;
+      // A drain can return the HQ seat before the first scene has loaded.
+      // Neither the page default nor the hub's temporary "none" is an exit.
+      if (!sceneReported && splitHq && msg.destination === "island-hq")
+        zone = state.zone = msg.you?.zone === "hq-basement" ? "hq-basement" : "hq";
       // A deep link or a zone change while connecting may predate the first capability.
       if (venueFor(zone) !== (msg.destination || "") ||
           splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden")) {
@@ -999,6 +1028,9 @@
         switchRoom(nextArrival);
         return;
       }
+      // A home can hand a cold page straight back to its existing HQ seat.
+      venueSocket = msg.destination || "";
+      if (venueSocket === "island-hq") BL.roomPlacement?.receive?.();
       BL.bedroomPower?.connect(msg.lighting ? send : null);
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -1021,6 +1053,7 @@
       state.correctionRevision = 0;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
+      state.bedReporter = msg.bedReporter || 0;
       BL.bedroomMedia?.connect(msg.laptop ? data => {
         if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
       } : null);
@@ -1210,6 +1243,9 @@
       emit();
     } else if (msg.t === "lighting") {
       BL.bedroomPower?.receive(msg);
+    } else if (msg.t === "bed-reporter" && state.interiors) {
+      state.bedReporter = msg.on && msg.beds || 0;
+      if (state.bedReporter) BL.bedroomUse.requestReport();
     } else if (msg.t === "interior" && state.interiors) {
       BL.bedroomUse.receive(msg);
     } else if (msg.t === "outlook" && outlook) {
@@ -1378,6 +1414,8 @@
         retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
         return;
       }
+      // A replaced page must not overwrite the new page's landing on pagehide.
+      if (msg.reason === "replaced") placeNote = "";
       // replaced stops here; stale reconnects like any drop, and so does a page that sent too much, which the
       // room lets back in after a wait.
       const again = msg.reason === "stale" || msg.reason === "flood";
@@ -1392,8 +1430,8 @@
     if (diagnostic || connectionSubscribers.size) traceConnection("clear", { next: diagnosticRoom(room) });
     window.clearInterval(pingTimer);
     window.clearTimeout(probeTimer);
-    window.clearTimeout(arrivalTimer);
-    arrivalTimer = 0;
+    window.clearTimeout(welcomeTimer);
+    welcomeTimer = 0;
     if (room !== "connecting" || travelling) arrival = nextArrival = "";
     pingTimer = probeTimer = 0;
     if (ws) {
@@ -1417,6 +1455,7 @@
     setClouds(NO_CLOUDS);
     state.voiceElsewhere = false;
     state.hostId = 0;
+    state.bedReporter = false;
     state.followers = state.crewFollowers = 0;
     state.props = false;
     state.serverProps = false;
@@ -1465,16 +1504,18 @@
     venueSocket = venueFor(zone);
     const path = aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" :
       venueSocket ? "/room?room=" + venueSocket : "/room";
-    const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
+    const place = aquarium || casino || venueSocket || arrival ? "" : placeOf();
+    const query = [arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "",
+      place ? "place=" + encodeURIComponent(place) : ""].filter(Boolean).join("&");
     ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino || venueSocket ? "&" : "?") + query : ""}`,
       BL.bedroomSession?.linkProtocol?.(state.me.id, zone));
-    if (arrival) {
-      const opening = ws;
-      // Auto-pongs prove the transport is open even when the welcome was lost.
-      arrivalTimer = window.setTimeout(() => {
-        if (arrival && ws === opening) close("connecting", "heartbeat");
-      }, 12000);
-    }
+    // A deployment can strand a dial before open or lose the welcome on
+    // a socket that still auto-pongs. Retry through the usual backoff with
+    // this page's resume or arrival key while its seat can still be held.
+    const opening = ws;
+    welcomeTimer = window.setTimeout(() => {
+      if (ws === opening && welcomeTimer) close("connecting", "heartbeat");
+    }, 12000);
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1668,6 +1709,7 @@
   };
   const setZone = (name) => {
     if (cabinetAnchor) return;
+    if (name !== "none") sceneReported = true;
     if (name === zone) return;
     petActive = false;
     if (name !== `sphere-${state.roomPinRoom}`) forgetRoomPin();
@@ -1697,7 +1739,7 @@
     if (transfer) {
       resumeKey = "";
       if (state.me && !stopped && (ws || state.room === "connecting" || state.room === "full" && venueSocket)) {
-        const keep = nextArrival && BL.voice.crossing?.(state.linked);
+        const keep = nextArrival && venueSocket !== "island-hq" && venueFor(name) !== "island-hq" && BL.voice.crossing?.(state.linked);
         switchRoom(nextArrival);
         if (!keep) BL.voice.restart();
       }
@@ -1752,6 +1794,7 @@
     sendHub();
     sendVisible();
     if (document.hidden) {
+      keepPlace();
       // The director stops frames here. Drop the same holds as the island
       // before another player can take the seat, book or bunk.
       if (state.interiors) BL.bedroomUse.reset();
@@ -2382,6 +2425,7 @@
     traceConnection("dispose");
     connectionSubscribers.clear();
     document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", keepPlace);
     window.removeEventListener("online", probe);
     for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
     window.clearTimeout(idleTimer);

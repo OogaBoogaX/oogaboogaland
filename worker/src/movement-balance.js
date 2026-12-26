@@ -1,12 +1,16 @@
 // Staging only. Evaluate trusted resource samples against actual reserved seats. A new owner is
 // just an unused slot in the directory until a real admission or a committed move needs its DO.
-import { SEATS, SOFT, CALM, advice, overflow, pressure, place } from "./partition-policy.js";
+import { SEATS, SOFT, CALM, advice, ownersFor, pressure, place } from "./partition-policy.js";
 
 export class Balance {
-  constructor(sql, target, limit) {
+  // With `keep` the readings stay in memory, since each heartbeat replaces one. A new object has none, so it waits out
+  // the full span of pressure or quiet again before it advises a move. When an owner last changed is always stored.
+  constructor(sql, target, limit, keep = false, seats = SEATS) {
     this.sql = sql;
+    this.homeSeats = seats;
     this.target = target;
     this.limit = limit;
+    this.kept = keep ? new Map() : null;
     sql.exec("create table if not exists pressure (owner integer primary key, sample text, changed integer not null default 0)");
     sql.exec("create table if not exists totals (id integer primary key, moves integer, overflows integer)");
     sql.exec("insert or ignore into totals values (1,0,0)");
@@ -15,12 +19,12 @@ export class Balance {
 
   loads(now) {
     const readings = new Map();
-    for (const row of this.sql.exec("select * from pressure")) {
-      if (row.owner > this.limit) continue;
-      const load = JSON.parse(row.sample);
-      const decision = advice(load, null, now, row.changed);
-      readings.set(row.owner, { load, decision, changed: row.changed });
-    }
+    const read = (owner, load, changed) => {
+      if (owner <= this.limit) readings.set(owner, { load, decision: advice(load, null, now, changed), changed });
+    };
+    if (this.kept) for (const [owner, load] of this.kept) read(owner, load, 0);
+    for (const row of this.sql.exec("select * from pressure"))
+      read(row.owner, this.kept ? this.kept.get(row.owner) ?? null : JSON.parse(row.sample), row.changed);
     return readings;
   }
 
@@ -36,10 +40,10 @@ export class Balance {
   admit(pool, hints, now) {
     if (pool.reduce((n, p) => n + p.seats, 0) >= 1000) return 0;
     const loads = this.loads(now);
-    // A first claim takes its home's own owner, then the home's overflow owner. Neither is filled into the
+    // A first claim takes its home's own owner, then the home's others. None is filled into the
     // split band: occupancy would unpack it again, one player to a new owner at a time. A party, a prior
-    // owner, and a claim whose two owners are full, diverted or beyond the pool use the shared pool below.
-    if (hints.near && !hints.party && !hints.last) for (const id of [hints.near, overflow(hints.near)]) {
+    // owner, and a claim whose home's owners are full, diverted or beyond the pool use the shared pool below.
+    if (hints.near && !hints.party && !hints.last) for (const id of ownersFor(hints.near, this.homeSeats)) {
       const p = id <= this.target ? pool[id - 1] : null;
       if (!p || p.seats >= CALM || loads.get(id)?.decision === "divert") continue;
       if (!p.seats && id > 2) this.sql.exec("update totals set overflows=overflows+1 where id=1");
@@ -70,7 +74,8 @@ export class Balance {
     if (occupancyOnly && prev?.load && now - prev.load.at <= (prev.load.occupancyOnly ? 1000 : 5000)) return null;
     const load = pressure(prev?.load, { ...(reading || { at: now }), seats: from.seats }, now, occupancyOnly);
     if (!load) return null;
-    this.sql.exec(`insert into pressure(owner,sample) values (?,?)
+    if (this.kept) this.kept.set(owner, load);
+    else this.sql.exec(`insert into pressure(owner,sample) values (?,?)
       on conflict(owner) do update set sample=excluded.sample`, owner, JSON.stringify(load));
     const changed = prev?.changed ?? 0;
     const action = advice(load, null, now, changed);
@@ -89,10 +94,10 @@ export class Balance {
           return { decision: action, destination: to.owner, opening: opening.started };
       }
     }
-    // A split tries the two owners its mover's home keeps to before the rest, under the same rules: any
+    // A split tries the owners its mover's home keeps to before the rest, under the same rules: any
     // other owner would be one more input stream for that home. home() is asked only here.
     const h = split && home ? home() : 0;
-    for (const to of h ? [pool[h - 1], pool[overflow(h) - 1], ...pool].filter(Boolean) : pool) {
+    for (const to of h ? [...ownersFor(h, this.homeSeats).map(n => pool[n - 1]), ...pool].filter(Boolean) : pool) {
       if (to.owner === owner || to.owner > this.target || to.seats >= SOFT) continue;
       const dest = loads.get(to.owner);
       if (dest && now - dest.changed < 30000) continue;
@@ -112,8 +117,11 @@ export class Balance {
     if (opening != null) this.sql.exec(`insert into opening values(1,?,?,1) on conflict(k) do update set
       arrivals=case when owner=excluded.owner and started=excluded.started then arrivals+1 else 1 end,
       owner=excluded.owner, started=excluded.started`, destination, opening);
-    for (const n of [source, destination]) this.sql.exec(`insert into pressure(owner,changed) values(?,?)
-      on conflict(owner) do update set changed=excluded.changed, sample=null`, n, now);
+    for (const n of [source, destination]) {
+      this.kept?.delete(n);
+      this.sql.exec(`insert into pressure(owner,changed) values(?,?)
+        on conflict(owner) do update set changed=excluded.changed, sample=null`, n, now);
+    }
     this.sql.exec("update totals set moves=moves+1 where id=1");
   }
 }

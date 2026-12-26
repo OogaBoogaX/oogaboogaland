@@ -12,7 +12,13 @@ export { enabled };
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
   14,16,18,20,22,24,27,30,82,84,86,88,94,96];
 const bedId = key => lower[roomKeys.indexOf(key)];
-const atHome = (room, key) => !!room.players.get(room.hostId)?.homeBeds?.includes(bedId(key));
+const atHome = (room, key) => {
+  const reporter = room.hq ? room.bedReporter : room.players.get(room.hostId);
+  // Unknown holds the bunk for new reservations and edits. A poll must
+  // never announce a sleeper until a current report confirms one.
+  if (room.hq && (!reporter?.homeBeds || Date.now() - reporter.homeBedsAt > 15000)) return undefined;
+  return !!reporter?.homeBeds?.includes(bedId(key));
+};
 const defaults = (1 << 11) | (1 << 12); // candle and torch
 const admitted = (room, p, key) => !privacy(room.env, room.ctx?.id?.name) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
@@ -112,8 +118,13 @@ const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors 
     m.version, m.slot, row.owner, row.token, row.layout).first();
 
 const affected = (id, i) => !id || furniture(i) === id;
+export const usingMovedItem = (p, key, items) => {
+  const seat = p.interior, pending = p.interiorBusy;
+  return seat?.key === key && seat.until > Date.now() && items.includes(furniture(seat.bagSeat ? 20 : seat.i)) ||
+    pending?.key === key && pending.i >= 13 && (items.includes(furniture(pending.i)) || pending.i === 18 && items.includes("bed"));
+};
 export const occupied = (room, key, id) => {
-  if ((!id || id === "bed") && atHome(room, key)) return true;
+  if ((!id || id === "bed") && atHome(room, key) !== false) return true;
   for (const p of room.players.values()) {
     const seat = p.interior, pending = p.interiorBusy;
     if (seat?.key === key && seat.until > Date.now() && affected(id, seat.bagSeat ? 20 : seat.i)) return true;
@@ -201,16 +212,17 @@ export const pose = (room, p) => {
 export const command = async (room, p, m) => {
   if (!enabled(room.env) || room.players.get(p.id) !== p) return;
   if (m.npc) {
-    if (room.hostId !== p.id || !p.visible || !p.inHub || p.held) return;
-    // Only the elected simulator can report the roster's occupied home beds.
+    if ((room.hq ? room.bedReporter !== p || room.bedRevision !== m.beds : room.hostId !== p.id) || !p.visible || !p.inHub || p.held) return;
+    // Only the elected page can report the roster's occupied home beds.
     // It cannot grant a player a place or evict anyone from an upper bunk.
     const previous = p.homeBeds;
     p.homeBeds = m.npc;
+    if (room.hq) p.homeBedsAt = Date.now();
     // Puppets on other pages don't own a local bed reservation. Send only
     // the changed room's lower-bunk availability, including when it frees up.
     for (let j = 0; j < lower.length; j++) {
       const home = m.npc.includes(lower[j]);
-      if (home === !!previous?.includes(lower[j])) continue;
+      if ((!room.hq || previous) && home === !!previous?.includes(lower[j])) continue;
       const key = roomKeys[j];
       for (const peer of room.players.values()) if (admitted(room, peer, key) && nearby(peer, key))
         room.send(peer.ws, { t: "interior", key, home });
@@ -279,8 +291,8 @@ export const command = async (room, p, m) => {
       const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
       const bagSeat = bag && i === 18;
       const shared = bag && (i === 20 || bagSeat);
-      const home = (i === 20 || bagSeat) && atHome(room, m.key);
-      if (!home && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
+      const reserved = (i === 20 || bagSeat) && atHome(room, m.key) !== false;
+      if (!reserved && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
         // Both beanbags settle the player behind the interaction point.

@@ -5,7 +5,9 @@ import { parseLaptop } from "./bedroom-laptop.js";
 export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as outlook from "./outlook.js";
 export { outlook };
-export { access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
+export { hqPrivate } from "./hq-fence.js";
+export { closedBedroomGates } from "./main-room.js";
+export { bedroomHost, access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
 export * as interiors from "./bedroom-interiors.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
@@ -472,7 +474,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "interior") {
     if (Array.isArray(msg.npc)) return msg.npc.length <= 39 && msg.npc.every(id => Number.isInteger(id) && id > 0 && id <= BEDS_MAX)
-      ? { t: msg.t, npc: msg.npc } : null;
+      ? { t: msg.t, npc: msg.npc, ...(Number.isSafeInteger(msg.beds) ? { beds: msg.beds } : {}) } : null;
     const { t, key, revision, seq, i, slot, version, on } = msg;
     if (typeof key !== "string" || key.length > 40) return null;
     if (i === -2) return { t, key, i };

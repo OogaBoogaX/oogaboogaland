@@ -1,14 +1,15 @@
 // Valhodl's scenery kept small in memory: its meshes are over a million faces, each a small object of its own, which
-// the built land holds for as long as the page lives. `start(root)`, once a scene has entered, takes every still mesh
-// in its graph of more than `LEAST` faces and packs it in place (compact-geometry.js: typed columns, read by the
-// renderers, the pickers and `merge` alike), one an idle moment, after keep-snapshot.js has read what it stores.
+// the built land holds for as long as the page lives. What keep-snapshot.js restores arrives packed. `start(root)`,
+// once a scene has entered, takes every other still mesh in its graph of more than `LEAST` faces and packs it in place
+// (compact-geometry.js: typed columns, read by the renderers, the pickers and `merge` alike), one an idle moment (a
+// short timeout in Safari, which has no idle callback), after keep-snapshot.js has read what it stores.
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
   "use strict";
   const BL = window.BL;
   const LEAST = 500;
-  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 30));
   let run = 0;
   const stop = () => { run++; };
   const start = (root) => {

@@ -11,6 +11,7 @@ const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 const destinations = [
   ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
   ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
+  ["DESTINATION_HQ", "island-hq"],
 ];
 export function rosterSources(env) {
   if (!multiplayerRuntime(env)) return SOURCES;

@@ -9,9 +9,10 @@
     for (const session of sessions.values()) session.clear();
     host = 0;
   };
-  const reportHomes = (now, beds) => {
+  const reportHomes = (now, beds, revision) => {
     const state = BL.net.state;
-    if (!state.interiors || !state.selfId || state.hostId !== state.selfId) { host = 0; return; }
+    if (!state.interiors || !state.selfId || (!state.bedReporter && state.hostId !== state.selfId)) { host = 0; return; }
+    if (state.bedReporter && state.bedReporter !== revision) { host = 0; return; }
     let count = 0, changed = false;
     for (let j = 0; j < beds.length; j++) {
       const bed = beds[j];
@@ -21,9 +22,9 @@
     }
     if (changed || count !== homes.length || now >= nextHome || !host) {
       homes.length = count;
-      host = state.hostId;
+      host = state.selfId;
       nextHome = now + 5;
-      BL.net.interior({ t: "interior", npc: homes });
+      BL.net.interior({ t: "interior", npc: homes, ...(state.bedReporter ? { beds: revision } : {}) });
     }
   };
 
@@ -124,5 +125,6 @@
     sessions.set(key, api);
     return api;
   };
-  BL.bedroomUse = { create, receive, reset, reportHomes };
+  const requestReport = () => { host = 0; };
+  BL.bedroomUse = { create, receive, reset, reportHomes, requestReport };
 })();

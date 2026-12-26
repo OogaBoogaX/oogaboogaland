@@ -70,7 +70,7 @@ as its main module in `wrangler.movement.staging.jsonc`. Enable `INTERACTION_PIL
 the #1485 staging movement pilot with its owner binding. Nothing enables this in deployment config.
 Each confirmed assignment calls `Room.actionMovement`. The Room collects the newest assignment
 per seat across the movement pass, including awaited admissions and renewals on different owners.
-One `resumeBatch` call to `MOVEMENT_CONTROL` reads up to 32 snapshots. The writer checks every
+One `resumeBatch` call to `MOVEMENT_CONTROL` reads up to 64 snapshots, a whole home. The writer checks every
 assignment independently and reads the practice marker once. The Room validates each returned ID,
 assignment and socket again before delivering that participant's snapshot. A rejected owner loses
 access. A failed call or two-second timeout preserves the previous snapshot until renewal. A practice
@@ -102,6 +102,8 @@ existing movement profiles. Each side checks blocks, zone, audience and
 generation. The recipient must already see this incarnation of the actor.
 A fresh assignment, private entrance or unconfirmed motion plan stops delivery.
 The browser receives only the ordinary public frame. A shot here cannot hit.
+A home with an open relay socket to the props Room (`HOME_RELAY=1`, #1485) sends
+one message holding every home's batch instead, and that Room passes each on.
 
 This is best-effort delivery for the current outside audience. Each pending
 batch is capped at 64 events with 16 reserved for public chat, and each call

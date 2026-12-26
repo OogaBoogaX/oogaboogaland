@@ -22,7 +22,7 @@ import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
 import "../../src/js/math.js";
 import "../../src/js/room-data.js";
-import { personalArt } from "./bedroom-features.js";
+import { bedroomHost, personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
 import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
@@ -1155,11 +1155,11 @@ const handleRepo = async (request, env, url) => {
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {
       if (editing(env) && body.action === "layout") {
-        const library = await env.ROOM.getByName("island").commitBedroom(player.id, body);
+        const library = await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body);
         return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
       }
       const transfer = editing(env) && (body.action === "move" || body.action === "accept");
-      if (!(transfer ? await env.ROOM.getByName("island").commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
+      if (!(transfer ? await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
         return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
       return json({ changed: true });
     }

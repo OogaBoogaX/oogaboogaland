@@ -22408,6 +22408,13 @@ const hubBedState = (fresh = false) => {
   for (const bed of [...beds, ...outdoors]) {
     const owners = actors.filter(c => c.bedroll === bed), i = beds.includes(bed) ? beds.indexOf(bed) : "rainforest:" + outdoors.indexOf(bed);
     if (owners.length > 1 || (bed.sleeper ? owners.length !== 1 || owners[0] !== bed.sleeper : owners.length !== 0)) failures.push({ bed: i, owners: owners.map(c => c.traits.name), sleeper: bed.sleeper?.traits.name });
+    if (bed.privateRoom && bed.sleeper && bed.sleeper.homeBed !== bed) failures.push({ foreign: i, sleeper: bed.sleeper.traits.name });
+  }
+  // The fixed doors have no publication rows. A player without a roster NPC leaves their bed empty.
+  for (const site of B.headquarters.denSites) {
+    const bed = beds.find(b => b.room === (site.source || site.room)), owner = B.cavemen.get(site.spec.owner);
+    if (!bed.privateRoom || bed.sleeper && bed.sleeper !== owner || owner?.state === "sleeping" && bed.sleeper !== owner)
+      failures.push({ room: site.spec.name, sleeper: bed.sleeper?.traits.name, owner: owner?.state });
   }
   const sleeping = actors.filter(c => c.root.visible && c.bedroll && !c.bedroll.outdoor && c.bedTravel.mode === "rest");
   for (let i = 0; i < sleeping.length; i++) for (let j = i + 1; j < sleeping.length; j++) {
@@ -22417,7 +22424,8 @@ const hubBedState = (fresh = false) => {
   const overflow = actors.filter(c => c.root.visible && c.bedroll?.outdoor);
   for (const c of overflow) if (!outdoors.includes(c.bedroll) || c.state !== "sleeping" || c.bedTravel.mode !== "rest") failures.push({ outdoor: c.traits.name });
   if (fresh) for (const c of actors) if (c !== B.pilot.player && c.state === "sleeping" && !resident(c) && (!c.bedroll || !c.root.visible || c.bedTravel.mode !== "rest")) failures.push({ unsettled: c.traits.name, mode: c.bedTravel.mode, visible: c.root.visible });
-  if (fresh) for (const older of sleeping) for (const newer of overflow) {
+  // Only shared beds compete with the outdoor queue. A home always goes to its owner.
+  if (fresh) for (const older of sleeping) if (!older.bedroll.privateRoom) for (const newer of overflow) {
     const a = older.contributor.lastContributionAt || older.contributor.lastCommitAt, b = newer.contributor.lastContributionAt || newer.contributor.lastCommitAt;
     if (a < b || a === b && older.index > newer.index) failures.push({ priority: [older.traits.name, newer.traits.name] });
   }
@@ -22531,15 +22539,16 @@ const hubLiveWake = { name: "hub live wake", why: "regression: live activity mus
     for (const cave of cast) { cave.contributor.maintainer = false; sleepAt(cave, now - 31 * day); }
     B.crew.refreshStates(true);
     const away = cast.filter(c => c.state === "away");
-    // Every bed taken and two rainforest sleepers beyond them, then one more Ooga, kept away for now, to take a bed.
-    const seeded = away.slice(0, mattresses.length + 2), nextSleeper = away[seeded.length];
+    // Fill the shared beds and overflow, keeping a sleeper without a private room for the reuse check.
+    const seeded = away.slice(0, mattresses.length + 2), nextSleeper = away.slice(seeded.length).find(c => !c.homeBed);
     if (!nextSleeper) return { missingNextSleeper: true };
     seeded.forEach((c, i) => sleepAt(c, now - 3 * day - i * 60000));
     B.crew.refreshStates(true);
     const sleepers = cast.filter(c => c.state === "sleeping" && c.bedroll && c.bedTravel.mode === "rest");
-    const hotpixelgroup = sleepers.find(c => c.traits.name === "hotpixelgroup" && !c.bedroll.outdoor);
-    const hq = hotpixelgroup && !hotpixelgroup.bedroll.basement ? hotpixelgroup : sleepers.find(c => !c.bedroll.outdoor && !c.bedroll.basement);
-    const basement = hotpixelgroup?.bedroll.basement ? hotpixelgroup : sleepers.find(c => c.bedroll.basement);
+    const shared = sleepers.filter(c => !c.bedroll.outdoor && !c.bedroll.privateRoom);
+    const hotpixelgroup = shared.find(c => c.traits.name === "hotpixelgroup");
+    const hq = hotpixelgroup && !hotpixelgroup.bedroll.basement ? hotpixelgroup : shared.find(c => !c.bedroll.basement);
+    const basement = hotpixelgroup?.bedroll.basement ? hotpixelgroup : shared.find(c => c.bedroll.basement);
     const rainforest = sleepers.filter(c => c.bedroll.outdoor).slice(0, 2), actors = [hq, basement, rainforest[0], rainforest[1]];
     if (actors.some(c => !c)) return { missing: actors.map(c => c?.traits.name || null) };
     const beds = actors.map(c => c.bedroll);
@@ -24633,6 +24642,95 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     roomKeys.length === 39 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
     rooms.every(r => r.width === 7.5 && [-3.8, -3.7, 3.7, 3.8].every(d => insideBedroom(r.key,
       { ...r, x: r.x + d * Math.cos(r.angle), z: r.z + d * Math.sin(r.angle) }) === (Math.abs(d) < 3.75))));
+  const outdoor = await b.evaluate(`(async () => {
+    const access = BL.bedroomAccess, net = BL.net.state, me = net.me, enabled = net.bedroomAccess, fence = net.hqFence;
+    const saved = window.fetch, sent = [], key = "HQ-34";
+    let hold = false, release, bell = true, sync = 0, give = true, delaySync = false;
+    const privacy = { key, locked: false, dnd: false, suspend: false, away: true, pane: false, window: true };
+    try {
+      net.bedroomAccess = net.hqFence = true;
+      net.me = { id: 1, login: "tester" };
+      window.fetch = async (path, options) => {
+        if (path !== "/api/bedroom") return saved(path, options);
+        const body = JSON.parse(options.body);
+        if (body.action === "privacy" || body.action === "remove") {
+          if (body.action === "remove") give = false;
+          else {
+            sent.push(body); privacy[body.op] = body.on;
+            if (body.op === "away") await new Promise(resolve => { release = resolve; });
+          }
+          return { ok: false, status: 503, json: async () => ({ refreshPending: true }) };
+        }
+        if (body.action === "privacy-sync") {
+          sync++;
+          if (delaySync) await new Promise(resolve => { release = resolve; });
+        }
+        if (body.action === "knocks") bell = body.enabled;
+        const guests = give ? [{ id: 2, login: "guest", granted: true }] : [];
+        const data = structuredClone({ room: key, privacy, guests, knocks: bell });
+        if (hold && body.action === "profile") await new Promise(resolve => { release = resolve; });
+        return { ok: true, json: async () => data };
+      };
+      await access.show("tester", true);
+      const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
+      const visible = !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
+      const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+      hold = true;
+      window.dispatchEvent(new Event("bedroom-update"));
+      hold = false;
+      knocks.click();
+      await settle();
+      release();
+      await settle();
+      const current = !bell && knocks.getAttribute("aria-pressed") === "false";
+      dnd.click();
+      await settle();
+      const warn = access.panel.querySelector('[role="status"]');
+      const button = name => [...access.panel.querySelectorAll("button")].find(b => b.textContent === name);
+      const retry = button("Retry sync");
+      const pending = !retry.hidden && access.panel.textContent.includes("some doors");
+      retry.click();
+      await settle();
+      const repaired = sync === 1 && retry.hidden && warn.textContent.includes("refreshed");
+      const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
+        sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
+        lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
+      away.click();
+      access.clear();
+      release();
+      await settle();
+      await access.show("tester", true);
+      const repair = button("Retry sync");
+      const reopened = !repair.hidden && access.panel.textContent.includes("some doors");
+      repair.click(); await settle();
+      button("Remove").click(); await settle();
+      const removal = !give && !button("Remove") && !repair.hidden;
+      delaySync = true;
+      repair.click();
+      access.receive({ t: "bedroom-sync", key });
+      release(); await settle();
+      const newer = !repair.hidden && !repair.disabled;
+      delaySync = false;
+      repair.click(); await settle();
+      const synced = reopened && removal && newer && repair.hidden && sent.length === 2 && sync === 4;
+      const pet = { drive: [0, 0, 0], solo: {}, mode: 1, warm: true, node: { visible: true }, stopControl() { this.drive = null; } };
+      const step = () => __ooga.headquarters.mainRooms.step(-1, { x: 0, y: 1, z: 0 }, 0, 0, null, pet);
+      step();
+      const above = !!pet.drive;
+      pet.drive[1] = -7;
+      step();
+      return { current, pending, repaired, synced, quiet, recalled: above && !pet.drive && !pet.node.visible && !pet.warm && !pet.mode };
+    } finally {
+      access.clear();
+      window.fetch = saved; net.me = me; net.hqFence = fence; net.bedroomAccess = enabled;
+    }
+  })()`);
+  record("hq office: a delayed poll cannot revert knocks and a missed door refresh stays visible until a write-free retry",
+    outdoor.current && outdoor.pending && outdoor.repaired, JSON.stringify(outdoor));
+  record("hq office: a saved change survives closing My Room, guest removal can refresh doors, and an older retry cannot clear a new live warning",
+    outdoor.synced, JSON.stringify(outdoor));
+  record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
+    outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
@@ -24645,12 +24743,13 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
-    let rooms = [], vacant = [], custom = false, account = {}, change = null;
+    let rooms = [], vacant = keys, denReserved = false, custom = false, account = {}, change = null;
     // Keep each simulated poll within the same frame. The live pilot outside HQ
     // would otherwise leave the room and clear focus while a response streams.
     const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, vacant });
+      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, denReserved,
+        vacant: vacant.filter(k => !rooms.some(r => r.key === k)) });
       if (path !== "/api/characters/repo/room") return saved(path, options);
       if (!options?.body) return feed({ custom, ...account });
       const data = JSON.parse(options.body);
@@ -24720,12 +24819,21 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
       const reopened = mappedRoom()?.bunk === "vacant" && sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
-      const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
-      if (sleeper) {
-        rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
-        await M.refresh();
-      }
-      const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      // A sleeping original owner moves once, even when the new door precedes the old one in the bed list.
+      const den = H.denSite, original = H.mattresses.find(b => b.room === den.source);
+      const sleeper = __ooga.cavemen.get(den.spec.owner), activity = sleeper.contributor.lastContributionAt;
+      sleeper.contributor.lastContributionAt = Date.now() - 3 * 86400000;
+      __ooga.crew.refreshStates(true);
+      const atHome = original.sleeper === sleeper && original.privateRoom;
+      rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
+      await M.refresh();
+      const home = atHome && !original.sleeper && original.privateRoom && lower.sleeper === sleeper &&
+        sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      denReserved = true;
+      rooms = [{ key, owner: den.spec.owner, portable: true, builtIn: "den", layout: { format: 1, room: key } }];
+      await M.refresh();
+      const movedDen = den.room === room && lower.sleeper === sleeper && !upper.sleeper && !original.sleeper && !original.node.visible;
+      denReserved = false;
       // Only a second, explicit choice may send the reviewed door or offer.
       const other = "visitor", target = H.hangingSigns[1].room, dest = target.roomKey;
       const visit = async place => { await M.refresh(); M.step(-1, place, place.floor); };
@@ -24733,9 +24841,14 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         !card.hidden && !b.parentNode.hidden && !b.hidden && b.textContent === text);
       rooms = [{ key, owner }];
       account = { home: key, offers: [] };
+      vacant = keys.filter(k => k !== dest);
       await visit(target);
-      const replacementOnly = M.open(target) && !choice("Move here");
-      vacant = [dest];
+      const returned = den.room === den.source && original.sleeper === sleeper && !lower.sleeper && !upper.sleeper;
+      sleeper.contributor.lastContributionAt = activity;
+      __ooga.crew.refreshStates(true);
+      const replacementOnly = M.open(target) && !choice("Move here") &&
+        H.mattresses.filter(b => b.room === target).every(b => b.privateRoom && !b.sleeper);
+      vacant = keys;
       await visit(target);
       choice("Move here").click();
       const review = !change && document.activeElement === choice("Cancel");
@@ -24744,7 +24857,6 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       choice("Move here").click();
       await act(choice("Confirm move"));
       const move = change?.action === "move" && change.source === key && change.room === dest;
-      vacant = [];
       rooms.push({ key: dest, owner: other });
       // Leave the vacant room and enter it as a guest. Claimed rooms
       // start with Room controls folded, even when a swap is available.
@@ -24771,7 +24883,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await act(choice("Confirm swap"));
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
       account = {}; rooms = []; await M.refresh();
-      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, persistent, free, restarted, protectedHold,
+      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -25004,11 +25116,14 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
       walk(node);
       return r;
     };
-    // Whoever of the island's Oogas has this bed, or the visitor if nobody does.
+    // Put the owner to sleep through the ordinary activity transition, even if currently away.
     const bed = beds[0], bx = room.width / 2 - bed.sleep.width / 2 - BL.headquartersModels.MATTRESS.wallInset, top = along(bed.node)[1], crew = __ooga.crew;
     stand(0.2, 1, bx, 4);
-    if (!bed.sleeper) crew.sleepPlayer(bed);
-    const who = bed.sleeper;
+    const who = __ooga.cavemen.get(site.spec.owner);
+    if (crew.mayUseBed(bed, crew.player) || !crew.mayUseBed(bed, who)) throw new Error("HQ 4 did not reserve its bed for its owner");
+    who.contributor.lastContributionAt = Date.now() - 3 * 86400000;
+    crew.refreshStates(true);
+    if (bed.sleeper !== who || who.bedroll !== bed) throw new Error("HQ 4 did not put its owner to bed");
     __ooga.advance(4, 1 / 30);
     crew.setJetpackOwnership(who, true, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
     BL.scene.updateWorld(BL.scenes.hub.root);
@@ -31480,7 +31595,7 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
       BL.net.state.backend = true;
       for (const signedIn of [false, true]) {
         BL.net.state.me = signedIn ? { id: 72, login: character.github || character.handle } : null;
-        const bed = B.headquarters.mattresses.find(bed => !bed.sleeper);
+        const bed = B.headquarters.mattresses.find(bed => !bed.sleeper && !bed.privateRoom);
         if (!bed) { sleepRows.push({ signedIn, prepared: false }); continue; }
         P.navigate({ position: bed.walkAt, yaw: 0, pitch: 0.3, dist: 4 }); B.advance(0.1, 1 / 60);
         const prepared = B.crew.sleepPlayer(bed); B.advance(1, 1 / 60);
@@ -36280,13 +36395,22 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
   record("hub cave cabinets: rock and both HQ floors block play, a visible surface cabinet opens, and walking into doors still loading asks to go through", r.through === 0 && r.underground && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
-scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page", run: async b => {
+scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place goes before the next is built", why: "regression: a phone held the whole of the place being left while it built the next, about 400 MB more at the peak, and the browser reloaded the page; and a place that enters in one go built every mesh in its first frame, a freeze of seconds", run: async b => {
   const result = await b.evaluate(`(async () => {
-    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = {};
+    const B = __ooga, H = BL.scenes.hub, L = BL.scenes.lab, steps = L.buildSteps, seen = { prepares: 0 }, renderer = B.renderer, render = renderer.render, prepare = renderer.prepareSteps;
     const settle = async done => { const end = performance.now() + 30000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
     const look = () => ({ visit: !!H.debug, nodes: H.root.children.length, records: B.renderer.stats.records });
     try {
       L.buildSteps = function* (ctx) { seen.build = look(); seen.from = ctx.from; yield; yield* steps(ctx); };
+      renderer.prepareSteps = function (...args) {
+        if (args[0] === L.root) seen.prepares++;
+        return prepare.apply(this, args);
+      };
+      renderer.render = function (...args) {
+        const before = renderer.stats.records, drawn = render.apply(this, args);
+        if (B.scene === "lab" && !seen.first) seen.first = { before, built: renderer.stats.records - before, sliced: !L.enterSteps };
+        return drawn;
+      };
       B.go("lab");
       seen.arrived = await settle(() => B.scene === "lab" && !B.transitioning);
       B.go("hub");
@@ -36296,10 +36420,11 @@ scene("hub", { label: "old place first", query: "character=portlandhodl&hubcache
       B.go("lab");
       const notice = document.getElementById("reload-notice");
       seen.offered = await settle(() => !notice.hidden && notice.contains(document.activeElement));
-    } finally { L.buildSteps = steps; }
+    } finally { L.buildSteps = steps; renderer.render = render; renderer.prepareSteps = prepare; }
     return seen;
   })()`);
   record("island on a phone: the visit and its meshes are gone before the next place is built", result.arrived && result.back && result.from === "hub" && !result.build.visit && result.build.nodes === 0 && result.build.records === 0, JSON.stringify(result));
+  record("island on a phone: a place that enters in one go prepares its meshes once behind the black, not in its first frame", result.first?.sliced && result.first.before > 50 && result.first.built * 10 < result.first.before && result.prepares === 1, JSON.stringify({ first: result.first, prepares: result.prepares }));
   record("island on a phone: a place that fails to build after the old one has gone offers Reload", result.offered && result.errors.join() === "held back", JSON.stringify(result));
 } }] });
 scene("hub", { label: "old place hands on", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Old place hands on what the next shares", why: "regression: letting the old place go before the next was built threw away the island Drop and Orbit play over and the Factory's meshes, so each trip made them again, and the director's own list still held every mesh of the old place", run: async b => {
@@ -37935,7 +38060,7 @@ scene("hub", { label: "timechain doorway release", query: "solo=1&character=port
 // The full Canvas crossing hit the 120 s watchdog in the lanes and passed alone.
 scene("hub", { label: "timechain doorway canvas2d", exclusive: true, query: "solo=1&character=portlandhodl&view=timechain&pos=0&canvas2d=1", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
 const roomPage = (room, query = "") => `${src}?debug=1&nosim=1${clock(`character=portlandhodl&pos=0${query ? "&" + query : ""}`)}#/sphere-${room}`;
-const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "${room}"); for (let i = 0; i < 150 && (B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}); i++) B.advance(1 / 30, 1 / 30); B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
+const roomGo = (room) => `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "${room}"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== ${room}) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); const s = B.stats(); return { scene: B.scene, room: B.timechain.room.id, records: B.renderer.stats.records, nodes: s.allNodes, targets: s.targets, dom: s.dom, timers: s.timers, requests: s.requests }; })()`;
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
@@ -38163,7 +38288,7 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
     P.force("passed"); B.advance(0.2, 1 / 30); const passed = look(), saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     body.querySelector("[data-gp='begin']").click(); B.advance(0.2, 1 / 30); const again = look();
     P.force("passed"); B.advance(0.2, 1 / 30); body.querySelector("[data-gp='quick']").click();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     const through = !!B.timechain.room && B.timechain.room.id === mining;
     // A badge saved before the solved flag counts as solved on the next visit.
     localStorage.setItem(KEY, JSON.stringify({ badge: "Proof of Knowledge · earned 2026-11-01" }));
@@ -38179,10 +38304,10 @@ const timechainPass = { name: "timechain portal pass", why: "rule: the Genesis M
 } };
 const timechainPortal = { name: "timechain portal", why: "contract: the Genesis Museum's door hands a solo visitor into the Mining Museum publishing nothing, and the room left with the reader open or a block half mined leaves nothing behind", run: async (b) => {
   await b.evaluate(genesisGo);
-  const through = await b.evaluate(`(() => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
+  const through = await b.evaluate(`(async () => { const B = window.__ooga, N = BL.net, G = BL.timechainGenesis, zones = [], bodies = [], zone = N.setZone, body = N.setBody, mining = BL.timechainRooms.ROOMS.find(r => r.kind === "mining").id;
     N.setZone = (z) => { zones.push(z); return zone(z); }; N.setBody = (v) => { bodies.push(v); return body(v); };
     G.portal.force("open"); G.portal.enter();
-    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) B.advance(1 / 30, 1 / 30);
+    for (let i = 0; i < 1500 && !(B.scene === "timechain" && B.timechain.room && B.timechain.room.id === mining && !B.transitioning); i++) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     B.advance(0.5, 1 / 30); N.setZone = zone; N.setBody = body;
     return { room: B.timechain.room && B.timechain.room.id, mining, zones, bodies, panel: !document.getElementById("genesis-portal").hidden, rows: document.getElementById("genesis-portal-body").childElementCount, kept: ["portal", "live", "disc", "floorPoc", "readLarge"].filter(k => k in G) }; })()`);
   const left = [], back = [];
@@ -41727,6 +41852,7 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     G.offers = (kind) => kind === "keep" || log.real.offers(kind);
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
+    await b.evaluate("__ooga.minimap.set(false)");
     await keepGo(b, "keephalls");
     // Advance the real link clock to just before its deadline. Only a tick from the halls at the
     // end of the interval can send the heartbeat, so an absent halls update still fails.
@@ -41741,7 +41867,12 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
     await keepGo(b, "bifrost");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
+    await b.evaluate("__ooga.minimap.set(true); __ooga.advance(0.3, 1 / 60)");
+    const mapBefore = await untilPage(b, "__ooga.minimap.on && __ooga.minimap.debug.sheets");
     await keepGo(b, "keep");
+    const mapAfter = await b.evaluate(`({ on: __ooga.minimap.on, sheets: __ooga.minimap.debug.sheets })`);
+    record("keep map: arriving from a place with its radar on releases the surveys when Valhodl's radar is off",
+      mapBefore && !mapAfter.on && !mapAfter.sheets, JSON.stringify({ mapBefore, mapAfter }));
     record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
       inside.opened === 1 && inside.here >= 1 && inside.closed === 0 && back.opened === 1 && back.closed === 0 && gone.closed === 1, JSON.stringify({ inside, back, gone }));
   } finally {
@@ -43294,6 +43425,32 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
 } }] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
+scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const B = __ooga, H = BL.scenes.hub, steps = H.buildSteps, rows = [];
+    const settle = async done => { const end = performance.now() + 60000; while (!done() && performance.now() < end) await new Promise(r => setTimeout(r, 50)); return done(); };
+    const walks = { arcade: () => BL.scenes.arcade.debug.arcade.doorWalk, cleanroom: () => BL.scenes.cleanroom.debug.cleanroom.walk };
+    const places = { arcade: [0, 0, BL.arcadeModels.HALL.front - 2] };
+    try {
+      for (const id of ["arcade", "cleanroom"]) {
+        const row = { id }; rows.push(row);
+        if (B.scene !== id) { B.go(id); await settle(() => B.scene === id && !B.transitioning && walks[id]()?.phase === "idle"); }
+        const D = BL.scenes.cleanroom?.debug?.cleanroom, [x, y, z] = places[id] || [0, D.layout.DECK.y, D.layout.DOOR_Z - 2], who = B.pilot.player.traits.name;
+        H.buildSteps = function* (ctx) { row.builtIn ??= BL.scenes[id].debug ? id : "nothing"; yield* steps(ctx); };
+        B.pilot.navigate({ position: { x, y, z }, yaw: Math.PI, pitch: 0.2, dist: 4 });
+        B.advance(1, 1 / 30); await new Promise(r => setTimeout(r, 300));
+        row.waiting = { built: row.builtIn ?? null, ready: walks[id]().state.ready };
+        walks[id]().ask();
+        row.out = await settle(() => B.scene === "hub" && !B.transitioning);
+        row.same = B.pilot.player?.traits.name === who;
+        H.buildSteps = steps;
+      }
+    } finally { H.buildSteps = steps; }
+    return rows;
+  })()`);
+  record("doors on a phone: the island is built only once the hall, or the clean room, has gone, and the same Ooga walks out to it",
+    result.length === 2 && result.every(r => r.waiting.built === null && r.waiting.ready && r.builtIn === "nothing" && r.out && r.same), JSON.stringify(result));
+} }] });
 scene("arcade", { label: "ghost spectate follows", query: "character=portlandhodl", steps: [arcadeSpectateFollow] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeRemoteWeapons] });
 scene("arcade", { query: "character=portlandhodl", steps: [arcadeHuntGear] });
@@ -46091,7 +46248,25 @@ scene("hangar", { label: "board pictures", query: "character=portlandhodl", opts
   })()`);
   record("hangar on a phone: a board's dialog picture is painted when it is opened", result.stale && result.width > 1000 && result.fresh, JSON.stringify(result));
 } }] });
-scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
+scene("hub", { label: "island let go", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Map sheets on a phone", why: "regression: a phone, whose corner map starts off, held both surveys' pictures and scratch space, about 20 MB, in every place for the whole visit", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const B = __ooga, M = B.minimap, D = M.debug, frames = async done => { const end = performance.now() + 20000; while (!done() && performance.now() < end) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); } return done(); };
+    const painted = () => { const map = document.getElementById("minimap-full-canvas"), c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }); c.width = map.width; c.height = map.height; g.drawImage(map, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let i = 0; i < d.length; i += 4 * 97) seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); return seen.size; };
+    B.advance(1, 1 / 60);
+    const start = { on: M.on, sheets: D.sheets }, opens = [];
+    for (let i = 0; i < 2; i++) {
+      M.open();
+      const whole = await frames(() => D.baked === 1), held = D.sheets, colours = painted();
+      M.close(); await frames(() => !D.full); B.advance(0.2, 1 / 60);
+      opens.push({ whole, held, colours, after: D.sheets });
+    }
+    M.set(true); const corner = await frames(() => D.shown && D.sheets && D.baked === 1);
+    M.set(false); B.advance(0.2, 1 / 60);
+    return { start, opens, corner, off: D.sheets };
+  })()`);
+  record("map on a phone: its pictures are made as a map first draws and let go once neither is up, and each opening draws the whole island",
+    !r.start.on && !r.start.sheets && r.opens.every(o => o.whole && o.held && o.colours > 20 && !o.after) && r.corner && !r.off, JSON.stringify(r));
+} }, { name: "Departed island is let go", why: "regression: after leaving for a game a phone still held the island's whole visit, about 80 MB, through the Factory walk's camera", run: async b => {
   await b.evaluate(`(() => { window.__island = new WeakRef(BL.scenes.hub.debug.pilot); __ooga.go("raid"); })()`);
   const left = await untilPage(b, "__ooga.scene === 'raid' && !__ooga.transitioning");
   let held = true;
@@ -49893,14 +50068,32 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     const before = W.read(), stale = W.lines.at(-1), count = W.said.length;
     // The bell's list open before signing out closes with the bell. Signing back in returns it closed.
     document.getElementById("notification-bell").click(); const bellsPinned = ${bellState};
+    const access = BL.bedroomAccess, enabled = BL.net.state.bedroomAccess, saved = window.fetch;
+    try {
+      BL.net.state.bedroomAccess = true;
+      access.receive({ t: "bedroom-request", token: "a".repeat(32), key: "HQ-34", login: "guest",
+        visitor: 27, at: Math.floor(BL.net.serverNow() / 1000) });
+      const item = () => !!document.querySelector("#notifications .bedroom-request");
+      const arrived = item();
+      window.fetch = async (url, options) => url === "/api/bedroom" ? { ok: true, json: async () => ({
+        room: "HQ-34", guests: [], knocks: true, dnd: true, privacy: { key: "HQ-34", dnd: true }
+      }) } : saved(url, options);
+      await access.show("Tester", true);
+      W.knockCleared = arrived && !item();
+    } finally {
+      window.fetch = saved;
+      BL.net.state.bedroomAccess = enabled;
+      access.clear();
+    }
     await BL.net.logout(); const bellsOut = ${bellState};
-    if (stale.onend) stale.onend(); const r = { ...W.read(), stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
+    if (stale.onend) stale.onend(); const r = { ...W.read(), knockCleared: W.knockCleared, stoppedWithoutNewBadge: before.players === unread && W.cancelled === 2 && W.said.length === count };
     BL.net.state.resolved = false; await BL.net.recheck(); r.bells = { pinned: bellsPinned, out: bellsOut, back: ${bellState}, me: !!BL.net.state.me };
     await BL.net.logout(); r.bells.again = ${bellState};
     delete speechSynthesis.speak; delete speechSynthesis.cancel; window.fetch = W.fetch; window.WebSocket = W.WebSocket;
     Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__joins; return r;
   })()`);
   await b.focus(false);
+  record("join alerts: Do Not Disturb in an outdoor profile removes the live knock from the bell", out.knockCleared);
   record("join alerts: enabled speech continues and queues across environmental mute; disabling cancels current and waiting joins, stale callbacks cannot revive them, and signing out clears both counts",
     collapsed && settings.closed && settings.grouped && settings.step === "1" && settings.min === "1" && settings.max === "61" && box.shown && box.said === 0 && spoken.saved === "on" && spoken.queuedWhileMuted && spoken.disabled && spoken.cancelledQueue && spoken.staleIgnored
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
@@ -56530,7 +56723,7 @@ const voiceAloneChecks = async () => {
   class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(){}removeEventListener(){}getTransceivers(){return [];}close(){}}
   class Audio {constructor(){this.muted=false;}pause(){}play(){return Promise.resolve();}}
   const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push({op,mic:track.enabled});return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map((id,i)=>({id,mid:String(i+1)}))}:{sessionDescription:{}}};};
-  const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"}},setMuted:on=>netMuted.push(on),remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}},document:{createElement:()=>({})},localStorage:{getItem:()=>null,setItem(){}},navigator:{mediaDevices:{getUserMedia:async()=>stream}},RTCPeerConnection:Pc,Audio,MediaStream:class{},fetch,AbortController,Promise,JSON,Error,Map,Set,Float32Array,Math};
+  const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"}},setMuted:on=>netMuted.push(on),remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}},document:{createElement:()=>({})},localStorage:{getItem:()=>null,setItem(){}},navigator:{mediaDevices:{getUserMedia:async()=>stream}},RTCPeerConnection:Pc,Audio,MediaStream:class{},fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math};
   runInNewContext(source,context);
   const V=context.window.BL.voice,settle=()=>new Promise(r=>setTimeout(r,0)),read=()=>({alone:V.stats.alone,muted:V.stats.muted,mic:track.enabled});
   const remote = { id: 185141343, login: "Bitcoin-Bill" };
@@ -56580,7 +56773,7 @@ const voiceFailureChecks = async () => {
     class Pc {constructor(){this.handlers={};pcs.push(this);this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}getTransceivers(){return [];}addEventListener(k,fn){this.handlers[k]=fn;}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}close(){this.connectionState="closed";}}
     class Audio {pause(){}play(){return Promise.resolve();}}
     const fetch=async(url,o)=>{const op=url.split("/").pop();calls.push(op);bodies.push({op,body:JSON.parse(o.body)});if(op==="leave"&&holdLeave)await holdLeave;if(holds.has(op))await holds.get(op);return failing.has(op)?{ok:false,status:503,json:async()=>({error:"sfu"})}:{ok:true,status:200,json:async()=>({tracks:[],sessionDescription:{}})};};
-    const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone:"outside",self:{x:0,y:0,z:0,zone:"outside"},blendTo:null,blendT:0},setMuted(){},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}},voiceBlend:{}},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},AudioContext},document:{createElement:()=>({volume:1})},navigator:{userActivation:{hasBeenActive:true},mediaDevices:{getUserMedia:async()=>stream}},localStorage:{getItem:k=>joined&&k.includes("voice-joined")?"1":null,setItem(){},removeItem(){}},fetch,RTCPeerConnection:Pc,MediaStream:class {constructor(t){this.tracks=t||[];}getTracks(){return this.tracks;}},Audio,AudioContext,AbortController,console};
+    const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone:"outside",self:{x:0,y:0,z:0,zone:"outside"},blendTo:null,blendT:0},setMuted(){},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}},voiceBlend:{}},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},AudioContext},document:{createElement:()=>({volume:1})},navigator:{userActivation:{hasBeenActive:true},mediaDevices:{getUserMedia:async()=>stream}},localStorage:{getItem:k=>joined&&k.includes("voice-joined")?"1":null,setItem(){},removeItem(){}},fetch,RTCPeerConnection:Pc,MediaStream:class {constructor(t){this.tracks=t||[];}getTracks(){return this.tracks;}},Audio,AudioContext,AbortController,performance,console};
     context.window.navigator=context.navigator;context.window.document=context.document;context.window.localStorage=context.localStorage;
     runInNewContext(source,context);
     return {V:context.window.BL.voice,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
@@ -56664,7 +56857,7 @@ const voiceReturnChecks = async () => {
     class Audio {constructor(){this.muted=false;}pause(){}play(){return Promise.resolve();}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op==="session"?`session:${body.kind}`:op);return {ok:true,json:async()=>({sessionDescription:{}})};};
     const userActivation={hasBeenActive:active};
-    const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone},setMuted:on=>told.push(on),remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener:(t,f)=>presses.set(t,f),removeEventListener:t=>presses.delete(t)},document:{createElement:()=>({})},localStorage:{getItem:k=>stored.has(k)?stored.get(k):null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},navigator:{userActivation,mediaDevices:{getUserMedia:async()=>{mics++;if(denied)throw Object.assign(new Error("denied"),{name:"NotAllowedError"});return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream:class{},fetch,AbortController,Promise,JSON,Error,Map,Set,Float32Array,Math};
+    const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone},setMuted:on=>told.push(on),remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener:(t,f)=>presses.set(t,f),removeEventListener:t=>presses.delete(t)},document:{createElement:()=>({})},localStorage:{getItem:k=>stored.has(k)?stored.get(k):null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},navigator:{userActivation,mediaDevices:{getUserMedia:async()=>{mics++;if(denied)throw Object.assign(new Error("denied"),{name:"NotAllowedError"});return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream:class{},fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math};
     runInNewContext(source,context);
     const V=context.window.BL.voice,S=V.stats;
     return {V,S,N:context.window.BL.net.state,ops,told,presses,userActivation,mics:()=>mics,press:(e={isTrusted:true})=>{const f=presses.get("pointerup");if(f)f(e);}};
@@ -56797,7 +56990,7 @@ const voiceHearingChecks = async () => {
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
-    const state={connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"}};
+    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"}};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
     class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
@@ -56816,7 +57009,7 @@ const voiceHearingChecks = async () => {
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
     const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
-    const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
+    const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
     runInNewContext(readFileSync(join(root,"src/js/voice-blend.js"),"utf8"),context);
@@ -63370,6 +63563,23 @@ const keepSnapshotChecks = () => {
   let rejected = false;
   try { S.unpack(snap, "wall").next(); } catch { rejected = true; }
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
+  // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
+  // Both in one context: `pack` takes plain records of its own.
+  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
+  const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
+  const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
+  for (let n = 0; n < quads; n++) {
+    for (let v = 0; v < 4; v++) many.verts.push(-3.1 + (n + v) * 0.35, 0.2 + (n * 7 % 300) * 0.35, 7.7 - v * 0.35);
+    const b = n * 4;
+    many.faces.push({ i: n % 3 ? [b, b + 1, b + 2, b + 3] : [b, b + 3, b + 2, b + 1], ...looks[(n * n + 1) % 7 % 4] });
+  }
+  const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
+  const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
+  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+      && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
 };
 
 const distributionAudioChecks = async () => {
@@ -65200,7 +65410,7 @@ const studioVoiceLifecycleProof = async () => {
     class Sound {constructor(){this.pending=[];elements.push(this);}play(){return new Promise((resolve,reject)=>this.pending.push({resolve,reject}));}pause(){this.pauses=(this.pauses||0)+1;}}
     const makeStream=()=>{const track={enabled:true,stops:0,stop(){this.stops++;}},stream={track,getTracks:()=>[track],getAudioTracks:()=>[track]};streams.push(stream);return stream;};
     const win={BL:{net:{state:{room:"live",voiceTurn,connectionToken:"synthetic",me:{id:900,login:"listener"}},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{},setMuted:on=>calls.push({op:"mute",on}),probe:()=>calls.push({op:"probe"})}},setTimeout:(fn,delay)=>{timers.set(++timerId,{fn,delay});return timerId;},clearTimeout:id=>timers.delete(id),setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id)};
-    const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
+    const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,performance,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
     return {BL:win.BL,net:win.BL.net,quiet:win.BL.voiceQuiet,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};

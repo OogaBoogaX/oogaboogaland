@@ -135,7 +135,7 @@
       return { header, buffer, base: 8 + length + (8 - (8 + length) % 8) % 8 };
     } catch { return null; }
   };
-  const unpackGeometry = function* (snap, d, pause) {
+  const unpackGeometry = function* (snap, d, quads, pause) {
     const { buffer, base, header } = snap, count = d.count, unit = d.voxel[0];
     const span = (n, Type, length) => {
       const s = header.spans[n];
@@ -145,7 +145,7 @@
     const length = header.spans[d.grid][1];
     if (length < count * 12 || length > count * 36) throw new Error("keep snapshot: bad grid length");
     const grid = span(d.grid, Int8Array, length), kind = span(d.kind, Uint16Array, count), flip = span(d.flip, Uint8Array, count);
-    const verts = new Array(count * 12), faces = new Array(count);
+    const verts = quads ? new Float32Array(count * 12) : new Array(count * 12);
     let at = 0;
     for (let axis = 0; axis < 3; axis++) {
       const origin = d.voxel[axis + 1];
@@ -159,6 +159,12 @@
       }
     }
     if (at !== length) throw new Error("keep snapshot: bad grid data");
+    const geo = { lines: [], voxel: new Float32Array(d.voxel), ...d.extra };
+    if (quads) {
+      for (let n = 0; n < count; n++) if (kind[n] >= d.kinds.length) throw new Error("keep snapshot: bad kind");
+      return quads(geo, { positions: verts, kinds: d.kinds.map((entries) => Object.fromEntries(entries.map(([key, value]) => [key, value]))), kind, flip });
+    }
+    const faces = new Array(count);
     // A kind's fields, laid after `i` in their own order, the same object shape for every face of that kind.
     const makers = d.kinds.map((entries) => {
       const keys = entries.map((e) => e[0]), vals = entries.map((e) => e.length > 1 ? e[1] : undefined);
@@ -170,14 +176,15 @@
       if (!make) throw new Error("keep snapshot: bad kind");
       faces[n] = make(flip[n] ? [b, b + 3, b + 2, b + 1] : [b, b + 1, b + 2, b + 3]);
     }
-    return { verts, faces, lines: [], voxel: new Float32Array(d.voxel), ...d.extra };
+    return { verts, faces, ...geo };
   };
-  /** One named value out of an opened snapshot, as a generator (`pause`, a generator to yield through, or null). */
-  const unpack = function* (snap, name, pause = null) {
+  /** One named value out of an opened snapshot, as a generator: its faces packed as they are read by `quads`
+   *  (compact-geometry.js `packQuads`; plain without it), `pause` a generator to yield through, or null. */
+  const unpack = function* (snap, name, quads = null, pause = null) {
     const item = snap.header.items[name];
     if (!item) return null;
     const out = {};
-    for (const part of Object.keys(item.parts)) out[part] = yield* unpackGeometry(snap, item.parts[part], pause);
+    for (const part of Object.keys(item.parts)) out[part] = yield* unpackGeometry(snap, item.parts[part], quads, pause);
     return item.single ? out[""] : out;
   };
 
@@ -245,7 +252,7 @@
   const wrap = (name, build) => function* (slice = null) {
     if (snap && snap.header.items[name]) {
       try {
-        const value = yield* unpack(snap, name, slice ? function* () { yield* BL.buildTasks.pause(slice); } : null);
+        const value = yield* unpack(snap, name, BL.compactGeometry && BL.compactGeometry.enabled ? BL.compactGeometry.packQuads : null, slice ? function* () { yield* BL.buildTasks.pause(slice); } : null);
         if (value) { stats.restored++; return value; }
       } catch { stats.failures++; }
     }

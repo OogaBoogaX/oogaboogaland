@@ -260,6 +260,29 @@ test("contract: mixed table, rail, suite generation, blend and listener-only gro
     sendVenueAudience(room, plan);
     assert.deepEqual(received, expected);
   }
+
+  // Crossing the shared planner's profile bound must never truncate the
+  // audience or let callers in different suite generations hear each other.
+  room.capacity = 128;
+  room.aquarium = true;
+  room.links = links();
+  for (let id = 1; id <= 128; id++) {
+    const p = speaker(id, "emberden-aquarium", { ws: { id, serializeAttachment() {} } });
+    p.voice.pub = "tx";
+    p.voice.gen = id;
+    room.players.set(id, p);
+  }
+  const heard = new Map();
+  room.send = (ws, msg) => { heard.set(ws.id, (typeof msg === "string" ? JSON.parse(msg) : msg).peers); return true; };
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of heard) assert.equal(new Set([...peers, id]).size, 128);
+  for (let id = 1; id <= 64; id++) room.players.get(id).suite = { index: 0, generation: id };
+  heard.clear();
+  assert.equal(venueAudience(room), undefined);
+  room.flushVoice();
+  assert.equal(heard.size, 128);
+  for (const [id, peers] of room.voicePlan()) assert.deepEqual(heard.get(id), peers);
 });
 
 test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {
@@ -646,6 +669,56 @@ test("regression: an entirely local venue pull with the site bridge active check
   await pull();
   assert.deepEqual(closed, ["late"]);
   assert.equal(p.voice.mids.late, undefined);
+});
+
+test("regression: withdrawing just after travel updates the other home before the returning roster arrives", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const main = await harness(), back = await harness(), other = await harness();
+  const a = await back.join(1, "a"), b = await other.join(2, "b");
+  const pending = [], rooms = new Map([["island", main.room], ["island:1", back.room], ["island:2", other.room]]);
+  const lookup = [], notices = [];
+  const roster = { invalidateVoice: () => { notices.push("refresh"); return other.room.siteLinkRefresh(); } };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", SITE_VOICE: "1", SITE_ROSTER_ENABLED: "1",
+    ROOM: { getByName: key => rooms.get(key) }, ROSTER: { getByName: () => roster },
+    MOVEMENT_CONTROL: { command: async q => {
+      lookup.push([q.op, q.id]);
+      return { ok: true, source: "island:2", home: 2 };
+    } } };
+  const empty = new Map();
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.ctx.waitUntil = task => pending.push(task);
+    room.roster = { voices: () => empty, changed() {} };
+  }
+  const p = back.room.players.get(1);
+  const snapshot = main.room.linkSnapshot.bind(main.room);
+  for (const scenario of ["single", "busy", "outage", "all"]) {
+    main.room.links = links([1, 2], [2, 1]);
+    await back.room.siteLinkRefresh();
+    await other.room.siteLinkRefresh();
+    assert.deepEqual(last(b).linked, [1]);
+    if (scenario === "busy") {
+      // A concurrent Commons read supersedes the first link snapshot.
+      const refresh = other.room.refreshLinks.bind(other.room);
+      other.room.refreshLinks = () => {
+        other.room.refreshLinks = refresh;
+        main.room.linkSnapshot = () => {
+          main.room.linkSnapshot = snapshot;
+          return Promise.resolve().then(() => other.room.refreshCommons()).then(snapshot);
+        };
+        return refresh();
+      };
+    }
+    if (scenario === "outage") env.MOVEMENT_CONTROL.command = async () => { throw Error("offline"); };
+    const msg = scenario === "all" ? { t: "link-all" } : { t: "link", to: 2, on: false };
+    await back.room.siteBridge().link(p, msg);
+    while (pending.length) await Promise.all(pending.splice(0));
+    assert.deepEqual(last(a), { wants: [], linked: [] });
+    assert.deepEqual(last(b), { wants: [1], linked: [] }, scenario);
+  }
+  assert.deepEqual(lookup, [["socketLookup", 2], ["socketLookup", 2]]);
+  assert.equal(notices.length, 2, "only the outage and bulk withdrawal need the roster");
 });
 
 test("contract: two real Rooms resolve outside microphones, require a mutual link across floors and close a late pull", async t => {

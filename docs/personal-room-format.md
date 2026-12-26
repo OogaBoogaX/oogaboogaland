@@ -70,6 +70,7 @@ npm run build:worker-data
 npm run build
 node --test worker/test/character-repos.test.mjs worker/test/open-joining.test.mjs worker/test/revision-moderators.test.mjs
 node test/room-art-pilot.mjs /path/to/room-data.json
+node test/room-seat-pilot.mjs
 ```
 
 The Worker checks use isolated accounts and storage. They exercise private
@@ -83,6 +84,16 @@ For a file with a feed anchor, the rehearsal also checks the bedroom prompt,
 the two-second response, cooldown and rejection of stale actions after an
 update. Run `node --test worker/test/room-format.test.mjs worker/test/bedroom-interiors.test.mjs`
 to check blocked turns, lost admission, competing visitors and late grants.
+
+The seat rehearsal starts two offline Chrome sessions with a disposable
+database and a single low bench. It relays page poses and chair requests
+to the Worker handlers at HQ 13 and B1-10. It checks exclusive occupancy,
+deletion of an earlier saved layout, standing, transfer and withdrawal.
+It compares each sitter’s hip height and leg pose on both pages while
+seated and again after standing or withdrawal. The second page uses
+a phone viewport and reduced motion. The rehearsal
+supplies admission and relays messages locally. Hosted access, socket
+timing and physical touch still need the checks below.
 
 The editor compares one camera and canvas with the artwork hidden and
 shown. Each measurement omits five warm-up draws and reports the median
@@ -100,8 +111,12 @@ above. Confirm another visitor sees each accepted revision without reloading,
 a rejected push leaves the last good view intact and quarantine hides the
 art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
-Try TURN and FEED with Space and touch. Check that another visitor sees
-neither effect, a person in the swept area blocks a turn, a revoked visit
+Have two admitted players try SIT on the same low seat. Only one should
+sit. Check the pose from both pages, delete an earlier saved layout and
+confirm the sitter stays. Stand, switch places and check that replacing
+the art or losing admission releases the chair. Try SIT, TURN and FEED
+with Space and touch. Check that another visitor sees
+neither local effect, a person in the swept area blocks a turn, a revoked visit
 offers no further actions and existing room controls still work.
 
 Withdraw the variation, confirm the old artwork is unavailable, release the
@@ -349,6 +364,9 @@ against the island’s current obstacles and keeps the approach for standing.
 Walking away or blocking the route while waiting cancels the request.
 Standing, leaving, losing access or replacing the layout releases the
 reservation. A disconnected visitor cannot sit offline.
+When another visitor sits, OBL uses the reserved chair and the sitter’s
+body proportions to draw the hips at the same height on both pages.
+The public movement position stays at or above the floor.
 The ordinary bed, door and walking paths keep their existing clearances.
 Artwork never supplies a solid mesh.
 

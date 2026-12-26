@@ -1,12 +1,34 @@
 // Hosted bedrooms ship together. A partial set of local preview switches
 // must never expose guest controls without island admission and privacy.
-// Only the original island can keep enforcing its doors for sockets that
-// survive a drain. The edge and the numbered homes never advertise them.
+// Both floors share a single door authority. Numbered homes cannot
+// grant access. Legacy sockets still need their doors during a drain.
 import { splitIsland } from "./socket-home.js";
 
 const hosted = env => env?.ENVIRONMENT === "staging" || env?.ENVIRONMENT === "production";
-const live = (env, name) => env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1" &&
-  (!splitIsland(env) || name === "island" && env.MOVEMENT_HOST === "drain");
+export const bedroomHost = env => !splitIsland(env) ? "island" :
+  env.DESTINATION_HQ === "1" && env.DESTINATION_ADMISSION === "1" ? "island-hq" : null;
+// Both may still hold sockets during rollback. Call only after releasing
+// the local input gate. Simultaneous writes must never wait on one another.
+export const refreshOtherDoors = async (room, effect) => {
+  const env = room.env;
+  if (env.MOVEMENT_HOST !== "drain" || bedroomHost(env) !== "island-hq") return;
+  const host = room.ctx.id.name;
+  if (host !== "island" && host !== "island-hq") return;
+  const peer = host === "island" ? "island-hq" : "island";
+  // A retiring stub may fail during the rollout. Retry only the refresh
+  // on a fresh stub, never the write, and never acknowledge a stale door.
+  try { await env.ROOM.getByName(peer).refreshBedrooms(effect); }
+  catch (e) {
+    if (!e.retryable || e.overloaded) throw e;
+    await env.ROOM.getByName(peer).refreshBedrooms(effect);
+  }
+};
+const live = (env, name) => {
+  if (env.PERSONAL_BEDROOMS !== "1" || env.CHARACTER_REPOS !== "1") return false;
+  if (name === "island" && env.MOVEMENT_HOST === "drain") return true;
+  const host = bedroomHost(env);
+  return !!host && (!name || name === host);
+};
 const loopback = env => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.SITE_ORIGIN);
 
 export const access = (env, name) => hosted(env) ? live(env, name) : env?.BEDROOM_ACCESS === "1";

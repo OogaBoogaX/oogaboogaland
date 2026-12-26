@@ -259,6 +259,18 @@
         revoke();
       }
       session.step(dt, true, true);
+      // The hub has already posed remote bodies. Only adjust a sitter
+      // confirmed by both the current room snapshot and the latest pose.
+      if (!session.ready) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i], id = item.seat && session.taken[item.index];
+        if (!id || id === BL.net.state.selfId) continue;
+        const cave = BL.remotePlayers.body(id);
+        if (!cave?.remoteSeated || !cave.root.visible) continue;
+        const p = cave.root.position;
+        if (Math.abs(p.y - cave.baseY - room.floor) < 2.4 && Math.hypot(p.x - item.x, p.z - item.z) < .68)
+          BL.crew.posePersonalChair(cave, item.seat);
+      }
     };
     const obstructed = a => !focus || !clear(turning.get(a), focus.x, floor, focus.z);
     const step = (now, others, player, feet) => {

@@ -571,13 +571,19 @@
     }
     return leaving;
   };
-  // True once the next scene has entered. A scene with `enterSteps` (a released hub, rebuilding its island's whole
-  // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
-  // holds black until the last slice, when `done` carries the transition on.
-  // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
+  // The meshes a scene's first frame draws, a slice at a time, so that frame does not build them all at once.
+  const meshSteps = (next) => renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+  const enterWhole = function* (next) {
+    next.enter(ctx);
+    yield* meshSteps(next);
+  };
+  // True once the next scene has entered. One with `enterSteps` (a released hub, rebuilding its island's whole visit)
+  // enters in slices, any other in one, and then its meshes are built in slices: the departed scene is gone, nothing
+  // updates, draws or takes a key, and the screen holds black until the last slice, when `done` carries the transition on.
+  // A first slice that finishes everything (a kept hub resuming, a small scene) completes in the same frame.
   const swapScenes = (next, place, done, handoff = false) => {
     const leaving = transition.departed || depart(next);
-    if (handoff || !next.enterSteps) {
+    if (handoff) {
       const t = transition;
       try { enter(next, place); }
       catch (error) { entryFailed(t, error); return false; }
@@ -590,17 +596,19 @@
     const finish = () => { arrived(next, place, retainedTime); releaseLeft(leaving, next); };
     let steps, step;
     try {
-      steps = models.withScope(next.id, () => next.enterSteps(ctx));
+      steps = models.withScope(next.id, () => next.enterSteps ? next.enterSteps(ctx) : enterWhole(next));
       step = window.BL.buildTasks.measure(() => models.withScope(next.id, () => steps.next()));
       if (step.done) { finish(); return true; }
     } catch (error) { entryFailed(t, error); return false; }
     active = null;
     t.entering = t.building = true;
-    // The rest of the enter, then the meshes its first frame draws, so that frame does not build them all at once.
     const rest = (function* () {
       yield* steps;
-      yield;
-      yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
+      // enterWhole already prepares its meshes; only a sliced entry needs the separate preparation pass.
+      if (next.enterSteps) {
+        yield;
+        yield* meshSteps(next);
+      }
     })();
     runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();

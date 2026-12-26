@@ -335,10 +335,11 @@ export async function reportCost(controller, sample) {
 // Durable Object SQLite rows are independent of Workers CPU and request
 // discounts. Only charge the provider's count. Lost acknowledgments can make
 // the observed motion counters lower than the corresponding provider usage.
+// An owner saves many input batches as one frame, and a transfer without any.
 export function poseStorage({ inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads,
   writeMillion, readMillion }) {
   if (![inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads].every(counter) ||
-      frameWrites !== inputBatches || frameWrites > rowsWritten)
+      frameWrites > rowsWritten)
     throw new Error("Invalid pose storage counters");
   const cost = (n, free, rate) => nonnegative(Math.max(0, n - free) * nonnegative(rate, "row rate") / 1e6, "storage");
   const writesUsd = cost(rowsWritten, freeWrites, writeMillion);
@@ -372,7 +373,7 @@ export function mediaReserve(policy, sample, through, end, totals, tail) {
 
 export function operationsFeed(controller, inspector, { runId, startMs, prior, rates = prices, storage, media }) {
   let through = startMs, previous, stopped = false, busy = false;
-  let lastAudio;
+  let lastAudio, unsaved = Infinity;
   return async function deliver({ run, start, end, owners, counters, rows, tail, audio }) {
     if (stopped || busy) throw new Error("Feed unavailable");
     busy = true;
@@ -407,6 +408,12 @@ export function operationsFeed(controller, inspector, { runId, startMs, prior, r
       if (Object.keys(totals).some(k => delta(k) < 0) || delta("rowsRead") < reads || delta("rowsWritten") < writes ||
           delta("ordinary") + delta("rpc") + delta("received") < requests || delta("durationGBs") + 1e-9 < durationGBs)
         throw new Error("Incomplete cumulative provider totals");
+      // An owner saves its first batch at once and then within five seconds (SAVE_MS in partition-policy.js).
+      // The first receipt can be lost, so only batches that arrive later with still no save are a fault.
+      if (inputBatches && !frameWrites) {
+        if (start >= unsaved + 5000 && delta("inputBatches")) throw new Error("Missing pose saves");
+        unsaved = Math.min(unsaved, end);
+      }
       const otherUnits = { ...counters.otherUnits, otherUsd: totals.otherUsd + sqlite.usd };
       if (media || audio) {
         if (!media || !audio || audio.billedThrough < startMs ||

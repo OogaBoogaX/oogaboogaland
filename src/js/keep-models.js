@@ -1607,8 +1607,11 @@
     const LIFT = 0.05, S = (x0, x1, z0, z1, y, color) => sheet(x0, x1, z0, z1, y + LIFT, color, "moonlit"), over = geometry();
     for (let w = 0; w < TERRAIN.length; w++) {
       const t = terrain(w)(), v = t.verts;
-      for (const f of t.faces) if (f.water === true && f.i.every((k) => Math.abs(v[3 * k + 1] - Y) < 0.01)) {
-        face(over, f.i.map((k) => pushVert(over, v[3 * k], Y + LIFT, v[3 * k + 2])), f.color);
+      const C = BL.compactGeometry, cursor = C && C.storageOf(t) ? C.createCursor(t) : null;
+      for (let n = 0; n < t.faces.length; n++) {
+        const f = cursor ? C.readFace(t, n, cursor) : t.faces[n];
+        if (f.water !== true || !f.i.every((k) => Math.abs(v[3 * k + 1] - Y) < 0.01)) continue;
+        face(over, Array.from(f.i, (k) => pushVert(over, v[3 * k], Y + LIFT, v[3 * k + 2])), Array.from(f.color));
         over.faces[over.faces.length - 1].water = "moonlit";
       }
     }

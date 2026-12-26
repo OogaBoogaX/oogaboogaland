@@ -32,11 +32,11 @@ export function venueMotion(room) {
         row = { slot: free.length ? free.pop() : size++, p };
         sources.set(p, row);
       }
-      // Server-driven lifts, handoffs and chair changes can occur without
-      // advancing the browser's movement sequence.
-      if (row.key !== key || row.body !== p.body || row.zone !== p.zone ||
+      // Lifts, handoffs, seats and pet removal can change without input.
+      // Pet motion itself uses poseSeq like the rest of a browser pose.
+      if (row.key !== key || row.body !== p.body || row.zone !== p.zone || row.hasPet !== !!p.pet ||
           row.x !== p.x || row.y !== p.y || row.z !== p.z) {
-        row.key = key; row.body = p.body; row.zone = p.zone;
+        row.key = key; row.body = p.body; row.zone = p.zone; row.hasPet = !!p.pet;
         row.x = p.x; row.y = p.y; row.z = p.z;
         row.spot = row.revision = ++sequence;
       } else if (row.seq !== p.poseSeq || row.yaw !== p.yaw) row.revision = ++sequence;

@@ -1,6 +1,6 @@
 // One island authority. No D1 reads on movement. Private decisions never
 // come from a character, a displayed login, or a door's animation.
-import { access as bedroomsEnabled, editing } from "./bedroom-features.js";
+import { access as bedroomsEnabled, editing, refreshOtherDoors } from "./bedroom-features.js";
 import "../../src/js/bedroom-window.js";
 import { bedroomBoundary, inactiveRooms } from "./main-room.js";
 import { visibleRevisions } from "./appearance-revisions.js";
@@ -76,7 +76,7 @@ export class BedroomPrivacy {
     const { results } = await db.prepare(`SELECT b.room_key, b.player_id AS owner, p.login, m.layout, ${slot} AS active,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.palette') END AS palette,
       CASE WHEN json_valid(m.layout) THEN json_extract(m.layout, '$.architecture') END AS architecture,
-      v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, ${grants}
+      v.locked, v.dnd, v.suspend, coalesce(v.away, 1) AS away, v.pane, v.hold_revision, ${grants}
       FROM ${this.owners} b JOIN players p ON p.id = b.player_id
       LEFT JOIN main_room_claims m ON m.room_key = b.room_key AND m.player_id = b.player_id
       LEFT JOIN bedroom_privacy v ON v.player_id = b.player_id ${join}`).all();
@@ -94,6 +94,10 @@ export class BedroomPrivacy {
         // the displayed layout. Remap seats under the same island input gate.
         if (r.layout === row.layout && row.active !== null && r.active > row.active)
           this.protocol.interiors?.refreshLayout?.(this.room, key, row.active);
+        // A lock or quiet period ends a physical hold even if we missed
+        // an intervening refresh. Preserve deliberate holds made since.
+        if (row.dnd || row.locked && !r.locked || row.hold_revision !== r.holdRevision) r.held = false;
+        r.holdRevision = row.hold_revision;
         Object.assign(r, { layout: row.layout, active: row.active, login: row.login, locked: !!row.locked, dnd: !!row.dnd, suspend: !!row.suspend,
           away: !!row.away, pane: !!row.pane, guests: new Set() });
         const design = row.architecture && JSON.parse(row.architecture);
@@ -101,7 +105,6 @@ export class BedroomPrivacy {
         // Same minimum vestibule as bedroomDesign.partitionDepth in Stage 3.
         r.inner = design?.partition?.door ? Math.max(r.radius - 4.02, r.door + 2.8) : 0;
         r.paired = !!(r.inner && design.partition.airlock);
-        if (r.dnd) r.held = false;
         rooms.set(key, r);
       }
       if (row.guest) rooms.get(key).guests.add(row.guest);
@@ -132,7 +135,15 @@ export class BedroomPrivacy {
     // names, guest lists or a design through the socket.
     if (announce) {
       this.room.feeds?.delete("rooms");
-      for (const p of this.room.players.values()) if (p.y < -4 || p.id === this.room.hostId)
+      // A page at the ramp top can be responsible for the entire floor.
+      // Invalidate its list before the new claims become usable.
+      const reporter = this.room.bedReporter;
+      if (reporter) {
+        reporter.homeBeds = null;
+        this.room.bedRevision = Math.max(Date.now(), this.room.bedRevision + 1);
+        this.room.send(reporter.ws, { t: "bedroom-changed", beds: this.room.bedRevision });
+      }
+      for (const p of this.room.players.values()) if (p !== reporter && (p.y < -4 || p.id === this.room.hostId))
         this.room.send(p.ws, { t: "bedroom-changed" });
     }
     // A public entrance can keep a former guest inside after their
@@ -420,14 +431,19 @@ export class BedroomPrivacy {
     room.enforceStudio();
   }
 
+  ownerSettings(id, key) {
+    const r = this.rooms.get(key);
+    if (r?.owner !== id) return null;
+    return { key, locked: r.locked, dnd: r.dnd, suspend: r.suspend, away: r.away, pane: r.pane, window: r.window };
+  }
+
   publish(p) {
     const gates = [];
     let own;
     for (const r of this.rooms.values()) {
       // No public lock indicator, guest identities or owner presence.
       gates.push([r.key, r.mask, !!admits(r, p), !!publicPane(r), r.held]);
-      if (p.id === r.owner) own = { key: r.key, locked: r.locked, dnd: r.dnd, suspend: r.suspend,
-        away: r.away, pane: r.pane, held: r.held, window: r.window, inside: r.present };
+      if (p.id === r.owner) own = { ...this.ownerSettings(p.id, r.key), held: r.held, inside: r.present };
     }
     const r = p.bedroom;
     const channel = r && secured(r) && p.body && p.zone === r.zone ? r : null;
@@ -478,18 +494,40 @@ export class BedroomPrivacy {
       this.sync();
       return;
     }
-    if (r.dnd && (msg.op === "locked" || msg.op === "pane") || msg.op === "pane" && !r.window) return;
-    const field = msg.op;
-    if (!["locked", "dnd", "suspend", "away", "pane"].includes(field)) return;
-    const lock = field === "locked" && msg.on;
+    return this.setOwner(p.id, r.key, msg.op, msg.on);
+  }
+
+  // Only persistent settings can travel from an owner's profile. Holding
+  // the physical door open still requires a live occupant above.
+  setOwner(id, key, field, on, fromProfile = false) {
+    const room = this.room, r = this.rooms.get(key);
+    if (!r || r.owner !== id || typeof on !== "boolean" || !["locked", "dnd", "suspend", "away", "pane"].includes(field)) return false;
+    if (r.dnd && (field === "locked" || field === "pane") || field === "pane" && !r.window) return false;
+    const lock = field === "locked" && on;
     return room.ctx.blockConcurrencyWhile(async () => {
       const result = await room.env.DB.prepare(`INSERT INTO bedroom_privacy(player_id, ${field})
         SELECT player_id, ?1 FROM ${this.owners} WHERE player_id = ?2 AND room_key = ?3
         ON CONFLICT(player_id) DO UPDATE SET ${field} = excluded.${field}${lock ? ", pane = 0" : ""}`)
-        .bind(+msg.on, p.id, r.key).run();
-      if (result.meta.changes && (lock || field === "dnd" && msg.on)) r.held = false;
+        .bind(+on, id, key).run();
+      if (result.meta.changes && (lock || field === "dnd" && on)) r.held = false;
       await this.refresh();
       if (result.meta.changes) room.refreshBedroomLighting?.(r.key);
+      return !!result.meta.changes;
+    }).then(async changed => {
+      // A repeated setting also repairs an earlier missed refresh.
+      try { await refreshOtherDoors(room); }
+      catch {
+        // A stale owner after a swap cannot write or confirm a new door.
+        if (!changed) return false;
+        // The write committed. A missed refresh must not drop the live
+        // owner or send the warning to any other visitor.
+        if (!fromProfile) {
+          const owner = room.players.get(id);
+          if (owner && !owner.held) room.send(owner.ws, { t: "bedroom-sync", key });
+        }
+        return { refreshPending: true };
+      }
+      return changed;
     });
   }
 

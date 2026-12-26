@@ -33,6 +33,11 @@ A replacement, crossing or loss of that proof on wake forces the old MID through
 reauthorization. Account deletion asks the roster to refresh all occupied Rooms without forwarding
 partner IDs. This also works when the canonical island holds no player sockets.
 
+After a crossing, a numbered home can receive an unlink before its roster arrives.
+It asks the seat directory which Room should refresh the other player's links.
+Withdrawing all requests or losing the directory lookup triggers a refresh in
+occupied Rooms. The roster receives no partner IDs.
+
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
 same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,
@@ -89,7 +94,10 @@ movement, destination admission and the #1500 arrival protocol. A compatible pag
 Room socket. For a new venue socket the authenticated source checks its arrival nonce,
 detaches settled receiver and publisher sessions and closes nonlinked tracks. The next
 seat revision with the same private lease key can claim them once. Each retained MID
-requires its publisher's generation and fresh canonical mutual consent. The destination client must call `BL.voice.crossing` at departure to silence
+requires its publisher's generation and fresh canonical mutual consent. Before adopting
+a linked receiver, the destination waits up to 1.2 seconds for its own roster route and
+link snapshot. If either is missing, the page reconnects voice. The destination client
+must call `BL.voice.crossing` at departure to silence
 nonlinked tracks and resume its peer connections only on confirmed adoption.
 The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
 

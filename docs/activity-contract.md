@@ -11,8 +11,13 @@ test helper for repeatable activity windows.
 
 On hub arrival, working Oogas start beside the banana pile and chilling Oogas
 gather around the campfire, filling clear places in the inner ring before using
-outer rings. Sleeping Oogas get separate HQ and basement beds, newest activity
-first; the longest-inactive sleepers overflow into separate rainforest sleeping
+outer rings. Automatic sleep reserves each claimed HQ or basement room for its
+owner's Ooga, including the original Den, Office and HQ 4. If the owner has a
+live claim elsewhere, their Ooga sleeps there and the original bed stays empty.
+The crew leaves a claimed room empty when its owner is awake, away or has no
+roster Ooga. Players can still choose to use a bunk with guest permission.
+Other sleeping Oogas take shared beds in order of most recent activity.
+The longest-inactive sleepers overflow into separate rainforest sleeping
 spots, then, once the forest is full, onto the chamber floor under the lake,
 taken in one fixed order (the Nth overflow sleeper takes the Nth spot) and
 searched once a page only as far as sleepers need them. The search uses the

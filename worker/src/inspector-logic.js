@@ -58,7 +58,7 @@ export const keyOf = (r) => `${r.cls}:${r.name}`;
 // Only an enabled staging venue supplies seats.venue. Its single Room can
 // exceed the generic 64-item array bound. Copy the established player fields
 // explicitly so a large list cannot smuggle extra keys or nested objects.
-const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
+const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade", "island-hq"]);
 function venueRows(list, state) {
   const n = state.players, cap = state.maxPlayers;
   if (!Number.isInteger(n) || !Number.isInteger(cap) || cap < 32 || cap > 1000 ||

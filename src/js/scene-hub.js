@@ -2304,7 +2304,7 @@
   // fan, light and screen move, the light blinks through a hole worn in the poster, and the desk's middle screen shows
   // the live Cloud Hopper boards. The room is the HQ layout's own (`DEN_ROOMS` names each claimed slot) and everything stands in
   // its frame, so a room moved or resized by the layout takes the dressing with it. It adds no solid, no light and no
-  // sleep route: the room keeps its size, door, bed and collision, and the crew sleeps in it as before.
+  // sleep route: the room keeps its size, door, bed and collision. Its mattress is reserved for its owner.
   //
   // Its code is a deferred group (`hq-den`) a hosted page fetches only as a visitor nears the room: once the driven
   // body (or, driving none, the view's focus) is down in the HQ, under its ceiling, and within DEN_NEAR m of the room
@@ -2412,7 +2412,7 @@
   };
   // The portable Den uses the claim's own sign and lower mattress. B1 6
   // remains outside the claim pool even when this design is in storage.
-  const assignRooms = sites => {
+  const assignRooms = (sites, vacant) => {
     const site = headquarters.denSite, source = site.source;
     const active = headquarters.mainRooms.denRoom;
     const room = active === undefined ? source : active;
@@ -2434,12 +2434,12 @@
       headquarters.roomSigns.find(sign => sign.room === source).node.visible = room === source;
       headquarters.mattresses.find(bed => bed.room === source).node.visible = room === source;
     }
-    if (room === source) return crew.assignRooms(sites);
+    if (room === source) return crew.assignRooms(sites, vacant);
     // Reserve the original bed for nobody. The crew moves a sleeper off
     // that mattress through the same path it uses for a new claim.
     const reserved = new Map(sites);
     reserved.set(source, { owner: "" });
-    crew.assignRooms(reserved);
+    crew.assignRooms(reserved, vacant);
   };
   const DEN_POSTER_HOLD = 7;
   const openDenPoster = (den) => {
@@ -2640,7 +2640,7 @@
     const seat = player?.camp?.seat;
     headquarters.mainRooms.step(now, p, seat?.beanbag || seat?.personalChair ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
-    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses);
+    if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     headquarters.architecture?.gates?.step(dt, p, p.y - feet, camera.position);
     for (const site of headquarters.denSites) {
@@ -2905,9 +2905,13 @@
       const lower = mattresses[mattresses.length - 1];
       if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
       else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
+      // The three original bedrooms have a fixed nameplate and a single bed.
+      if (claim) {
+        lower.originalOwner = claim.owner;
+        continue;
+      }
       // Personal rooms fold the top away at runtime. Its seat number
       // stays in the network table even when the bunk is put away.
-      if (claim) continue;
       const bunk = headquartersModels.BUNK;
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
@@ -10041,7 +10045,7 @@
     BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
   };
   // A new zone holds ZONE_HOLD seconds before it is reported, so a bridge's foot does not flicker in the panels.
-  let zoneHeld = null, zoneHeldFor = 0;
+  let zoneHeld = null, zoneHeldFor = 0, inPassage = false;
   // Both body kinds share position, health and zone transport. Gorilla locomotion
   // reuses six numbers so climbing, swimming and running survive the handoff.
   // Voice by height (#392, voice-blend.js): `out.to` is the level a body is heading down to and `out.t` how far, 0 at
@@ -10110,12 +10114,19 @@
     }
     const gorilla = clankerPlay && clankerPlay.player, driven = gorilla || crew.player;
     BL.net.setBody(gorilla ? gorilla.netBody : driven ? driven.traits.name : null);
-    if (!driven) { BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
-    const zone = zoneOf(driven, !!gorilla);
+    if (!driven) { inPassage = false; BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
+    const pos = driven.root.position;
+    const passage = BL.net.state.splitHq && BL.bedroomWindow.passage(island.headquarters.windows,
+      pos.x, pos.y - (gorilla ? 0 : driven.baseY), pos.z, BL.net.state.zone);
+    const zone = passage || zoneOf(driven, !!gorilla);
     if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
     shareScope(driven, !!gorilla, zone);
+    // A jet can cross a whole tunnel in the ordinary zone hold.
+    const crossing = passage || inPassage;
+    inPassage = !!passage;
     if (zone === BL.net.state.zone) zoneHeld = null;
+    else if (crossing) { zoneHeld = null; BL.net.setZone(zone); }
     else if (zone !== zoneHeld) {
       zoneHeld = zone;
       zoneHeldFor = 0;
@@ -13369,6 +13380,8 @@
     };
     yield* pause(slice);
     crew = shared.crew = crewMod.create(shared);
+    // The fixed nameplates own their beds even before the first room list, or offline.
+    assignRooms(headquarters.mainRooms.sites);
     // A signed-in player's driven body stands apart from their NPC, which keeps its track as a ghost (npc-ghosts.js).
     npcGhosts = BL.npcGhosts.create({ renderer });
     shared.shotLook = npcGhosts.shotLook;
@@ -13390,7 +13403,11 @@
         const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.bedsById[rec.rest[0]] : null;
-        const resting = bed && (!bed.privateRoom || bed.interior?.occupies(bed, rec.id) && bed.sleeper?.homeBed !== bed);
+        // A fixed room's owner can be a player with no NPC on this page.
+        // When present, the NPC's assignment also rules out the old bed of a moved Den.
+        const owner = bed?.originalOwner && crew.cavemen.get(bed.originalOwner);
+        const resting = bed && (!bed.privateRoom || bed.sleeper?.homeBed !== bed &&
+          (bed.originalOwner ? bed.originalOwner === cave.traits.name && (!owner || owner.homeBed === bed) : bed.interior?.occupies(bed, rec.id)));
         const bag = cave.remoteSeated && !rec.rest && headquarters.mainRooms.beanbagFor(rec.id);
         if (!bag && cave.restEquipment?.beanbag) cave.restEquipment.release(cave);
         if (!resting) crew.wakeSleeper(cave);

@@ -182,10 +182,11 @@
     if (!go("hub", null, true)) { leaving = false; world.arcadeCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the hall has gone.
   const readyIsland = (ctx) => () => {
     const scene = BL.scenes.hub;
-    if (!scene.buildSteps || scene.retained) return null;
+    if (!scene.buildSteps || scene.retained || ctx.hubPolicy === "release") return null;
     // Starting the island build synchronously adds its entire first slice to the
     // doorway frame. Keep cancellation and model ownership with this visit.
     const prepare = function* () {

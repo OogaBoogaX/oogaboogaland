@@ -153,15 +153,10 @@
 
     // ---------- the survey ----------
     // Heights a pixel, shaded into one picture three rows behind, so every neighbour a pixel looks at is known.
-    const bake = document.createElement("canvas");
-    bake.width = bake.height = TERRAIN;
-    const bg = bake.getContext("2d");
-    const STRIP = 32, image = bg.createImageData(TERRAIN, STRIP), px = image.data;
+    const STRIP = 32;
+    let bake = null, bg = null, image = null, px = null, heights = null, paths = null;
     // The paths alone, laid over the detail outdoors so the way stays readable under trees and props.
-    const trail = document.createElement("canvas");
-    trail.width = trail.height = TERRAIN;
-    const tg = trail.getContext("2d"), trailImage = tg.createImageData(TERRAIN, STRIP), tp = trailImage.data;
-    const heights = new Float32Array(TERRAIN * TERRAIN), paths = new Uint8Array(TERRAIN * TERRAIN);
+    let trail = null, tg = null, trailImage = null, tp = null;
     let map = null, mapScene = null, mapKey = "", sampled = 0, shaded = 0, painted = 0;
     let minX = 0, minZ = 0, span = 1, recheckAt = 0, hideAt = 0, blocked = false;
     let terrainRadius = 0, floorRadius = 0;
@@ -230,14 +225,27 @@
 
     // ---------- the floor survey ----------
     const CG = BL.compactGeometry;
-    const plan = document.createElement("canvas");
-    plan.width = plan.height = BAKE;
-    const overview = document.createElement("canvas");
-    overview.width = overview.height = BAKE;
+    let plan = null, pg = null, overview = null, planImage = null, pp = null, floorY = null, floorRGB = null;
     const overviewBounds = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
     let sWide = false, sSpan = SURVEY_SPAN, overviewReady = false, overviewX = 0, overviewZ = 0, overviewSpan = 0;
-    const pg = plan.getContext("2d"), planImage = pg.createImageData(BAKE, BAKE), pp = planImage.data;
-    const floorY = new Float32Array(BAKE * BAKE), floorRGB = new Uint8Array(BAKE * BAKE * 3);
+    // Both surveys' pictures and scratch space, about 20 MB: made as a map first draws and let go with the place once
+    // neither map is wanted, so a phone, whose radar starts off, holds none of it.
+    const sheet = size => { const c = document.createElement("canvas"); c.width = c.height = size; return c; };
+    const makeSheets = () => {
+      if (bake) return;
+      bake = sheet(TERRAIN); trail = sheet(TERRAIN); plan = sheet(BAKE); overview = sheet(BAKE);
+      bg = bake.getContext("2d"); tg = trail.getContext("2d"); pg = plan.getContext("2d");
+      image = bg.createImageData(TERRAIN, STRIP); px = image.data; trailImage = tg.createImageData(TERRAIN, STRIP); tp = trailImage.data;
+      heights = new Float32Array(TERRAIN * TERRAIN).fill(NaN); paths = new Uint8Array(TERRAIN * TERRAIN);
+      planImage = pg.createImageData(BAKE, BAKE); pp = planImage.data;
+      floorY = new Float32Array(BAKE * BAKE).fill(-Infinity); floorRGB = new Uint8Array(BAKE * BAKE * 3);
+    };
+    const dropSheets = () => {
+      if (!bake) return;
+      // Safari keeps a canvas's pixels until it is collected, unless it has none.
+      for (const c of [bake, trail, plan, overview]) c.width = c.height = 0;
+      bake = trail = plan = overview = bg = tg = pg = image = trailImage = planImage = px = tp = pp = heights = paths = floorY = floorRGB = null;
+    };
     const corners = new Float64Array(3 * 64), stack = [];
     let survey = null, surveyScene = null, sX = 0, sY = 0, sZ = 0, sMinX = 0, sMinZ = 0, sCut = 0, sLevel = 0, sOpen = false, planOpen = false;
     let planRows = BAKE, planPending = false, planReady = false, planMinX = 0, planMinZ = 0;
@@ -406,7 +414,7 @@
         surveyScene = scene; sOpen = open; sX = p.x; sY = p.y; sZ = p.z; sCut = p.y + (open && !map.floor ? OPEN_CUT : CUT); sLevel = p.y - 0.6;
       }
       sWide = whole; sSpan = SURVEY_SPAN; sMinX = sX - SURVEY_HALF; sMinZ = sZ - SURVEY_HALF;
-      floorY.fill(-Infinity); floorRGB.fill(0);
+      if (floorY) { floorY.fill(-Infinity); floorRGB.fill(0); }
       survey = whole ? surveyLand(scene) : surveySteps(scene.root); planRows = BAKE; planPending = false;
     };
     // A row of the plan: each floor in its colour, lighter as it stands higher, darker where it steps or meets a wall,
@@ -498,8 +506,10 @@
       const b = data.bounds;
       span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 1.04;
       minX = (b.minX + b.maxX) / 2 - span / 2; minZ = (b.minZ + b.maxZ) / 2 - span / 2;
-      heights.fill(NaN); paths.fill(0); px.fill(0);
-      bg.clearRect(0, 0, TERRAIN, TERRAIN); tg.clearRect(0, 0, TERRAIN, TERRAIN); tp.fill(0);
+      if (bake) {
+        heights.fill(NaN); paths.fill(0); px.fill(0);
+        bg.clearRect(0, 0, TERRAIN, TERRAIN); tg.clearRect(0, 0, TERRAIN, TERRAIN); tp.fill(0);
+      }
       groupInk.clear();
       for (const p of data.points) { const ink = GROUP_INK[BL.destinationMap.groupOf?.(p.name)]; if (ink) groupInk.set(p.name, ink); }
     };
@@ -1415,6 +1425,7 @@
       lastScene = mapScene = map = null; mapKey = mode = floorTitle = lastZone = "";
       sampled = shaded = painted = recheckAt = hideAt = 0; under = false;
       pin.on = false; tracked = selected.kind = ""; playerCount = 0;
+      if (!on) dropSheets();
     };
     // Games and game mode block both maps.
     const blockedIn = scene => {
@@ -1429,7 +1440,10 @@
       if (scene !== lastScene) {
         releaseScene(); lastScene = scene;
         const keep = !!scene && KEEP_SCENES.has(scene.id);
-        if (keep !== inKeep) { inKeep = keep; on = readOn(); showToggle(); }
+        if (keep !== inKeep) {
+          inKeep = keep; on = readOn(); showToggle();
+          if (!on && !fullOpen) dropSheets();
+        }
       }
       if (!scene?.camera) { show(false); return; }
       // Ghost Hunt keeps its own radar through dawn, after game mode ends.
@@ -1470,6 +1484,7 @@
       if (!mode || blocked && !fullOpen || !on && !fullOpen) { show(false); if (fullOpen && !mode) closeFull(); return; }
       // Boot can size the radar without visiting nodes whose world matrices have not been drawn yet.
       if (layoutOnly) { setCaption(); show(!fullOpen); return; }
+      makeSheets();
       // Outdoors the detail is surveyed once the terrain picture is whole.
       if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else {
@@ -1544,7 +1559,7 @@
     return {
       update, get on() { return on; }, toggle: () => setOn(!on), set: setOn, open: openFull, openBedroom, close: closeFull,
       debug: {
-        get baked() { return painted / TERRAIN; }, get shown() { return shown; }, get full() { return fullOpen; }, get range() { return radarRange(); },
+        get baked() { return painted / TERRAIN; }, get shown() { return shown; }, get sheets() { return !!bake; }, get full() { return fullOpen; }, get range() { return radarRange(); },
         get players() { return playerCount; }, get faces() { return faces.size; }, get selected() { return selected.kind; }, get tracked() { return tracked; },
         get pin() { return pin.on ? { x: pin.x, z: pin.z } : null; }, get mode() { return mode; }, get under() { return under; }, get at() { return { x: at.x, y: at.y, z: at.z, top: map ? map.surfaceAt(at.x, at.z) : null }; }, get planReady() { return planReady; }, get surveying() { return !!survey || planPending; }, get tab() { return tab; }, get layer() { return layer; }, get places() { return places.length; }, setTab, place: name => { const info = placeInfo.get(name); if (info) pickPlace(info); return !!info; }, zoom: setZoom, tap: (x, y) => tapAt(x * wide.dpr, y * wide.dpr)
       },

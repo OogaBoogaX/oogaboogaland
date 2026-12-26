@@ -617,6 +617,8 @@
     current(token);
     const controller = new AbortController();
     requests.add(controller);
+    asked.push(performance.now());
+    while (asked.at(-1) - asked[0] > 60000) asked.shift();
     const timeout = window.setTimeout(() => controller.abort(), CONNECT_MS);
     try {
       const res = await fetch(`/api/voice/${op}`, {
@@ -626,7 +628,7 @@
       });
       const data = await res.json().catch(() => ({}));
       current(token);
-      if (!res.ok) throw new Error(data.error || `voice ${op} ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(data.error || `voice ${op} ${res.status}`), { status: res.status });
       return data;
     } finally { window.clearTimeout(timeout); requests.delete(controller); }
   };
@@ -1557,7 +1559,18 @@
   // the Room must not cancel the rebuild when that offer expires.
   let retried = false, rebuilding = false, retryTimer = 0, pendingSync = null;
   const lostReceiver = new Error("voice receiver out of sync");
-  const receiverFull = new Error("voice receiver full");
+  const receiverFull = new Error("voice receiver full"), receiverBusy = new Error("voice service busy");
+  // The edge takes 120 voice requests a minute from an account, and each change around a listener costs up
+  // to three. Past PASS_FREE of them in a minute, passes keep a gap and the next one takes every change since.
+  // The gap grows with each further request, so a place that is only a little busy hardly waits.
+  // A receiver just rebuilt takes its voices at once, since nobody is heard until then.
+  const PASS_FREE = 30, PASS_STEP_MS = 50, PASS_GAP_MS = 2500, asked = [];
+  let openedAt = null;
+  const paced = run => {
+    const last = asked.at(-1), wait = asked.length < PASS_FREE || last === openedAt ? 0 :
+      last + Math.min(PASS_GAP_MS, (asked.length - PASS_FREE) * PASS_STEP_MS) - performance.now();
+    return wait > 0 ? new Promise(resolve => { window.setTimeout(resolve, wait); }).then(run) : run();
+  };
   const schedule = (reset = false) => {
     const token = lifecycle;
     // A queued pass reads the latest list. While negotiating, one successor
@@ -1567,13 +1580,13 @@
       return;
     }
     const pass = pendingSync = { token, reset };
-    queue = queue.then(() => {
+    queue = queue.then(() => paced(() => {
       if (pendingSync === pass) pendingSync = null;
       current(token);
       if (rebuilding) return;
       if (pass.reset && up()) throw lostReceiver;
       return apply(token);
-    }).then(receiving => {
+    })).then(receiving => {
       if (token !== lifecycle || rebuilding) return;
       // An empty update can predate the new receiver's first real plan.
       if (receiving) retried = false;
@@ -1581,22 +1594,23 @@
       stats.error = ""; emit();
     }, error => {
       if (token !== lifecycle || !up() || rebuilding) return;
-      if (error === receiverFull) {
-        // The Room refused this batch before allocation. The tracks already
+      const refused = error === receiverFull || error === receiverBusy;
+      if (refused) {
+        // Refused before the Room did anything. The tracks already
         // playing stay valid, even if this is the first failure.
         stats.peers = subs.size;
-        if (!passive) stats.error = receiverFull.message;
+        if (!passive) stats.error = error.message;
         emit();
       } else if (retried && !passive) { stats.error = "voice unavailable"; emit(); }
-      if (error !== receiverFull && (!retried || error === lostReceiver)) {
+      if (!refused && (!retried || error === lostReceiver)) {
         const delay = retried ? SLOW_RETRY_MS : RETRY_MS;
         retried = rebuilding = true;
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(() => {
           if (token !== lifecycle || !up()) return;
-          rebuilding = false;
           pendingSync = null;
-          queue = queue.then(() => openReceiver(token, passive)).catch(() => {});
+          // A pass may still wait for its gap ahead of this step, and has to leave the lost receiver alone.
+          queue = queue.then(() => { rebuilding = false; return openReceiver(token, passive); }).then(() => { openedAt = asked.at(-1); }, () => {});
           schedule();
         }, delay);
         return;
@@ -1671,14 +1685,16 @@
       armDelivery(at);
     }
   };
+  // Too many requests, or the Room's cleanup backlog. Nothing was opened or closed.
+  const turnedAway = error => error?.status === 429 || error?.message === "media cleanup backlog; try later";
   const apply = async (token) => {
     current(token);
-    if (!up()) return;
+    // While the socket is down the Room takes no request, and its welcome brings the list again.
+    if (!up() || BL.net.state.room !== "live") return;
     // A retry that could not open a new receive session leaves none, and nothing else would notice: open one or fail the change.
     if (!subPc) { await openReceiver(token, passive); current(token); }
     const pc = subPc;
     const valid = () => { current(token); if (pc !== subPc) throw new Error("receiver replaced"); };
-    const mids = [];
     let transceivers;
     for (const [id, s] of subs) {
       if (wantedGen.has(id) && s.gen === wantedGen.get(id) &&
@@ -1691,15 +1707,18 @@
       } catch {
         // Already stopped.
       }
-      mids.push(s.mid);
-      subsByMid.delete(s.mid);
+      subsByMid.set(s.mid, null);
       subs.delete(id);
     }
+    // A dropped track keeps its MID until the Room has taken the close. If it was turned away, the next pass asks again.
+    const mids = [...subsByMid.keys()].filter(mid => !subsByMid.get(mid));
     if (mids.length) reflectBlocked();
     for (let i = 0; i < mids.length; i += 64) {
-      try { await api("close", { mids: mids.slice(i, i + 64) }, token); }
-      catch { valid(); throw lostReceiver; }
+      const batch = mids.slice(i, i + 64);
+      try { await api("close", { mids: batch }, token); }
+      catch (error) { valid(); throw turnedAway(error) ? receiverBusy : lostReceiver; }
       valid();
+      for (const mid of batch) subsByMid.delete(mid);
     }
     // One offer at a time. Membership changes during negotiation queue another pass, and
     // withdrawals before a later batch must never ask the provider to allocate that track.
@@ -1734,10 +1753,12 @@
       } catch (error) {
         valid();
         if (!res && (error?.message === "close old subscriptions first" || error?.message === "too many subscriptions")) throw receiverFull;
+        if (!res && turnedAway(error)) throw receiverBusy;
         throw lostReceiver;
       }
-      // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
-      for (const id of add) if (!subs.has(id) && wantedGen.has(id) && requested(id)) throw new Error("voice pull incomplete");
+      // Against the list as it stands now: someone who left or published again while this pull was out is no failure, and must not cost
+      // the listener every other voice. The list that said so has queued the next pass.
+      for (const id of add) if (!subs.has(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size || mids.length) {
