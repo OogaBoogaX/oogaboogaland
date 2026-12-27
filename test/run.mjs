@@ -63989,7 +63989,8 @@ const meshIndexChecks = () => {
   const writerContext = {
     BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
     // Like bufferData, capture exactly the bytes in each view before staging is reused.
-    makePart: (data, _stride, _layout, _ibo, indices) => ({
+    makePart: (data, stride, _layout, _ibo, indices) => ({
+      stride,
       data: new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength).slice(),
       indices: indices.slice(), count: indices.length
     })
@@ -64001,7 +64002,8 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
 ({ buildMeshPart, buildRigPart, meshSteps, replaySteps });`, writerContext);
   const triangle = { i: [0, 1, 2], color: [255, 255, 255] };
   const geometry = corners => {
-    const faces = Array(Math.floor(corners / 3) - 1).fill(triangle);
+    // A colour each, so no corner repeats another and all of them are uploaded.
+    const faces = Array.from({ length: Math.floor(corners / 3) - 1 }, (_, i) => ({ ...triangle, color: [i & 255, i >> 8, 255] }));
     faces.push({ ...triangle, i: Array.from({ length: corners - faces.length * 3 }, (_, i) => i) });
     return { verts: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, -1, 0.5, 0], faces };
   };
@@ -64055,6 +64057,35 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
     values[4*6+5] === 0 && values[7*6+5] === .5, shared.indices.join());
+  // Regression: a fifth of the island's vertex memory was corners its own mesh had already uploaded, and a sixth of
+  // the rest was a glow no face had. Dropping both must leave every triangle its exact corners, in order.
+  const sheet = { verts: [], faces: [] };
+  for (let i = 0; i <= 60; i++) for (let j = 0; j <= 60; j++) sheet.verts.push(i, 0, j);
+  for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) sheet.faces.push({ i: [i*61+j, i*61+j+1, i*61+j+62, i*61+j+61],
+    color: i < 30 ? [90, 120, 60] : [i, j, 60] });
+  const litSheet = { ...sheet, faces: sheet.faces.map((f, i) => i % 7 ? f : { ...f, emissive: 0.5 }) };
+  const cornersOf = (data, indices, words) => { const w = new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4), out = [];
+    for (const v of indices) for (let k = 0; k < 6; k++) out.push(k < words ? w[v * words + k] : 0); return out.join(); };
+  const sheets = [[sheet, 20], [litSheet, 24]].map(([g, bytes]) => {
+    const raw = writers.buildMeshPart(g, null, true), first = writers.buildMeshPart(g, null, false, true);
+    const again = writers.replaySteps(g, first.restore, null).next().value(null), want = cornersOf(raw.data, raw.indices, 6);
+    const distinct = new Set(Array.from({ length: raw.data.length / 6 }, (_, v) => raw.data.subarray(v * 6, v * 6 + 6).join())).size;
+    return { bytes: first.stride, kept: first.data.length / first.stride, distinct, of: raw.data.length / 6,
+      exact: [first, again].every(part => part.stride === bytes && cornersOf(part.data, part.indices, bytes / 4) === want) };
+  });
+  record("mesh corners: a repeated corner is uploaded once and an unlit mesh carries no glow, with every triangle's corners exact",
+    sheets.every(row => row.exact && row.kept <= row.distinct * 1.01), JSON.stringify(sheets));
+  // Sharing can bring a mesh under the index limit: the corners written need 32-bit indices, the ones kept only 16-bit.
+  const wide = { verts: [], faces: [] };
+  for (let i = 0; i <= 140; i++) for (let j = 0; j <= 125; j++) wide.verts.push(i, 0, j);
+  for (let i = 0; i < 140; i++) for (let j = 0; j < 125; j++) wide.faces.push({ ...triangle, i: [i*126+j, i*126+j+1, i*126+j+127, i*126+j+126] });
+  const wideRaw = writers.buildMeshPart(wide, null, true), wideFirst = writers.buildMeshPart(wide, null, false, true);
+  const wideWant = cornersOf(wideRaw.data, wideRaw.indices, 6);
+  const wides = [wideFirst, writers.replaySteps(wide, wideFirst.restore, null).next().value(null)].map(part => ({
+    written: wideRaw.data.length / 6, kept: part.data.length / part.stride, from: wideRaw.indices.BYTES_PER_ELEMENT, to: part.indices.BYTES_PER_ELEMENT,
+    exact: cornersOf(part.data, part.indices, part.stride / 4) === wideWant }));
+  record("mesh corners: a mesh that sharing brings under the index limit moves to 16-bit indices, with every triangle's corners exact",
+    wides.every(row => row.written > 65535 && row.kept <= 65535 && row.from === 4 && row.to === 2 && row.exact), JSON.stringify(wides));
   // A parked mesh reuses corners across colour seams and separates the special
   // pass, even when another upload runs while the restore is suspended.
   const mixed = { ...fan, faces: Array.from({ length: 96 }, (_, i) => i % 5 ? fan.faces[i % 4] : { ...triangle, water: true }) };
