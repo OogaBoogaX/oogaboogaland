@@ -147,9 +147,28 @@ reviewed commit. Leave `sha` out of the staging variable. The separate
 Production has no unmerged preview path.
 
 For every production profile include `sha` with the full approved commit
-of the release checkout.
-Only the manual production workflow on `rock` may prepare it. Confirm
-the decision in #1480 before setting the profile. The renderer uses the
+of the release checkout. A later merge does not update that approval. For
+a routine release with unchanged multiplayer settings, first confirm the
+exact new Rock revision in #1480 and have the maintainer update just the
+profile's `sha` to that approved commit. Check that the mode, limits, routes
+and voice options are unchanged; a configuration change needs its own
+review. Do not clear the variable or refresh the approval automatically
+to make a failed run pass.
+
+Before dispatching, from the exact approved checkout, a maintainer can
+validate the saved profile without writing any configs or deploying:
+
+```sh
+test "$(git rev-parse HEAD)" = "$(git ls-remote https://github.com/OogaBoogaX/oogaboogaland.git refs/heads/rock | cut -f1)" && \
+  MULTIPLAYER_PROFILE="$(gh variable get MULTIPLAYER_PRODUCTION_PROFILE -R OogaBoogaX/oogaboogaland)" \
+  RELEASE_SHA="$(git rev-parse HEAD)" node scripts/multiplayer-release.mjs production preflight
+```
+
+The production workflow repeats that check before build and check, and its
+deploy job still renders and validates the pinned profile again before D1
+migrations or private service publication. If Rock moves between approval
+and dispatch, stop and obtain approval for the new revision. Only the manual
+production workflow on `rock` may prepare it. The renderer uses the
 target environment throughout and sets `MULTIPLAYER_RELEASE=partitioned-v1`
 only on the opted-in production game services. No production activation
 or provider permissions follow from a local pass.

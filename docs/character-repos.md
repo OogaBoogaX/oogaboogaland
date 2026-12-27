@@ -587,8 +587,10 @@ two characters can share gear, club, tint and accessories while keeping
 their own faces and colours. The head shell helper builds the blank shape
 before the owner adds markings and facial details. The suit helper shares
 cuffs, hands, trousers and shoes while each builder keeps its sleeve length
-and palette. Existing `legacy/voxel.js` backups with the exact earlier inline
-shell or suit remain valid.
+and palette. The separate sole helper shares just the bottom layer and
+toe cells. Each design keeps its own colours and the order in which it
+draws the upper. Existing `legacy/voxel.js` backups with the exact earlier
+inline shell, suit or sole remain valid.
 Keep those backups in place. The build restores shared blocks before computing
 source hashes, exporting builders or fitting equipment. A cast edit using a
 reference requires manual review. Personal builders still have access only

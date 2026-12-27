@@ -17,8 +17,33 @@ concurrency:
   queue: max
 
 jobs:
+  # Fail before building the site or testing the Worker when the profile still
+  # names an older release. The deploy job independently validates it again.
+  preflight:
+    if: github.ref == 'refs/heads/rock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify reviewed multiplayer profile before building
+        if: vars.MULTIPLAYER_PRODUCTION_PROFILE != ''
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          MULTIPLAYER_PROFILE: ${{ vars.MULTIPLAYER_PRODUCTION_PROFILE }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          node scripts/multiplayer-release.mjs production preflight
+
   # Holds no secret. All it runs is protected (docs/review-check.md), since the deploy takes the files it builds.
   build:
+    needs: preflight
     if: github.ref == 'refs/heads/rock'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,6 +75,7 @@ jobs:
 
   # The tests run whatever a PR put in them, so nothing this job leaves behind reaches the deploy.
   check:
+    needs: preflight
     if: github.ref == 'refs/heads/rock'
     runs-on: ubuntu-latest
     timeout-minutes: 15

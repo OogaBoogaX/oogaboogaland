@@ -23,8 +23,10 @@ export function validateProfile(environment, profile, sha) {
   requireCondition(["production", "staging"].includes(environment) &&
     modes.includes(profile?.mode) && Object.keys(profile).every(k => keys.has(k)), "Invalid multiplayer target or profile");
   if (environment === "production" || profile.sha !== undefined) {
-    requireCondition(typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) && profile.sha === sha,
-      "The multiplayer profile must name the approved revision");
+    const validSha = typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
+    requireCondition(validSha && profile.sha === sha,
+      "The multiplayer profile must name the approved revision" + (validSha ? " (" + sha + ")" : "") +
+      ". Confirm the exact release and its approved profile before dispatching.");
   }
   const { mode, siteLimit = 32, capacity = 32, owners = 48, voice = mode !== "legacy", suppress = false,
     transfer = voice && mode === "partitioned", venues: open = publicVenues, drainVenues = [] } = profile;
@@ -140,11 +142,13 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [environment, action, ...other] = process.argv.slice(2);
-  requireCondition(["island", "motion", "movement", "prepare"].includes(action) &&
-    !other.length, "Expected environment and role or prepare");
+  requireCondition(["island", "motion", "movement", "preflight", "prepare"].includes(action) &&
+    !other.length, "Expected environment and role, preflight or prepare");
   const profile = JSON.parse(process.env.MULTIPLAYER_PROFILE || "null");
   const configs = releaseConfigs(environment, profile, { sha: process.env.RELEASE_SHA });
-  if (action === "prepare") {
+  if (action === "preflight") {
+    process.stdout.write("Validated " + environment + " " + profile.mode + " profile for " + (process.env.RELEASE_SHA || "unpinned staging") + "\n");
+  } else if (action === "prepare") {
     if (environment === "production") requireCondition(process.env.GITHUB_REF === "refs/heads/rock",
       "Production requires rock");
     for (const [role, config] of Object.entries(configs)) {

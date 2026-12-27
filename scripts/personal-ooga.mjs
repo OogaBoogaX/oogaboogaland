@@ -103,12 +103,12 @@ const legacyFiles = (handle, builder, archived) => {
   return files;
 };
 
-// Older archives kept suit limbs or the blank head shell inline. Accept
+// Older archives kept suit limbs, head shells and shoe soles inline. Accept
 // only that exact earlier spelling, reconstructed from the reviewed builder.
 const matchesFile = (path, actual, expected) => {
   if (actual.equals(Buffer.from(expected))) return true;
   if (path !== "legacy/voxel.js") return false;
-  const keys = helperKeys(expected), prior = keys.filter(key => !key.startsWith("suitLimbs ") && !key.startsWith("headShell "));
+  const keys = helperKeys(expected), prior = keys.filter(key => !/^(?:suitLimbs|headShell|shoeSole) /.test(key));
   return prior.length !== keys.length && actual.equals(Buffer.from(rebuildCast(expected, prior)));
 };
 

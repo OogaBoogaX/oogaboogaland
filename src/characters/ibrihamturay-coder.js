@@ -33,26 +33,7 @@
   // OBL helper torsoVox e550816732295ff6af4e4e81a5be4eb41a1be1bc81923245cfa208141cae7eb4
   // OBL helper fingerVox 199c16bfb8f90b2b7be78b8c37206e18619011c59af060a3d8ab20074502b461
   const skullVox = (v, C) => {
-    v.fill(0, 6, 0, 6, 0, 5, C.shell);
-    for (const x of [0, 6]) {
-      for (let z = 0; z <= 5; z++) {
-        v.del(x, 6, z);
-        v.del(x, 0, z);
-      }
-      for (const z of [0, 5]) v.del(x, 5, z);
-    }
-    for (const x of [1, 5]) {
-      v.del(x, 6, 0);
-      v.del(x, 6, 5);
-    }
-    for (const x of [1, 5]) {
-      v.del(x, 0, 0);
-      v.del(x, 0, 5);
-    }
-    v.fill(1, 5, 4, 4, 6, 6, C.shell);
-    v.fill(3, 3, 2, 3, 6, 6, C.shell);
-    v.set(1, 2, 6, C.shell);
-    v.set(5, 2, 6, C.shell);
+    // OBL helper headShell b805b5d9fbb1da0a459f0a5fb44dc66bc4c1cbd06f7c6a200a2b8edd7efebc0c
     v.fill(0, 6, 3, 3, 5, 5, C.joint);
     v.fill(1, 5, 3, 3, 6, 6, C.joint);
     v.fill(2, 4, 1, 1, 5, 5, C.dark);

@@ -125,7 +125,7 @@ Sound shortcut and adjusts the same level. The directory uses two columns when i
 in the voice room. Listeners fill any space left on the last speaker row before wrapping to the next row.
 "You" appears beside the visitor's role. Joining a room opens Room chat on
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
-The Commons for island-wide messages. Both views show portraits and use the same name color for a given
+The Commons for global text chat. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
 the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination

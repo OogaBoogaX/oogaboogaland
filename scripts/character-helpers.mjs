@@ -14,10 +14,18 @@ const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\
   block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
     ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(geometryParts);
 
+const soleCells = /^          v\.fill\([^\n]+, sole\);\n(?:          v\.set\([^\n]+, sole\);\n){2}/m;
+
 // Only the blank shell is shared. The face, markings and glow are
 // applied afterwards by each builder, in its original order.
 const geometryParts = block => {
   const start = "  const skullVox = (v, C) => {\n", last = "    v.set(5, 2, 6, C.shell);\n";
+  // Take just the sole and two toe cells. Each builder supplies its own
+  // colour, upper and leg, and some add the upper after the sole.
+  if (block.startsWith("      gear(k) {") || block.startsWith("  const shoeSole = ")) {
+    const sole = soleCells.exec(block);
+    if (sole) return [block.slice(0, sole.index), sole[0], block.slice(sole.index + sole[0].length)];
+  }
   if (!block.startsWith(start)) return suitParts(block);
   const end = block.indexOf(last);
   if (end < 0) return block;
@@ -35,6 +43,7 @@ const suitParts = block => {
 };
 const keyOf = block => {
   if (block.startsWith("    v.fill(0, 6, 0, 6, 0, 5, C.shell);")) return "headShell " + sourceOf(block);
+  if (block.startsWith("          v.fill(") && soleCells.exec(block)?.[0] === block) return "shoeSole " + sourceOf(block);
   if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
   if (helpers.has(name)) return name + " " + sourceOf(block);

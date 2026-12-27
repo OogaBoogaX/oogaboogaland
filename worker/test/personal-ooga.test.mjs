@@ -174,13 +174,16 @@ test("regression: the shared suit preserves existing inline backups, custom slee
   assert.equal(keys.size, 1);
 });
 
-test("contract: a shared head shell preserves both faces, exact inline backups and source stamps", t => {
+test("contract: shared head shells and soles preserve exact inline backups and source stamps", t => {
   const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
   const picture = "data:image/png;base64,cGljdHVyZQ==";
-  const shells = new Set();
-  for (const [handle, hash] of [
-    ["2140data", "823c7a6ac902c770547dee11ae113744ee5eea718c5106890c8c2312bee7c64f"],
-    ["ibrihamturay-coder", "864d1c3d80aa49103ca18137207aaf3dbb320d797ad11294c7e3945391f3b605"]
+  const references = new Set();
+  for (const [handle, hash, part] of [
+    ["2140data", "823c7a6ac902c770547dee11ae113744ee5eea718c5106890c8c2312bee7c64f", "headShell"],
+    ["ibrihamturay-coder", "864d1c3d80aa49103ca18137207aaf3dbb320d797ad11294c7e3945391f3b605", "headShell"],
+    ["LiranCohen", "2bc657db4bb1593430b5f9103472130c4441e5539dbb77b77469201c1639ff2a", "shoeSole"],
+    ["midy-machete", "fa55c8a6e12c86f8c1b5808da5785f68a4fac4be4230f85dec53e04189bf69b9", "shoeSole"],
+    ["SVRNSociety", "f81ea437e39a33f53e15a9506758cc5e4b9ad5f5d1b8099b357bc0a81999b5e7", "shoeSole"]
   ]) {
     const repo = scratch(t), dir = join(repo, "character", handle);
     mkdirSync(dir, { recursive: true });
@@ -192,21 +195,26 @@ test("contract: a shared head shell preserves both faces, exact inline backups a
     checkLegacy(handle, repo, row, picture, out);
     cpSync(join(out, "character", handle, "legacy"), join(dir, "legacy"), { recursive: true });
     const file = join(dir, "legacy", "voxel.js"), compact = text(file), keys = helperKeys(compact);
-    const shell = keys.filter(key => key.startsWith("headShell "));
-    assert.equal(shell.length, 1);
-    shells.add(shell[0]);
+    const selected = keys.filter(key => key.startsWith(part + " "));
+    assert.equal(selected.length, 1);
+    references.add(selected[0]);
     const original = expandCast(compact);
     assert.equal(createHash("sha256").update(original).digest("hex"), hash);
-    const prior = rebuildCast(compact, keys.filter(key => key !== shell[0]));
+    // Even if another builder repeats the entire leg, keep the upper local.
+    if (part === "shoeSole")
+      assert.deepEqual([...sharedHelpers([original, original])].filter(key => key.startsWith("shoeSole ")), selected);
+    const prior = rebuildCast(compact, keys.filter(key => key !== selected[0]));
     assert.equal(expandHelpers(compact, original), expandCast(prior));
     for (const version of [compact, prior]) {
       writeFileSync(file, version);
       assert.equal(checkLegacy(handle, repo, row, picture).get("voxel.js").toString(), version);
     }
-    writeFileSync(file, prior.replace("v.set(5, 2, 6, C.shell)", "v.set(4, 2, 6, C.shell)"));
+    writeFileSync(file, part === "headShell"
+      ? prior.replace("v.set(5, 2, 6, C.shell)", "v.set(4, 2, 6, C.shell)")
+      : prior.replace("v.fill(0, 3, 0, 0, 0, 5, sole)", "v.fill(0, 3, 0, 0, 0, 4, sole)"));
     assert.throws(() => checkLegacy(handle, repo, row, picture), /Review legacy/);
   }
-  assert.equal(shells.size, 1);
+  assert.equal(references.size, 2);
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {

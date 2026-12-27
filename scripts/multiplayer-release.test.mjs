@@ -1,7 +1,8 @@
 // Combined-tree release rehearsal. No provider, Wrangler, or production credentials.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { releaseConfigs, validateProfile } from "./multiplayer-release.mjs";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 import { multiplayerRuntime } from "../worker/src/multiplayer-runtime.js";
@@ -47,6 +48,26 @@ test("rule: no synthetic credentials, guessed target or stale approval can enabl
     assert.throws(() => validateProfile("production", { mode, siteLimit: 64, sha }, sha));
   assert.equal(validateProfile("production", { mode: "partitioned", sha, capacity: 1000 }, sha).siteLimit, 32);
   assert.equal(validateProfile("production", { ...split, siteLimit: 1000 }, sha).siteLimit, 1000);
+});
+
+test("regression: release preflight refuses a stale revision without writing deployment configs", () => {
+  const profile = { mode: "partitioned", sha, owners: 48, siteLimit: 128, capacity: 128,
+    venues: ["casino", "arcade", "studio", "sphere", "hq"] };
+  const run = approved => spawnSync(process.execPath, ["scripts/multiplayer-release.mjs", "production", "preflight"], {
+    cwd: new URL("../", import.meta.url), encoding: "utf8",
+    env: { ...process.env, MULTIPLAYER_PROFILE: JSON.stringify({ ...profile, sha: approved }), RELEASE_SHA: sha }
+  });
+  const files = ["island", "motion", "movement"].map(role => new URL("../.multiplayer-" + role + ".json", import.meta.url));
+  const snapshots = () => files.map(file => existsSync(file) ? readFileSync(file) : null);
+  const before = snapshots();
+  const stale = run("1".repeat(40));
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /must name the approved revision/);
+  assert.match(stale.stderr, new RegExp(sha));
+  const current = run(sha);
+  assert.equal(current.status, 0, current.stderr);
+  assert.match(current.stdout, /Validated production partitioned profile/);
+  assert.deepEqual(snapshots(), before);
 });
 
 test("contract: each island keeps its own storage, identity and media and both private edges point to it", () => {

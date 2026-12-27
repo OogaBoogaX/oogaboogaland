@@ -463,8 +463,7 @@
       faces.push({ i: [a, b, b + 1, a + 1], color, emissive: 0 }, { i: [a + 1 + side, b + 1 + side, b + side, a + side], color, emissive: 0 });
     }
     const geometry = { verts, faces, lines: [], smooth: true, dynamic: true, revision: 0, vertexPigment: pigment };
-    /** Drawn through the points `L`, which are in her own frame. */
-    const draw = (L) => {
+    const write = (L) => {
       for (let i = 0; i < cols; i++) {
         const o = i * 4, a = ui[o] * 3, b = ui[o + 1] * 3, c = ui[o + 2] * 3, d = ui[o + 3] * 3, wa = uw[o], wb = uw[o + 1], wc = uw[o + 2], wd = uw[o + 3];
         for (let j = 0, r = 0, at = 0; j <= nv; j++, at += (nu + 1) * 3) for (let k = 0; k < 3; k++, r++) row[r] = L[at + a + k] * wa + L[at + b + k] * wb + L[at + c + k] * wc + L[at + d + k] * wd;
@@ -473,8 +472,12 @@
           for (let k = 0; k < 3; k++) verts[q + k] = verts[side * 3 + q + k] = (row[e + k] * vw[p] + row[f + k] * vw[p + 1] + row[g + k] * vw[p + 2] + row[h + k] * vw[p + 3]) * S;
         }
       }
-      geometry.revision++;
     };
+    let points = null;
+    /** Its grid through the last points it was given. The renderer asks for it only in a frame that shows the cloth. */
+    geometry.settle = () => { if (points) { write(points); points = null; } };
+    /** Drawn through the points `L`, which are in her own frame. */
+    const draw = (L) => { points = L; geometry.revision++; };
     return { geometry, draw };
   };
   // The air: `G` her weight's pull and `AIR` how hard it holds cloth square to it and along it, all in her units.
@@ -771,7 +774,8 @@
       onHead(TAIL_AT[0], TAIL_AT[1], TAIL_AT[2]); tailOf.step(dt, B[0], B[1], B[2], keepBack);
       for (let i = 0; i < 2; i++) { onHead(i ? -LOCK_AT[0] : LOCK_AT[0], LOCK_AT[1], LOCK_AT[2]); lockOf[i].step(dt, B[0], B[1], B[2], keepFore); }
     };
-    const draw = () => { for (let i = 0; i < 3; i++) cloths[i][0].draw(me, level > 0); string(tailOf, tail); string(lockOf[0], lockL); string(lockOf[1], lockR); };
+    // Canvas 2D (`lite`) reads the grids as they stand, so there they are written at once.
+    const draw = (written = lite) => { for (let i = 0; i < 3; i++) { const c = cloths[i][0], k = level > 0 ? 1 : 0; c.draw(me, k); if (written) c.skins[k].geometry.settle(); } string(tailOf, tail); string(lockOf[0], lockL); string(lockOf[1], lockR); };
     /** Someone at (x, z), their feet at `y`, this frame; `rec` any object that stays theirs, `mine` the page's visitor. */
     const see = (rec, x, y, z, mine = false) => {
       const dx = x - me.x, dz = z - me.z, d = hypot(dx, dz);
@@ -801,7 +805,9 @@
       const moves = away < STILL;
       // Even steps, so a slow frame moves her as a quick one does.
       if (dt > 1e-4) { const t = min(0.12, dt), n = Math.ceil(t * 60 - 0.05), h = t / n; for (let i = 0; i < n; i++) { step(h); if (moves) flow(h); } }
-      if (moves) draw(); else hung = false;
+      // Not yet hung where she now stands (a first frame of no length), her cloth keeps the shape it had: drawn, it would
+      // be measured from her last place and never seen again.
+      if (!moves) hung = false; else if (hung) draw();
       greet.seen = false; next.rec = gaze.who = null; blocked = company = false; guest.gap = 99;
       return word;
     };
@@ -816,8 +822,8 @@
     const attend = (on) => { talking = on; };
     stand("court");
     for (let i = 0; i < 40; i++) { pose(1 / 60); flow(1 / 60); }
-    if (!lite) { level = 0; draw(); level = 2; }
-    draw();
+    if (!lite) { level = 0; draw(true); level = 2; }
+    draw(true);
     return { node, at: me, see, update, stand, attend, joints: R, greeting: greet, get spot() { return spot; }, get glow() { return glow; }, /** Neither warning nor striking anyone. */ get calm() { return mode === CALM; } };
   };
   BL.keepFrey = { mesh, create, HEIGHT: 2 * U };

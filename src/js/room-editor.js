@@ -54,13 +54,23 @@
     const design = row.layout?.architecture;
     const fittings = design && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
-    if (row.layout?.interior && row.art) BL.roomArt.install(root, BL.roomData.publication(row.art));
+    const interior = row.layout?.interior && row.art;
+    if (interior) BL.roomArt.install(root, BL.roomData.publication(row.art));
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));
-    for (let i = 0; i < 18; i++)
-      plank(0, -0.1, i * 0.5 - 4.25, 7.5, 0.2, 0.49, ["#936246", "#89593f", "#976647"][i % 3]);
-    plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, wood);
+    // Local previews install their validated art after the shell is built.
+    // Keep the same level rock underneath rugs and other floor decoration.
+    if (interior || row.previewInterior) {
+      // Terrain material P.floor. The box builder takes hex colours.
+      const rock = "#" + BL.terrain.PALETTE[9].map(v => v.toString(16).padStart(2, "0")).join("");
+      plank(0, -0.1, 0, room.width, 0.2, room.depth, rock);
+      plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, rock);
+    } else {
+      for (let i = 0; i < 18; i++)
+        plank(0, -0.1, i * 0.5 - 4.25, 7.5, 0.2, 0.49, ["#936246", "#89593f", "#976647"][i % 3]);
+      plank(0, -0.1, -4.9, room.corridorWidth, 0.2, 0.8, wood);
+    }
     for (const side of [-1, 1]) {
       plank(side * 3.76, 0.2, 0, 0.18, 0.4, 9, beam);
       plank(side * 3.76, 0.43, 0, 0.18, 0.06, 9, trim);

@@ -198,7 +198,7 @@
     chip.setAttribute("aria-controls", online.id);
     chip.setAttribute("aria-expanded", "false");
     const header = make("header", "panel-title", make("h2", "oc-room-title", "The Commons"), chip);
-    const scope = make("p", "oc-scope", "Island-wide text chat");
+    const scope = make("p", "oc-scope", "Global text chat");
     const returnFocus = () => document.querySelector(".oc-docked .oc-shortcut, .oc-back:not([hidden])")?.focus({ preventScroll: true });
     const local = button("", "Room chat"), island = button("", "The Commons");
     local.prepend(BL.oogaChatMenu.icon("wave"));

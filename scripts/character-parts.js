@@ -308,3 +308,9 @@
     v.set(1, 2, 6, C.shell);
     v.set(5, 2, 6, C.shell);
   };
+
+  const shoeSole = (v, side, sole) => {
+          v.fill(0, 3, 0, 0, 0, 5, sole);
+          v.set(side < 0 ? 3 : 0, 0, 6, sole);
+          v.set(side < 0 ? 1 : 2, 0, 6, sole);
+  };

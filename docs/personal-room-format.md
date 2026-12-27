@@ -192,11 +192,11 @@ The tool reads the door from the built island and checks it against the
 Worker's eligible bedrooms. It uses the plain shell and default bed. It
 does not look up who owns the room or load anyone's live furnishings.
 
-The editor shows a wooden floor for previewing the room. This is not
-inherited by the published custom interior: the standard in-game shell
-has a dark rock floor unless the artwork includes its own floor decoration.
-For a different look, use the flat, visual-only floor art described below;
-the shared floor level, collision and walking area must stay unchanged.
+The editor and local interior previews use the island’s dark rock floor
+under custom artwork, including at the doorway. A regular preset preview
+keeps its wooden boards. For a different look, use the flat, visual-only
+floor art described below. Keep the shared floor level, collision and
+walking area unchanged.
 Check the actual in-game appearance separately from the editor.
 
 - `scripts/room-geometry.mjs` checks all transformed vertices, even those

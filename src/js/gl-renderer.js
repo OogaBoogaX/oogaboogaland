@@ -4413,6 +4413,7 @@ void main() {
       // Rig sources are read later and dynamic parts retain their vertices.
       // Static uploads overwrite every corner and index, even after page rebasing.
       const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      if (dynamic && geometry.settle) geometry.settle();
       const size = corners * stride, indexCount = triCount * 3;
       const Index = corners <= 65535 ? Uint16Array : Uint32Array;
       const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
@@ -4666,24 +4667,73 @@ void main() {
             }
           }
           part.dynamic = { floats: floats.subarray(0, o), words: used, cornerOf: cornerOf.subarray(0, corners),
-            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision };
+            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision, noted: geometry.revision };
         }
         return part;
       };
       return slice ? upload : upload(ibo);
     };
     const packDynamic = (x, y, z) => {
-      const unit = 511 / (Math.hypot(x, y, z) || 1);
+      const unit = 511 / (Math.sqrt(x * x + y * y + z * z) || 1);
       return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
     };
-    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
+    // The dynamic geometries this frame whose buffers lag their `revision`: `collect` lists them, `refreshSeen` writes
+    // those a pass will show, and the rest wait for a frame that shows them.
+    const staleMeshes = [];
+    const noteDynamic = (rec) => {
+      const dyn = rec.mesh && rec.mesh.dynamic, revision = rec.geometry.revision;
+      if (!dyn) return;
+      // Moving, written or not: it never settles into the baked shadows.
+      if (dyn.noted !== revision) { dyn.noted = revision; rec.shadowChanged = shadowFrame; }
+      if (dyn.revision !== revision) staleMeshes.push(rec);
+    };
+    // Whether the shadow of anything `rec` draws can fall in view: each sphere swept down the light through the shadow
+    // map's depth, against the camera's planes.
+    const shadowInView = (rec) => {
+      if (rec.batch) return true;
+      const m = lightViewProj, k = 1 / Math.hypot(m[2], m[6], m[10]), deep = 2 * k * k, s = rec.spheres;
+      for (let i = 0; i < rec.viewCount * 4; i += 4) {
+        let out = false;
+        for (let p = 0; p < 24 && !out; p += 4) {
+          const x = FRUSTUM[p], y = FRUSTUM[p + 1], z = FRUSTUM[p + 2];
+          out = x * s[i] + y * s[i + 1] + z * s[i + 2] + FRUSTUM[p + 3] + Math.max(0, (x * m[2] + y * m[6] + z * m[10]) * deep) < -s[i + 3];
+        }
+        if (!out) return true;
+      }
+      return false;
+    };
+    // `everywhere` where another view may show what this camera does not: a mirror, a reflection, a feed or a held shadow.
+    const refreshSeen = (everywhere) => {
+      for (let i = 0; i < staleMeshes.length; i++) {
+        const rec = staleMeshes[i];
+        if (everywhere || rec.drawCount && !rec.offscreen || rec.geometry.castShadow !== false && shadowInView(rec)) refreshDynamic(rec);
+      }
+      staleMeshes.length = 0;
+    };
+    // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated after the first.
     const refreshDynamic = (rec) => {
       const part = rec.mesh, dyn = part && part.dynamic, geometry = rec.geometry;
       if (!dyn || dyn.revision === geometry.revision) return;
       dyn.revision = geometry.revision;
+      if (geometry.settle) geometry.settle();
       const verts = geometry.verts, faces = geometry.faces, smooth = dyn.smooth, floats = dyn.floats, words = dyn.words, cornerOf = dyn.cornerOf, stride = dyn.stride;
       if (smooth) smooth.fill(0);
-      for (let index = 0; index < faces.length; index++) {
+      // All quads, as every cloth and hide is: their corners read from one flat list, summed in the same order.
+      if (smooth && dyn.quads === undefined) {
+        dyn.quads = faces.every(f => f.i.length === 4) ? new (verts.length > 65535 * 3 ? Uint32Array : Uint16Array)(faces.length * 4) : null;
+        if (dyn.quads) for (let i = 0; i < faces.length; i++) dyn.quads.set(faces[i].i, i * 4);
+      }
+      const quads = smooth && dyn.quads;
+      if (quads) for (let q = 0; q < quads.length; q += 4) {
+        const a = quads[q] * 3, b = quads[q + 1] * 3, c = quads[q + 2] * 3, d = quads[q + 3] * 3;
+        const ax = verts[a], ay = verts[a + 1], az = verts[a + 2], bx = verts[b], by = verts[b + 1], bz = verts[b + 2];
+        const cx = verts[c], cy = verts[c + 1], cz = verts[c + 2], dx = verts[d], dy = verts[d + 1], dz = verts[d + 2];
+        const nx = (ay - by) * (az + bz) + (by - cy) * (bz + cz) + (cy - dy) * (cz + dz) + (dy - ay) * (dz + az);
+        const ny = (az - bz) * (ax + bx) + (bz - cz) * (bx + cx) + (cz - dz) * (cx + dx) + (dz - az) * (dx + ax);
+        const nz = (ax - bx) * (ay + by) + (bx - cx) * (by + cy) + (cx - dx) * (cy + dy) + (dx - ax) * (dy + ay);
+        smooth[a] += nx; smooth[a + 1] += ny; smooth[a + 2] += nz; smooth[b] += nx; smooth[b + 1] += ny; smooth[b + 2] += nz;
+        smooth[c] += nx; smooth[c + 1] += ny; smooth[c + 2] += nz; smooth[d] += nx; smooth[d + 1] += ny; smooth[d + 2] += nz;
+      } else for (let index = 0; index < faces.length; index++) {
         const f = faces[index].i;
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.length; k < m; k++) {
@@ -4709,6 +4759,7 @@ void main() {
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
+      // A shadow baked while the buffer lagged is of the old shape.
       rec.shadowChanged = shadowFrame;
     };
     const buildRigPart = (rig, ibo) => {
@@ -5197,7 +5248,7 @@ void main() {
         rec.cameraHiddenCount = 0;
         rec.floorHiddenCount = 0;
         activeRecords[activeCount++] = rec;
-        if (rec.geometry.dynamic) refreshDynamic(rec);
+        if (rec.geometry.dynamic) noteDynamic(rec);
       }
       if (node.instanceData) {
         rec.batch = node;
@@ -7942,6 +7993,7 @@ void main() {
         rec.livingClear = rec.living && livingClear(rec, matrix);
       }
       flushInstanceStream();
+      if (staleMeshes.length) refreshSeen(!!(mirror.node || reflectorNodes.length || captureFeed) || opts.shadowSample !== undefined);
       // A matrix that moved since last frame (a following shadow centre) draws everything as before; a steady one
       // bakes the static casters once, then each frame copies them in and draws only the moving ones.
       let steady = true, baked = shadowStaticValid;
@@ -8189,6 +8241,7 @@ void main() {
               if (rec.nodes[i] !== node) continue;
               rec.spheres.set(CULL, i * 4);
               drawSlot(rec, i);
+              if (rec.geometry.dynamic) refreshDynamic(rec);
               break;
             }
           }
