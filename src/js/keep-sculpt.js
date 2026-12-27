@@ -1,4 +1,4 @@
-// How the court's two guardians are sculpted (keep-knight.js, keep-mage.js): smooth, not cut in voxels. A figure is
+// How the court's mage and Frey are sculpted (keep-mage.js, keep-frey.js): smooth, not cut in voxels. A figure is
 // `mold`s that `sheet`s, `rod`s and `ball`s are pressed into: grids of points over a surface, given thickness and a
 // rolled edge where it is plate, painted a colour a point (metal, leather, cloth, and fire, which its faces give off),
 // then darkened where the rest of the figure stands over it (`shade`) and cut into geometry about its joints (`finish`).

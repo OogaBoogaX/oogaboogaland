@@ -175,9 +175,9 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Try | Look for |
 | --- | --- |
 | Headquarters bench, mirror room swivel chair, DSB audience and guest chairs | Hips supported, knees at the front edge, shoes clear of the cushion, elbows clear of the arms. Swivel through a turn and check that the body stays with the chair. |
-| Poker, blackjack, DSB host desk, Mead Hall bar and long table | Check each surface from the side and through the player’s eyes. Can you see the cards or worktop and reach what you use? Compare a low table with a high counter. |
+| Poker, blackjack, DSB host desk | Check each surface from the side and through the player’s eyes. Can you see the cards or worktop and reach what you use? Compare a low table with a high counter. |
 | Ember Den sectional, chaise, terrace booth and train window | Check deep cushions, reclining, nearby guests and the view after the scene moves the camera. Return to sitting and then stand. |
-| EntropyLab stools and the Keep’s alchemy stations | Check gloves, visor, bench edge and instruments. If a suit hides gear, make sure any support beneath the character stays visible. |
+| EntropyLab stools and the Keep’s alchemy stations (small dragon thrones before lecterns) | Check gloves, visor, bench or lectern edge and instruments. If a suit hides gear, make sure any support beneath the character stays visible. |
 | Timechain lecture hall, theater, planetarium, temple and museum ledge | Compare a low cushion, a recliner and a ledge. Look toward the screen or exhibit. Check whether the row ahead blocks the view. |
 | Proof of Work-out bike and rower, hangar forklift | Watch the full pedal turn or rowing stroke from the side. Check both hands at the farthest reach, both feet at the closest point and the view past the wheel while moving. |
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |

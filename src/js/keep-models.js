@@ -18,7 +18,7 @@
   if (BL.keepModels) return;
   const { models, math, terrain: T } = BL, L = BL.keepLayout;
   const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, variants, shaded, turn, lanternParts, beam } = models;
-  const { stone, paving, flagstone, facing } = BL.arcadeModelsSceneKit;
+  const { stone, paving, flagstone } = BL.arcadeModelsSceneKit;
   const { hexToRgb, mulberry32 } = math;
   const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
   // The heavy grid-meshed builders answer from the land's snapshot when it has them (keep-snapshot.js).
@@ -565,8 +565,6 @@
     const list = [], put = (geometry, x = 0, z = 0, ry = 0, hidden = false, tag = null, y = 0, scale = 1) => list.push({ geometry, x, y, z, ry, hidden, tag, scale });
     const H = CASTLE.half, HZ = CASTLE.halfZ, k = keep();
     put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water().sea, 0, 0, 0, true); put(water().moat, 0, 0, 0, true);
-    // FUD Island: the skull and the mountain behind it.
-    put(fudSkull(), 0, 0, 0, false, "fud"); put(fudMountain(), 0, 0, 0, false, "fud");
     // Cold Storj: its sea bed (the yard stands its smooth ground and mountain, keep-storj-mountain.js), the mouth's
     // floor, its dock, and the gate of the tunnel's mouth with its inscription (the yard hangs the curtain in it).
     put(terrain(3)());
@@ -574,7 +572,7 @@
     put(storjDock().stone);
     put(storjBridge(), L.STORJ.bridge.at.x, L.STORJ.bridge.at.z, L.STORJ.bridge.yaw); put(storjSteps());
     put(storjGate());
-    { const m = storjMouth(); put(m.dark, 0, 0, 0, true); put(m.runes, 0, 0, 0, true); }
+    { const m = storjMouth(); put(m.dark, 0, 0, 0, true); put(m.runes, 0, 0, 0, true); put(storjSign(), 0, 0, 0, true); }
     { const v = volcanoDock(); put(v.stone); put(v.timber); put(v.glow, 0, 0, 0, true); }
     // Outpost Island: its ground, its two curtains (a gate through every side), its courtyard's flags, the castle's
     // keep in the middle with its door shut, a bridge out of every outer gate to its dock, and a curtain tower on its
@@ -634,12 +632,13 @@
       put(wordSign("SHIPWARS", 0.9), inner, L.WEST.z, -Math.PI / 2, false, null, 8.75);
       put(wordSign("COURTYARD", 0.9), out, L.WEST.z, Math.PI / 2, false, null, 8.75);
     }
-    // The shipyard as the keep's rooftop sees it (`shipyard`: the yard stands its own, its halls' roofs and walls apart).
+    // The shipyard as the keep's rooftop sees it (`shipyard`: the yard stands its own).
     {
-      const dock = shipyard(), big = galleon(), at = L.SHIPS.find((q) => q.kind === "galleon").home;
+      const dock = shipyard(), at = L.SHIPS.find((q) => q.kind === "galleon").home;
       put(dock.stone, 0, 0, 0, false, "shipyard"); put(dock.timber, 0, 0, 0, false, "shipyard");
-      for (const part of [big.hull, big.skin, big.rig, big.sails, big.guns]) { put(part, at.x, at.z, at.yaw, false, "shipyard", L.SEA); list[list.length - 1].scale = L.GALLEON.scale; }
-      for (const h of L.HALLS) { const house = hallHouse(h); for (const part of [...house.walls, house.frame, house.roof]) put(part, h.dx, h.mz, h.door > 0 ? 0 : Math.PI, false, "shipyard", L.SHIPYARD.y); }
+      const G = BL.keepGalleon, k = L.GALLEON.scale, sn = Math.sin(at.yaw), cs = Math.cos(at.yaw);
+      for (const p of [...G.parts("own", false), { geometry: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), yaw: 0 }, { geometry: G.lids(), yaw: 0 }]) { const z = (p.z || 0) * k; put(p.geometry, at.x + sn * z, at.z + cs * z, at.yaw + p.yaw, false, "shipyard", L.SEA + (p.y || 0) * k); list[list.length - 1].scale = k * (p.k || 1); }
+      for (const S of [L.STALL, L.ARMS]) put(BL.keepStall.far(S.id), S.x0, S.mz, -Math.PI / 2, false, "shipyard", S.y);
       // And the Armory's quay, piers and decks, stood by the yard as the shipyard's are.
       const forge = armoryDock();
       put(forge.stone, 0, 0, 0, false, "shipyard"); put(forge.timber, 0, 0, 0, false, "shipyard");
@@ -669,16 +668,20 @@
   // fetches nothing, so the content policy needs no font source. The titles' CSS and the sky's names ask for it by
   // `family`; the carved signs wait for it (`awaitFont`, at the head of `buildSteps`) and fall back to the island's
   // blocky alphabet where the browser has no FontFace or the face will not load.
-  const FONT = { family: "Uncial Antiqua", ready: false, failed: false };
-  if (typeof FontFace === "undefined" || typeof document === "undefined" || !BL.keepFontData) FONT.failed = true;
-  else {
-    const raw = atob(BL.keepFontData), bytes = new Uint8Array(raw.length);
+  const landFace = (family, data) => {
+    const F = { family, ready: false, failed: false };
+    if (typeof FontFace === "undefined" || typeof document === "undefined" || !data) { F.failed = true; return F; }
+    const raw = atob(data), bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    const face = new FontFace(FONT.family, bytes.buffer);
-    face.load().then(() => { document.fonts.add(face); FONT.ready = true; }, () => { FONT.failed = true; });
-  }
-  BL.keepFont = FONT;
-  const awaitFont = function* () { while (!FONT.ready && !FONT.failed) yield; };
+    const face = new FontFace(family, bytes.buffer);
+    face.load().then(() => { document.fonts.add(face); F.ready = true; }, () => { F.failed = true; });
+    return F;
+  };
+  const FONT = BL.keepFont = landFace("Uncial Antiqua", BL.keepFontData);
+  // The plainer face its speech and messages are set in, Metamorphous (keep-text-font-data.js); the ships' words of light
+  // (`holoWord`) wait for it too.
+  BL.keepTextFont = landFace("Metamorphous", BL.keepTextFontData);
+  const awaitFont = function* () { for (const F of [FONT, BL.keepTextFont]) while (!F.ready && !F.failed) yield; };
 
   // A carved board naming where a way leads, hung over it: the island's sign board (hubModels.caveSign's posts, planks
   // and dark panel) with its words cut in the land's lettering as lit blocks, a part `scale` of the island's size with
@@ -824,24 +827,9 @@
     for (const sx of [-1, 1]) parts.push(beam(sx * 0.6, rise - 0.9, off + 0.25, sx * 0.6, rise - 0.08, 0.05, 0.05, OAKD));
     return merge(...parts);
   }));
-  // A cannon, its trunnions over the origin `CANNON.y` up and its muzzle toward +z: `carriage` an oak bed on four iron-
-  // shod wheels with a gunner's stool behind it, `barrel` (about its trunnions) dark iron banded in orange, flaring
-  // at the muzzle, a knob at the breech; `CANNON.muzzle` is how far the muzzle stands from the trunnions.
+  // Every cannon's measures (keep-cannon.js builds them): its trunnions `y` up, and `muzzle` how far its muzzle stands
+  // from them; `stool` its gunner's.
   const CANNON = { y: 0.78, muzzle: 2.0, stool: { y: 0.42, z: -1.55 } };
-  const cannon = cached(() => {
-    const OAKL = "#4a3420", OAKD = "#2f2016", IRONC = "#1b1c20", OR = "#f7931a", parts = [];
-    parts.push(bevelBox({ w: 1.0, h: 0.26, d: 2.1, color: OAKL, bevel: 0.04, offset: { x: 0, y: 0.36, z: -0.15 } }));
-    for (const sx of [-1, 1]) {
-      parts.push(bevelBox({ w: 0.16, h: 0.5, d: 1.5, color: OAKD, bevel: 0.03, offset: { x: sx * 0.42, y: 0.62, z: -0.05 } }));
-      for (const z of [0.55, -0.85]) parts.push(moved(turnedZ(lathe({ profile: [[0, -0.07], [0.3, -0.07], [0.32, 0], [0.3, 0.07], [0, 0.07]], segments: 12, color: OAKD }), Math.PI / 2), sx * 0.62, 0.3, z),
-        moved(turnedZ(lathe({ profile: [[0.26, -0.08], [0.33, -0.08], [0.33, 0.08], [0.26, 0.08]], segments: 12, color: IRONC }), Math.PI / 2), sx * 0.62, 0.3, z));
-    }
-    parts.push(moved(lathe({ profile: [[0, 0], [0.26, 0], [0.24, 0.36], [0.28, 0.4], [0, 0.4]], segments: 10, color: OAKD }), 0, 0, CANNON.stool.z));
-    const tube = lathe({ profile: [[0, -0.95], [0.12, -0.95], [0.16, -0.86], [0.3, -0.8], [0.3, -0.2], [0.26, 0.2], [0.22, 1.7], [0.3, 1.82], [0.3, CANNON.muzzle], [0.17, CANNON.muzzle], [0.17, 1.2], [0, 1.2]], segments: 14, color: IRONC });
-    const bands = [-0.6, 0.15, 0.95, 1.6].map((y, i) => lathe({ profile: [[0.2, y - 0.05], [0.32 - i * 0.02, y - 0.05], [0.32 - i * 0.02, y + 0.05], [0.2, y + 0.05]], segments: 14, color: OR }));
-    const trunnion = turnedZ(lathe({ profile: [[0, -0.5], [0.09, -0.5], [0.09, 0.5], [0, 0.5]], segments: 8, color: IRONC }), Math.PI / 2);
-    return { carriage: merge(...parts), barrel: merge(turnedX(merge(tube, ...bands), Math.PI / 2), trunnion) };
-  });
   // One of the aim's dots: a small glowing bead, 0.1 m across.
   const aimDot = cached(() => noShadow(lathe({ profile: [[0, -0.05], [0.035, -0.035], [0.05, 0], [0.035, 0.035], [0, 0.05]], segments: 8, color: "#ffe0a0", emissive: 0.85 })));
   // A cannon's shot: a ball of fire, a white-hot core in an orange shell, and the muzzle's flash.
@@ -849,11 +837,10 @@
     const ball = (r, color, e) => lathe({ profile: [[0, -r], [r * 0.7, -r * 0.7], [r, 0], [r * 0.7, r * 0.7], [0, r]], segments: 10, color, emissive: e });
     return noShadow(merge(ball(0.34, "#ff7a1a", 1), ball(0.22, "#ffe9a0", 1)));
   });
-  // An iron cannon ball (scene-keep.js's default shot): a dark ball, a little smaller than the fireball, a duller
-  // ring of rust round its middle, casting no light of its own.
-  const ironBall = cached(() => {
-    const ball = (r, color) => lathe({ profile: [[0, -r], [r * 0.7, -r * 0.7], [r, 0], [r * 0.7, r * 0.7], [0, r]], segments: 10, color });
-    return noShadow(merge(ball(0.26, "#2c2c30"), lathe({ profile: [[0.262, -0.03], [0.264, 0], [0.262, 0.03]], segments: 10, color: "#4a3a2c" })));
+  // A ShipWars ship's with Fire Shot (scene-keep.js `loadShot`): blue, and larger.
+  const blueFireball = cached(() => {
+    const ball = (r, color, e) => lathe({ profile: [[0, -r], [r * 0.7, -r * 0.7], [r, 0], [r * 0.7, r * 0.7], [0, r]], segments: 10, color, emissive: e });
+    return noShadow(merge(ball(0.62, "#2f8bff", 1), ball(0.4, "#d8f0ff", 1)));
   });
   // A parapet's pier, where a lantern stands: a part, its foot at the origin.
   const PIER_H = 1.34;
@@ -1046,267 +1033,14 @@
     return geo;
   }));
 
-  // ---------- FUD Island ----------
-  // The skull (keep-layout.js `FUD.skull`), in the land's frame: a giant skull plated in circuit boards, a metre to
-  // the block, sculpted from the maintainer's concept art. `u` is across it, `v` up from the sea and `w` back from
-  // its face. A cranium and an upper jaw run together, cheekbones out at the sides over hollow temples, two great
-  // sockets (the left as a viewer sees it lined in green light, the right in amber circuitry), a nose cavity split by
-  // a thin ridge, a wide screaming mouth under a row of square upper teeth, the lower jaw at the waterline with its
-  // teeth standing either side of the gap boats sail in through, three flared chimneys and two thin pipes on its
-  // crown, and under it a neck of black and green cables pouring down into the water. Its plates are green boards
-  // seamed in rust, with gold traces, dark chips and solder, rustier low down and toward a viewer's right; everything
-  // glows a little of its own, since the land's night would leave it black.
-  const FUD_SKULL_HEX = [null, "#23794a", "#2c9459", "#38ad6b", "#1d6a3f", "#6fe39c", "#144a2e", "#7a5430", "#9a6a3a", "#66432a", "#d9b257", "#e6d39a", "#0e1512", "#2b3330",
-    "#c6dcb2", "#a3bc92", "#3f8f63", "#2f7350", "#1c2a22", "#0a0d0b", "#1f7a45", "#030403", "#3fe38a", "#ffb347", "#a85412", "#3b2616", "#25c46a", "#0f5a30", "#ff8a1e", "#5a2c0a"];
-  const FUD_SKULL = FUD_SKULL_HEX.map((c) => c && hexToRgb(c));
-  const SK = { GREEN: 1, BRIGHT: 5, DEEP: 6, RUST: 7, GOLD: 10, SOLDER: 11, CHIP: 12, IC: 13, TOOTH: 14, TOOTH2: 15, STACK: 16, STACK2: 17, SOOT: 18, CABLE: 19, CABLE2: 20, DARK: 21, EYE_GREEN: 22, EYE_AMBER: 23, AMBER2: 24, SEAM: 25, EYE_GREEN2: 26, EYE_GREEN3: 27, EYE_AMBER2: 28, EYE_AMBER3: 29 };
-  // The skull's grid: `u0`..`u1` across, `v0`..`v1` up from the sea and `w0`..`w1` back from the face, a metre a cell.
-  const SKULL_GRID = { u0: -46, u1: 46, v0: -8, v1: 128, w0: -5, w1: 74 };
-  const fudSkull = cachedSteps(snap("fudSkull", function* (slice = null) {
-    const F = L.FUD, K = F.skull, G = SKULL_GRID, sx = G.u1 - G.u0, sy = G.v1 - G.v0, sz = G.w1 - G.w0, g = T.makeGrid(sx, sy, sz), d = g.data;
-    const C = K.cranium, J = K.jaw, CH = K.cheek, E = K.eye, N = K.nose, M = K.mouth, sm = L.smooth, h3 = (a, b, c) => L.hash2(a * 31 + c * 17, b * 13 - c * 7);
-    const ell = (du, dv, dw, a, b, c) => (du * du) / (a * a) + (dv * dv) / (b * b) + (dw * dw) / (c * c);
-    // The tooth rows' line across the mouth, curving back at its ends, and the palate's height going in.
-    const arch = (u) => 1.5 + M.arch * (u / M.half) * (u / M.half), palate = (w) => M.top + 3.5 * sm(w / 22);
-    // The mouth's hollow: behind the teeth, under the palate, as wide as the upper row at its top and the lower at the
-    // water, narrowing toward its back.
-    const inMouth = (u, v, w) => {
-      const au = Math.abs(u), half = M.upper + (M.half - M.upper) * sm((M.top - v) / 12) - 0.4 - 8 * sm((w - 14) / 26);
-      return au < half && v < palate(w) - 2 * (au / half) * (au / half) && w > arch(u) + 1.4 && w < M.deep + 1;
-    };
-    const inSocket = (u, v, w, grow) => { const du = (Math.abs(u) - E.u) / (E.a + grow), dv = (v - E.v + 0.16 * (Math.abs(u) - E.u)) / (E.b + grow), dw = w / (E.c + grow); return Math.pow(Math.abs(du), 2.5) + Math.pow(Math.abs(dv), 2.5) + dw * dw < 1; };
-    // The nose: an upside-down heart, two lobes at its foot drawing up to a point.
-    const noseHalf = (v) => { const t = (v - N.v0) / (N.v1 - N.v0); return t < 0 || t > 1 ? 0 : N.half * Math.pow(1 - t, 0.7) * (0.6 + 0.4 * sm(t * 6)); };
-    const front = (u, v) => { const k = 1 - (u * u) / (C.a * C.a) - ((v - C.v) * (v - C.v)) / (C.b * C.b); return k > 0 ? C.w - C.c * Math.sqrt(k) : 99; };
-    const inNose = (u, v, w, grow) => { const half = noseHalf(v) + grow; return half > grow && Math.abs(u) < half && w < Math.min(front(0, v), 3) + N.deep + grow; };
-    // The lower jaw's sides, each a broad plate from the tooth row's end back and up to its hinge under the cheekbone.
-    const ramus = (u, v, w) => {
-      const au = Math.abs(u);
-      if (au < 20.5 || au > 31 || v < -8 || v > 36) return false;
-      const t = Math.max(0, Math.min(1, ((v + 2) * 36 + (w - 9) * 20) / (36 * 36 + 20 * 20))), pv = -2 + 36 * t, pw = 9 + 20 * t;
-      return Math.hypot(v - pv, w - pw) < 7.6 - 1.2 * t;
-    };
-    // The plate a cell is on and what it is painted: boards seamed in rust, gold traces, chips and solder.
-    const plate = (u, v, w) => {
-      const pu = u + 3 * (L.noise(v * 0.13, w * 0.13) - 0.5) * 2, pv = v + 3 * (L.noise(u * 0.11 + 9, w * 0.17) - 0.5) * 2, cu = Math.floor(pu / 7.5), cv = Math.floor(pv / 6.5), cw = Math.floor(w / 9);
-      const fu = pu / 7.5 - cu, fv = pv / 6.5 - cv, id = h3(cu, cv, cw);
-      if (fu < 0.12 || fv < 0.14) return h3(cu, cv, 3) < 0.5 ? SK.SEAM : SK.RUST + 2;
-      const rusty = 0.07 + 0.22 * sm((u + 4) / 34) + 0.2 * sm((20 - v) / 26);
-      if (h3(cu + 5, cv - 3, cw) < rusty) return h3(Math.floor(u), Math.floor(v / 2), Math.floor(w)) < 0.07 ? SK.GOLD : SK.RUST + Math.floor(id * 2.99);
-      const fine = h3(Math.floor(u), Math.floor(v), Math.floor(w));
-      if (h3(Math.floor(u / 2) + cw, Math.floor(v / 2), 77) < 0.06) return id < 0.5 ? SK.CHIP : SK.IC;
-      if (fine < 0.02) return SK.SOLDER;
-      // Traces: lines along the plate, across it or up it by the plate's own bent.
-      if ((id < 0.5 ? Math.floor(v) : Math.floor(u)) % 3 === 0 && h3(cu, cv, 9) < 0.55) return fine < 0.22 ? SK.GOLD : SK.BRIGHT;
-      return id > 0.94 ? SK.DEEP : SK.GREEN + Math.floor(id * 3.99);
-    };
-    const cell = (u, v, w) => {
-      const au = Math.abs(u), mouth = inMouth(u, v, w);
-      // The teeth: the upper row hanging from the palate's front edge, the lower standing on the jaw clear of the gap.
-      if (au < M.lower && Math.abs(w - arch(u)) < 1.5) {
-        const along = (u + M.half) / K.tooth, local = along - Math.floor(along), tone = Math.floor(along) % 2 ? SK.TOOTH2 : SK.TOOTH, taper = 1.1 * Math.abs(local - 0.44);
-        if (local < 0.88) {
-          if (au < M.upper && v >= M.top - M.teeth + taper && v < M.top + 0.5) return tone;
-          if (au > K.gap && v >= 0 && v < K.low - taper) return tone;
-        }
-      }
-      // The gum over the upper row.
-      if (au < M.upper + 1.5 && v >= M.top && v < M.top + 2.2 && Math.abs(w - arch(u)) < 2.2) return SK.RUST + 2;
-      // The lower jaw: its body along the tooth row at the waterline, and its sides up to their hinges.
-      if (v < 0 && au < M.half + 3 && Math.abs(w - arch(u) - 0.6) < 3.4 - 0.12 * v) return plate(u, v, w);
-      if (ramus(u, v, w)) return inMouth(u * 0.93, v, w) ? 0 : plate(u, v, w);
-      // The chimneys on the crown, flared at the foot and open at the top, and the thin pipes.
-      for (let i = 0; i < K.chimneys.length; i++) {
-        const k = K.chimneys[i], r = Math.hypot(u - k[0], w - k[1]);
-        if (r > k[2] || v >= k[3]) continue;
-        const foot = C.v + C.b * Math.sqrt(Math.max(0, 1 - (k[0] * k[0]) / (C.a * C.a) - ((k[1] - C.w) * (k[1] - C.w)) / (C.c * C.c))) - 4;
-        if (v < foot) continue;
-        const thin = k[2] < 3, rise = (v - foot) / 15, radius = thin ? k[2] : k[2] * (0.52 + 0.48 * Math.pow(Math.max(0, 1 - rise), 2));
-        if (r >= radius) continue;
-        if (!thin && v > k[3] - 7 && r < radius - 1.3) return v > k[3] - 6 ? 0 : SK.SOOT;
-        return v > k[3] - 1.2 ? SK.SOOT : (Math.floor(v / 5) + i) % 4 === 0 ? SK.STACK2 : h3(Math.floor(u), Math.floor(v / 3), Math.floor(w)) < 0.1 ? SK.SEAM : SK.STACK;
-      }
-      const bone = ell(u, v - C.v, w - C.w, C.a, C.b, C.c) < 1 || (ell(u, v - J.v, w - J.w, J.a, J.b, J.c) < 1 && v > M.top + 0.5) || ell(au - CH.u, v - CH.v, w - CH.w, CH.a, CH.b, CH.c) < 1;
-      if (!bone) {
-        // The neck under the skull: a mass of cables down into the water, closing the mouth's back in the dark.
-        if (w > M.deep - 1 && v < C.v && (u * u) / 900 + ((w - 48) * (w - 48)) / 729 < 1) return mouth ? 0 : w < M.deep + 2 ? SK.DARK : h3(Math.floor(u * 1.3), 5, Math.floor(w * 1.3)) < 0.42 ? SK.CABLE2 : h3(Math.floor(u), 3, Math.floor(w)) < 0.5 ? SK.CABLE : SK.DARK;
-        return 0;
-      }
-      if (mouth) return 0;
-      // The sockets, the nose and the temples' hollows, each lined: the sockets in their light, brighter the deeper
-      // in, the rest in the dark.
-      if (inSocket(u, v, w, 0)) return 0;
-      if (inSocket(u, v, w, 1.6)) {
-        const deep = w / E.c + 0.25 * (h3(Math.floor(u), Math.floor(v), Math.floor(w)) - 0.5);
-        if (u < 0) return deep > 0.62 ? SK.EYE_GREEN : deep > 0.3 ? SK.EYE_GREEN2 : SK.EYE_GREEN3;
-        // The amber one a board of its own: traces across it.
-        if ((Math.floor(v) % 3 === 0 || Math.floor(u) % 4 === 0) && h3(Math.floor(u / 3), Math.floor(v / 3), 4) < 0.7) return deep > 0.5 ? SK.AMBER2 : SK.EYE_AMBER3;
-        return deep > 0.62 ? SK.EYE_AMBER : deep > 0.3 ? SK.EYE_AMBER2 : SK.AMBER2;
-      }
-      if (inNose(u, v, w, 0)) return au < 0.9 ? plate(u, v, w) : 0;
-      if (inNose(u, v, w, 1.2) && au >= 0.9) return SK.DARK;
-      if (ell(au - 37.5, v - 42, w - 19, 6.5, 8.5, 13) < 1) return 0;
-      if (inMouth(u * 0.94, v - 1.3, w + 1.3)) return SK.DARK;
-      return plate(u, v, w);
-    };
-    for (let x = 0; x < sx; x++) {
-      if ((x & 1) === 0) yield* pause(slice);
-      const u = G.u0 + x + 0.5;
-      for (let z = 0; z < sz; z++) {
-        // The grid runs up the land's z, so the face is at its far end.
-        const w = G.w1 - z - 0.5, base = x * sy * sz + z;
-        for (let y = 0; y < sy; y++) { const c = cell(u, G.v0 + y + 0.5, w); if (c) d[base + y * sz] = c; }
-      }
-    }
-    // The cables: strands out of the jaw's and the cheeks' undersides, sagging down into the water round its foot.
-    const rand = mulberry32(0xf0d15);
-    for (let i = 0; i < 40; i++) {
-      const side = i & 1 ? 1 : -1, su = side * (21 + rand() * 15), sw = 8 + rand() * 28, sv = 2 + rand() * 9, eu = su + side * (3 + rand() * 8), ew = sw - 9 + rand() * 16, tone = rand() < 0.36 ? SK.CABLE2 : SK.CABLE, fat = rand() < 0.25 ? 1 : 0, swell = 1.5 + rand() * 3.5;
-      for (let t = 0; t <= 1; t += 0.012) {
-        const sag = Math.sin(Math.PI * t), u = su + (eu - su) * t + side * swell * sag, v = sv + (-6 - sv) * t * t - 1.5 * sag, w = sw + (ew - sw) * t - 0.6 * swell * sag;
-        for (let a = 0; a <= fat; a++) { const x = Math.floor(u - G.u0) + a, y = Math.floor(v - G.v0), z = Math.floor(G.w1 - w); if (x >= 0 && x < sx && y >= 0 && y < sy && z >= 0 && z < sz && d[(x * sy + y) * sz + z] === 0) d[(x * sy + y) * sz + z] = tone; }
-      }
-    }
-    const geo = yield* T.gridGeometrySteps(g, { unit: 1, palette: FUD_SKULL, origin: { x: F.x + G.u0, y: L.SEA + G.v0, z: F.face - G.w1 } }, slice);
-    // Lit a little of itself: the sockets' linings brightest, then the gold, the boards, the teeth.
-    const glow = new Map([[SK.EYE_GREEN, 0.85], [SK.EYE_GREEN2, 0.7], [SK.EYE_GREEN3, 0.5], [SK.EYE_AMBER, 1], [SK.EYE_AMBER2, 0.8], [SK.AMBER2, 0.6], [SK.EYE_AMBER3, 0.45], [SK.GOLD, 0.5], [SK.BRIGHT, 0.5], [SK.SOLDER, 0.42], [SK.TOOTH, 0.36], [SK.TOOTH2, 0.32],
-      [1, 0.34], [2, 0.36], [3, 0.38], [4, 0.32], [SK.STACK, 0.3], [SK.STACK2, 0.26], [7, 0.26], [8, 0.28], [9, 0.24], [SK.CABLE2, 0.2], [SK.DEEP, 0.2], [SK.SEAM, 0.12]].map(([k, e]) => [FUD_SKULL[k], e]));
-    for (const f of geo.faces) { const e = glow.get(f.color); if (e) f.emissive = e; }
-    geo.fogPierce = 0.3;
-    return geo;
-  }));
-  // The mountain behind the skull (keep-layout.js `FUD.mountain`, `fudPeak`), in the land's frame: blocks two metres
-  // across in dark rock veined with the skull's green and rust, cliffs straight out of the sea to a ridged dome.
-  const FUD_ROCK = [null, "#141518", "#1a1b1f", "#0f1012", "#12301f", "#3a2619", "#1d4a30"].map((c) => c && hexToRgb(c));
-  const fudMountain = cachedSteps(snap("fudMountain", function* (slice = null) {
-    const F = L.FUD, M = F.mountain, u = 2, reach = M.r + M.wobble + 4, x0 = M.x - reach, z0 = M.z - reach, y0 = L.SEA - 4, sx = Math.ceil(reach * 2 / u), sz = Math.ceil(reach * 2 / u), sy = Math.ceil((M.peak + 26) / u), g = T.makeGrid(sx, sy, sz), d = g.data;
-    for (let x = 0; x < sx; x++) {
-      if ((x & 3) === 0) yield* pause(slice);
-      for (let z = 0; z < sz; z++) {
-        const wx = x0 + (x + 0.5) * u, wz = z0 + (z + 0.5) * u;
-        // Nothing of it in the mouth's water, nor in front of the dark at the mouth's back.
-        if (L.fudDist(wx, wz) < 0 || (Math.abs(wx - F.x) < F.skull.mouth.half + 4 && F.face - wz < F.skull.mouth.deep + 6)) continue;
-        const top = Math.min(sy, Math.round((L.fudPeak(wx, wz) - y0) / u)), base = x * sy * sz + z;
-        for (let j = 0; j < top; j++) d[base + j * sz] = (j + (x >> 2) + (z >> 3)) % 13 === 0 ? 4 + ((x + z + j) % 3 === 0 ? 2 : (x + j) & 1) : 1 + Math.floor(L.hash2(x >> 1, (z >> 1) + j * 7) * 3);
-      }
-    }
-    const geo = yield* T.gridGeometrySteps(g, { unit: u, palette: FUD_ROCK, origin: { x: x0, y: y0, z: z0 } }, slice);
-    for (const f of geo.faces) if (f.color === FUD_ROCK[4] || f.color === FUD_ROCK[6]) f.emissive = 0.2;
-    geo.fogPierce = 0.12;
-    return geo;
-  }));
-
-  // The light in the skull's green socket, a unit tall about its middle, facing +z: a burst of rays round a glowing ₿
-  // (the standard mark, factory-models.js `bitcoinOutline`), added to the view as light.
-  const fudEye = cached(() => {
-    const geo = lightPicture(256, 256, 128, (g, w, h) => {
-      const glow = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      glow.addColorStop(0, "rgba(190,255,215,0.95)"); glow.addColorStop(0.22, "rgba(70,255,140,0.7)"); glow.addColorStop(0.6, "rgba(30,200,95,0.22)"); glow.addColorStop(1, "rgba(20,160,70,0)");
-      g.fillStyle = glow; g.fillRect(0, 0, w, h);
-      g.translate(w / 2, h / 2);
-      // The rays, by turns long and short.
-      for (let i = 0; i < 18; i++) {
-        const a = i / 18 * TAU, reach = (i & 1 ? 0.3 : 0.46) * w, wide = 0.05, ray = g.createLinearGradient(0, 0, Math.cos(a) * reach, Math.sin(a) * reach);
-        ray.addColorStop(0, "rgba(160,255,200,0.75)"); ray.addColorStop(1, "rgba(60,255,130,0)");
-        g.fillStyle = ray; g.beginPath(); g.moveTo(Math.cos(a - wide) * 0.1 * w, Math.sin(a - wide) * 0.1 * w); g.lineTo(Math.cos(a) * reach, Math.sin(a) * reach); g.lineTo(Math.cos(a + wide) * 0.1 * w, Math.sin(a + wide) * 0.1 * w); g.fill();
-      }
-      // The mark itself, dark green on the light so it reads at any distance.
-      const k = w * 0.115;
-      g.beginPath();
-      for (const ring of BL.factoryModels.bitcoinOutline()) { ring.forEach(([x, y], i) => (i ? g.lineTo((x - 0.1) * k, -y * k) : g.moveTo((x - 0.1) * k, -y * k))); g.closePath(); }
-      g.fillStyle = "rgba(12,96,48,0.95)"; g.fill("evenodd");
-      g.lineWidth = 2; g.strokeStyle = "rgba(190,255,215,0.9)"; g.stroke();
-    });
-    geo.fogPierce = 1;
-    return geo;
-  });
-  // Words painted by hand on FUD Island's walls and floor: `FUD_HEADLINES[i]`, or past them COMING SOON, in thick
-  // brush letters (the sayings with paint running down from them, as on a wall), on a picture a unit tall about its middle, facing +z. The sayings
-  // in blood red, COMING SOON in white.
-  const FUD_PAINT = [["#a3211a", "#6e130e"], ["#e9e4d8", "#b9b3a6"]];
-  const fudPaint = variants((i) => {
-    const text = i < FUD_HEADLINES.length ? FUD_HEADLINES[i] : "COMING SOON", ink = FUD_PAINT[i < FUD_HEADLINES.length ? 0 : 1], rand = mulberry32(4401 + i * 61);
-    const px = 96, pad = 28, run = 56, font = `900 ${px}px Impact, "Arial Black", "Helvetica Neue", sans-serif`, probe = document.createElement("canvas").getContext("2d");
-    probe.font = font;
-    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2 + run, canvas = document.createElement("canvas");
-    canvas.width = w; canvas.height = h;
-    const g = canvas.getContext("2d"), base = pad + px * 0.92;
-    g.font = font; g.textBaseline = "alphabetic"; g.textAlign = "center"; g.lineJoin = "round";
-    // The brush going over each letter a few times a little off, so the edges are rough.
-    for (let k = 0; k < 5; k++) { g.fillStyle = k ? ink[0] : ink[1]; g.fillText(text, w / 2 + (rand() - 0.5) * 5, base + (rand() - 0.5) * 4); }
-    // Paint running down: from columns the letters reach the foot of, a drip of its own length ending in a drop.
-    const data = g.getImageData(0, 0, w, h).data, foot = Math.min(h - 1, Math.round(base + 2));
-    g.fillStyle = ink[0];
-    for (let x = pad; x < w - pad; x += 3) {
-      if (i >= FUD_HEADLINES.length || rand() > 0.16) continue;
-      let y = foot;
-      while (y > pad && data[(y * w + x) * 4 + 3] < 128) y--;
-      if (y <= base - px * 0.3) continue;
-      const len = 8 + rand() * (run - 10), r = 1.6 + rand() * 2.2;
-      g.fillRect(x - r * 0.6, y, r * 1.2, len);
-      g.beginPath(); g.arc(x, y + len, r, 0, Math.PI * 2); g.fill();
-    }
-    const W = w / h, x0 = -W / 2;
-    const geo = { verts: [x0, -0.5, 0, x0 + W, -0.5, 0, x0 + W, 0.5, 0, x0, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, width: W };
-    geo.imageSurface = { fallback: () => canvas, rect: [x0, -0.5, W, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
-    return geo;
-  });
-  // The amber socket's glow, and a soft round light in a colour of the skull's (0 green, 1 amber, 2 a spark's).
-  const fudGlow = variants((tone) => {
-    const c = [[60, 255, 130], [255, 150, 40], [255, 200, 110]][tone], geo = lightPicture(128, 128, 64, (g, w, h) => {
+  // The soft round warm light round a candle's flame, a unit across.
+  const candleGlow = cached(() => {
+    const c = [255, 200, 110], geo = lightPicture(128, 128, 64, (g, w, h) => {
       const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
       grad.addColorStop(0, rgba(c, 0.9)); grad.addColorStop(0.35, rgba(c, 0.4)); grad.addColorStop(1, rgba(c, 0));
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
     });
     geo.fogPierce = 1;
-    return geo;
-  });
-  // A laser out of one of the skull's eyes (0 green, 1 amber): a unit wide about its middle line and a unit long up
-  // +y from its foot, white-hot down its middle and its colour out to soft edges, the same all along it, added to the
-  // view as light. Stretched along its line and rolled to face the view (scene-keep.js `fudLasers`).
-  const fudLaser = variants((tone) => {
-    const c = [[70, 255, 130], [255, 150, 40]][tone], hot = [[225, 255, 235], [255, 236, 200]][tone], geo = lightPicture(64, 64, 0, (g, w, h) => {
-      const across = g.createLinearGradient(0, 0, w, 0);
-      across.addColorStop(0, rgba(c, 0)); across.addColorStop(0.28, rgba(c, 0.35)); across.addColorStop(0.44, rgba(c, 0.9)); across.addColorStop(0.5, rgba(hot, 1));
-      across.addColorStop(0.56, rgba(c, 0.9)); across.addColorStop(0.72, rgba(c, 0.35)); across.addColorStop(1, rgba(c, 0));
-      g.fillStyle = across; g.fillRect(0, 0, w, h);
-    });
-    geo.fogPierce = 1;
-    return geo;
-  });
-  // A puff of the chimneys' pale smoke, a unit across, turned to the view.
-  const fudSmoke = cached(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(206,214,208,0.62)"); grad.addColorStop(0.55, "rgba(170,182,176,0.32)"); grad.addColorStop(1, "rgba(140,150,146,0)");
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.6 };
-    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
-    return geo;
-  });
-  // A rock of the fog, a unit to its radius about its foot at the waterline, and the red candle that stands on one:
-  // a falling day off a price chart, its body a unit tall from its foot with a wick above and below.
-  const fudRock = cached(() => noShadow(merge(
-    bevelBox({ w: 1.7, h: 1.5, d: 1.5, bevel: 0.3, color: "#15161a", offset: { y: 0.1 } }), bevelBox({ w: 1.1, h: 1.1, d: 1.2, bevel: 0.25, color: "#1c1d22", offset: { x: 0.45, y: 0.5, z: -0.3 } }),
-    bevelBox({ w: 0.9, h: 0.8, d: 0.9, bevel: 0.2, color: "#101114", offset: { x: -0.6, y: 0.2, z: 0.4 } }))));
-  const fudCandle = cached(() => {
-    const geo = noShadow(merge(box({ w: 0.24, h: 1, d: 0.24, color: "#e02b2b", emissive: 0.85, offset: { y: 0.5 } }), box({ w: 0.05, h: 1.5, d: 0.05, color: "#7a1414", emissive: 0.5, offset: { y: 0.5 } })));
-    geo.fogPierce = 0.8;
-    return geo;
-  });
-  // The doom headlines adrift in the fog on the way to the island, and one of them (`i`) a unit tall about its
-  // middle: pale letters added to the view as light.
-  const FUD_HEADLINES = ["BITCOIN IS DEAD", "IT'S A BUBBLE", "ONLY CRIMINALS USE IT", "IT WILL GO TO ZERO", "BANNED AGAIN", "TULIPS", "IT HAS NO VALUE", "TOO SLOW", "IT BOILS THE OCEANS", "THE END IS NEAR", "SELL NOW", "RAT POISON"];
-  const fudHeadline = variants((i) => {
-    const text = FUD_HEADLINES[i], px = 44, pad = 16, probe = document.createElement("canvas").getContext("2d");
-    probe.font = `400 ${px}px "${FONT.family}", Georgia, serif`;
-    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2, geo = lightPicture(w, h, h / 2, (g) => {
-      g.font = probe.font; g.textBaseline = "middle"; g.textAlign = "center";
-      g.shadowColor = "rgba(150,220,180,0.8)"; g.shadowBlur = 10; g.fillStyle = "rgba(214,232,222,0.72)";
-      g.fillText(text, w / 2, h / 2 + 2);
-    });
-    geo.fogPierce = 0.9;
     return geo;
   });
 
@@ -1396,13 +1130,6 @@
     // `frame`, the arch and the dark behind it alone, for a mouth that is open (Shards').
     return { rock: merge(...rock, dark, drift), ice, frame: merge(...rock, dark) };
   });
-  // A glowing arrow on the path before a doorway, a part pointing in along -z, flat on the ground at the origin.
-  const doorArrow = cached(() => {
-    const ink = "#eaf6ff", y = 0.03;
-    const shaft = box({ w: 0.5, h: 0.05, d: 2.1, color: ink, emissive: 1, offset: { y, z: 0.7 } });
-    const head = (s) => moved(models.turnedY(box({ w: 0.5, h: 0.05, d: 1.5, color: ink, emissive: 1, offset: { z: 0.6 } }), s * 0.75), 0, y, -0.65);
-    return noShadow(merge(shaft, head(1), head(-1)));
-  });
   // The gate of Cold Storj's tunnel mouth (keep-layout.js `STORJ.gate`), in the land's frame: the castle's own stone as
   // its curtain's west and east gates are (`wall` variant 3), blocks twice theirs to its size: a face set into the
   // mountain's wall with a plinth at its foot, a corbelled cornice and merlons over the crown, the arch cut clean
@@ -1490,6 +1217,70 @@
     }
     return { dark, runes: noShadow(merge(...pixels)), curtain: noShadow(curtain) };
   });
+  // COLD STORAGE in letters of ice on the front of the gate, over the door and its runes, in the land's frame: the dice's
+  // ice (`iceDie`), cut in straight strokes. A letter is `w` wide and 1 tall, each of its strokes the points down its
+  // middle (`loop` when it closes); a stroke is `half` either side of that at the stone and `edge` at its face, `deep` out.
+  // `tall` the letters' height in m, `lines` each line's foot over the way in, icicles off the feet of them.
+  const ICE_SIGN = { tall: 2.05, half: 0.1, edge: 0.05, deep: 0.17, gap: 0.38, lines: [["COLD", 11.95], ["STORAGE", 9.2]], tones: ["#56c6f9", "#8fdcfd", "#d9f5ff"].map(hexToRgb) };
+  const ICE_LETTERS = {
+    A: { w: 0.76, lines: [[[0, 0], [0.31, 1], [0.45, 1], [0.76, 0]], [[0.12, 0.32], [0.64, 0.32]]] },
+    C: { w: 0.72, lines: [[[0.72, 0.8], [0.52, 1], [0.22, 1], [0, 0.78], [0, 0.22], [0.22, 0], [0.52, 0], [0.72, 0.2]]] },
+    D: { w: 0.72, loop: true, lines: [[[0, 1], [0.44, 1], [0.72, 0.74], [0.72, 0.26], [0.44, 0], [0, 0]]] },
+    E: { w: 0.6, lines: [[[0.6, 1], [0, 1], [0, 0], [0.6, 0]], [[0, 0.52], [0.48, 0.52]]] },
+    G: { w: 0.74, lines: [[[0.74, 0.8], [0.54, 1], [0.22, 1], [0, 0.78], [0, 0.22], [0.22, 0], [0.54, 0], [0.74, 0.2], [0.74, 0.46], [0.42, 0.46]]] },
+    L: { w: 0.58, lines: [[[0, 1], [0, 0], [0.58, 0]]] },
+    O: { w: 0.76, loop: true, lines: [[[0.22, 1], [0.54, 1], [0.76, 0.78], [0.76, 0.22], [0.54, 0], [0.22, 0], [0, 0.22], [0, 0.78]]] },
+    R: { w: 0.66, lines: [[[0, 0], [0, 1], [0.46, 1], [0.64, 0.86], [0.64, 0.63], [0.46, 0.49], [0, 0.49]], [[0.34, 0.49], [0.66, 0]]] },
+    S: { w: 0.66, lines: [[[0.66, 0.84], [0.48, 1], [0.18, 1], [0, 0.85], [0, 0.67], [0.16, 0.54], [0.5, 0.46], [0.66, 0.33], [0.66, 0.15], [0.48, 0], [0.18, 0], [0, 0.16]]] },
+    T: { w: 0.74, lines: [[[0, 1], [0.74, 1]], [[0.37, 1], [0.37, 0]]] }
+  };
+  const storjSign = cached(() => {
+    const S = L.STORJ, I = ICE_SIGN, k = I.tall, g = geometry(), rand = mulberry32(6277), [SIDE, FRONT, TIP] = I.tones, ids = [0, 0, 0];
+    // (x, y) on the stone as the reader has it from the quay, x to their right, `d` m out of it.
+    const at = (x, y, d) => pushVert(g, S.door.x - 0.02 + d, S.mouth.y + y, S.mouth.z - x);
+    const N = [0, 0, 0];
+    // A facet, turned to look out of the stone and toward (`tx`, `ty`), each a little lighter or darker than the next.
+    const facet = (a, b, c, color, tx, ty, out) => {
+      const v = g.verts, q = (i, e) => v[i * 3 + e], tone = 0.9 + rand() * 0.16;
+      for (let e = 0; e < 3; e++) { const f = (e + 1) % 3, h = (e + 2) % 3; N[e] = (q(b, f) - q(a, f)) * (q(c, h) - q(a, h)) - (q(b, h) - q(a, h)) * (q(c, f) - q(a, f)); }
+      ids[0] = a; const turned = N[0] * out + N[1] * ty - N[2] * tx >= 0; ids[1] = turned ? b : c; ids[2] = turned ? c : b;
+      face(g, ids.slice(), color.map((c) => Math.min(255, c * tone)), { emissive: DIE_GLOW });
+    };
+    const quad = (a, b, c, d, color, tx, ty, out) => { facet(a, b, c, color, tx, ty, out); facet(a, c, d, color, tx, ty, out); };
+    const stroke = (pts, loop, x0, y0, deep) => {
+      const n = pts.length, dir = (i) => { const p = pts[(i + n) % n], q = pts[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
+      // At each point the stroke's two feet and the two edges of its face, mitred where it turns, its ends cut square.
+      const rows = pts.map(([px, py], i) => {
+        const first = !loop && i === 0, last = !loop && i === n - 1, a = dir(first ? i : i - 1), b = dir(last ? i - 1 : i), l = Math.hypot(a[0] + b[0], a[1] + b[1]), tx = (a[0] + b[0]) / l, ty = (a[1] + b[1]) / l, m = 1 / (tx * a[0] + ty * a[1]);
+        const end = first ? -1 : last ? 1 : 0, put = (w, d, e) => at(x0 + (px - ty * w * m + tx * end * e) * k, y0 + (py + tx * w * m + ty * end * e) * k, d);
+        return { p: [put(I.half, 0, I.half), put(I.edge, deep, I.edge), put(-I.edge, deep, I.edge), put(-I.half, 0, I.half)], tx, ty, end };
+      });
+      for (let i = 0; i < (loop ? n : n - 1); i++) {
+        const { p } = rows[i], q = rows[(i + 1) % n].p, [ux, uy] = dir(i);
+        quad(p[0], p[1], q[1], q[0], SIDE, -uy, ux, 0.5); quad(p[3], p[2], q[2], q[3], SIDE, uy, -ux, 0.5); quad(p[1], p[2], q[2], q[1], FRONT, 0, 0, 1);
+      }
+      for (const { p, tx, ty, end } of rows) if (end) quad(p[0], p[1], p[2], p[3], SIDE, tx * end, ty * end, 0.5);
+    };
+    // An icicle down from (x, y), `r` across its head.
+    const drip = (x, y, r, h) => {
+      const tip = at(x + (rand() - 0.5) * r, y - h, 0.1), head = [0, 1, 2, 3, 4].map((i) => at(x + Math.cos(i / 5 * TAU) * r, y, 0.12 + Math.sin(i / 5 * TAU) * Math.min(r, 0.1)));
+      for (let i = 0; i < 5; i++) { const m = (i + 0.5) / 5 * TAU; facet(head[i], head[(i + 1) % 5], tip, TIP, Math.cos(m), 0, Math.sin(m)); }
+    };
+    for (const [word, foot] of I.lines) {
+      const wide = [...word].reduce((t, c) => t + ICE_LETTERS[c].w, 0) + (word.length - 1) * I.gap;
+      let x = -wide / 2 * k;
+      for (const c of word) {
+        const T = ICE_LETTERS[c], low = [];
+        // Strokes that cross stand a hair out of each other's faces.
+        T.lines.forEach((pts, i) => { stroke(pts, !!T.loop, x, foot, (I.deep - i * 0.012) * k); for (let j = 1; j < pts.length; j++) if (pts[j][1] === 0 && pts[j - 1][1] === 0) low.push(pts[j - 1][0], pts[j][0]); else if (pts[j][1] === 0 && j === pts.length - 1) low.push(pts[j][0] - 0.05, pts[j][0] + 0.05); });
+        for (let i = 0; i < low.length; i += 2) for (let j = 0, n = 1 + Math.round(Math.abs(low[i + 1] - low[i]) * 7); j < n; j++) drip(x + (low[i] + (low[i + 1] - low[i]) * (j + 0.2 + rand() * 0.6) / n) * k, foot - I.half * k * 0.8, 0.05 + rand() * 0.05, 0.14 + rand() * rand() * 0.42);
+        x += (T.w + I.gap) * k;
+      }
+    }
+    BL.pokerIce.material(g, false);
+    if (g.imageSurface) g.frostSkin = 1;
+    return noShadow(g);
+  });
   // Cold Storj's dock (keep-layout.js `STORJ.dock`), in the land's frame, as Shards' is but facing east to the castle, and with no pier.
   const storjDock = cachedSteps(function* (slice = null) {
     const S = L.STORJ;
@@ -1528,6 +1319,17 @@
       out.push({ geometry: noShadow(g), x: R.x0 + (Math.floor(i / SHARD_TILES) + 0.5) * tw, z: R.z0 + (i % SHARD_TILES + 0.5) * td });
     }
     return out;
+  });
+  // A shard the Frost Warden's far slam drives up out of the ground (scene-keep.js `shardsOut`), in metres about its foot:
+  // one tall crystal standing alone, leaning toward +z, in the ice of the dice (`iceDie`). `ICE_SHARDS` of them.
+  const ICE_SHARDS = 4;
+  const iceShard = variants((i) => {
+    const g = { verts: [], faces: [], lines: [] }, rand = mulberry32(9311 + i * 17);
+    BL.repoIslandModels.quartz(g, 0, -0.35, 0, (rand() - 0.5) * 0.16, 1, 0.16 + 0.08 * i, 0.3 + 0.03 * i, 2.3 + 0.28 * i, SHARD_HUES[0], rand, 5, SHARD_GLOW, true);
+    for (const f of g.faces) { f.color = hexToRgb(DIE_ICE); f.emissive = DIE_GLOW; }
+    BL.pokerIce.material(g, false);
+    if (g.imageSurface) g.frostSkin = 1;
+    return noShadow(g);
   });
   // Cold Storj's ice dice, in the land's frame: strewn round the plateau's rim where it breaks to the beach and down the
   // beach to the water, off the bridge, the quay, the turrets and the two great dice by the bridge, each a die of the Genesis
@@ -1695,8 +1497,8 @@
     return merge(...parts);
   });
 
-  // ---------- the stair's guards ----------
-  // The viking who stands at the top of the sea stair, a part with its feet at the origin, facing +z, cut in voxels
+  // ---------- the smith and the alchemist ----------
+  // Vikings, each a part with its feet at the origin, facing +z, cut in voxels
   // (`GUARD_UNIT` across) from the maintainer's concept art. `speck` fills a box in blocks `n` cells across, each one
   // of `tones` by its place, so fur, hair and worn plate read as chunky blocks of their own shades.
   const GUARD_UNIT = 0.036;
@@ -1708,15 +1510,13 @@
     const speckBoth = (x0, x1, y0, y1, z0, z1, tones, n = 2, seed = 0) => { speck(x0, x1, y0, y1, z0, z1, tones, n, seed); speck(W - 1 - x1, W - 1 - x0, y0, y1, z0, z1, tones, n, seed + 3); };
     return { g, K, fill, both, speck, speckBoth };
   };
-  // The viking: squat and broad under a horned helm of rough grey iron with a dark leather brim and a nose guard, a
-  // great orange beard spilling over his chest, white fur over both shoulders and round the hem of a rust tunic, a broad
-  // belt with a square iron buckle, leather bracers, a short sword point down in his right hand and a round planked
-  // shield on his left arm, dark trousers and rust boots.
+  // The body they share: squat and broad, a great beard spilling over the chest, white fur over both shoulders and round
+  // the hem of a tunic, a broad belt with a square iron buckle, leather bracers, dark trousers and boots.
   const VIKING_HEX = [null, "#ececf0", "#bfbcc0", "#8f9094", "#6f7074", "#3d2c22", "#ead9b8", "#d6c098", "#ef6a17", "#f58427", "#c9521a", "#b5521f", "#8f3e17",
     "#6e4324", "#4f2f19", "#35363a", "#e2c9a0", "#4a2a1a", "#a8502a", "#c26a3c", "#f4f1ea", "#0d0c0c", "#9aa0a8", "#c9ced6", "#5c3a20", "#e8b890"];
   const vikingOf = (o) => {
     const W = 48, H = 58, D = 26, { g, K, fill, both, speck, speckBoth } = guardTools(W, H, D);
-    const GLOW_CELL = 26, ROBE = 27, ROBE_D = 28, SOOT = 29, FUR = [1, 1, 2, 1, 20], IRON = [3, 3, 4, 2], BRIM = 5, HORN = 6, HORN_D = 7, BEARD = [8, 9, 8, 10], TUNIC = [11, 11, 12], BELT = 13, BELT_D = 14, BUCKLE = 15, SKIN = 16, TROUSER = 17, BOOT = 18, BOOT_L = 19, WHITE = 20, BLACK = 21, BLADE = 22, BLADE_L = 23, WOOD = 24, FACE = 25;
+    const GLOW_CELL = 26, ROBE = 27, ROBE_D = 28, SOOT = 29, FUR = [1, 1, 2, 1, 20], IRON = [3, 3, 4, 2], BEARD = [8, 9, 8, 10], TUNIC = [11, 11, 12], BELT = 13, BELT_D = 14, BUCKLE = 15, SKIN = 16, TROUSER = 17, BOOT = 18, BOOT_L = 19, WHITE = 20, BLACK = 21, WOOD = 24, FACE = 25;
     // Boots, their cuffs and toes, and the short legs.
     both(16, 21, 0, 3, 9, 19, BOOT); both(16, 21, 0, 1, 20, 21, BOOT); both(16, 21, 4, 5, 9, 18, BOOT_L); both(16, 21, 0, 0, 8, 21, BELT_D);
     both(17, 21, 6, 11, 10, 16, TROUSER);
@@ -1734,26 +1534,12 @@
     // The arms: sleeves, bracers banded darker, and the hands.
     both(8, 13, 22, 24, 9, 17, 11); both(8, 13, 15, 21, 10, 17, BELT); both(8, 13, 15, 15, 9, 18, BELT_D); both(8, 13, 20, 20, 9, 18, BELT_D); both(7, 7, 16, 19, 11, 16, WOOD);
     both(9, 12, 12, 14, 11, 17, SKIN);
-    // The sword in his right hand, point down: pommel, grip in the fist, cross, and the blade with its fuller.
-    if (o.sword) {
-      fill(10, 11, 15, 16, 18, 19, WOOD); fill(7, 14, 10, 11, 18, 19, WOOD); fill(7, 14, 11, 11, 17, 20, BELT_D);
-      fill(9, 12, 1, 9, 18, 19, BLADE); fill(10, 11, 2, 9, 20, 20, BLADE_L); fill(10, 11, 0, 0, 18, 19, BLADE); fill(9, 9, 1, 9, 18, 19, IRON[2]);
-    }
-    // A shipwright's mallet, its head up, or a wooden mug brimming with foam.
-    if (o.mallet) { fill(10, 11, 9, 24, 18, 19, WOOD); fill(7, 14, 25, 29, 17, 21, BELT); fill(7, 14, 25, 25, 17, 21, BELT_D); fill(7, 14, 29, 29, 17, 21, BELT_D); }
-    if (o.mug) { fill(8, 13, 13, 18, 18, 22, WOOD); fill(8, 13, 15, 15, 18, 22, BELT_D); fill(8, 13, 19, 19, 18, 22, WHITE); fill(9, 12, 20, 20, 19, 21, WHITE); fill(14, 14, 14, 17, 19, 21, WOOD); }
     // A smith's hammer, its iron head up with a peen behind; or a tall staff crowned with a glowing orb (`GLOW_CELL`).
     if (o.hammer) { fill(10, 11, 9, 24, 18, 19, WOOD); fill(7, 14, 25, 28, 17, 21, IRON[0]); fill(7, 14, 25, 25, 17, 21, IRON[3]); fill(9, 12, 26, 27, 15, 16, IRON[1]); }
     if (o.staff) { fill(9, 10, 0, 46, 18, 19, WOOD); fill(8, 11, 46, 46, 17, 20, BUCKLE); fill(8, 11, 47, 50, 17, 20, GLOW_CELL); fill(9, 10, 51, 51, 18, 19, GLOW_CELL); }
     // A robe from the belt to the ground over the boots, its hem darker.
     if (o.robe) { speck(14, 33, 1, 16, 8, 18, [ROBE, ROBE, ROBE_D], 2, 13); fill(13, 34, 0, 1, 7, 19, ROBE_D); }
     fill(9, 12, 12, 14, 18, 19, SKIN);
-    // The round shield on his left arm: planks, an iron rim and boss.
-    if (o.shield) {
-      K.shape(29, 47, 10, 28, 18, 20, (x, y) => Math.hypot(x + 0.5 - 38, y + 0.5 - 19) <= 8.6, (x, y, z) => { const d = Math.hypot(x + 0.5 - 38, y + 0.5 - 19); return d > 7.4 ? BUCKLE : z === 20 && d < 2.4 ? 3 : Math.floor(x / 3) & 1 ? WOOD : BELT; });
-      K.shape(35, 41, 16, 22, 21, 21, (x, y) => Math.hypot(x + 0.5 - 38, y + 0.5 - 19) <= 2.6, 2);
-      fill(36, 39, 18, 20, 22, 22, 3);
-    }
     // The head: hair behind, the face about the eyes, and the beard: moustache out past his cheeks, then down in
     // steps to a point over the belt.
     speck(15, 32, 31, 42, 6, 19, BEARD, 2, 3);
@@ -1764,15 +1550,7 @@
     fill(20, 27, 35, 36, 21, 22, 9); fill(22, 25, 34, 34, 22, 22, 8);
     // Soot over the apron and the face, a smith's.
     if (o.soot) { speck(16, 31, 11, 21, 20, 20, [o.apron, o.apron, o.apron, SOOT], 1, 5); speck(17, 30, 36, 39, 19, 19, [FACE, FACE, FACE, SOOT], 1, 9); }
-    // The helm: a dark leather brim wider than the head, rough iron heaped up over it, the nose guard, and the horns
-    // out of its sides and up.
-    if (o.helm) {
-      fill(13, 34, 40, 42, 5, 21, BRIM); fill(12, 35, 40, 41, 6, 20, BRIM);
-      speck(15, 32, 43, 46, 6, 20, IRON, 2, 21); speck(16, 31, 47, 49, 7, 19, IRON, 2, 23); speck(18, 29, 50, 51, 8, 18, IRON, 2, 25); speck(20, 27, 52, 52, 10, 16, IRON, 2, 27);
-      speck(15, 20, 45, 48, 16, 21, [2, 3], 2, 29); speck(26, 31, 46, 49, 15, 20, [3, 2, 2], 2, 31); speck(21, 26, 49, 53, 11, 17, [2, 1, 2], 2, 33); speck(17, 22, 47, 50, 6, 10, IRON, 2, 35);
-      fill(23, 24, 34, 43, 21, 22, 3); fill(22, 25, 41, 44, 21, 22, 3); fill(23, 24, 36, 40, 23, 23, 2);
-      both(8, 14, 44, 47, 11, 15, HORN); both(8, 10, 44, 44, 11, 15, HORN_D); both(6, 9, 46, 54, 11, 15, HORN); both(6, 6, 46, 50, 11, 15, HORN_D); both(6, 8, 55, 56, 12, 14, HORN); both(6, 7, 57, 57, 12, 13, HORN_D);
-    } else if (o.hood) {
+    if (o.hood) {
       // A deep hood over the head and down behind it, framing the face, its peak drooping back.
       speck(14, 33, 40, 48, 5, 20, [ROBE, ROBE_D, ROBE], 2, 21); speck(15, 32, 30, 40, 5, 7, [ROBE, ROBE_D], 2, 23);
       for (const [a, b] of [[14, 16], [31, 33]]) speck(a, b, 30, 40, 5, 20, [ROBE, ROBE_D, ROBE], 2, 25);
@@ -1788,14 +1566,6 @@
     for (const f of geo.faces) if (f.color === palette[GLOW_CELL]) f.emissive = 0.95;
     return geo;
   };
-  const viking = cached(() => vikingOf({ sword: true, shield: true, helm: true }));
-  // The shipyard's two, the viking's own build in their own colours (keep-layout.js `GUARDS`): Inga the barkeep, fair,
-  // bare-headed and in green under a pale apron, a foaming mug in her fist; and Old Gunnar the shipwright, white-bearded
-  // under a leather cap, in blue under a leather apron, his mallet in his.
-  const barkeep = cached(() => vikingOf({ apron: 20, mug: true, hex: { 8: "#e3bd55", 9: "#f0d27a", 10: "#c79f3c", 11: "#3f6b3a", 12: "#2f5230" } }));
-  // Leif, the fleet's captain: the viking armed as Eryk is, grey bearded, in sea blue.
-  const captain = cached(() => vikingOf({ sword: true, shield: true, helm: true, hex: { 8: "#c9c9c4", 9: "#e4e4de", 10: "#9d9d98", 11: "#2f5fa8", 12: "#234a86", 18: "#2a4f8f", 19: "#3a66ad" } }));
-  const shipwright = cached(() => vikingOf({ apron: 13, mallet: true, cap: true, hex: { 8: "#e8e8ec", 9: "#f7f7fa", 10: "#cdcdd3", 11: "#3d5a80", 12: "#2f4766" } }));
   // The Armory's two: Thorvald the swordsmith, black-bearded under a leather cap, in a scorched leather apron
   // over a dark tunic, soot on his face and his hammer in his fist; and Ylva the alchemist, grey-haired in a deep hood
   // and a robe of dark violet, a tall staff in her hand crowned with a glowing green orb.
@@ -1867,163 +1637,9 @@
     if (green) for (const f of sword.faces) if (f.color === pal[STEEL] || f.color === pal[STEEL_D] || f.color === pal[STEEL_L]) f.emissive = 0.95;
     return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
   };
-  // FUD Island's banker, on the skeleton's own joints (`SKELETON`) and in its own parts' places: a pale face under a
-  // top hat, a monocle and a moustache, a dark suit over a white shirt and a red tie, coat tails for the cape, and
-  // for the sword a ledger cane with a gold knob. `chair`: the bank chairman, his hat's band and his buttons in gold
-  // (the scene stands him half again the size).
-  const BANKER_HEX = [null, "#1b1b22", "#24242d", "#141419", "#0c0c10", "#050506", "#c9b39a", "#b59d85", "#e8e6df", "#a01f24", "#d2a94a", "#3a0e12", "#8d8d95"];
-  const buildBanker = (chair) => {
-    const u = SKELETON.u, hex = BANKER_HEX.slice();
-    if (chair) { hex[11] = "#d2a94a"; hex[1] = "#221a26"; hex[2] = "#2c2231"; }
-    const pal = hex.map((c) => c && hexToRgb(c)), SUIT = [1, 1, 2, 1, 3], SKIN = [6, 6, 7, 6, 7], DARK = 4, VOID = 5, WHITE = 8, RED = 9, GOLD = 10, BAND = 11, GREY = 12;
-    const part = (W, H, D, px, py, pz, draw) => { const t = guardTools(W, H, D); draw(t); return T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -px * u, y: -py * u, z: -pz * u } }); };
-    const head = part(16, 23, 15, 8, 0, 7.5, ({ fill, speck }) => {
-      speck(1, 14, 0, 12, 1, 13, SKIN, 3, 1);
-      for (const x of [3, 10]) { fill(x, x + 2, 6, 8, 13, 13, WHITE); fill(x + 1, x + 1, 6, 7, 13, 13, VOID); }
-      // The monocle on his left eye, its chain down his cheek.
-      fill(9, 13, 5, 5, 14, 14, GOLD); fill(9, 13, 9, 9, 14, 14, GOLD); fill(9, 9, 5, 9, 14, 14, GOLD); fill(13, 13, 5, 9, 14, 14, GOLD); fill(13, 13, 1, 4, 14, 14, GOLD);
-      fill(4, 11, 3, 3, 13, 14, DARK); fill(3, 4, 2, 2, 13, 14, DARK); fill(11, 12, 2, 2, 13, 14, DARK); fill(6, 9, 1, 1, 13, 13, VOID); fill(7, 8, 4, 5, 13, 14, 7);
-      // The top hat: its brim, its crown and its band.
-      fill(0, 15, 12, 12, 0, 14, DARK); fill(2, 13, 13, 22, 2, 12, 3); fill(2, 13, 13, 14, 2, 12, BAND); fill(2, 13, 22, 22, 2, 12, 1);
-    });
-    const torso = part(18, 11, 9, 9, 0, 4.5, ({ fill, speck }) => {
-      speck(3, 14, 0, 10, 2, 7, SUIT, 3, 2); fill(1, 16, 8, 10, 2, 7, 2); fill(6, 11, 2, 10, 7, 7, WHITE); fill(8, 9, 3, 9, 8, 8, RED); fill(8, 9, 10, 10, 8, 8, RED);
-      fill(5, 6, 4, 10, 8, 8, 3); fill(11, 12, 4, 10, 8, 8, 3); fill(8, 9, 1, 1, 8, 8, chair ? GOLD : GREY); fill(8, 9, 0, 0, 8, 8, chair ? GOLD : GREY);
-      // A handkerchief in his breast pocket.
-      fill(12, 13, 7, 7, 8, 8, WHITE);
-    });
-    const cape = part(12, 14, 2, 6, 14, 1, ({ fill }) => { for (const x of [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) { const len = 9 + (x * 5) % 3; fill(x, x, 14 - len, 13, 0, 0, x & 1 ? 1 : 2); } });
-    const limb = (len, w) => part(w + 2, len, w + 2, (w + 2) / 2, len, (w + 2) / 2, ({ speck }) => { speck(1, w, 0, len - 1, 1, w, SUIT, 2, len); });
-    const upperArm = limb(6, 2), thigh = limb(7, 2);
-    const forearm = part(6, 9, 6, 3, 9, 3, ({ fill, speck }) => { speck(1, 4, 3, 8, 1, 4, SUIT, 2, 3); fill(1, 4, 2, 2, 1, 4, WHITE); fill(1, 4, 0, 1, 1, 4, 6); });
-    const shin = part(6, 8, 8, 3, 8, 3, ({ fill, speck }) => { speck(1, 4, 2, 7, 1, 4, SUIT, 2, 4); fill(1, 4, 0, 1, 1, 7, DARK); });
-    const sword = part(5, 34, 5, 2.5, 4, 2.5, ({ fill }) => { fill(2, 2, 2, 30, 2, 2, DARK); fill(1, 3, 31, 33, 1, 3, GOLD); fill(2, 2, 0, 1, 2, 2, GREY); });
-    for (const f of sword.faces) if (f.color === pal[GOLD]) f.emissive = 0.35;
-    return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
-  };
-  const bankerParts = cached(() => buildBanker(false)), chairmanParts = cached(() => buildBanker(true));
-  /** The banker's parts, or with `true` the bank chairman's. */
-  const banker = (chair = false) => chair ? chairmanParts() : bankerParts();
-  // The gravedigger: the white skeleton with a shovel for its sword, its shaft of wood and its blade of iron.
-  const diggerSkeleton = cached(() => {
-    const u = SKELETON.u, pal = [null, "#5a4028", "#4a331f", "#7b828c", "#5c626b", "#9aa2ad"].map((c) => c && hexToRgb(c)), t = guardTools(9, 36, 3);
-    t.fill(4, 4, 0, 24, 1, 1, 1); t.fill(4, 4, 6, 6, 1, 1, 2); t.fill(4, 4, 15, 15, 1, 1, 2); t.fill(3, 5, 0, 1, 0, 2, 2);
-    t.fill(2, 6, 25, 33, 1, 1, 3); t.fill(3, 5, 34, 35, 1, 1, 3); t.fill(2, 2, 25, 33, 1, 1, 5); t.fill(6, 6, 25, 33, 1, 1, 5); t.fill(2, 6, 25, 25, 0, 2, 4);
-    return { ...whiteSkeleton(), sword: T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -4.5 * u, y: -4 * u, z: -1.5 * u } }) };
-  });
-  // A clod of the dirt a gravedigger throws, a unit across.
-  const dirtClod = cached(() => noShadow(merge(bevelBox({ w: 0.42, h: 0.34, d: 0.4, bevel: 0.08, color: "#3a2a1c" }), bevelBox({ w: 0.24, h: 0.22, d: 0.26, bevel: 0.06, color: "#4a3624", offset: { x: 0.12, y: 0.12, z: 0.06 } }))));
   const whiteSkeleton = cached(() => buildSkeleton(null)), greenSkeleton = cached(() => buildSkeleton("green")), blueSkeleton = cached(() => buildSkeleton("blue")), frostSkeleton = cached(() => buildSkeleton("frost"));
   /** The skeleton's parts: white, or with `true` the green one, `"blue"` the light blue one, `"frost"` the frost one. */
-  const skeleton = (variant = false) => variant === "digger" ? diggerSkeleton() : variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
-  // The islet's ogre, from the maintainer's concept art, a jointed rig as the skeleton is and three times an Ooga's
-  // height: a great blue belly under a small tusked head sunk in a dark fur collar, a spiked fur pauldron on his left
-  // shoulder and an iron gauntlet with a plate on that forearm, a studded belt with an orange boss, a red sash, a
-  // ragged skirt of rust mail, iron knee plates with an orange stud, broad sandalled feet, and in his right fist a long
-  // stone haft with a great pale crescent axe blade. Cut in voxels `OGRE.u` across; `OGRE` is his joints, as `SKELETON`.
-  const OGRE = { u: 0.075, hip: 1.5, hipX: 0.47, knee: 0.72, shoulderX: 1.3, shoulderY: 1.72, elbow: 0.86, grip: 0.9, gripZ: 0.1, neck: 1.95, height: 4.5 };
-  const OGRE_HEX = [null, "#3f7fd6", "#356fc4", "#2c5fae", "#4a8fe4", "#26262b", "#37383f", "#52545c", "#f07a1c", "#ff9a3a", "#a8431c", "#7a2f16", "#b33a2e", "#e6dcc6", "#bfb49c",
-    "#dcd9d5", "#b9b6b2", "#8e8a86", "#857a70", "#665d56", "#0f0d0c", "#ffb030"];
-  // The red troll of the volcano's island (scene-keep.js `TROLL`), from the maintainer's concept art, on the ogre's rig
-  // and cut from the same shapes: a red hide, tusks and a black beard, a green guard on his left shoulder, a belt of
-  // leather and fur with a green sack at his hip, no axe, and a great dark cannon banded in brass lying on his right
-  // shoulder (`shoulder`, a part hung on the torso at `TROLL.cannon`, its muzzle toward +z; `TROLL.muzzle` is where
-  // its shot leaves, both in the torso's frame).
-  const TROLL = { ...OGRE, cannon: { x: -0.98, y: OGRE.shoulderY + 0.42, z: 0.05 }, muzzle: { x: -0.98, y: OGRE.shoulderY + 0.42 + 0.375, z: 0.05 + 1.65 } };
-  const TROLL_HEX = [...OGRE_HEX, "#5f8f2e", "#4a7524", "#7aa83a", "#1f2a2e", "#2a383c", "#141b1e", "#8a6a2a"];
-  for (const [i, c] of [[1, "#d8281c"], [2, "#c21f15"], [3, "#a8170f"], [4, "#ee3a2a"], [10, "#8a5a2c"], [11, "#6a4220"], [12, "#4a7524"]]) TROLL_HEX[i] = c;
-  // The yellow ogre (scene-keep.js `YELLOW_OGRE`): the blue ogre cut at half his size (`YELLOW_OGRE`, his joints) in a
-  // yellow hide, and in his fist, in the axe's place, a knotted wooden club swelling to a studded head.
-  const YELLOW_OGRE = Object.fromEntries(Object.entries(OGRE).map(([k, v]) => [k, v * 0.5]));
-  const YELLOW_HEX = [...OGRE_HEX];
-  for (const [i, c] of [[1, "#ecc63a"], [2, "#dab32e"], [3, "#c29b22"], [4, "#f7d95c"]]) YELLOW_HEX[i] = c;
-  // `kind`: 0 the blue ogre, 1 the red troll, 2 the yellow ogre.
-  const ogreOf = variants((kind) => {
-    const troll = kind === 1, yellow = kind === 2;
-    const u = yellow ? YELLOW_OGRE.u : OGRE.u, pal = (troll ? TROLL_HEX : yellow ? YELLOW_HEX : OGRE_HEX).map((c) => c && hexToRgb(c)), SKIN = [1, 1, 2, 1, 3, 4], IRON = [5, 5, 6, 7], GUARD = troll ? [22, 23, 24, 22] : IRON, FUR = troll ? [20, 5, 20, 11] : IRON, CAN = [25, 26, 27, 25], BRASS = 28, OR = 8, OR_L = 9, RUST = [10, 11, 10, 8, 5], SASH = 12, HORN = 13, HORN_D = 14, PALE = 15, PALE_M = 16, PALE_D = 17, HAFT = 18, HAFT_D = 19, BLACK = 20, EYE = 21;
-    const pick = (tones, x, y, z, n, seed) => tones[Math.floor(hash3(Math.floor(x / n) + seed, Math.floor(y / n), Math.floor(z / n) + seed * 7) * tones.length)];
-    // Blue hide, flecked here and there with a stud of iron or orange as the art's is.
-    const hide = (seed) => (x, y, z) => { const f = hash3(x + seed * 13, y * 3 + 1, z + seed); return f < 0.012 ? OR : f < 0.03 ? 6 : pick(SKIN, x, y, z, 2, seed); };
-    const part = (W, H, D, px, py, pz, draw) => { const t = guardTools(W, H, D); draw(t, W, H, D); return T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -px * u, y: -py * u, z: -pz * u } }); };
-    const ball = (K, W, H, D, cx, cy, cz, rx, ry, rz, m, pow = 2) => K.shape(0, W, 0, H, 0, D, (x, y, z) => Math.abs((x + 0.5 - cx) / rx) ** pow + Math.abs((y + 0.5 - cy) / ry) ** pow + Math.abs((z + 0.5 - cz) / rz) ** pow <= 1, m);
-    const torso = part(36, 48, 34, 18, 10, 17, ({ K, fill }, W, H, D) => {
-      // The mail skirt, a ragged ring hung from the belt, open inside for the legs.
-      K.shape(0, W, 0, 12, 0, D, (x, y, z) => { const d = Math.hypot((x + 0.5 - 18) / 15, (z + 0.5 - 17) / 14); return d <= 1 && d > 0.82 && y >= Math.floor(hash3(x, 7, z) * 6) && hash3(x, y, z) > 0.12; }, (x, y, z) => pick(RUST, x, y, z, 1, 3));
-      const belly = hide(1);
-      ball(K, W, H, D, 18, 22, 18, 16.5, 12.5, 15, (x, y, z) => y >= 12 && y <= 15 ? ((x + z) % 5 === 0 ? 7 : y === 15 ? 6 : 5) : y === 16 && z > 17 ? SASH : belly(x, y, z));
-      ball(K, W, H, D, 18, 30, 16, 15.5, 9, 12.5, hide(2));
-      // The belt's orange boss, and the chain's ring on the chest.
-      K.shape(5, 13, 9, 18, 26, 34, (x, y, z) => Math.hypot(x + 0.5 - 9, y + 0.5 - 13.5) <= 4.2 && z >= 28 + Math.abs(x - 9) * 0.5 && z <= 31, (x, y) => Math.hypot(x + 0.5 - 9, y + 0.5 - 13.5) <= 2.4 ? OR : 6);
-      K.shape(14, 22, 30, 36, 26, 30, (x, y, z) => { const d = Math.hypot(x + 0.5 - 18, y + 0.5 - 33); return d <= 2.6 && d > 1.2 && z === 28; }, OR_L);
-      // The fur collar the head sits in, and the pauldron on his left shoulder with its two horns.
-      ball(K, W, H, D, 18, 38, 16, 9, 3.2, 9, (x, y, z) => pick(FUR, x, y, z, 1, 5));
-      ball(K, W, H, D, 30, 37, 15, 7.5, 5.5, 9, (x, y, z) => hash3(x, y, z) < 0.07 ? OR : pick(GUARD, x, y, z, 1, 9));
-      // The troll's sack at his left hip.
-      if (troll) ball(K, W, H, D, 31, 12, 23, 4.6, 4.8, 4.6, (x, y, z) => y > 14 ? 11 : pick(GUARD, x, y, z, 2, 4));
-      for (const [hx, hz, top] of [[28, 13, 47], [33, 17, 48]]) K.shape(hx - 3, hx + 3, 40, top, hz - 3, hz + 3, (x, y, z) => Math.hypot(x + 0.5 - hx, z + 0.5 - hz) <= 2.6 * (top - y) / (top - 40) + 0.4, (x, y) => (y & 1 ? HORN : HORN_D));
-    });
-    const head = part(14, 13, 14, 7, 0, 7, ({ K, fill }, W, H, D) => {
-      ball(K, W, H, D, 7, 6.5, 7, 7, 6.5, 7, hide(4), 4);
-      fill(2, 11, 8, 8, 13, 13, 3); for (const x of [3, 9]) fill(x, x + 1, 7, 7, 13, 13, EYE);
-      fill(6, 7, 5, 6, 13, 13, 2); fill(4, 9, 3, 3, 13, 13, BLACK);
-      for (const x of [3, 10]) { fill(x, x, 3, 5, 13, 13, HORN); fill(x, x, 2, 2, 13, 13, HORN_D); }
-      for (const x of [0, 13]) fill(x, x, 6, 8, 5, 8, 2);
-      // The troll's black beard under his tusks, and heavy black brows.
-      if (troll) { fill(2, 11, 0, 1, 9, 13, BLACK); fill(4, 9, 2, 2, 13, 13, BLACK); fill(1, 12, 0, 2, 9, 11, BLACK); fill(2, 5, 9, 9, 13, 13, BLACK); fill(8, 11, 9, 9, 13, 13, BLACK); }
-    });
-    // A horn either side of the crown, every ogre's: out from the head's top sideways, sweeping up and curling in at
-    // the tip as a bull's do, thick at the root and tapering, banded in two tones of bone. Hung on the head.
-    const horns = part(28, 13, 8, 14, -8, 3, ({ K }) => {
-      const N = 24, P = [];
-      for (let i = 0; i <= N; i++) { const t = i / N; P.push([4.2 + 7.2 * t - 2.2 * t * t * t, 9.4 + 2.5 * t + 6.6 * t * t, -0.4 + 1.4 * t, 2.15 * (1 - t) + 0.45]); }
-      K.shape(0, 28, 0, 13, 0, 8, (x, y, z) => {
-        const lx = Math.abs(x + 0.5 - 14), ly = y + 0.5 + 8, lz = z + 0.5 - 3;
-        for (const q of P) if (Math.hypot(lx - q[0], ly - q[1], lz - q[2]) <= q[3]) return true;
-        return false;
-      }, (x, y, z) => {
-        const lx = Math.abs(x + 0.5 - 14), ly = y + 0.5 + 8;
-        const t = Math.min(1, Math.max(0, (ly - 9.4) / 9.1 * 0.6 + (lx - 4.2) / 7.2 * 0.4));
-        return t > 0.86 ? HORN_D : Math.floor(t * 9) % 2 ? HORN_D : HORN;
-      });
-    });
-    const tube = (W, H, D, r, m, more) => part(W, H, D, W / 2, H, D / 2, (t) => { t.K.shape(0, W, 0, H, 0, D, (x, y, z) => (Math.abs((x + 0.5 - W / 2) / r) ** 3 + Math.abs((z + 0.5 - W / 2) / r) ** 3) <= 1, m); if (more) more(t); });
-    const upperArm = tube(10, 13, 10, 4.8, hide(6)), thigh = tube(11, 10, 11, 5.4, hide(7));
-    const fist = ({ fill, speck }) => { speck(0, 9, 0, 4, 0, 9, SKIN, 2, 11); for (const x of [2, 5, 8]) fill(x, x, 0, 3, 9, 9, 3); };
-    const forearm = tube(10, 14, 10, 4.4, hide(8), fist);
-    // His left forearm in an iron gauntlet, a studded plate on its outer side.
-    const forearmL = tube(10, 14, 10, 4.9, (x, y, z) => y < 4 ? 1 : hash3(x, y, z) < 0.08 ? OR : pick(IRON, x, y, z, 1, 12), (t) => { fist(t); t.speck(9, 9, 3, 13, 0, 9, IRON, 1, 2); t.fill(9, 9, 7, 9, 3, 6, OR); });
-    const shin = part(11, 11, 16, 5.5, 11, 5.5, ({ K, fill, speck }, W, H) => {
-      const calf = hide(9);
-      K.shape(0, W, 3, H, 0, 11, (x, y, z) => (Math.abs((x + 0.5 - 5.5) / 4.8) ** 3 + Math.abs((z + 0.5 - 5.5) / 4.8) ** 3) <= 1, calf);
-      speck(2, 8, 7, 10, 9, 10, IRON, 1, 4); fill(4, 6, 8, 9, 10, 10, OR);
-      speck(0, 10, 1, 2, 1, 15, SKIN, 2, 14); fill(0, 10, 0, 0, 1, 15, 11); fill(0, 10, 2, 2, 9, 10, 5); fill(0, 10, 2, 2, 3, 4, 5);
-      for (const x of [1, 4, 7, 10]) fill(x, x, 1, 2, 15, 15, 3);
-    });
-    // The axe, its grip at the origin and its haft up along +y, the crescent blade's edge toward +z with a ring cut
-    // through it, an iron spike behind.
-    // The yellow ogre's club, its grip at the origin and its head up along +y: a knotted haft swelling to a heavy
-    // head banded in iron and studded.
-    // Cut at twice his own voxel's size, so it is twice his first club's size in his hand.
-    const club = !yellow ? null : ((W, H, D, px, py, pz, draw) => { const t = guardTools(W, H, D); draw(t); return T.gridGeometry(t.g, { unit: u * 2, palette: pal, origin: { x: -px * u * 2, y: -py * u * 2, z: -pz * u * 2 } }); })(14, 50, 14, 7, 12, 7, ({ K }) => {
-      const r = (y) => y < 14 ? 1.7 : y < 30 ? 1.7 + (y - 14) * 0.13 : 3.8 + Math.sin((y - 30) / 20 * Math.PI) * 2.6;
-      K.shape(0, 14, 0, 50, 0, 14, (x, y, z) => Math.hypot(x + 0.5 - 7, z + 0.5 - 7) <= r(y) + (hash3(x, Math.floor(y / 3), z) - 0.5) * 0.7,
-        (x, y, z) => y < 2 || y === 12 || y === 13 ? IRON[(x + z) & 3] : y === 31 || y === 32 || y === 45 || y === 46 ? IRON[(x + y + z) & 3] : y > 33 && y < 45 && hash3(Math.floor(x / 2), Math.floor(y / 3), Math.floor(z / 2)) < 0.12 ? PALE_M : pick([HAFT, HAFT, HAFT_D, 10], x, y, z, 2, 9));
-    });
-    const sword = yellow ? club : troll ? null : part(4, 54, 30, 2, 14, 13.5, ({ K, fill }) => {
-      K.shape(1, 3, 0, 54, 12, 15, null, (x, y) => y < 3 || y % 9 === 0 ? 5 : y % 9 === 4 ? HAFT_D : HAFT);
-      fill(0, 3, 0, 1, 11, 15, 6); fill(0, 3, 36, 50, 11, 15, 5);
-      K.shape(1, 3, 30, 54, 15, 30, (x, y, z) => { const d = Math.hypot(z + 0.5 - 14, y + 0.5 - 43); return d <= 14 && d > 2 && Math.hypot(z + 0.5 - 19.5, y + 0.5 - 43) > 3.6 && Math.abs(y + 0.5 - 43) <= 5 + (z - 14) * 0.75; },
-        (x, y, z) => { const d = Math.hypot(z + 0.5 - 14, y + 0.5 - 43); return d > 12.4 ? PALE : Math.floor(d) % 3 === 0 ? PALE_D : PALE_M; });
-      K.shape(1, 3, 38, 48, 5, 12, (x, y, z) => Math.abs(y + 0.5 - 43) <= (z - 4) * 0.6, (x, y, z) => pick(IRON, x, y, z, 1, 3));
-    });
-    // The troll's cannon: a thick tube, swelling at its breech and its muzzle, banded in brass, its bore open.
-    const bore = (x, y) => Math.hypot(x + 0.5 - 6, y + 0.5 - 6);
-    const shoulder = !troll ? null : part(12, 12, 34, 6, 1, 12, ({ K }) => {
-      K.shape(0, 12, 0, 12, 0, 34, (x, y, z) => bore(x, y) <= (z > 29 || z < 3 ? 5.8 : z % 9 < 2 ? 5.3 : 4.6) && !(z > 24 && bore(x, y) < 2.8), (x, y, z) => z === 24 && bore(x, y) < 2.8 ? BLACK : z > 29 || z < 3 ? CAN[2] : z % 9 < 2 ? BRASS : pick(CAN, x, y, z, 2, 5));
-    });
-    return { head, horns, torso, upperArm, forearm, forearmL, thigh, shin, sword, shoulder };
-  });
-  const ogre = () => ogreOf(0), troll = () => ogreOf(1), yellowOgre = () => ogreOf(2);
+  const skeleton = (variant = false) => variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
   // The goblin sorcerer (scene-keep.js `GOBLIN`), from the maintainer's concept art: a blocky goblin, his square green
   // head two fifths of his height under a flat cap of paler blocks, a long pointed ear straight out from each side
   // (`earL`, `earR`, parts of their own so they twitch), dark eye sockets framed in yellow along their foot and outer
@@ -2337,12 +1953,20 @@
     lathe({ profile: [[0, -0.01], [0.045, 0.02], [0.05, 0.07], [0.028, 0.15], [0, 0.24]], segments: 6, color: "#ff7a24", emissive: 1 }),
     lathe({ profile: [[0, -0.02], [0.028, 0.0], [0.03, 0.05], [0, 0.15]], segments: 5, color: "#ffe27a", emissive: 1 }))));
   const MAUL_SCALE = 1.755;
+  // How large the ice die is in the hand and how far its middle stands over the fist, to the Ooga's height.
+  const DIE_HELD = { size: 0.24, up: 0.16 };
   const keepWeapon = (id, h) => {
     const key = id + "|" + h.toFixed(3);
     let g = KEEP_ARMS.get(key);
     if (g) return g;
     const H = BL.heroBody, geo = geometry();
-    if (id === "sword") {
+    if (id === "die" || id === "cdie") {
+      // The die itself is hung on the hand (keep-die.js `hold`), its ice as the great ones' is; this is only the room it
+      // takes there, as the sling reads it, with a grain hidden in the fist.
+      const e = DIE_HELD.size * h / 2, y = DIE_HELD.up * h;
+      g = box({ w: 0.02 * h, h: 0.02 * h, d: 0.02 * h, color: id === "die" ? DIE_ICE : DIE_EMBER });
+      for (const s of [-1, 1]) for (const q of [-1, 1]) for (const u of [-1, 1]) g.verts.push(s * e, y + q * e, u * e);
+    } else if (id === "sword") {
       const edge = "#f7931a", edgeDk = "#c4650f", fuller = "#141216", dark = "#1c1a1e", L = (y) => 1.72 + (y - 1.72) * 1.5;
       H.loft(geo, [[-2.1, 0.42, 0.52, 0.16], [-1.4, 0.42, 0.52, 0.16]], edge);
       H.loft(geo, [[-1.4, 0.34, 0.4, 0.14], [1.2, 0.34, 0.4, 0.14]], "#17131a", [false, false]);
@@ -2458,7 +2082,7 @@
   // The same weapon as an Ooga holds it, in proportion to its body: `keepWeapon`'s model at `HELD`'s share of its size,
   // lifted that many sixteenths of the Ooga's height so a sword's guard stands clear of the fist. `reach` is the full
   // model's length, which its blows and their effects still go by (crew.js `meleeReach`).
-  const HELD = { sword: [0.65, 0.2], sword2: [0.5, 0.4], sword4: [0.5, 0.4], axe: [0.5, 0], wand: [0.7, 0] };
+  const HELD = { die: [1, 0], cdie: [1, 0], sword: [0.65, 0.2], sword2: [0.5, 0.4], sword4: [0.5, 0.4], axe: [0.5, 0], wand: [0.7, 0] };
   const heldWeapon = (id, h) => {
     const key = "held|" + id + "|" + h.toFixed(3);
     let g = KEEP_ARMS.get(key);
@@ -2470,7 +2094,7 @@
     KEEP_ARMS.set(key, g);
     return g;
   };
-  // Eryk's crystal, waiting on the small island's far beach: a cluster of glowing orange shards, six-sided and pointed,
+  // Frey's crystal, waiting on the small island's far beach: a cluster of glowing orange shards, six-sided and pointed,
   // leaning out of a low dark rock, with a paler heart up the tallest. Its foot at the origin.
   const questCrystal = cached(() => {
     const OR = "#ff8a1f", OR_L = "#ffc77a", OR_D = "#d9600f";
@@ -2481,14 +2105,12 @@
       shard(0.75, 0.12, 0.45, 0.3, 0.12, 0.05, OR_D), shard(0.65, 0.11, 0.5, 2.4, -0.1, 0.08, OR), shard(0.55, 0.1, 0.55, 4.3, 0.02, -0.12, OR_L)
     ));
   });
-  // What the ogre's axe throws up where it lands: `rocks`, chunks of the islet's dark stone in three sizes, and `dust`,
+  // What an axe slammed down throws up where it lands: `rocks`, chunks of the islet's dark stone in three sizes, and `dust`,
   // the grey puffs that roll out from it (the scene's particles).
   const smash = cached(() => ({
     rocks: [["#2f2c2a", 0.3, 0.24, 0.26], ["#45413d", 0.2, 0.16, 0.22], ["#1f1d1c", 0.13, 0.12, 0.12], ["#5a554f", 0.16, 0.2, 0.14]].map(([color, w, h, d]) => box({ w, h, d, color })),
     dust: [["#6f6a64", 0.5], ["#8a857e", 0.38], ["#57524d", 0.62]].map(([color, w]) => box({ w, h: w * 0.8, d: w, color })),
   }));
-  // The knights' voxel (`knight`): 3.2 m to the helm's point over 148 cells.
-  const KNIGHT_UNIT = 3.2 / 148;
   const PALE_HEX = [null, "#d8cfc1", "#c3b9aa", "#a39989", "#857b6e", "#17130f", "#d9822f", "#b5631f", "#93501a", "#7a4a26", "#9a5a2a", "#4f4944", "#6b635b", "#e6dfd3", "#ff7a1a", "#ff9a3a"];
   // The ember wraith (scene-keep.js `WRAITH`), from the maintainer's concept art: a small, big-headed figure in charred
   // black, its head a deep hood with nothing in it but black and two slanted ember eyes, a grey rim round the hood's
@@ -2630,151 +2252,37 @@
   const emberWraith = cached(() => buildWraith(WRAITH_HEX)), iceWraith = cached(() => buildWraith(ICE_WRAITH_HEX));
   /** The wraith's parts: the ember wraith, or with `"ice"` the ice wraith. */
   const wraith = (variant) => variant === "ice" ? iceWraith() : emberWraith();
-  // A knight's cape, in the knight's own frame: thin black cloth hung from the back of the shoulders
-  // (`KNIGHT_CAPE.at`), narrow, down to the ankles, in `KNIGHT_CAPE.strips` strips one under another, each a part about
-  // its own top edge as a banner's are (the scene hangs each from the one over it and stirs them). It is tattered:
-  // cut into narrow ribbons each torn off at its own length, the outer ones shortest, with slits and holes torn up
-  // into it.
-  const KNIGHT_CAPE = { at: { y: 117 * KNIGHT_UNIT, z: -15 * KNIGHT_UNIT }, w0: 1.0, w1: 1.3, h: 2.36, strips: 8 };
-  const knightCape = cached(() => {
-    const C = KNIGHT_CAPE, sh = C.h / C.strips, strips = Array.from({ length: C.strips }, () => []), rand = mulberry32(5521), SHADES = ["#19181b", "#0f0e11", "#222125", "#141316"];
-    const cols = 18;
-    for (let i = 0; i < cols; i++) {
-      // Each ribbon's own length, shorter toward the cape's edges, and where a slit is torn up into it.
-      const edge = Math.abs((i + 0.5) / cols - 0.5) * 2, r = rand();
-      const len = C.h * Math.min(1, (r < 0.22 ? 0.5 + rand() * 0.18 : 0.74 + rand() * 0.26) - edge ** 3 * 0.3);
-      const hole = rand() < 0.3 ? C.h * (0.3 + rand() * 0.4) : -1, holeLen = sh * (0.4 + rand() * 0.9), color = SHADES[Math.floor(rand() * SHADES.length)], thin = 0.6 + rand() * 0.4;
-      for (let k = 0; k < C.strips; k++) {
-        const top = k * sh, w = C.w0 + (C.w1 - C.w0) * (k + 0.5) / C.strips, cw = w / cols, x = -w / 2 + (i + 0.5) * cw;
-        // The cloth frays the further down it hangs: whole across the shoulders, ribbons with gaps between below.
-        const tw = cw * (k < 2 ? 1.02 : k < 4 ? 0.94 : thin * (1 - (k - 3) * 0.07));
-        for (const [a, b] of [[top, Math.min(top + sh, len, hole < 0 ? Infinity : hole)], [Math.max(top, hole < 0 ? Infinity : hole + holeLen), Math.min(top + sh, len)]])
-          if (b - a > 0.01) strips[k].push(box({ w: tw, h: b - a + 0.004, d: 0.018, color, offset: { x, y: -((a + b) / 2 - top) } }));
-      }
-    }
-    return { strips: strips.map((p) => merge(...p)), strip: sh };
-  });
-  // The knight, every one in the Keep but the court's (keep-knight.js): the rooftop's guardians, the armory's suits, the
-  // merchant (and, in stone, Cold Storj's), from the maintainer's concept art: his feet at the origin, facing +z, 3.2 m
-  // to the helm's point. Battered white plate flecked with chips, a pointed great helm with a T of dark visor (an eye
-  // slit cut into it either side of a slot down to the chin), a heavy dark fur mantle over the shoulders and round the
-  // neck, white pauldrons under it over banded upper arms, white vambraces brought in before him and black gloves, a
-  // long white skirt of plates split down its front over a black tunic's ragged skirt, a leather belt with a brass
-  // buckle and a hanging strap and a sword belt slung across it, black trousers, knee cops, greaves and sabatons.
-  // `eyes` is a subtle orange glow in his eye slits and
-  // `ice` the same in icy blue, parts of their own; `sword` the sword he holds upright before him, point down, both
-  // gloves on its grip, a part of its own in his frame. His cape is `knightCape`.
-  const GATE_HEX = [null, "#ece8e1", "#e0dbd3", "#cdc7be", "#9d978f", "#4a4744", "#0a0a0c", "#2e2620", "#3d3229", "#1f1915", "#54463a",
-    "#1d1c1f", "#27262a", "#141316", "#6b3f26", "#553020", "#84512f", "#3b3b40", "#55565c", "#151414", "#a88a4a"];
-  const knight = cached(() => {
-    const W = 104, H = 156, D = 72, CX = 52, MZ = 34, u = KNIGHT_UNIT, { g, K } = guardTools(W, H, D);
-    const W1 = 1, W2 = 2, W3 = 3, W4 = 4, CHIP = 5, VOID = 6, GLOVE = 19, BRASS = 20, PLATE = [W1, W1, W2, W1, W1, W2, W3], FUR = [7, 8, 7, 9, 8, 10, 7], CLOTH = [11, 12, 13, 11], LEG = [11, 13, 17, 11, 12], LEATHER = [14, 15, 14, 16], MAIL = 17;
-    const tone = (tones, x, y, z, n, seed) => tones[Math.floor(hash3(Math.floor(x / n) + seed, Math.floor(y / n), Math.floor(z / n) + seed * 7) * tones.length)];
-    // Worn plate: patches of its whites, with dark chips and scuffs scattered over it.
-    const plate = (seed) => (x, y, z) => { const h = hash3((x >> 1) + seed * 5, (y >> 1) + seed * 13, z >> 1), f = hash3(x + seed * 3, y, z + seed * 17); return h < 0.014 || f < 0.012 ? CHIP : h < 0.04 || f < 0.03 ? W4 : tone(PLATE, x, y, z, 5, seed); };
-    const ell = (cx, cy, cz, rx, ry, rz, m, rough = 0, cut = null) => K.shape(cx - rx - 2, cx + rx + 2, cy - ry - 2, cy + ry + 2, cz - rz - 2, cz + rz + 2,
-      (x, y, z) => ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 + ((z + 0.5 - cz) / rz) ** 2 <= 1 + (rough ? (hash3(x >> 1, y >> 1, z >> 1) - 0.5) * rough : 0) && !(cut && cut(x, y, z)), m);
-    // A limb from `a` to `b`, `ra` thick at the one and `rb` at the other.
-    const limb = (a, b, ra, rb, m) => {
-      const R = Math.max(ra, rb) + 1, d0 = b[0] - a[0], d1 = b[1] - a[1], d2 = b[2] - a[2], len2 = d0 * d0 + d1 * d1 + d2 * d2;
-      K.shape(Math.min(a[0], b[0]) - R, Math.max(a[0], b[0]) + R + 1, Math.min(a[1], b[1]) - R, Math.max(a[1], b[1]) + R + 1, Math.min(a[2], b[2]) - R, Math.max(a[2], b[2]) + R + 1, (x, y, z) => {
-        const px = x + 0.5 - a[0], py = y + 0.5 - a[1], pz = z + 0.5 - a[2], t = Math.max(0, Math.min(1, (px * d0 + py * d1 + pz * d2) / len2)), r = ra + (rb - ra) * t;
-        return (px - d0 * t) ** 2 + (py - d1 * t) ** 2 + (pz - d2 * t) ** 2 <= r * r;
-      }, m);
-    };
-    // The skirts' round at a height: wider at the hem than at the waist.
-    const round = (x, y, z, grow) => { const t = (y - 54) / 34, rx = 23 - 3.5 * t + grow, rz = 15.5 - 2.5 * t + grow; return ((x + 0.5 - CX) / rx) ** 2 + ((z + 0.5 - MZ) / rz) ** 2; };
-    for (const s of [-1, 1]) {
-      const X = (o) => CX + s * o, seed = s > 0 ? 1 : 2;
-      // Black trousers, the sabaton and its sole, the greave with a ridge down its shin, and the knee cop.
-      limb([X(10.5), 50, MZ], [X(9.5), 78, MZ], 8.5, 10, (x, y, z) => tone(LEG, x, y, z, 2, seed));
-      ell(X(11), 3, MZ + 4, 7, 5.5, 12, (x, y, z) => y === 0 ? 13 : (z > MZ + 6 && (z - MZ) % 4 === 0) ? W4 : plate(seed)(x, y, z));
-      limb([X(11), 8, MZ], [X(10.5), 40, MZ], 6.5, 7.5, (x, y, z) => y === 10 || y === 38 ? W4 : Math.abs(x + 0.5 - X(10.8)) < 1 && z > MZ + 4 ? W1 : plate(seed + 2)(x, y, z));
-      ell(X(10.5), 45, MZ + 2, 8.5, 7, 9.5, (x, y, z) => y <= 39 || y >= 51 ? W4 : plate(seed + 4)(x, y, z));
-    }
-    // The black tunic's skirt, ragged at its hem and hanging in folds, and over it the white skirt of plates: long
-    // in front and split down the middle, shorter round the sides and back.
-    K.shape(CX - 26, CX + 26, 52, 88, MZ - 18, MZ + 18, (x, y, z) => round(x, y, z, 0) <= 1 && y >= 52 + hash3(x >> 1, 7, z >> 1) * 5,
-      (x, y, z) => CLOTH[Math.floor((Math.atan2(z + 0.5 - MZ, x + 0.5 - CX) + Math.PI) * 7) % 4]);
-    const hemAt = (x, z) => z + 0.5 > MZ + 3 && Math.abs(x + 0.5 - CX) < 17 ? 67 + Math.floor(hash3(x >> 2, 3, 1) * 3) : 76;
-    K.shape(CX - 27, CX + 27, 60, 90, MZ - 19, MZ + 19, (x, y, z) => round(x, y, z, 1.6) <= 1 && y >= hemAt(x, z) && !(z > MZ && Math.abs(x + 0.5 - CX) < 1.2 && y < 80),
-      (x, y, z) => { const dx = Math.abs(x + 0.5 - CX); return y === hemAt(x, z) || (z > MZ && dx < 2.2 && y < 80) ? W4 : z > MZ && dx > 8.6 && dx < 9.6 ? W3 : plate(7)(x, y, z); });
-    // The cuirass, swelling to the chest, and the mail at the neck.
-    K.shape(CX - 26, CX + 26, 88, 118, MZ - 17, MZ + 18, (x, y, z) => { const t = (y - 88) / 30, rx = 19.5 + 4 * Math.min(1, t * 1.5), rz = 13 + 2.2 * Math.sin(Math.PI * Math.min(1, t * 1.1)); return ((x + 0.5 - CX) / rx) ** 2 + ((z + 0.5 - MZ) / rz) ** 2 <= 1; },
-      (x, y, z) => y === 88 ? W4 : plate(9)(x, y, z));
-    K.cyl(CX, MZ, 8, 116, 125, (x, y, z) => (x + y) & 1 ? MAIL : 18);
-    // The belt and its buckle, the sword belt slung across it down to his left hip, and the strap that hangs from it.
-    K.shape(CX - 24, CX + 24, 84, 88, MZ - 17, MZ + 17, (x, y, z) => ((x + 0.5 - CX) / 22) ** 2 + ((z + 0.5 - MZ) / 15.2) ** 2 <= 1,
-      (x, y, z) => Math.abs(x + 0.5 - CX) < 3 && z > MZ + 12 ? BRASS : y === 84 ? 15 : tone(LEATHER, x, y, z, 3, 3));
-    K.shape(CX - 27, CX + 27, 68, 92, MZ - 20, MZ + 20, (x, y, z) => {
-      const n = round(x, y, z, 2.6), dx = x + 0.5 - CX;
-      if (n > 1 || round(x, y, z, 0.6) <= 1) return false;
-      return Math.abs(y + 0.5 - (81 - dx * 0.22)) < 1.6 || (z > MZ && dx >= 5 && dx < 8 && y >= 70 && y < 82);
-    }, (x, y, z) => y === 70 ? BRASS : tone(LEATHER, x, y, z, 2, 5));
-    for (const s of [-1, 1]) {
-      const X = (o) => CX + s * o, seed = s > 0 ? 11 : 14;
-      // The pauldron, the banded upper arm, the elbow cop, the vambrace and the black glove.
-      ell(X(27.5), 107, MZ, 9, 10, 11, (x, y, z) => y <= 98 ? W4 : plate(seed)(x, y, z));
-      limb([X(29.5), 100, MZ], [X(27), 87, MZ + 6], 5.8, 5.6, (x, y) => y % 4 < 2 ? MAIL : (x + y) & 3 ? W2 : W3);
-      ell(X(26.5), 84, MZ + 8, 6.6, 5.5, 6.8, plate(seed + 1));
-      // The forearms brought in to the hilt before him, the gloves folded on its grip.
-      limb([X(24), 83, MZ + 10], [X(9), 80, MZ + 18], 6, 5, (x, y, z) => Math.abs(x + 0.5 - X(12)) < 0.6 ? W4 : plate(seed + 2)(x, y, z));
-      ell(X(4.5), 79.5 + s, MZ + 19, 5.2, 5, 5, GLOVE);
-    }
-    // The fur mantle: a great rough roll over both shoulders, lumped up beside the neck and across the back, open in a
-    // V over the breastplate.
-    const fur = (x, y, z) => y > 121 && hash3(x, y, z) < 0.3 ? 10 : tone(FUR, x, y, z, 2, 9);
-    ell(CX, 114, MZ - 1, 34, 9, 19, fur, 0.34, (x, y, z) => z + 0.5 > MZ + 6 && Math.abs(x + 0.5 - CX) < (114 - y) * 1.7 + 2);
-    for (const s of [-1, 1]) { ell(CX + s * 21, 120, MZ - 2, 14, 9, 15, fur, 0.34); ell(CX + s * 12, 119, MZ + 8, 9, 6, 7, fur, 0.34); }
-    ell(CX, 121, MZ - 9, 22, 8, 10, fur, 0.34);
-    // The great helm: a tall barrel drawn up to a point, a rim round its foot, a ridge up its brow, and the T of its
-    // visor cut two cells into it with the dark behind.
-    const helm = (x, y, z) => {
-      const k = Math.max(0, (y - 138) / 17), p = (y < 124 ? 1.07 : 1) * (k >= 1 ? 0 : (1 - k ** 1.5) ** 0.72);
-      return p > 0 ? Math.hypot((x + 0.5 - CX) / (10.4 * p), (z + 0.5 - MZ - 1) / (12 * p)) : 9;
-    };
-    const slit = (x, y, z) => { const dx = Math.abs(x + 0.5 - CX), far = dx > 6 ? 1 : 0; return z > MZ + 1 && (dx <= 1.6 ? y >= 126 && y < 139 : dx <= 8.8 && y >= 135 - far && y < 138 + far); };
-    K.shape(CX - 14, CX + 14, 122, 156, MZ - 15, MZ + 16, (x, y, z) => { const n = helm(x, y, z); return n <= 1 && !(n > 0.83 && slit(x, y, z)); },
-      (x, y, z) => slit(x, y, z) && helm(x, y, z) > 0.5 ? VOID : y < 124 ? W4 : Math.abs(x + 0.5 - CX) < 1 && z > MZ + 1 && y >= 139 && helm(x, y, z) > 0.8 ? W1 : plate(21)(x, y, z));
-    const body = T.gridGeometry(g, { unit: u, palette: GATE_HEX.map((c) => c && hexToRgb(c)), origin: { x: -CX * u, y: 0, z: -MZ * u } });
-    // The glow in the eye slits, a subtle orange shown once the two have met: a sliver a column, set back into the cut and following the helm's round.
-    const eyes = (color, emissive) => noShadow(merge(...[-1, 1].flatMap((sx) => [2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.3].map((dx) =>
-      box({ w: 1.04 * u, h: (dx > 6 ? 4.6 : 2.6) * u, d: 0.012, color, emissive, offset: { x: sx * dx * u, y: 136.5 * u, z: (1 + 12 * Math.sqrt(Math.max(0.01, 0.86 ** 2 - (dx / 10.4) ** 2))) * u } })))));
-    // The sword, held upright before him point down, both gloves on its grip: a long pale blade with a fuller, a
-    // brass cross and pommel.
-    const steel = "#cfd3d8", brass = "#a88a4a";
-    const sword = moved(merge(
-      box({ w: 0.05, h: 0.3, d: 0.05, color: "#2a1c14" }), box({ w: 0.1, h: 0.1, d: 0.08, color: brass, offset: { y: 0.19 } }),
-      box({ w: 0.4, h: 0.055, d: 0.075, color: brass, offset: { y: -0.16 } }), box({ w: 0.075, h: 0.09, d: 0.085, color: brass, offset: { y: -0.16 } }),
-      box({ w: 0.115, h: 1.36, d: 0.028, color: steel, offset: { y: -0.87 } }), box({ w: 0.03, h: 1.2, d: 0.034, color: "#9aa0a8", offset: { y: -0.8 } }),
-      box({ w: 0.08, h: 0.09, d: 0.028, color: steel, offset: { y: -1.59 } }), box({ w: 0.04, h: 0.08, d: 0.028, color: steel, offset: { y: -1.67 } })
-    ), 0, 80 * u, 19.5 * u);
-    return { body, eyes: eyes("#c9762a", 0.55), ice: eyes("#8fd8ff", 1), sword };
-  });
   // The Genesis Vault's ice die, the one its packets freeze into on their way down the floor to the vault (poker-ice-chain.js
   // `chunk`, the same cut and finish; that module is the poker group's, not loaded here): a unit cube, its middle at the
   // origin, of light blue ice frosted as the vault's is. `lite` the canvas renderer's plain cube.
   const DIE_ICE = "#56c6f9", DIE_GLOW = 0.49, DIE_ATLAS = [0.5102, 0.5278, 0.5086];
-  const iceDie = variants((lite) => {
-    const g = lite ? box({ w: 1, h: 1, d: 1, color: DIE_ICE, emissive: DIE_GLOW }) : bevelBox({ w: 1, h: 1, d: 1, bevel: 0.048, color: DIE_ICE, emissive: DIE_GLOW });
+  const dieOf = (color) => variants((lite) => {
+    const g = lite ? box({ w: 1, h: 1, d: 1, color, emissive: DIE_GLOW }) : bevelBox({ w: 1, h: 1, d: 1, bevel: 0.048, color, emissive: DIE_GLOW });
     BL.pokerIce.material(g, !!lite);
     if (g.imageSurface) { g.imageSurface.atlasCells = 3; g.imageSurface.atlasMin = DIE_ATLAS.map((v) => -v); g.imageSurface.atlasMax = DIE_ATLAS; g.frostSkin = 1; }
     g.castShadow = false;
     return g;
   });
+  const iceDie = dieOf(DIE_ICE);
   // Its dots, a part of their own over the same unit cube (the ice's finish would paint over them), in deep blue: 1 up,
   // 6 down, 2 and 5 on x, 3 and 4 on z, each opposite pair making 7. `lite` square dots.
   const DIE_PIP = "#0b3a6e", PIP_R = 0.09, PIP_H = 0.02;
   // Each face's dots, on its own (u, v) from its middle: 1 to 6.
   const PIPS = [null, [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
-  const iceDiePips = variants((lite) => {
+  const diePips = (lite, ink) => {
     // A dot, built fresh each time (`moved` and the turns change the geometry they are given).
-    const dot = () => lite ? box({ w: 2 * PIP_R, h: PIP_H, d: 2 * PIP_R, color: DIE_PIP, emissive: 0.15, offset: { y: PIP_H / 2 } }) : lathe({ profile: [[0, 0], [PIP_R, 0], [PIP_R, PIP_H], [0, PIP_H]], segments: 10, color: DIE_PIP, emissive: 0.15 });
+    const dot = () => lite ? box({ w: 2 * PIP_R, h: PIP_H, d: 2 * PIP_R, color: ink, emissive: 0.15, offset: { y: PIP_H / 2 } }) : lathe({ profile: [[0, 0], [PIP_R, 0], [PIP_R, PIP_H], [0, PIP_H]], segments: 10, color: ink, emissive: 0.15 });
     // A face's dots laid on +y, then turned onto its own side.
     const face = (n, turn) => turn(merge(...PIPS[n].map(([a, b]) => moved(dot(), a * 0.27, 0.5 - PIP_H / 2, b * 0.27))));
     return noShadow(merge(face(1, (f) => f), face(6, (f) => turnedX(f, Math.PI)), face(2, (f) => turnedZ(f, -Math.PI / 2)), face(5, (f) => turnedZ(f, Math.PI / 2)),
       face(3, (f) => turnedX(f, Math.PI / 2)), face(4, (f) => turnedX(f, -Math.PI / 2))));
-  });
+  };
+  const iceDiePips = variants((lite) => diePips(lite, DIE_PIP));
+  // The Citadel Dice, brewed in the Alchemy Room (keep-alchemy.js): the same cube, ice and dots, in the land's orange (gl-renderer.js
+  // `amber`), its dots near black.
+  const DIE_EMBER = "#f7931a";
+  const citadelDie = dieOf(DIE_EMBER);
+  const citadelDiePips = variants((lite) => diePips(lite, "#2a1206"));
   const firefly = cached(() => noShadow(box({ w: 0.07, h: 0.07, d: 0.07, color: "#d6ff7a", emissive: 1 })));
   // The yard's flags, in the land's frame.
   const yard = cached(() => paved((x, z) => L.inYard(x, z, -0.35) || Math.abs(x) < GATE.passage && z > GATE.back - 1 && z < GATE.back + 0.5, -YARD.half, YARD.half, CZ - YARD.halfZ, GATE.back + 0.5, 1.55, 5507));
@@ -2805,8 +2313,6 @@
     yield* terrain(2).steps(slice);
     yield* volcanoCone.steps(slice);
     yield* terrain(3).steps(slice);
-    yield* fudSkull.steps(slice);
-    yield* fudMountain.steps(slice);
     yield* pause(slice);
     storjWays();
     yield* pause(slice);
@@ -2814,7 +2320,7 @@
     storjDice();
     yield* storjDock.steps(slice);
     yield* storjGate.steps(slice);
-    storjCave(); storjMouth();
+    storjCave(); storjMouth(); storjSign();
     yield* wall(0).steps(slice);
     yield* wall(1).steps(slice);
     yield* wall(2).steps(slice);
@@ -2825,10 +2331,8 @@
     yield* keep.steps(slice);
     yield* keepSpire.steps(slice);
     yield* balcony.steps(slice);
-    yield* warship.steps(slice);
     yield* westBridge.steps(slice);
     yield* shipyard.steps(slice);
-    yield* galleon.steps(slice);
     yield* pause(slice);
     yield* armoryDock.steps(slice);
     yield* volcanoDock.steps(slice);
@@ -2843,9 +2347,8 @@
     shardsWays();
     if (BL.repoIslandModels) { yield* pause(slice); shardsCrystals(); }
     bigBtcWall();
-    longhouse(); wrightHouse(); barkeep(); shipwright(); smith(); alchemist(); westPortcullis();
+    smith(); alchemist(); westPortcullis();
     for (const kind of Object.keys(YARD_PROPS)) { yield* pause(slice); yardProp(kind); }
-    banner();
     yield* porch.steps(slice);
     yield* pause(slice);
     plinth(); towerSkirt();
@@ -2916,17 +2419,6 @@
     parts.push(moved(turnedX(torus(0.06, 0.014, iron, 0, 10, 4), Math.PI / 2), 0, 0.42, STERN - 0.03));
     return merge(...parts);
   });
-  // The dragon longship, from the maintainer's concept art, in its own frame (keep-layout.js `LONGSHIP`; each ship
-  // stands it at its own scale): its bow toward +z, the waterline at y 0. `hull` is cut in voxels 0.4 m across: a long clinker hull,
-  // black at both ends and striped orange and black amidships, its sheer sweeping up to a curled stern post and to the
-  // dragon at the prow, black-horned and orange-scaled, its eyes and open jaws lit from within, teeth bared, a crest of
-  // orange spines down the bow, and a lit deckhouse aft. `rig` is the mast, its yard and the chains to bow, stern and
-  // rails, with two fire bowls on the deck; `sail` the great square sail bellied out on blocks, orange and black in
-  // broad stripes with the Ooga Booga logo in white on the black field at its middle (both faces, `SAIL_LOGO`); `shields` the round shields
-  // along both rails, orange and black by turns with white bosses. `WARSHIP_LIGHTS` are where its fires burn.
-  const WARSHIP_HEX = [null, "#0c0b0d", "#17151a", "#d9611a", "#b84d14", "#ef7a26", "#2a2118", "#33281d", "#f1ece2", "#ffb030", "#ffd86a", "#231a14", "#3a2a1c",
-    // 13-15 a raider's gargoyle's stone, 16 its green eyes.
-    "#4a4d52", "#3c3f44", "#5c6066", "#5dff6a"];
   // The Ooga Booga logo for the sail, a cell a block, in white on its black field.
   const SAIL_LOGO = [
     ".....................................XXXXX..............................................",
@@ -3025,14 +2517,6 @@
     "....................................XXXXXXXXX...........................................",
     ".......................................XXXX............................................."
   ];
-  const WARSHIP_LIGHTS = [[0, 23.2, 61.5, 20], [0, 6.2, 18, 15], [0, 6.2, -14, 15], [0, 5.2, -24.6, 10]];
-  // The mast and the sail, in the warship's frame: the sail hung from the yard and bellied toward the bow.
-  const MAST = { z: 2, top: 52, yard: 48.2, half: 22.5 };
-  // Where each longship's masts stand in the model's frame ([along, head]), by its size: a small longship's one mast, a
-  // great longship's foremast and mainmast. The scene flies a flag from each.
-  const WARSHIP_MASTS = { small: [[MAST.z, MAST.top]], great: [[22, 44], [-6, MAST.top]] };
-  const SAIL = { top: 47.6, foot: 9.6, half: 22, belly: 3.4, px: 0.145 };
-  // A raider's mark, a skull over crossed bones, in cells `SKULL_PX` across on its black sail.
   // BIG BTC's mark for its sails and flags, after its logo: BIG over BTC in heavy blocks, each letter nine tall with
   // strokes two across, the two words a cell apart along a row and two rows apart, each row centred in the widest.
   const BIG_BTC_MARK = (() => {
@@ -3046,14 +2530,12 @@
     const pad = (line) => { const l = (n - line.length) >> 1; return ".".repeat(l) + line + ".".repeat(n - line.length - l); };
     return [...top.map(pad), pad(""), pad(""), ...bottom];
   })();
-  const SKULL_PX = 0.72, SKULL = [
+  // A raider's mark, a skull over crossed bones, a cell a block.
+  const SKULL = [
     ".......XXXXXXXXX.......", ".....XXXXXXXXXXXXX.....", "....XXXXXXXXXXXXXXX....", "...XXXXXXXXXXXXXXXXX...", "...XXXXXXXXXXXXXXXXX...", "...XX...XXXXXXX...XX...", "...XX...XXXXXXX...XX...",
     "...XX...XXXXXXX...XX...", "...XXXXXXXX.XXXXXXXX...", "....XXXXXX...XXXXXX....", ".....XXXXXXXXXXXXX.....", "......XX.XX.XX.XX......", "......XX.XX.XX.XX......", ".......XXXXXXXXX.......",
     "XX...................XX", "XXXX...............XXXX", "..XXXXX.........XXXXX..", ".....XXXXXX.XXXXXX.....", "........XXXXXXX........", ".....XXXXXX.XXXXXX.....", "..XXXXX.........XXXXX..", "XXXX...............XXXX", "XX...................XX"];
-  // A molten bit dripping from a dragon's jaws, in the warship's frame, bright yellow (`0`) or deeper orange (`1`).
-  const drip = variants((hot) => noShadow(box({ w: 0.55, h: 0.7, d: 0.55, color: hot ? "#ff6a1a" : "#ffc23a", emissive: 1 })));
-  // ---- The ships' kit: what `warship` and `galleon` are modelled with over their voxel hulls.
-  const SHIP_V3 = [0, 0, 0];
+  // ---- The ships' kit (`shipKit`): what the fleet is modelled with (keep-longship.js, keep-galleon.js, keep-cursed.js).
   // A colour a shade darker or lighter.
   const tone = (hex, k) => hexToRgb(hex).map((c) => Math.min(255, Math.round(c * k)));
   // A face wound to look along `want`, from indices already in `geo` or from points of its own.
@@ -3085,314 +2567,6 @@
   // A turned part (`turn`) stood at (x, z).
   const turnAt = (profile, segments, hex, x, z) => moved(turn(profile, segments, hex), x, 0, z);
   const baluster = (h, hex) => lathe({ profile: [[0.06, 0], [0.09, h * 0.3], [0.045, h * 0.66], [0.07, h]], segments: 4, color: hex });
-  // A sail's cloth by whose it is: the Oogas' orange and black, BIG BTC's red, a raider's black, PLEB ARMY's white.
-  // `f` is how far across a sail a cloth lies and `p` which cloth it is.
-  const STRIPES = [0.1, 0.17, 0.3, 0.7, 0.83, 0.9, 1];
-  const SAIL_TINTS = { ooga: (f, p) => STRIPES.findIndex((e) => f < e) & 1 ? (p & 1 ? "#141216" : "#1b181d") : (p & 1 ? "#d9611a" : "#e06a1f"), red: (f, p) => p & 1 ? "#a01912" : "#b82117", black: (f, p) => p & 1 ? "#141216" : "#1b181d", white: (f, p) => p & 1 ? "#e6e2d9" : "#f4f1ea" };
-  // A sail's columns, two a cloth, the stripes' edges falling on columns so they stay crisp.
-  const columns = (panels) => { const n = panels * 2, fs = Array.from({ length: n + 1 }, (_, k) => k / n); for (const e of STRIPES.slice(0, -1)) fs[Math.max(1, Math.min(n - 1, Math.round(e * n)))] = e; return fs; };
-  // A sail as a thin smooth shell over `P(f, v, out)`, `thick` from its front face to its back, once for each of `tints`.
-  const cloth = (P, fs, rows, panels, thick, tints) => tints.map((tint) => {
-    const g = geometry(), back = [-thick[0], -thick[1], -thick[2]];
-    const layers = [0, 1].map((b) => fs.map((f) => Array.from({ length: rows + 1 }, (_, r) => { P(f, r / rows, SHIP_V3); return pushVert(g, SHIP_V3[0] - b * thick[0], SHIP_V3[1] - b * thick[1], SHIP_V3[2] - b * thick[2]); })));
-    for (let c = 0; c < fs.length - 1; c++) {
-      const fc = (fs[c] + fs[c + 1]) / 2, rgb = hexToRgb(tint(fc, Math.floor(fc * panels)));
-      for (let r = 0; r < rows; r++) for (const b of [0, 1]) { const G2 = layers[b]; faceN(g, [G2[c][r], G2[c][r + 1], G2[c + 1][r + 1], G2[c + 1][r]], b ? back : thick, rgb); }
-    }
-    return g;
-  });
-  const edge = (n, at) => Array.from({ length: n + 1 }, (_, k) => { at(k / n); return [SHIP_V3[0], SHIP_V3[1], SHIP_V3[2]]; });
-  // One ship's gun in its own frame, its trunnions at the origin and its muzzle toward +z, in the cannon's units, its
-  // carriage standing on a deck `floorY` under its trunnions: `far` a plain barrel for a ship seen from off; `near`
-  // the turned barrel with its rings, its trunnions and four trucks; `rope` its breeching rope out to the bulwark and
-  // `bolts` the ring bolts it ends on; `carriage` its bed, quoin, stepped cheeks and axles; `simple` a plain bed and
-  // cheeks on four blocks for the far view.
-  const shipGun = (floorY) => {
-    const IRON_G = "#1b1c20", BAND = "#f7931a", OAK = "#4a3420", OAK_D = "#2f2016", ROPE = "#8f7d5c";
-    const band = (y, r, R, seg) => lathe({ profile: [[r, y - 0.045], [R, y - 0.045], [R, y + 0.045], [r, y + 0.045]], segments: seg, color: BAND });
-    return {
-      far: [turnedX(merge(lathe({ profile: [[0, -1.1], [0.1, -1.03], [0.3, -0.86], [0.3, -0.2], [0.26, 0.5], [0.2, 1.64], [0.27, 1.9], [0.25, CANNON.muzzle], [0.15, CANNON.muzzle], [0.15, 1.5]], segments: 8, color: IRON_G }), band(1.66, 0.2, 0.24, 8)), Math.PI / 2)],
-      near: [turnedX(merge(turn([[0, -1.1], [0.075, -1.1], [0.1, -1.03], [0.06, -0.96], [0.18, -0.93], [0.3, -0.86], [0.3, -0.2], [0.275, -0.2], [0.26, 0.5], [0.24, 0.5], [0.2, 1.64], [0.26, 1.86], [0.27, 1.96], [0.25, CANNON.muzzle], [0.15, CANNON.muzzle], [0.15, 1.3], [0, 1.3]], 8, IRON_G),
-        band(-0.78, 0.29, 0.335, 8), band(0.5, 0.24, 0.29, 8), band(1.66, 0.2, 0.24, 8)), Math.PI / 2), turnedZ(lathe({ profile: [[0, -0.5], [0.085, -0.5], [0.085, 0.5], [0, 0.5]], segments: 6, color: IRON_G }), Math.PI / 2),
-        ...[[0.45, 0.24], [-0.8, 0.2]].flatMap(([z, r]) => [-1, 1].map((sx) => moved(turnedZ(lathe({ profile: [[0, -0.06], [r, -0.06], [r, 0.06], [0, 0.06]], segments: 6, color: OAK_D }), Math.PI / 2), sx * 0.56, floorY + r, z)))],
-      rope: [-1, 1].map((sx) => cord([[0, 0, -1.03], [sx * 0.42, -0.12, -0.8], [sx * 0.62, -0.2, -0.1], [sx * 0.72, -0.1, 0.38]], 0.03, ROPE)),
-      bolts: [-1, 1].map((sx) => box({ w: 0.08, h: 0.12, d: 0.08, color: IRON_G, offset: { x: sx * 0.72, y: -0.1, z: 0.4 } })),
-      carriage: [bevelBox({ w: 0.86, h: 0.14, d: 1.9, color: OAK, bevel: 0.025, offset: { x: 0, y: floorY + 0.27, z: -0.2 } }), box({ w: 0.3, h: 0.09, d: 0.5, color: OAK_D, offset: { x: 0, y: -0.345, z: -0.6 } }),
-        ...[-1, 1].flatMap((sx) => [[0.05, 0.75, 0.03], [-0.5, 0.05, -0.1], [-1, -0.5, -0.25]].map(([z0, z1, top]) => box({ w: 0.15, h: top - floorY - 0.34, d: z1 - z0, color: OAK_D, offset: { x: sx * 0.36, y: (top + floorY + 0.34) / 2, z: (z0 + z1) / 2 } }))),
-        ...[[0.45, 0.24], [-0.8, 0.2]].map(([z, r]) => box({ w: 1.2, h: 0.12, d: 0.14, color: IRON_G, offset: { x: 0, y: floorY + r, z } }))],
-      simple: [box({ w: 0.86, h: 0.14, d: 1.9, color: OAK, offset: { x: 0, y: floorY + 0.27, z: -0.2 } }),
-        ...[-1, 1].flatMap((sx) => [box({ w: 0.15, h: -floorY - 0.4, d: 1.75, color: OAK_D, offset: { x: sx * 0.36, y: (floorY + 0.34 - 0.06) / 2, z: -0.125 } }), ...[0.45, -0.8].map((z) => box({ w: 0.12, h: 0.42, d: 0.42, color: OAK_D, offset: { x: sx * 0.56, y: floorY + 0.21, z } }))])]
-    };
-  };
-  const warship = cachedSteps(function* (slice = null) {
-    const W = L.LONGSHIP, u = 0.4, X0 = -10.4, Y0 = -3.6, Z0 = -56.4, NX = 52, NY = 100, NZ = 310;
-    // The hull's blocks, with the dragon at the stem, or for a raider (`raider`) a stone gargoyle with green eyes.
-    const hullOf = function* (raider) {
-    const g = T.makeGrid(NX, NY, NZ), K = tools(g);
-    const BLK = 1, BLK2 = 2, OR = 3, OR_D = 4, OR_L = 5, DECK = 6, DECK2 = 7, BONE = 8, FIRE = 9, EYE = 10, WOOD = 11, ROOF = 12, STONE = 13, STONE2 = 14, STONE3 = 15, GREEN = 16;
-    const cx = (v) => (v - X0) / u, cy = (v) => (v - Y0) / u, cz = (v) => (v - Z0) / u;
-    const keelAt = (a) => -3.2 * (1 - Math.pow(Math.min(1, Math.abs(a) / W.bow), 3));
-    const sheerAt = L.longshipSheer;
-    const widthAt = (a, y) => L.longshipHalf(a) * Math.min(1, Math.pow(Math.max(0, (y - keelAt(a)) / (3 - keelAt(a))), 0.5));
-    const DECK_Y = W.deck;
-    // The hull: solid under its deck, open over it between the rails; black at the ends, striped amidships.
-    for (let iz = 0; iz < NZ; iz++) {
-      if ((iz & 15) === 0) yield* pause(slice);
-      const a = Z0 + (iz + 0.5) * u;
-      if (Math.abs(a) >= W.bow) continue;
-      const sh = sheerAt(a), kl = keelAt(a), ends = Math.abs(a) > W.ends;
-      for (let iy = 0; iy < NY; iy++) {
-        const y = Y0 + (iy + 0.5) * u;
-        if (y < kl || y > sh) continue;
-        for (let ix = 0; ix < NX; ix++) {
-          const ax = Math.abs(X0 + (ix + 0.5) * u), w = widthAt(a, y);
-          if (ax > w) continue;
-          const shell = ax > w - 0.9;
-          if (!ends && y > DECK_Y && !shell) continue;
-          if (!ends && y > DECK_Y - u && !shell) { K.set(ix, iy, iz, Math.floor(ax / 0.8) & 1 ? DECK : DECK2); continue; }
-          const row = Math.floor((y - 0.4) / 0.8);
-          let c = y < 0.4 ? BLK : y > sh - 0.45 ? BLK : ends ? (Math.floor(y / 0.4) % 5 === 0 ? OR : (row & 1 ? BLK : BLK2)) : [OR, BLK, OR_D, OR, BLK2][((row % 5) + 5) % 5];
-          if (!ends && y > sh - 0.9 && y <= sh - 0.45) c = OR_L;
-          K.set(ix, iy, iz, c);
-        }
-      }
-    }
-    yield* pause(slice);
-    // Solids in metres: an ellipsoid and a box, each in a material or what a function of the cell gives.
-    const blob = (x, y, z, rx, ry, rz, m) => K.shape(cx(x - rx), cx(x + rx) + 1, cy(y - ry), cy(y + ry) + 1, cz(z - rz), cz(z + rz) + 1, (i, j, k) => ((X0 + (i + 0.5) * u - x) / rx) ** 2 + ((Y0 + (j + 0.5) * u - y) / ry) ** 2 + ((Z0 + (k + 0.5) * u - z) / rz) ** 2 <= 1, m);
-    const slab = (x0, x1, y0, y1, z0, z1, m) => K.box(Math.round(cx(x0)), Math.round(cx(x1)), Math.round(cy(y0)), Math.round(cy(y1)), Math.round(cz(z0)), Math.round(cz(z1)), m);
-    const scales = (i, j, k) => { const h = hash3(i >> 1, j >> 1, k >> 1); return h < 0.45 ? OR : h < 0.75 ? OR_D : OR_L; };
-    const hide = (i, j, k) => hash3(i >> 1, j >> 1, k >> 1) < 0.7 ? BLK : BLK2;
-    // The dragon: its neck up out of the stem, black down its back and scaled orange down its throat; the head, the
-    // long upper jaw and the dropped lower one with the fire between them, teeth, lit eyes under black brows, two great
-    // horns swept back and two lesser ones, and spines down the back of the neck.
-    if (raider) {
-      // The gargoyle: crouched on the stem in weathered grey stone, its claws gripping the post, its wings folded down
-      // its back, a horned head thrust out over the water, jaws open on its teeth and its eyes burning green.
-      const stone = (i, j, k) => { const h = hash3(i >> 1, j >> 1, k >> 1); return h < 0.45 ? STONE : h < 0.8 ? STONE2 : STONE3; };
-      [[45.5, 13], [47.2, 14.8], [48.8, 16.4]].forEach(([z, y], i) => blob(0, y, z, 1.9 - i * 0.2, 1.7, 1.7, stone));
-      blob(0, 18.4, 50.6, 2.3, 2.8, 2.5, stone);
-      blob(0, 21.6, 53.4, 1.9, 1.7, 2.0, stone);
-      blob(0, 21.0, 55.8, 1.25, 0.95, 1.4, stone);
-      blob(0, 19.7, 55.4, 1.1, 0.55, 1.5, STONE3);
-      slab(-0.75, 0.75, 20.1, 20.6, 55.0, 57.0, FIRE);
-      for (let z = 55.2; z < 57.2; z += 0.6) for (const sx of [-1, 1]) slab(sx > 0 ? 0.55 : -0.85, sx > 0 ? 0.85 : -0.55, 20.0, 20.8, z, z + 0.25, BONE);
-      for (const sx of [-1, 1]) {
-        slab(sx > 0 ? 0.45 : -1.25, sx > 0 ? 1.25 : -0.45, 21.9, 22.5, 55.6, 56.3, GREEN);
-        blob(sx * 0.95, 22.7, 55.4, 0.7, 0.3, 0.6, STONE3);
-        for (let t = 0; t <= 1.001; t += 0.07) { const r = 0.6 * (1 - t) + 0.18; blob(sx * (1.1 + 1.3 * t), 22.9 + 3.2 * Math.pow(t, 0.8), 53.4 - 3.4 * t, r, r, r, STONE3); }
-        blob(sx * 1.7, 22.8, 52.6, 0.3, 0.9, 0.5, stone);
-        blob(sx * 2.4, 19.6, 48.6, 0.55, 3.2, 3.0, stone);
-        for (let t = 0; t <= 1.001; t += 0.25) blob(sx * (2.5 + 0.2 * t), 22.6 + 1.4 * t, 47.6 - 1.6 * t, 0.35, 0.6, 0.35, STONE3);
-        blob(sx * 1.4, 15.6, 52.6, 0.7, 1.6, 0.8, stone);
-        for (const dz of [-0.4, 0.2, 0.8]) blob(sx * 1.4 + dz * 0.3, 14.0, 53.4 + dz, 0.22, 0.5, 0.22, BONE);
-      }
-    } else {
-    const NECK = [[45.5, 13], [47.5, 15.6], [49.6, 18.2], [51.8, 20.6], [54, 22.8], [56, 24.4]];
-    NECK.forEach(([z, y], i) => { const r = 2.6 - i * 0.14; blob(0, y, z, r * 0.82, r, r, (a, b, c) => (Z0 + (c + 0.5) * u - z) * 0.7 - (Y0 + (b + 0.5) * u - y) * 0.5 > 0.2 ? scales(a, b, c) : hide(a, b, c)); });
-    NECK.forEach(([z, y], i) => { if (i) blob(0, y + 2.3 - i * 0.1, z - 1.9, 0.4, 1.3, 0.8, BLK); });
-    blob(0, 25.3, 58.2, 2.5, 2.3, 3.6, (a, b, c) => Y0 + (b + 0.5) * u > 26.3 ? hide(a, b, c) : scales(a, b, c));
-    blob(0, 23.4, 58.0, 2.0, 1.7, 1.6, OR_D);
-    blob(0, 25.4, 62.4, 1.9, 1.25, 3.6, (a, b, c) => Y0 + (b + 0.5) * u > 25.9 ? hide(a, b, c) : scales(a, b, c));
-    blob(0, 26.3, 64.8, 1.1, 0.7, 1.1, BLK);
-    blob(0, 21.4, 61.0, 1.6, 0.8, 3.5, scales);
-    slab(-1.0, 1.0, 22.2, 24.2, 58.4, 63.2, FIRE); slab(-0.6, 0.6, 22.6, 23.8, 57.2, 58.4, EYE);
-    for (let z = 59.2; z < 65.2; z += 1.2) for (const sx of [-1, 1]) { slab(sx > 0 ? 1.0 : -1.4, sx > 0 ? 1.4 : -1.0, 23.4, 24.3, z, z + 0.4, BONE); slab(sx > 0 ? 0.9 : -1.3, sx > 0 ? 1.3 : -0.9, 22.1, 22.9, z + 0.6, z + 1.0, BONE); }
-    for (const sx of [-1, 1]) { slab(sx > 0 ? 0.3 : -0.7, sx > 0 ? 0.7 : -0.3, 23.2, 24.3, 65.2, 65.6, BONE); slab(sx > 0 ? 2.0 : -2.6, sx > 0 ? 2.6 : -2.0, 25.5, 26.3, 59.4, 60.6, EYE); blob(sx * 2.0, 26.8, 59.8, 0.9, 0.55, 1.5, BLK); }
-    for (const sx of [-1, 1]) {
-      for (let t = 0; t <= 1.001; t += 0.05) { const r = 0.95 * (1 - t) + 0.28; blob(sx * (1.5 + 1.9 * t), 27 + 8 * Math.pow(t, 0.8), 57.4 - 8.5 * t + 3 * t * t, r, r, r, BLK); }
-      for (let t = 0; t <= 1.001; t += 0.08) { const r = 0.6 * (1 - t) + 0.22; blob(sx * (2.2 + 1.6 * t), 25.4 + 3.2 * t, 56.2 - 4.2 * t, r, r, r, BLK); }
-      for (let t = 0; t <= 1.001; t += 0.12) { const r = 0.42 * (1 - t) + 0.18; blob(sx * (1.3 + 0.6 * t), 22.4 - 1.6 * t, 57.6 - 2.6 * t, r, r, r, BLK); }
-    }
-    }
-    // The crest of orange spines down the bow, and the stern post curling over.
-    for (let a = 30; a <= 44; a += 2.4) blob(0, sheerAt(a) + 1.1, a, 0.5, 1.6, 0.9, (i, j, k) => j & 1 ? OR : OR_L);
-    [[-46.5, 13.5, 1.5], [-49, 16.4, 1.4], [-51, 19.6, 1.3], [-51.6, 23, 1.2], [-50, 25.8, 1.1], [-47.4, 26.6, 1.0], [-45.4, 25.2, 0.9], [-45.2, 23, 0.8], [-46.8, 21.9, 0.7], [-48, 22.9, 0.6]].forEach(([z, y, r], i) => blob(0, y, z, r * 0.85, r, r, i > 6 ? OR : hide));
-    // The deckhouse aft, its doorway lit.
-    slab(-4, 4, DECK_Y, 5.4, -34, -26, WOOD); slab(-4.4, 4.4, 5.4, 5.8, -34.4, -25.6, ROOF); slab(-3, 3, 5.8, 6.4, -34.4, -25.6, ROOF); slab(-1.4, 1.4, 6.4, 6.9, -34.4, -25.6, ROOF);
-    slab(-0.8, 0.8, DECK_Y, 4.6, -26, -25.6, FIRE);
-    yield* pause(slice);
-    const pal = WARSHIP_HEX.map((c) => c && hexToRgb(c));
-    const built = yield* T.gridGeometrySteps(g, { unit: u, palette: pal, origin: { x: X0, y: Y0, z: Z0 } }, slice);
-    for (const f of built.faces) if (f.color === pal[FIRE] || f.color === pal[EYE] || f.color === pal[GREEN]) f.emissive = 1;
-    return built;
-    };
-    const hull = yield* hullOf(false), raiderHull = yield* hullOf(true);
-    // Everything past here is modelled over the voxel hull, in the same frame (the ships' kit, above): her planked
-    // skin, her rig and cloth, her shields, and the fine detail a near view gets.
-    const DECK_Y = W.deck, sheerAt = L.longshipSheer, half = L.longshipHalf, V3 = SHIP_V3;
-    const IRONC = "#2a2a2e", SPAR = "#3a2a1c", SPAR_D = "#241b14", ROPE = "#8f7d5c", TAR = "#1a1613", TIMBER = "#231a14", GOLD = "#ef7a26", GLOW = "#ffb030";
-    const BLKH = WARSHIP_HEX[1], BLK2H = WARSHIP_HEX[2], ORH = WARSHIP_HEX[3], OR_DH = WARSHIP_HEX[4];
-    const keelAt = (a) => -3.2 * (1 - Math.pow(Math.min(1, Math.abs(a) / W.bow), 3));
-    const widthAt = (a, y) => half(a) * Math.min(1, Math.pow(Math.max(0, (y - keelAt(a)) / (3 - keelAt(a))), 0.5));
-    // How far out the skin stands at a height (the voxels' side there, read a cell's corner higher and half a cell
-    // either way along her), and her side's reach at the rail by the same measure.
-    const OUT = 0.3, skinW = (wa, y) => Math.max(widthAt(wa - 0.21, y + 0.3), widthAt(wa + 0.21, y + 0.3)) + OUT, reach = (a) => Math.max(half(a - 0.21), half(a + 0.21));
-
-    // ---- The skin: clinker planking lofted over the voxels, station by station along her. Under the waterline one
-    // smooth bilge; over it `NS` strakes that run from stem to stern following her sheer, each lapped `LAP` over the
-    // one under it, in the hull's orange and black. Both her ends close on a narrow post.
-    const stations = [];
-    {
-      const E = W.bow - 0.3, at = (a, wa = a) => stations.push({ a, wa, sh: sheerAt(Math.max(-W.bow, Math.min(W.bow, wa))) });
-      const fill = (a, b) => { const m = (a + b) / 2, len = b - a; if (len > 0.3 && (len > 2.6 || half(m) - (half(a) + half(b)) / 2 > 0.04)) { fill(a, m); at(m); fill(m, b); } };
-      at(-W.bow - 0.5, -W.bow - 1); at(-W.bow - 0.1, -E); at(-E); fill(-E, E); at(E); at(W.bow + 0.1, E); at(W.bow + 0.5, W.bow + 1);
-    }
-    const BILGE = [0, 0.02, 0.08, 0.2, 0.4, 0.68, 1], NS = 9, LAP = 0.1, N = stations.length, planks = geometry(), flat = [], round = [];
-    const STRAKES = [BLK2H, ORH, BLKH, OR_DH, ORH, BLK2H, ORH, GOLD, BLKH].map((hex, j) => tone(hex, j & 1 ? 1 : 0.88)), bilgeRgb = BILGE.map((_, j) => tone(BLKH, j & 1 ? 1.3 : 1)), lapRgb = tone(BLKH, 1);
-    // Each side's columns: a station's bilge rows, then for each strake its lower edge (stood out by the lap) and its
-    // upper.
-    const cols = [-1, 1].map((s) => stations.map(({ a, wa, sh }) => {
-      const kl = keelAt(wa), bilge = BILGE.map((b, j) => { const y = kl + (0.4 - kl) * b - (j ? 0 : 0.25); return pushVert(planks, s * skinW(wa, y), y, a); }), strakes = [];
-      for (let j = 0; j < NS; j++) { const y0 = 0.4 + (sh - 0.4) * j / NS, y1 = 0.4 + (sh - 0.4) * (j + 1) / NS; strakes.push([pushVert(planks, s * (skinW(wa, y0) + LAP), y0, a), pushVert(planks, s * skinW(wa, y1), y1, a)]); }
-      return { bilge, strakes };
-    }));
-    [-1, 1].forEach((s, si) => {
-      const quad = (q, rgb) => face(planks, s > 0 ? q : q.reverse(), rgb);
-      for (let i = 0; i < N - 1; i++) {
-        const A = cols[si][i], B = cols[si][i + 1];
-        for (let j = 0; j < BILGE.length - 1; j++) quad([A.bilge[j], A.bilge[j + 1], B.bilge[j + 1], B.bilge[j]], bilgeRgb[j]);
-        for (let j = 0; j < NS; j++) {
-          quad([A.strakes[j][0], A.strakes[j][1], B.strakes[j][1], B.strakes[j][0]], STRAKES[j]);
-          // The lap's underside, from the strake under it out to this one's lower edge.
-          const under = j ? [A.strakes[j - 1][1], B.strakes[j - 1][1]] : [A.bilge[BILGE.length - 1], B.bilge[BILGE.length - 1]];
-          quad([under[0], A.strakes[j][0], B.strakes[j][0], under[1]], lapRgb);
-        }
-      }
-    });
-    for (let i = 0; i < N - 1; i++) face(planks, [cols[0][i].bilge[0], cols[1][i].bilge[0], cols[1][i + 1].bilge[0], cols[0][i + 1].bilge[0]], bilgeRgb[0]);
-    for (const [i, dir] of [[0, -1], [N - 1, 1]]) {
-      const Lc = cols[0][i], Rc = cols[1][i];
-      for (let j = 0; j < BILGE.length - 1; j++) faceN(planks, [Lc.bilge[j], Lc.bilge[j + 1], Rc.bilge[j + 1], Rc.bilge[j]], [0, 0, dir], bilgeRgb[j]);
-      for (let j = 0; j < NS; j++) faceN(planks, [Lc.strakes[j][0], Lc.strakes[j][1], Rc.strakes[j][1], Rc.strakes[j][0]], [0, 0, dir], STRAKES[j]);
-    }
-    // Her gunwale, rounded over the top of both rails from end to end.
-    {
-      const CAP = [[OUT + 0.12, -0.15], [OUT + 0.12, 0.22], [OUT - 0.02, 0.3], [-0.95, 0.3], [-1.08, 0.22], [-1.08, -0.12]], rgb = hexToRgb(TIMBER), top = tone(SPAR, 1.15);
-      [-1, 1].forEach((s) => {
-        let prev = null;
-        for (let i = 1; i < N - 1; i++) {
-          const S = stations[i], h = reach(S.wa), ring = CAP.map(([dx, dy]) => pushVert(planks, s * Math.max(0.05, h + dx), S.sh + dy, S.a));
-          if (prev) for (let q = 0; q < 5; q++) { const f = [prev[q], prev[q + 1], ring[q + 1], ring[q]]; face(planks, s > 0 ? f : f.reverse(), q === 2 ? top : rgb); }
-          prev = ring;
-        }
-      });
-    }
-    // Her deckhouse dressed: posts at its corners, a framed doorway, a ridge beam, and barge boards crossed over each
-    // gable.
-    {
-      const H = W.house, x = 4, y1 = 5.4;
-      for (const sx of [-1, 1]) for (const z of [H.z0 + 0.4, H.z1 - 0.4]) flat.push(bevelBox({ w: 0.5, h: y1 - DECK_Y, d: 0.5, color: TIMBER, bevel: 0.08, offset: { x: sx * x, y: (DECK_Y + y1) / 2, z } }));
-      for (const sx of [-1, 1]) flat.push(box({ w: 0.3, h: 2.2, d: 0.3, color: TIMBER, offset: { x: sx * 0.95, y: DECK_Y + 1.1, z: H.z1 + 0.05 } }));
-      flat.push(box({ w: 2.5, h: 0.3, d: 0.3, color: TIMBER, offset: { x: 0, y: DECK_Y + 2.25, z: H.z1 + 0.05 } }), bevelBox({ w: 0.4, h: 0.3, d: H.z1 - H.z0 + 0.8, color: TIMBER, bevel: 0.06, offset: { x: 0, y: H.top + 0.1, z: (H.z0 + H.z1) / 2 } }));
-      for (const z of [H.z0 - 0.15, H.z1 + 0.15]) for (const sx of [-1, 1]) flat.push(beam(sx * (H.half + 0.2), y1 - 0.1, z, -sx * 1.3, H.top + 1.1, z, 0.28, SPAR));
-    }
-    const skin = noShadow(shaded([planks, ...round], flat));
-    yield* pause(slice);
-
-    // The shields along both rails, outside the skin: each a rim, a painted field, a boss ring and a boss, each
-    // layer's back a little further out than the one under it, so no two backs share a plane (they flickered); and
-    // rivets round each rim, for a near view.
-    const shields = [], rivets = [], disc = (r, t, color, off = 0) => turnedZ(lathe({ profile: [[r, off], [r * 0.96, t], [0, t]], segments: 12, color }), -Math.PI / 2);
-    let n = 0;
-    for (let a = -33; a <= 33.01; a += 4.7, n++) for (const sx of [-1, 1]) {
-      const x = sx * (reach(a) + OUT + LAP + 0.04), y = sheerAt(a) - 0.9, alt = n & 1, side = (geo) => sx > 0 ? geo : models.turnedY(geo, Math.PI);
-      shields.push(moved(side(disc(2.1, 0.28, "#17151a")), x, y, a), moved(side(disc(1.8, 0.4, alt ? "#1b181d" : "#d9611a", 0.06)), x, y, a), moved(side(disc(1.0, 0.5, alt ? "#d9611a" : "#17151a", 0.12)), x, y, a), moved(side(disc(0.5, 0.72, "#f1ece2", 0.18)), x, y, a));
-      for (let q = 0; q < 8; q++) { const an = q / 8 * TAU; rivets.push(box({ w: 0.12, h: 0.16, d: 0.16, color: IRONC, offset: { x: x + sx * 0.36, y: y + Math.sin(an) * 1.95, z: a + Math.cos(an) * 1.95 } })); }
-    }
-    yield* pause(slice);
-
-    // ---- The rig and the cloth, by a sail plan (`WARSHIP_MASTS`): a small longship carries one mast under one great
-    // square sail; a great one two masts, a shorter foremast and the mainmast aft of it, a square sail on each, as the
-    // galleon's fore and main stand. Each mast is where it stands along her, its head, how far fore and aft of it its
-    // shrouds come down (`spread`), and its sail: its head and foot, its half breadth at each, its cloths (`panels`),
-    // its rows and where its reef bands lie down it; `mark` is the sail that carries the ship's mark. A plan gives each
-    // mast round with its hoops and a round yard, a stay from the foremost masthead to the dragon's neck and one from
-    // the aftmost to the stern post (and one from masthead to masthead between), four shrouds a side of each, the
-    // yards' braces and sheets, a fire bowl fore and aft; each sail as smooth cloth a little narrower at its head, its
-    // foot arched, bellied toward the bow and swelling between its seams, a bolt rope round it and its reef bands
-    // across it, in each of the ship's colours, the mark on both faces read the right way round from its own side;
-    // and the fine detail a near view gets.
-    const PLANS = {
-      small: [{ z: MAST.z, top: MAST.top, spread: 9, sail: { top: SAIL.top, foot: SAIL.foot, head: SAIL.half - 1.2, half: SAIL.half, panels: 22, rows: 12, reefs: [0.86, 0.93], mark: true } }],
-      great: [{ z: WARSHIP_MASTS.great[0][0], top: WARSHIP_MASTS.great[0][1], spread: 6, sail: { top: 39.8, foot: SAIL.foot, head: 17.6, half: 19, panels: 19, rows: 10, reefs: [0.84, 0.92] } },
-        { z: WARSHIP_MASTS.great[1][0], top: WARSHIP_MASTS.great[1][1], spread: 6, sail: { top: SAIL.top, foot: SAIL.foot, head: SAIL.half - 1.2, half: SAIL.half, panels: 22, rows: 12, reefs: [0.86, 0.93], mark: true } }]
-    };
-    const tints = [SAIL_TINTS.ooga, SAIL_TINTS.black, SAIL_TINTS.red, SAIL_TINTS.white], thick = [0, 0, 0.1];
-    const rigged = (plan) => {
-      const rigRound = [], rigFlat = [], fine = [], fineFlat = [...rivets], cloths = tints.map(() => []), bands = tints.map(() => geometry()), ropes = [], fore = plan[0], aft = plan[plan.length - 1];
-      rigRound.push(cord([[0, fore.top - 0.5, fore.z], [0, 21, 52]], 0.08, TAR), cord([[0, aft.top - 0.5, aft.z], [0, 21, -50.5]], 0.08, TAR));
-      for (let k = 1; k < plan.length; k++) rigRound.push(cord([[0, plan[k].top - 0.5, plan[k].z], [0, plan[k - 1].top - 0.5, plan[k - 1].z]], 0.07, TAR));
-      for (const [x, , z] of WARSHIP_LIGHTS.slice(1, 3)) rigRound.push(moved(lathe({ profile: [[0, 0], [0.5, 0], [0.3, 0.9], [1.1, 1.6], [1.2, 2.0], [0, 2.0]], segments: 10, color: IRONC }), x, DECK_Y, z),
-        moved(lathe({ profile: [[0, 0], [1.05, 0], [0.5, 0.9], [0, 1.5]], segments: 8, color: "#ff8a2a", emissive: 1 }), x, DECK_Y + 2.0, z));
-      let marked = null;
-      for (const m of plan) {
-        const S = m.sail, H = S.top - S.foot, girth = m.top / MAST.top, belly = SAIL.belly * H / (SAIL.top - SAIL.foot), yard = S.top + 0.6, arm = S.head + 1.7, z0 = m.z + 1.1, yz = m.z + 0.9;
-        rigRound.push(turnAt([[0, DECK_Y - 0.4], [0.5 * girth, DECK_Y - 0.4], [0.3 * girth, m.top], [0, m.top]], 10, SPAR, 0, m.z));
-        for (let y = DECK_Y + 6; y < m.top - 8; y += 8) rigRound.push(moved(lathe({ profile: [[0.4 * girth, -0.2], [0.56 * girth, -0.2], [0.56 * girth, 0.2], [0.4 * girth, 0.2]], segments: 10, color: IRONC }), 0, y, m.z));
-        rigRound.push(moved(lathe({ profile: [[0, -0.3], [0.4, -0.15], [0.4, 0.15], [0, 0.3]], segments: 8, color: GOLD }), 0, m.top, m.z));
-        rigFlat.push(bevelBox({ w: 1.8, h: 0.5, d: 1.8, color: TIMBER, bevel: 0.1, offset: { x: 0, y: DECK_Y + 0.25, z: m.z } }));
-        for (const sx of [-1, 1]) for (const dz of [-m.spread, -m.spread / 3, m.spread / 3, m.spread]) {
-          const foot = [sx * (reach(m.z + dz) + OUT - 0.2), sheerAt(m.z + dz) + 0.25, m.z + dz];
-          rigRound.push(cord([[0, m.top - 4, m.z], foot], 0.06, TAR));
-          fineFlat.push(box({ w: 0.3, h: 0.6, d: 0.3, color: TAR, offset: { x: foot[0], y: foot[1] + 0.3, z: foot[2] } }));
-        }
-        // Coils of rope at the mast's foot.
-        for (const [x, z] of [[1.6, m.z - 1], [-1.5, m.z + 1.2], [0.4, m.z - 2]]) fine.push(moved(torus(0.55, 0.14, ROPE, 0, 10, 5), x, DECK_Y + 0.14, z), moved(torus(0.42, 0.13, ROPE, 0, 10, 5), x, DECK_Y + 0.36, z));
-        const P = (f, v, out) => {
-          const side = 2 * f - 1, hw = S.head + (S.half - S.head) * v;
-          out[0] = side * hw; out[1] = S.top - H * v + 0.04 * H * (1 - side * side) * v * v * v;
-          out[2] = z0 + belly * Math.sin(Math.PI * (0.05 + 0.9 * v)) * (1 - 0.5 * side * side) + 0.04 * Math.sin(Math.PI * v) * (1 - Math.cos(TAU * f * S.panels));
-          return out;
-        };
-        const fs = columns(S.panels);
-        cloth(P, fs, S.rows, S.panels, thick, tints).forEach((g, i) => cloths[i].push(g));
-        ropes.push(cord(edge(S.rows, (t) => P(0, t, V3)), 0.1, ROPE), cord(edge(S.rows, (t) => P(1, t, V3)), 0.1, ROPE), cord(fs.map((f) => { P(f, 1, V3); return [V3[0], V3[1], V3[2]]; }), 0.1, ROPE));
-        // Its yard, a brace from each end aft to the rail and a sheet forward, a lift from the masthead and a block at
-        // each end.
-        rigRound.push(moved(turnedZ(turn([[0, -arm], [0.14 * girth, -arm], [0.3 * girth, -arm * 0.3], [0.3 * girth, arm * 0.3], [0.14 * girth, arm], [0, arm]], 8, SPAR_D), Math.PI / 2), 0, yard, yz));
-        for (const sx of [-1, 1]) {
-          rigRound.push(cord([[sx * arm, yard, yz], [sx * 7.4, 4.6, Math.max(-32, m.z - 32)]], 0.05, ROPE), cord([[sx * arm, yard, yz], [sx * 7.6, 4.6, Math.min(34, m.z + 24)]], 0.045, ROPE));
-          fine.push(cord([[sx * arm * 0.97, yard, yz], [0, m.top - 1, m.z + 0.2]], 0.04, ROPE));
-          fineFlat.push(box({ w: 0.32, h: 0.44, d: 0.24, color: TAR, offset: { x: sx * arm * 0.97, y: yard - 0.4, z: yz } }));
-        }
-        const dv = 0.3 / H;
-        tints.forEach((tint, i) => {
-          for (const vb of S.reefs) for (let c = 0; c < fs.length - 1; c++) {
-            const fc = (fs[c] + fs[c + 1]) / 2, rgb = tone(tint(fc, Math.floor(fc * S.panels)), 0.72), q = [[fs[c], vb - dv], [fs[c + 1], vb - dv], [fs[c + 1], vb + dv], [fs[c], vb + dv]].map(([f, v]) => { P(f, v, V3); return [V3[0], V3[1], V3[2]]; });
-            quadN(bands[i], q.map((p) => [p[0], p[1], p[2] + 0.05]), [0, 0, 1], rgb);
-            quadN(bands[i], q.map((p) => [p[0], p[1], p[2] - 0.15]), [0, 0, -1], rgb);
-          }
-        });
-        for (const vb of S.reefs) for (let p = 0; p < S.panels; p++) { P((p + 0.5) / S.panels, vb, V3); for (const dz of [0.09, -0.2]) fineFlat.push(box({ w: 0.08, h: 0.7, d: 0.06, color: ROPE, offset: { x: V3[0], y: V3[1] - 0.35, z: V3[2] + dz } })); }
-        if (S.mark) marked = { S, H, zAt: (x, y) => { const v = Math.min(1, Math.max(0, (S.top - y) / H)), hw = S.head + (S.half - S.head) * v; P(Math.min(1, Math.max(0, (x / hw + 1) / 2)), v, V3); return V3[2]; } };
-      }
-      // A mark's cells (`size` across, less where the sail is too small for it) joined into runs along a row, `run`
-      // cells at most so each keeps to the sail's belly; white on a dark sail, glowing a little so it reads at
-      // night, black on PLEB ARMY's white.
-      const sailOf = (i, rows, size, run, dark = false) => {
-        const { S, H, zAt } = marked, px = Math.min(size, 0.8 * H / rows.length, 1.7 * S.head / rows[0].length), plates = [], logoTop = (S.top + S.foot) / 2 + rows.length * px / 2, mid = (rows[0].length - 1) / 2;
-        rows.forEach((line, r) => {
-          for (let c = 0; c < line.length;) {
-            if (line[c] !== "X") { c++; continue; }
-            let e = c;
-            while (e + 1 < line.length && line[e + 1] === "X" && e - c < run - 1) e++;
-            const w = (e - c + 1) * px, at = ((c + e) / 2 - mid) * px, y = logoTop - (r + 0.5) * px;
-            for (const side of [1, -1]) { const x = side * at; plates.push(box({ w: w + 0.01, h: px + 0.01, d: 0.12, color: dark ? "#141216" : "#f4f1ea", emissive: dark ? 0 : 0.3, offset: { x, y, z: zAt(x, y) + (side > 0 ? 0.18 : -0.28) } })); }
-            c = e + 1;
-          }
-        });
-        return noShadow(shaded([...cloths[i], ...ropes], [bands[i], ...plates]));
-      };
-      // PLEB ARMY's (ShipWars) is plain white cloth, the Ooga Booga logo on it in black.
-      return { rig: shaded(rigRound, rigFlat), detail: noShadow(shaded(fine, fineFlat)), sail: sailOf(0, SAIL_LOGO, SAIL.px, 8), blackSail: sailOf(1, SKULL, SKULL_PX, 4), redSail: sailOf(2, SKULL, SKULL_PX, 4), bigBtcSail: sailOf(2, BIG_BTC_MARK, 1.45, 3), plebSail: sailOf(3, SAIL_LOGO, SAIL.px, 8, true) };
-    };
-    const base = { hull, raiderHull, skin, shields: shaded(shields) }, small = rigged(PLANS.small);
-    yield* pause(slice);
-    // The small longship's parts, and under `great` the great longship's: the same hull, skin and shields under its
-    // own rig, sails and detail.
-    return { ...base, ...small, great: { ...base, ...rigged(PLANS.great) } };
-  });
   // ---------- the west gate, the bridge and the shipyard ----------
   // The west gate's portcullis, a part: about x, its foot at the origin, as wide as the passage and as tall as its arch.
   const westPortcullis = cached(() => {
@@ -3572,9 +2746,10 @@
 
   // An arched bridge (keep-layout.js `spanY`), its along `z` the model's x and its middle line on z 0: the west bridge's
   // make throughout, the arena's blocks on piers, each arch ringed in dressed voussoirs, a flagged deck (from `xIn`)
-  // between pierced parapets under a coping, a pillar either side at every pier with a cresset on its head.
+  // between pierced parapets under a coping, a pillar either side at every pier with a cresset on its head. Its piers
+  // stand on the sea's bed, or on its own `low`.
   const archBridge = function* (B, seed, flagSeed, xIn, slice) {
-    const rand = mulberry32(seed), crag = geometry(), flat = [], C = 1, low = L.SEA - 2.5, hw = B.halfW, E = B.z0, X1 = B.z1, deckY = (x) => L.spanY(B, x);
+    const rand = mulberry32(seed), crag = geometry(), flat = [], C = 1, low = B.low === undefined ? L.SEA - 2.5 : B.low, hw = B.halfW, E = B.z0, X1 = B.z1, deckY = (x) => L.spanY(B, x);
     const cols = Math.round((E - X1) / C), cw = (E - X1) / cols, rows = Math.ceil((B.peak + 0.3 - low) / C);
     for (const s of [-1, 1]) {
       blockFace(crag, rand, [E, low, s * hw], [-1, 0, 0], UP, [0, 0, s], cols, rows, cw, C, BIG_BLOCKS, BIG, (i, j) => {
@@ -3675,9 +2850,9 @@
       parts.push(box({ w: 0.26, h: top - bed, d: 0.26, color: OAK_D, offset: { x: px, y: (top + bed) / 2, z: pz } }));
     }
   };
-  // The shipyard's stone and timber (keep-layout.js `SHIPYARD`, `HALLS`), in the land's frame. `stone`: the quay, its
-  // four faces in the arena's blocks, flagged, iron bollards down its west edge. `timber`: the piers, the slip's stage
-  // and the rails down off its end into the water, the two halls' decks on their stilts, the planks onto the longships,
+  // The shipyard's stone and timber (keep-layout.js `SHIPYARD`), in the land's frame. `stone`: the quay, its
+  // four faces in the arena's blocks, flagged, iron bollards down its west edge. `timber`: the piers, the shipwright's
+  // deck and the Armory's on their stilts, the planks onto the longships,
   // and the ramp up along the quay's edge with the brow from its head across to the galleon, railed on posts.
   const shipyard = cachedSteps(function* (slice = null) {
     const Y = L.SHIPYARD, Q = Y.quay, rand = mulberry32(8209), crag = geometry(), flat = [], low = L.SEA - 2.5, y = Y.y, B = L.WEST_BRIDGE;
@@ -3696,18 +2871,14 @@
     const wood = [];
     timberDeck(wood, rand, Y.piers[0], y);
     for (const p of Y.piers.slice(1)) timberDeck(wood, rand, p, y, { up: 1.0 });
-    timberDeck(wood, rand, Y.slip, y, { pw: 0.5, every: 3.4, stilts: true, up: 0.2 });
-    for (const h of L.HALLS) if (h.x0 < 0) timberDeck(wood, rand, h.deck, y, { pw: 0.5, every: 4, stilts: true, up: 1.0 });
+    timberDeck(wood, rand, Y.stall, y, { pw: 0.5, every: 3.8, stilts: true, up: -0.1 });
+    timberDeck(wood, mulberry32(8233), Y.arms, y, { pw: 0.5, every: 3.8, stilts: true, up: -0.1 });
     yield* pause(slice);
     // Mooring posts along the longships' pier, a turn of rope on each.
     for (let x = Y.piers[0].x0 + 3; x < Y.piers[0].x1 - 2; x += 7) for (const s of [-1, 1]) {
       const z = s < 0 ? Y.piers[0].z0 + 0.2 : Y.piers[0].z1 - 0.2;
       wood.push(moved(lathe({ profile: [[0, 0], [0.15, 0], [0.14, 0.62], [0.18, 0.66], [0, 0.72]], segments: 10, color: OAK_D }), x, y, z), moved(torus(0.17, 0.035, ROPE, 0, 10, 6), x, y + 0.3, z));
     }
-    // The slip's two rails running on down into the water off its east end, and the cradle's sleepers across them.
-    const SL = Y.slip, mz = (SL.z0 + SL.z1) / 2;
-    for (const s of [-1, 1]) wood.push(beam(SL.x0 + 1, y + 0.1, mz + s * 1.6, SL.x1 + 7, L.SEA - 1.6, mz + s * 1.6, 0.26, OAK_D));
-    for (let x = SL.x0 + 1.5; x < SL.x1; x += 1.7) wood.push(box({ w: 0.3, h: 0.22, d: 4.4, color: OAK[1], offset: { x, y: y + 0.11, z: mz } }));
     // The planks onto the longships: two boards each, cleated.
     for (const p of Y.planks) for (const s of [-1, 1]) wood.push(box({ w: 0.62, h: 0.07, d: p.z1 - p.z0 + 1.2, color: OAK[s < 0 ? 0 : 2], offset: { x: (p.x0 + p.x1) / 2 + s * 0.36, y: y + 0.05, z: (p.z0 + p.z1) / 2 } }));
     // The ramp and the brow: boards across, a stringer and a rail either side on posts.
@@ -3722,9 +2893,9 @@
     for (const [px, pz] of [[R.x1 - 0.08, W.z1 - 0.08], [R.x0 + 0.5, W.z1 - 0.08], [R.x1 - 0.08, R.z1 + 1.2]]) wood.push(box({ w: 0.2, h: top + 1.05 - y, d: 0.2, color: OAK_D, offset: { x: px, y: (top + 1.05 + y) / 2, z: pz } }));
     return { stone, timber: merge(...wood) };
   });
-  // The Armory's stone and timber (keep-layout.js `ARMORY`, its two `HALLS`), in the land's frame, as the
+  // The Armory's stone and timber (keep-layout.js `ARMORY`), in the land's frame, as the
   // shipyard's: the quay, its four faces in the arena's blocks (open on the west where the stair comes down onto it),
-  // flagged, iron bollards down its east edge; the two piers off its ends, and the halls' decks on their stilts.
+  // flagged, iron bollards down its east edge; the two piers off its ends.
   const armoryDock = cachedSteps(function* (slice = null) {
     const A = L.ARMORY, Q = A.quay, rand = mulberry32(8311), crag = geometry(), flat = [], low = L.SEA - 2.5, y = A.y, B = L.WEST_BRIDGE;
     const rows = 4, ch = (y - low) / rows, nz = Math.round(Q.z1 - Q.z0), nx = Math.round(Q.x1 - Q.x0), cz = (Q.z1 - Q.z0) / nz, cx = (Q.x1 - Q.x0) / nx;
@@ -3741,7 +2912,6 @@
     for (const p of A.piers) timberDeck(wood, rand, p, y, { up: 1.0 });
     // The plank onto the small longship along its face: two boards, as the shipyard's.
     for (const p of A.planks) for (const s of [-1, 1]) wood.push(box({ w: p.x1 - p.x0 + 1.2, h: 0.07, d: 0.62, color: OAK[s < 0 ? 0 : 2], offset: { x: (p.x0 + p.x1) / 2, y: y + 0.05, z: (p.z0 + p.z1) / 2 + s * 0.36 } }));
-    for (const h of L.HALLS) if (h.x0 > 0) timberDeck(wood, rand, h.deck, y, { pw: 0.5, every: 4, stilts: true, up: 1.0 });
     return { stone, timber: merge(...wood) };
   });
   // The volcano island's dock (keep-layout.js `VOLCANO.dock`), in the land's frame, as the shipyard's: `stone`, the
@@ -3798,212 +2968,8 @@
     const S = L.SHARDS;
     return yield* westQuay(S.dock, S.z, S.dock.deep - 0.5, 9, 8609, 8611, slice);
   });
-  // A longhouse on the docks (keep-layout.js `HALL`, `HALLS`), parts about its middle with its floor at y 0 and its
-  // door in the middle of its +z side: `walls`, its four log walls (toward +z, -z, +x and -x in turn, each with the
-  // round shields and the banners that hang on it, so the scene can take one out of the view's way), `frame` (carved
-  // corner and door posts, the lintel, the door swung open and a torch bracket either side of it) and `roof`, a steep
-  // gable of dark boards under a ridge pole, its barge boards crossing at both ends into dragons' heads.
-  const HALL_LOG = ["#4a3524", "#40301f", "#553d29"], HALL_DARK = "#2a1f17", HALL_ROOF = ["#231c18", "#2b221c", "#1d1714"], ORANGE = "#d9611a", NIGHT = "#17151a";
-  const longhouse = cached(() => {
-    const H = L.HALL, h0 = L.HALLS[0], hx = (h0.x1 - h0.x0) / 2, hz = (h0.z1 - h0.z0) / 2, t = H.wall, course = 0.4, n = Math.round(H.eaves / course);
-    const shield = (alt) => { const disc = (r, d, color, off = 0) => turnedX(lathe({ profile: [[0, off], [r, off], [r * 0.96, d], [0, d]], segments: 12, color }), Math.PI / 2); return merge(disc(0.52, 0.06, NIGHT), disc(0.45, 0.09, alt ? NIGHT : ORANGE, 0.015), disc(0.25, 0.12, alt ? ORANGE : NIGHT, 0.03), disc(0.11, 0.17, "#f1ece2", 0.045)); };
-    const cloth = () => merge(box({ w: 0.9, h: 2.3, d: 0.04, color: NIGHT, offset: { y: -1.15 } }), box({ w: 0.9, h: 0.14, d: 0.05, color: ORANGE, offset: { y: -0.07 } }), box({ w: 0.3, h: 2.0, d: 0.05, color: ORANGE, offset: { y: -1.2 } }), box({ w: 0.9, h: 0.14, d: 0.05, color: ORANGE, offset: { y: -2.23 } }), box({ w: 1.1, h: 0.07, d: 0.07, color: IRON, offset: { y: 0.03 } }));
-    // A long wall along x on z 0, looking out along +z, with a doorway in its middle or none.
-    const long = (door) => {
-      const parts = [];
-      for (let k = 0; k < n; k++) {
-        const y = (k + 0.5) * course, color = HALL_LOG[k % 3];
-        if (door && k * course < H.doorTall) for (const s of [-1, 1]) parts.push(bevelBox({ w: hx - H.door, h: course + 0.02, d: t, color, bevel: 0.07, offset: { x: s * (hx + H.door) / 2, y, z: -t / 2 } }));
-        else parts.push(bevelBox({ w: 2 * hx, h: course + 0.02, d: t, color, bevel: 0.07, offset: { x: 0, y, z: -t / 2 } }));
-      }
-      for (let k = 0, x = -hx + 1.4; x < hx - 1; x += door ? 2.6 : 2.0, k++) if (!door || Math.abs(x) > H.door + 1.9) parts.push(moved(shield(k & 1), x, 2.35, 0.02));
-      if (door) for (const s of [-1, 1]) parts.push(moved(cloth(), s * (H.door + 1.15), 3.3, 0.1));
-      return merge(...parts);
-    };
-    // A gable wall along z on x 0, looking out along +x: the same courses, then stepping in under the roof.
-    const gable = () => {
-      const parts = [], slope = hz + H.over;
-      for (let k = 0; k * course < H.eaves + H.ridge - 0.3; k++) {
-        const y = (k + 0.5) * course, half = Math.min(hz, slope * (1 - (y + course / 2 - H.eaves) / H.ridge) - 0.1);
-        if (half > 0.2) parts.push(bevelBox({ w: t, h: course + 0.02, d: 2 * half, color: HALL_LOG[k % 3], bevel: 0.07, offset: { x: -t / 2, y, z: 0 } }));
-      }
-      for (const z of [-2.6, 0, 2.6]) parts.push(moved(models.turnedY(shield(z === 0), Math.PI / 2), 0.02, 2.5, z));
-      return merge(...parts);
-    };
-    const walls = [long(true), models.turnedY(long(false), Math.PI), gable(), models.turnedY(gable(), Math.PI)];
-    moved(walls[0], 0, 0, hz); moved(walls[1], 0, 0, -hz); moved(walls[2], hx, 0, 0); moved(walls[3], -hx, 0, 0);
-    // The frame: a carved post at each corner and each side of the door, banded in orange; the lintel; the door.
-    const frame = [], post = (x, z, h) => { frame.push(bevelBox({ w: 0.6, h, d: 0.6, color: HALL_DARK, bevel: 0.1, offset: { x, y: h / 2, z } })); for (const y of [0.5, h * 0.5, h - 0.45]) frame.push(box({ w: 0.64, h: 0.12, d: 0.64, color: ORANGE, offset: { x, y, z } })); };
-    for (const sx of [-1, 1]) { for (const sz of [-1, 1]) post(sx * (hx - 0.1), sz * (hz - 0.1), H.eaves + 0.2); post(sx * (H.door + 0.25), hz - 0.1, H.doorTall + 0.5); }
-    frame.push(bevelBox({ w: 2 * H.door + 1.4, h: 0.5, d: 0.66, color: HALL_DARK, bevel: 0.1, offset: { x: 0, y: H.doorTall + 0.3, z: hz - 0.1 } }));
-    for (let x = -H.door; x <= H.door + 0.01; x += 0.6) frame.push(moved(turnedZ(box({ w: 0.22, h: 0.22, d: 0.7, color: ORANGE }), Math.PI / 4), x, H.doorTall + 0.3, hz - 0.1));
-    for (let k = 0; k < 5; k++) frame.push(box({ w: 0.1, h: H.doorTall - 0.1, d: 0.42, color: k & 1 ? "#4a3524" : "#5d4530", offset: { x: -H.door - 0.02, y: H.doorTall / 2, z: hz + 0.3 + k * 0.44 } }));
-    for (const y of [0.5, 1.7]) frame.push(box({ w: 0.13, h: 0.1, d: 2.2, color: IRON, offset: { x: -H.door - 0.02, y, z: hz + 1.2 } }));
-    for (const s of [-1, 1]) frame.push(beam(s * (H.door + 0.25), 2.2, hz + 0.2, s * (H.door + 0.25), 2.6, hz + 0.75, 0.08, IRON), moved(lathe({ profile: [[0.04, 0], [0.2, 0.1], [0.22, 0.2], [0.16, 0.2], [0, 0.12]], segments: 8, color: IRON }), s * (H.door + 0.25), 2.56, hz + 0.75));
-    // The roof: boards up both slopes, the ridge pole, and the barge boards crossing into dragons at each end.
-    const roof = [], slope = hz + H.over, run = Math.hypot(slope, H.ridge), pitch = Math.atan2(H.ridge, slope), len = 2 * (hx + H.over), courses = Math.ceil(run / 0.62);
-    for (const s of [-1, 1]) for (let k = 0; k < courses; k++) {
-      const u = (k + 0.5) / courses;
-      roof.push(moved(turnedX(box({ w: len + (k & 1 ? 0 : 0.12), h: 0.12, d: run / courses + 0.14, color: HALL_ROOF[k % 3] }), s * pitch), 0, H.eaves + H.ridge * u + 0.02 * (k & 1), s * slope * (1 - u)));
-    }
-    roof.push(bevelBox({ w: len + 0.5, h: 0.3, d: 0.3, color: HALL_DARK, bevel: 0.06, offset: { x: 0, y: H.eaves + H.ridge + 0.1, z: 0 } }));
-    for (const sx of [-1, 1]) {
-      const x = sx * (hx + H.over + 0.06);
-      for (const s of [-1, 1]) {
-        // From the eave up past the ridge, so the two cross; a head at each board's end, looking out and up.
-        const over = 1.9, tz = -s * slope * over / run, ty = H.eaves + H.ridge + H.ridge * over / run;
-        roof.push(beam(x, H.eaves - 0.25, s * (slope + 0.3), x, ty, tz, 0.26, HALL_DARK));
-        roof.push(bevelBox({ w: 0.3, h: 0.44, d: 0.8, color: ORANGE, bevel: 0.08, offset: { x, y: ty + 0.22, z: tz - s * 0.3 } }), box({ w: 0.26, h: 0.14, d: 0.5, color: HALL_DARK, offset: { x, y: ty - 0.02, z: tz - s * 0.62 } }));
-        roof.push(box({ w: 0.34, h: 0.1, d: 0.1, color: "#ffd86a", emissive: 1, offset: { x, y: ty + 0.3, z: tz - s * 0.4 } }), beam(x, ty + 0.4, tz + s * 0.05, x, ty + 0.95, tz + s * 0.5, 0.12, NIGHT));
-      }
-    }
-    return { walls, frame: merge(...frame), roof: merge(...roof), size: { hx, hz, sign: H.doorTall + 1.15, torchX: H.door + 0.25 } };
-  });
-  // Old Gunnar's Shipwright's Hall (keep-layout.js `HALLS[1]`, `gable`), a steep-roofed timber house: parts about its
-  // middle with its floor at y 0, its ridge along z and its gable end, with an arched door, on its +z side. Upright
-  // weathered boards on a footing of rough stones, a sill and a wall plate, a tie beam across each gable at the eaves,
-  // dark corner posts, windows framed and crossed, a roof of scalloped shingles in overlapping courses over a dark
-  // underlay, and barge boards up both gables crossing past the ridge into forked, curling horns. Answers what
-  // `longhouse` does (`walls` toward +z, -z, +x and -x in turn, `frame`, `roof`, `size`), and in `size` where the door's
-  // sign and torches go.
-  const WRIGHT_BOARD = ["#5e4a35", "#53412f", "#69543c", "#4a3b2b", "#604b35", "#574530"], WRIGHT_DARK = "#33281d", WRIGHT_BEAM = "#47382a";
-  const WRIGHT_STONE = ["#5b5752", "#4d4945", "#66615b", "#45413d", "#57524c"], WRIGHT_SHINGLE = ["#5a4532", "#4f3c2b", "#634d38", "#463628", "#5d4936"];
-  const wrightHouse = cached(() => {
-    const h = L.HALLS[1], H = L.HALL, hx = (h.x1 - h.x0) / 2, hz = (h.z1 - h.z0) / 2, t = H.wall, E = h.eaves, R = h.ridge, over = H.over, rand = mulberry32(5150);
-    const slope = hx + over, apex = E + R, roofAt = (x) => E + R * Math.max(0, 1 - Math.abs(x) / slope);
-    const AR = h.doorHalf, AS = h.doorTall, archAt = (x) => Math.abs(x) < AR ? AS + Math.sqrt(AR * AR - x * x) : -1;
-    const FOOT = 0.55, BW = 0.36;
-    // A footing of rough stones along a wall on z 0 from u0 to u1 along x, standing proud of it outside (+z).
-    const footing = (parts, u0, u1, skip) => {
-      for (let u = u0; u < u1 - 0.05;) {
-        const w = Math.min(u1 - u, 0.7 + rand() * 0.7), mid = u + w / 2;
-        const ht = FOOT + 0.02 + rand() * 0.16, deep = t + 0.36 + rand() * 0.12;
-        if (!skip || Math.abs(mid) > skip) parts.push(bevelBox({ w: w - 0.05, h: ht, d: deep, color: WRIGHT_STONE[Math.floor(rand() * WRIGHT_STONE.length)], bevel: 0.09, offset: { x: mid, y: ht / 2 - 0.04, z: -t / 2 + (deep - t) / 2 } }));
-        u += w;
-      }
-    };
-    // Upright boards along x on z 0 from u0 to u1, each from `bottom(x)` up to `top(x)`, their outer faces at z 0.
-    const boards = (parts, u0, u1, top, bottom) => {
-      for (let u = u0; u < u1 - 0.02;) {
-        const w = Math.min(u1 - u, BW + (rand() - 0.5) * 0.08), x = u + w / 2, y1 = top(x), y0 = bottom(x);
-        if (y1 - y0 > 0.05) parts.push(box({ w: w + 0.015, h: y1 - y0, d: t - 0.02 + rand() * 0.04, color: WRIGHT_BOARD[Math.floor(rand() * WRIGHT_BOARD.length)], offset: { x, y: (y0 + y1) / 2, z: -t / 2 + 0.01 } }));
-        u += w;
-      }
-    };
-    // A window on a wall on z 0, its middle at (x, y), `w` by `h`: a dark lit pane, a frame, a cross of muntins and a sill.
-    const windowAt = (parts, x, y, w, ht) => {
-      parts.push(box({ w, h: ht, d: 0.05, color: "#2a1d12", emissive: 0.35, offset: { x, y, z: 0.03 } }));
-      for (const s of [-1, 1]) { parts.push(box({ w: 0.14, h: ht + 0.28, d: 0.12, color: WRIGHT_BEAM, offset: { x: x + s * (w / 2 + 0.07), y, z: 0.07 } })); parts.push(box({ w: w + 0.28, h: 0.14, d: 0.12, color: WRIGHT_BEAM, offset: { x, y: y + s * (ht / 2 + 0.07), z: 0.07 } })); }
-      const diag = Math.hypot(w, ht), a = Math.atan2(ht, w);
-      for (const s of [-1, 1]) parts.push(moved(turnedZ(box({ w: diag, h: 0.08, d: 0.06, color: WRIGHT_DARK }), s * a), x, y, 0.08));
-      parts.push(box({ w: w + 0.5, h: 0.1, d: 0.24, color: WRIGHT_BEAM, offset: { x, y: y - ht / 2 - 0.2, z: 0.1 } }));
-    };
-    const beamAlong = (parts, x0, x1, y, d = 0.22, ht = 0.24) => parts.push(bevelBox({ w: x1 - x0, h: ht, d, color: WRIGHT_BEAM, bevel: 0.04, offset: { x: (x0 + x1) / 2, y, z: d / 2 - 0.04 } }));
-    // A gable wall along x on z 0, looking out along +z: boards up to the roof line (round the arched door when `door`),
-    // its footing, the sill, the tie beam at the eaves and a small window high in the gable.
-    const gable = (door) => {
-      const parts = [];
-      footing(parts, -hx, hx, door ? AR + 0.1 : 0);
-      boards(parts, -hx, hx, (x) => roofAt(x) - 0.12, (x) => door && archAt(x) > 0 ? archAt(x) : FOOT);
-      beamAlong(parts, -hx, hx, E + 0.12, 0.26, 0.3);
-      if (!door) beamAlong(parts, -hx, hx, FOOT + 0.06);
-      else for (const s of [-1, 1]) beamAlong(parts, s > 0 ? AR + 0.3 : -hx, s > 0 ? hx : -AR - 0.3, FOOT + 0.06);
-      windowAt(parts, 0, E + 2.3, 0.9, 1.0);
-      return merge(...parts);
-    };
-    // A side wall along x on z 0 (its length the hall's along z), looking out along +z: boards up to the roof's
-    // underside, its footing, sill and wall plate, and two windows.
-    const side = () => {
-      const parts = [], top = roofAt(hx) - 0.15;
-      footing(parts, -hz, hz, 0);
-      boards(parts, -hz, hz, () => top, () => FOOT);
-      beamAlong(parts, -hz, hz, FOOT + 0.06); beamAlong(parts, -hz, hz, top - 0.1, 0.28, 0.3);
-      for (const x of [-hz * 0.5, hz * 0.5]) windowAt(parts, x, 2.1, 1.0, 1.0);
-      return merge(...parts);
-    };
-    const front = gable(true), back = models.turnedY(gable(false), Math.PI), east = models.turnedY(side(), Math.PI / 2), west = models.turnedY(side(), -Math.PI / 2);
-    moved(front, 0, 0, hz); moved(back, 0, 0, -hz); moved(east, hx, 0, 0); moved(west, -hx, 0, 0);
-    const walls = [front, back, east, west];
-    // The frame: dark corner posts, the arched doorway (jambs, a ring of voussoir boards, a stone step) and its door
-    // swung out in two arched leaves of planks braced with an X and strapped with iron, and a torch bracket either side.
-    const frame = [];
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) frame.push(bevelBox({ w: 0.5, h: roofAt(hx) + 0.05, d: 0.5, color: WRIGHT_DARK, bevel: 0.08, offset: { x: sx * (hx - 0.05), y: (roofAt(hx) + 0.05) / 2, z: sz * (hz - 0.05) } }));
-    for (const s of [-1, 1]) frame.push(bevelBox({ w: 0.34, h: AS, d: t + 0.26, color: WRIGHT_BEAM, bevel: 0.05, offset: { x: s * (AR + 0.17), y: AS / 2, z: hz - t / 2 + 0.11 } }));
-    const SEG = 11;
-    for (let k = 0; k < SEG; k++) {
-      const a0 = Math.PI * k / SEG, a1 = Math.PI * (k + 1) / SEG, am = (a0 + a1) / 2, r = AR + 0.17;
-      frame.push(moved(turnedZ(bevelBox({ w: 0.34, h: r * (a1 - a0) + 0.04, d: t + 0.26, color: k & 1 ? "#5a4733" : WRIGHT_BEAM, bevel: 0.04 }), am), Math.cos(am) * r, AS + Math.sin(am) * r, hz - t / 2 + 0.11));
-    }
-    frame.push(bevelBox({ w: 2 * AR + 1.0, h: 0.06, d: 0.9, color: WRIGHT_STONE[0], bevel: 0.03, offset: { x: 0, y: 0.03, z: hz + 0.45 } }));
-    for (const s of [-1, 1]) {
-      // A leaf, hinged at its jamb and swung out square to the wall: planks whose tops follow its half of the arch.
-      const hinge = s * AR, PL = 5, PW = AR / PL;
-      for (let k = 0; k < PL; k++) {
-        const xo = s * (AR - (k + 0.5) * PW), top = archAt(xo) - 0.05;
-        frame.push(box({ w: 0.09, h: top, d: PW + 0.01, color: WRIGHT_BOARD[(k + (s > 0 ? 2 : 0)) % WRIGHT_BOARD.length], offset: { x: hinge, y: top / 2, z: hz + 0.08 + (k + 0.5) * PW } }));
-      }
-      const x = hinge + s * 0.07, lo = 0.35, hi = AS - 0.2, len = Math.hypot(AR - 0.1, hi - lo), a = Math.atan2(hi - lo, AR - 0.1);
-      for (const d of [-1, 1]) frame.push(moved(turnedX(box({ w: 0.06, h: len, d: 0.14, color: WRIGHT_DARK }), d * (Math.PI / 2 - a)), x, (lo + hi) / 2, hz + 0.08 + AR / 2));
-      for (const y of [0.45, AS - 0.4]) frame.push(box({ w: 0.08, h: 0.1, d: AR * 0.85, color: IRON, offset: { x: x + s * 0.02, y, z: hz + 0.08 + AR * 0.42 } }));
-      const tx = s * (AR + 0.9);
-      frame.push(beam(tx, 2.25, hz + 0.05, tx, 2.6, hz + 0.6, 0.08, IRON), moved(lathe({ profile: [[0.04, 0], [0.2, 0.1], [0.22, 0.2], [0.16, 0.2], [0, 0.12]], segments: 8, color: IRON }), tx, 2.56, hz + 0.6));
-    }
-    // The roof: on each slope a dark underlay and courses of scalloped shingles, each course lying over the one below
-    // and offset half a shingle, a ridge cap along the top, and the barge boards.
-    const roof = [], run = Math.hypot(slope, R), pitch = Math.atan2(R, slope), len = 2 * (hz + over), STEP = 0.66, SW = 0.62, rows = Math.ceil(run / STEP);
-    const slopeOf = (seed) => {
-      const r = mulberry32(seed), parts = [box({ w: run, h: 0.08, d: len, color: WRIGHT_DARK, offset: { x: run / 2, y: 0.02 } })];
-      for (let k = 0; k < rows; k++) {
-        const u = run - (k + 0.5) * STEP, up = 0.08 + k * 0.008, n = Math.ceil(len / SW) + 1, z0 = -len / 2 - (k & 1 ? SW / 2 : 0);
-        for (let i = 0; i < n; i++) {
-          const z = z0 + (i + 0.5) * SW;
-          if (z < -len / 2 + 0.1 || z > len / 2 - 0.1) continue;
-          const color = WRIGHT_SHINGLE[Math.floor(r() * WRIGHT_SHINGLE.length)], drop = r() * 0.05;
-          parts.push(box({ w: STEP + 0.12, h: 0.06, d: SW - 0.04, color, offset: { x: u + drop, y: up, z } }));
-          parts.push(box({ w: 0.12, h: 0.06, d: SW * 0.56, color, offset: { x: u + drop + STEP / 2 + 0.11, y: up, z } }));
-        }
-      }
-      return turnedZ(merge(...parts), -pitch);
-    };
-    roof.push(moved(slopeOf(81), 0, apex, 0), moved(models.turnedY(slopeOf(83), Math.PI), 0, apex, 0));
-    roof.push(bevelBox({ w: 0.46, h: 0.32, d: len + 0.3, color: WRIGHT_DARK, bevel: 0.07, offset: { x: 0, y: apex + 0.16, z: 0 } }));
-    for (const sz of [-1, 1]) {
-      const z = sz * (hz + over + 0.04);
-      for (const s of [-1, 1]) {
-        // From the eave up the gable past the ridge, the two crossing; each goes on into a horn curling out and down,
-        // with a short prong forking up off it.
-        const cs = Math.cos(pitch), sn = Math.sin(pitch), past = 0.9, ex = -s * past * cs, ey = apex + past * sn + 0.2;
-        roof.push(beam(s * (slope + 0.25), E - 0.25, z, ex, ey, z, 0.3, WRIGHT_BEAM));
-        const a = [ex - s * 0.5, ey + 0.85], b = [a[0] - s * 0.72, a[1] + 0.34], c = [b[0] - s * 0.45, b[1] - 0.45], d = [c[0] + s * 0.14, c[1] - 0.28];
-        roof.push(beam(ex, ey, z, a[0], a[1], z, 0.32, WRIGHT_BEAM), beam(a[0], a[1], z, b[0], b[1], z, 0.28, WRIGHT_BEAM), beam(b[0], b[1], z, c[0], c[1], z, 0.22, WRIGHT_BEAM), beam(c[0], c[1], z, d[0], d[1], z, 0.16, WRIGHT_BEAM));
-        roof.push(beam(a[0], a[1], z, a[0] + s * 0.1, a[1] + 0.7, z, 0.16, WRIGHT_BEAM), beam(a[0] + s * 0.1, a[1] + 0.7, z, a[0] + s * 0.32, a[1] + 0.86, z, 0.12, WRIGHT_BEAM));
-      }
-    }
-    // The ceiling seen from inside, kept when the roof is out of the view's way: on each slope dark boards running up
-    // it under the roof's underlay from the wall plate to the ridge, rafters under them, collar beams across every
-    // other pair of rafters high in the roof and a ridge beam along its top. Visual only.
-    // Run out past the walls to the eaves, so no sky shows between a wall's top and the boards over it.
-    const ceiling = [], inRun = slope / Math.cos(pitch), inZ = hz - t, CB = 0.34, RAFTERS = 9;
-    const underOf = (seed) => {
-      const r = mulberry32(seed), parts = [];
-      for (let z = -inZ; z < inZ - 0.02;) {
-        const w = Math.min(inZ - z, CB + (r() - 0.5) * 0.06);
-        parts.push(box({ w: inRun, h: 0.05, d: w + 0.01, color: WRIGHT_BOARD[Math.floor(r() * WRIGHT_BOARD.length)], offset: { x: inRun / 2, y: -0.12, z: z + w / 2 } }));
-        z += w;
-      }
-      for (let k = 0; k < RAFTERS; k++) parts.push(box({ w: inRun, h: 0.2, d: 0.16, color: WRIGHT_BEAM, offset: { x: inRun / 2, y: -0.245, z: -inZ + 0.1 + k * (2 * inZ - 0.2) / (RAFTERS - 1) } }));
-      return turnedZ(merge(...parts), -pitch);
-    };
-    ceiling.push(moved(underOf(91), 0, apex, 0), moved(models.turnedY(underOf(93), Math.PI), 0, apex, 0));
-    ceiling.push(bevelBox({ w: 0.3, h: 0.34, d: 2 * inZ, color: WRIGHT_DARK, bevel: 0.05, offset: { x: 0, y: apex - 0.42, z: 0 } }));
-    const collarY = E + R * 0.55, collarX = slope * 0.45 - 0.2;
-    for (let k = 0; k < RAFTERS; k += 2) ceiling.push(bevelBox({ w: 2 * collarX, h: 0.22, d: 0.18, color: WRIGHT_BEAM, bevel: 0.04, offset: { x: 0, y: collarY, z: -inZ + 0.1 + k * (2 * inZ - 0.2) / (RAFTERS - 1) } }));
-    return { walls, frame: merge(...frame), roof: merge(...roof), ceiling: merge(...ceiling), size: { hx, hz, sign: E + 0.9, word: "SHIPWRIGHT", torchX: AR + 0.9 } };
-  });
-  // The house a hall of keep-layout.js's `HALLS` stands in: the Shipwright's Hall its own, every other a longhouse.
-  const hallHouse = (h) => h.gable ? wrightHouse() : longhouse();
-  // The shipyard's dressing and the halls' furniture (keep-layout.js `SHIPYARD.props`, a hall's `inside`), each a part
-  // with its foot at the origin: `yardProp(kind)`, or null for a kind the keep's halls build (keep-halls-models.js).
+  const HALL_DARK = "#2a1f17", ORANGE = "#d9611a";
+  // The shipyard's dressing (keep-layout.js `SHIPYARD.props`), each a part with its foot at the origin: `yardProp(kind)`.
   // Valhodl's crates and barrels come from the set-dressing kit (dressing.js), as every place's do: each cluster a
   // part with its foot at the origin, its pieces put in a set of its own (kind, x, y, z, quarter turns; a y of "top"
   // stands a piece on the kit's crate), and `kit(kind)` its baked geometry and its pieces' pick spheres (`picks`, six
@@ -4028,78 +2994,7 @@
     }
     return kits.get(kind);
   };
-  // The ship counter's three models (`yardProp("shipCounter")`), along its top in its own frame: where each one's
-  // middle rests (`x`), how long it is from the dragon's snout to the stern post's curl (`len`), and which ship it is
-  // (`kind`: the small longship, the great one, the galleon). From the ship's own build (`warship`, `galleon`), whose
-  // blocks run `span` along it in its own frame, each gets the scale it is stood at (`k`), how far its frame's middle
-  // lies off its blocks' middle (`dx`), its breadth (`beam`) and where its waterline stands over the floor (`y`), its
-  // keel on two chocks `COUNTER_CRADLE` high on the counter's top `COUNTER_TOP`. Each lies along the counter, its bow
-  // toward +x.
-  const COUNTER_TOP = 1.02, COUNTER_CRADLE = 0.12;
-  const COUNTER_SPAN = { longship: [-56.4, 67.6], galleon: [-34, 41] };
-  const COUNTER_SHIPS = [{ x: -2.6, len: 1.5, kind: "small" }, { x: -0.55, len: 2.0, kind: "great" }, { x: 2.0, len: 2.4, kind: "galleon" }].map((S) => {
-    const G = S.kind === "galleon", [z0, z1] = COUNTER_SPAN[G ? "galleon" : "longship"], k = S.len / (z1 - z0);
-    return Object.freeze({ ...S, k, dx: -(z0 + z1) / 2 * k, beam: (G ? L.GALLEON.beam : L.LONGSHIP.beam) * 2 * k, y: COUNTER_TOP + COUNTER_CRADLE + (G ? L.GALLEON.keel : 3.2) * k });
-  });
   const YARD_PROPS = {
-    // Old Gunnar's three stations (keep-layout.js `WRIGHT`), each along x with its front, where a buyer stands, toward
-    // +z. The ship counter: a planked counter 7 m long with three ship models on cradles along its top, the small
-    // longship, the great longship and the galleon, and a ledger of prices at its end.
-    shipCounter: () => {
-      const parts = [], W = 7, D = 0.9, TOP = COUNTER_TOP, P = ["#5a4028", "#4f3823", "#65492e", "#463220"];
-      parts.push(bevelBox({ w: W, h: 0.1, d: D + 0.2, color: OAK_D, bevel: 0.03, offset: { y: TOP - 0.05 } }));
-      for (let k = 0, x = -W / 2; x < W / 2 - 0.01; x += 0.35, k++) parts.push(box({ w: 0.34, h: TOP - 0.14, d: 0.08, color: P[k % 4], offset: { x: x + 0.175, y: (TOP - 0.14) / 2 + 0.02, z: D / 2 } }));
-      parts.push(box({ w: W, h: TOP - 0.1, d: D - 0.1, color: "#2c2118", offset: { y: (TOP - 0.1) / 2, z: -0.02 } }));
-      for (const y of [0.12, TOP - 0.2]) parts.push(box({ w: W + 0.04, h: 0.08, d: 0.1, color: OAK_D, offset: { y, z: D / 2 + 0.05 } }));
-      // Each ship model's cradle: two chocks across the counter's top under where it rests (`COUNTER_SHIPS`; the
-      // scene stands the model, the ship's own build at its size, on them).
-      for (const S of COUNTER_SHIPS) for (const s of [-1, 1]) parts.push(box({ w: 0.06, h: COUNTER_CRADLE, d: S.beam * 0.9, color: OAK_D, offset: { x: S.x + s * S.len * 0.2, y: TOP + COUNTER_CRADLE / 2, z: 0 } }));
-      return merge(...parts);
-    },
-    // The gun bench: a heavy workbench 7 m long with a cannon on its carriage at one end, a pyramid of iron balls, a
-    // glowing fireball in an iron cradle, a rolled striped sail, a stack of hull planks and a mallet and saw.
-    gunBench: () => {
-      const parts = [], W = 7, D = 1.0, TOP = 0.95;
-      parts.push(bevelBox({ w: W, h: 0.14, d: D, color: "#5a4028", bevel: 0.04, offset: { y: TOP - 0.07 } }));
-      for (const x of [-W / 2 + 0.2, -1.2, 1.2, W / 2 - 0.2]) for (const z of [-D / 2 + 0.12, D / 2 - 0.12]) parts.push(box({ w: 0.14, h: TOP - 0.14, d: 0.14, color: OAK_D, offset: { x, y: (TOP - 0.14) / 2, z } }));
-      parts.push(box({ w: W - 0.3, h: 0.06, d: D - 0.25, color: "#463220", offset: { y: 0.25 } }));
-      // A copy of a cached part `k` times its size (moving or turning a part changes it in place).
-      const sized = (g, k) => { const c = merge(g), v = c.verts; for (let i = 0; i < v.length; i++) v[i] *= k; return c; };
-      const C = cannon();
-      for (const g of [C.carriage, C.barrel]) parts.push(moved(models.turnedY(sized(g, 0.55), -Math.PI / 2), -2.4, TOP + (g === C.barrel ? CANNON.y * 0.55 : 0), 0));
-      for (const [x, y, z] of [[-0.6, 0, -0.2], [-0.12, 0, -0.2], [-0.36, 0, 0.22], [-0.36, 0.38, 0]]) parts.push(moved(merge(ironBall()), x, TOP + 0.26 + y, z));
-      parts.push(moved(lathe({ profile: [[0, 0], [0.22, 0.02], [0.24, 0.14], [0.2, 0.16], [0, 0.08]], segments: 10, color: IRON }), 0.55, TOP, 0), moved(merge(fireball()), 0.55, TOP + 0.4, 0));
-      for (let k = 0; k < 6; k++) parts.push(moved(turnedZ(lathe({ profile: [[0, -0.5], [0.16, -0.5], [0.16, 0.5], [0, 0.5]], segments: 10, color: k & 1 ? "#d9611a" : "#17151a" }), Math.PI / 2), 1.6 + (k - 2.5) * 0.17, TOP + 0.17, -0.15));
-      for (let k = 0; k < 4; k++) parts.push(box({ w: 1.5, h: 0.07, d: 0.24, color: ["#5a4028", "#65492e", "#4f3823"][k % 3], offset: { x: 2.7, y: TOP + 0.04 + k * 0.075, z: 0.15 - (k & 1) * 0.06 } }));
-      parts.push(beam(2.4, TOP + 0.03, -0.32, 3.1, TOP + 0.03, -0.32, 0.05, "#7a5a32"), box({ w: 0.16, h: 0.12, d: 0.12, color: "#3a2618", offset: { x: 2.3, y: TOP + 0.06, z: -0.32 } }));
-      parts.push(box({ w: 0.7, h: 0.02, d: 0.2, color: "#9aa0a8", offset: { x: 0.0, y: TOP + 0.02, z: 0.32 } }), box({ w: 0.18, h: 0.08, d: 0.06, color: "#3a2618", offset: { x: -0.42, y: TOP + 0.05, z: 0.32 } }));
-      return merge(...parts);
-    },
-    // The quest desk: a desk 3 m long with an open ledger, a quill, a candle and a chest, and behind it, on the hall's
-    // back wall, a sea chart of the islands on a board, pinned, between two boards of notices.
-    questDesk: () => {
-      const parts = [], W = 3, D = 1.0, TOP = 0.95;
-      parts.push(bevelBox({ w: W, h: 0.12, d: D, color: "#5a4028", bevel: 0.04, offset: { y: TOP - 0.06 } }));
-      parts.push(box({ w: W - 0.1, h: TOP - 0.12, d: 0.08, color: "#4f3823", offset: { y: (TOP - 0.12) / 2, z: D / 2 - 0.06 } }));
-      for (const s of [-1, 1]) parts.push(box({ w: 0.1, h: TOP - 0.12, d: D - 0.1, color: OAK_D, offset: { x: s * (W / 2 - 0.08), y: (TOP - 0.12) / 2 } }));
-      for (const s of [-1, 1]) parts.push(moved(turnedZ(box({ w: 0.44, h: 0.03, d: 0.56, color: "#efe4c8" }), s * 0.06), s * 0.22, TOP + 0.03, 0.05));
-      parts.push(box({ w: 0.04, h: 0.05, d: 0.56, color: "#7a5a32", offset: { x: 0, y: TOP + 0.02, z: 0.05 } }), beam(0.55, TOP + 0.02, 0.3, 0.75, TOP + 0.3, 0.1, 0.02, "#f1ece2"));
-      parts.push(moved(lathe({ profile: [[0, 0], [0.07, 0], [0.06, 0.18], [0, 0.18]], segments: 8, color: "#efe4c8" }), -1.1, TOP, 0.1), box({ w: 0.04, h: 0.08, d: 0.04, color: "#ffd86a", emissive: 1, offset: { x: -1.1, y: TOP + 0.23, z: 0.1 } }));
-      parts.push(bevelBox({ w: 0.6, h: 0.34, d: 0.4, color: "#3a2618", bevel: 0.04, offset: { x: 1.1, y: TOP + 0.17, z: -0.15 } }), box({ w: 0.62, h: 0.05, d: 0.42, color: IRON, offset: { x: 1.1, y: TOP + 0.28, z: -0.15 } }));
-      // The chart, on the back wall 2.85 m behind the desk's middle.
-      const BZ = -2.85, BY = 2.2;
-      parts.push(bevelBox({ w: 2.6, h: 1.7, d: 0.08, color: OAK_D, bevel: 0.03, offset: { y: BY, z: BZ } }), box({ w: 2.36, h: 1.46, d: 0.03, color: "#2b4a5e", offset: { y: BY, z: BZ + 0.05 } }));
-      const r = mulberry32(919);
-      for (const [x, y, w, h] of [[-0.75, 0.25, 0.32, 0.26], [-0.1, -0.05, 0.5, 0.4], [0.55, 0.35, 0.36, 0.3], [0.8, -0.4, 0.3, 0.22], [-0.55, -0.45, 0.22, 0.18], [0.2, 0.5, 0.16, 0.14]]) {
-        parts.push(box({ w, h, d: 0.02, color: "#d8c79c", offset: { x, y: BY + y, z: BZ + 0.075 } }), box({ w: w * 0.6, h: h * 0.6, d: 0.02, color: "#5c6b3a", offset: { x: x + (r() - 0.5) * 0.06, y: BY + y, z: BZ + 0.085 } }));
-      }
-      for (const [x, y] of [[-0.75, 0.25], [0.55, 0.35], [0.8, -0.4]]) parts.push(box({ w: 0.06, h: 0.06, d: 0.06, color: "#d9311a", emissive: 0.4, offset: { x, y: BY + y + 0.05, z: BZ + 0.11 } }));
-      for (const s of [-1, 1]) {
-        parts.push(bevelBox({ w: 1.0, h: 1.3, d: 0.06, color: OAK_D, bevel: 0.03, offset: { x: s * 2.05, y: BY - 0.1, z: BZ } }));
-        for (let k = 0; k < 4; k++) parts.push(box({ w: 0.36, h: 0.44, d: 0.02, color: k & 1 ? "#efe4c8" : "#d8c79c", offset: { x: s * 2.05 + (k & 1 ? 0.22 : -0.22), y: BY - 0.1 + (k < 2 ? 0.28 : -0.28), z: BZ + 0.045 } }));
-      }
-      return merge(...parts);
-    },
     // A timber crane: a post on a cross foot, a braced jib out along +z, its rope down to a hook, and the treadwheel
     // that winds it.
     crane: () => merge(box({ w: 2.4, h: 0.24, d: 0.3, color: OAK_D, offset: { y: 0.12 } }), box({ w: 0.3, h: 0.24, d: 2.4, color: OAK_D, offset: { y: 0.12 } }), box({ w: 0.36, h: 6.2, d: 0.36, color: OAK[1], offset: { y: 3.1 } }),
@@ -4121,29 +3016,6 @@
       for (const a of [-3, 0, 3]) for (const s of [-1, 1]) parts.push(beam(s * 2.6, 0.1, a, s * half(a) * 0.9, 1.5, a, 0.14, OAK_D));
       return merge(...parts);
     },
-    // The bar, its length along x and its front toward -z: a plank top on a boarded front banded in orange, horns and
-    // mugs standing on it.
-    bar: () => { const parts = [bevelBox({ w: 9.4, h: 0.12, d: 0.95, color: OAK[2], bevel: 0.04, offset: { y: 1.08 } }), box({ w: 9.2, h: 1.02, d: 0.14, color: HALL_DARK, offset: { y: 0.51, z: -0.34 } }), box({ w: 9.2, h: 0.12, d: 0.16, color: ORANGE, offset: { y: 0.8, z: -0.35 } })];
-      for (let x = -4.4; x <= 4.41; x += 1.1) parts.push(box({ w: 0.2, h: 1.02, d: 0.2, color: OAK_D, offset: { x, y: 0.51, z: -0.36 } }));
-      for (const x of [-3.5, -2.1, -0.4, 1.3, 3.2]) parts.push(moved(lathe({ profile: [[0, 0], [0.09, 0], [0.1, 0.2], [0.08, 0.2], [0.07, 0.03], [0, 0.03]], segments: 8, color: "#6b4a2b" }), x, 1.14, 0.1 * Math.sin(x * 3)), box({ w: 0.12, h: 0.03, d: 0.12, color: "#f1ece2", offset: { x, y: 1.35, z: 0.1 * Math.sin(x * 3) } }));
-      return merge(...parts); },
-    stool: () => merge(lathe({ profile: [[0, 0.56], [0.24, 0.56], [0.26, 0.62], [0, 0.62]], segments: 10, color: OAK[0] }), ...[0, 1, 2].map((k) => beam(Math.cos(k * 2.1) * 0.24, 0, Math.sin(k * 2.1) * 0.24, Math.cos(k * 2.1) * 0.12, 0.56, Math.sin(k * 2.1) * 0.12, 0.07, OAK_D))),
-    // A long table along x with a bench down each side.
-    longTable: () => merge(bevelBox({ w: 4.2, h: 0.1, d: 1.0, color: OAK[2], bevel: 0.03, offset: { y: 0.8 } }), ...[-1, 1].flatMap((s) => [box({ w: 0.16, h: 0.76, d: 0.8, color: OAK_D, offset: { x: s * 1.7, y: 0.38 } }), bevelBox({ w: 4.0, h: 0.08, d: 0.4, color: OAK[0], bevel: 0.03, offset: { y: 0.46, z: s * 0.95 } }), ...[-1.6, 1.6].map((x) => box({ w: 0.12, h: 0.42, d: 0.34, color: OAK_D, offset: { x, y: 0.21, z: s * 0.95 } }))]),
-      ...[-1.2, 0.2, 1.4].map((x) => moved(lathe({ profile: [[0, 0], [0.09, 0], [0.1, 0.2], [0, 0.2]], segments: 8, color: "#6b4a2b" }), x, 0.85, 0.15 * Math.cos(x * 4))), box({ w: 0.5, h: 0.05, d: 0.34, color: "#8a6a2e", offset: { x: -0.4, y: 0.87 } })),
-    // A settle: a bench with a tall boarded back, its front toward +z.
-    settle: () => merge(bevelBox({ w: 2.4, h: 0.1, d: 0.6, color: OAK[0], bevel: 0.03, offset: { y: 0.46 } }), box({ w: 2.4, h: 1.5, d: 0.1, color: HALL_DARK, offset: { y: 0.75, z: -0.3 } }), box({ w: 2.4, h: 0.12, d: 0.12, color: ORANGE, offset: { y: 1.3, z: -0.29 } }),
-      ...[-1, 1].flatMap((s) => [bevelBox({ w: 0.14, h: 1.7, d: 0.66, color: OAK_D, bevel: 0.04, offset: { x: s * 1.22, y: 0.85, z: -0.02 } })])),
-    // The hearth: a ring of stones round a bed of embers with logs laid across it (the scene stands the fire).
-    hearth: () => merge(lathe({ profile: [[0.55, 0], [0.95, 0], [0.92, 0.3], [0.6, 0.34], [0.55, 0.2]], segments: 12, color: ARENA[1] }), lathe({ profile: [[0, 0.16], [0.56, 0.16], [0.56, 0.2], [0, 0.22]], segments: 10, color: "#ff7a1a", emissive: 0.9 }),
-      beam(-0.5, 0.3, -0.2, 0.5, 0.34, 0.25, 0.16, "#2a1c12"), beam(-0.4, 0.34, 0.3, 0.45, 0.3, -0.3, 0.15, "#33231a")),
-    // Planks stood on end against a wall, leaning back along -z.
-    planks: () => merge(...[-0.7, -0.35, 0, 0.35, 0.7].map((x, k) => beam(x, 0, 0.5, x, 3.0 + (k % 2) * 0.3, -0.25, 0.26, OAK[k % 4]))),
-    // A board hung over a door, its face toward +z: a horn of mead on it, or a longship.
-    signMead: () => merge(bevelBox({ w: 1.8, h: 0.8, d: 0.1, color: HALL_DARK, bevel: 0.04 }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: 0.3 } }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: -0.3 } }),
-      box({ w: 0.36, h: 0.4, d: 0.14, color: "#8a6a2e", offset: { y: -0.02 } }), box({ w: 0.42, h: 0.1, d: 0.16, color: "#f1ece2", offset: { y: 0.2 } }), box({ w: 0.1, h: 0.24, d: 0.14, color: "#8a6a2e", offset: { x: 0.26, y: 0 } })),
-    signWright: () => merge(bevelBox({ w: 1.8, h: 0.8, d: 0.1, color: HALL_DARK, bevel: 0.04 }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: 0.3 } }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: -0.3 } }),
-      box({ w: 1.0, h: 0.12, d: 0.14, color: ORANGE, offset: { y: -0.14 } }), box({ w: 0.12, h: 0.3, d: 0.14, color: ORANGE, offset: { x: 0.5, y: 0.0 } }), box({ w: 0.12, h: 0.24, d: 0.14, color: ORANGE, offset: { x: -0.5, y: -0.02 } }), box({ w: 0.06, h: 0.36, d: 0.14, color: "#f1ece2", offset: { y: 0.08 } }), box({ w: 0.4, h: 0.2, d: 0.13, color: "#f1ece2", offset: { y: 0.1 } })),
     // The Armory's boards: a hammer over an anvil, and a flask of green brew under two stars, glowing.
     signForge: () => merge(bevelBox({ w: 1.8, h: 0.8, d: 0.1, color: HALL_DARK, bevel: 0.04 }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: 0.3 } }), box({ w: 1.6, h: 0.08, d: 0.12, color: ORANGE, offset: { y: -0.3 } }),
       box({ w: 0.6, h: 0.1, d: 0.13, color: "#f1ece2", offset: { y: -0.12 } }), box({ w: 0.3, h: 0.12, d: 0.13, color: "#f1ece2", offset: { y: -0.2 } }), box({ w: 0.16, h: 0.07, d: 0.13, color: "#f1ece2", offset: { x: 0.34, y: -0.09 } }),
@@ -4179,12 +3051,6 @@
       for (let k = 0; k < 14; k++) { const a = rand() * TAU, r = rand() * 0.6; parts.push(box({ w: 0.14, h: 0.1, d: 0.12, color: k % 5 ? "#232327" : "#ff6a1a", emissive: k % 5 ? 0 : 0.8, offset: { x: Math.cos(a) * r, y: 0.42 - r * 0.5, z: Math.sin(a) * r } })); }
       parts.push(beam(0.2, 0.3, 0.1, 0.45, 1.3, 0.3, 0.05, OAK_D), box({ w: 0.24, h: 0.3, d: 0.03, color: IRON, offset: { x: 0.16, y: 0.24, z: 0.07 } }));
       return merge(...parts); },
-    // A suit of plate on a stand, facing +z: a breastplate, pauldrons, a mail skirt and a helm.
-    armour: () => { const ST = "#8d939c", SD = "#5f646c";
-      return merge(lathe({ profile: [[0, 0], [0.35, 0], [0.35, 0.08], [0, 0.08]], segments: 12, color: OAK_D }), box({ w: 0.08, h: 1.6, d: 0.08, color: OAK_D, offset: { y: 0.8 } }), box({ w: 0.8, h: 0.07, d: 0.07, color: OAK_D, offset: { y: 1.5 } }),
-        bevelBox({ w: 0.56, h: 0.6, d: 0.36, color: ST, bevel: 0.08, offset: { y: 1.22 } }), box({ w: 0.5, h: 0.06, d: 0.38, color: ORANGE, offset: { y: 1.0 } }), bevelBox({ w: 0.6, h: 0.36, d: 0.34, color: SD, bevel: 0.05, offset: { y: 0.78 } }),
-        ...[-1, 1].map((sx) => bevelBox({ w: 0.26, h: 0.18, d: 0.34, color: ST, bevel: 0.06, offset: { x: sx * 0.36, y: 1.52 } })),
-        moved(lathe({ profile: [[0, 0], [0.17, 0], [0.19, 0.16], [0.16, 0.32], [0, 0.36]], segments: 10, color: ST }), 0, 1.6, 0), box({ w: 0.2, h: 0.03, d: 0.04, color: "#17130f", offset: { y: 1.8, z: 0.16 } })); },
     // A lectern, its slope toward +z, a spellbook open on it, its runes glowing.
     lectern: () => merge(lathe({ profile: [[0, 0], [0.32, 0], [0.3, 0.08], [0.1, 0.12], [0.08, 1.0], [0, 1.0]], segments: 10, color: OAK_D }),
       moved(turnedX(box({ w: 0.7, h: 0.06, d: 0.5, color: OAK[0] }), 0.5), 0, 1.08, 0), moved(turnedX(merge(box({ w: 0.62, h: 0.05, d: 0.42, color: "#e6dcc0" }), box({ w: 0.02, h: 0.06, d: 0.42, color: "#5a2a3a" }),
@@ -4213,490 +3079,6 @@
     if (!yardProps.has(kind)) yardProps.set(kind, YARD_PROPS[kind]());
     return yardProps.get(kind);
   };
-  // The galleon (keep-layout.js `GALLEON`), in its own frame at its own size, its bow toward +z and the waterline at
-  // y 0. `hull`: voxels a quarter of a metre across, her decks, stairs, gun deck and hatch, and the longship's dragon
-  // at her stem. `skin`: what shows of her sides, a smooth planked skin lofted over the voxels from the layout's own
-  // shape in the same orange and black strakes, with raised wales, a rounded cap rail on every bulwark, a framed
-  // gunport for each gun, lit windows down the cabins, a transom with two tiers of windows under a carved arch, a
-  // gallery round the stern behind turned balusters, the rudder, a cutwater and catheads at the bow, and a balustrade
-  // across each deck's break. `rig`: three round masts (`GALLEON_MASTS`), each a lower mast under a round top, the
-  // fore and main with a topmast and a topgallant mast over it, their yards, stays and shrouds on channels, the
-  // mizzen's lateen yard, three great lanterns over the stern and the fire bowl. `sails` (and `bigBtcSails`,
-  // `blackSails`): smooth bellied cloth sewn in cloths, a course, topsail and topgallant on the fore and main and a
-  // lateen on the mizzen, bolt ropes round them, reef bands across them, the logo (or BIG BTC's mark, or the skull) on
-  // the main course. `guns`: a plain barrel run out of every port under its propped lid, for a ship seen from off;
-  // `gunsNear`: the same guns turned in full, each on its carriage with its breeching rope. `detail`: what only a
-  // near view shows (ratlines, deadeyes, lifts, footropes, reef points, pin rails, a capstan, the bell, a binnacle,
-  // the hatch's coamings, anchors, bulkhead doors). The scene shows `gunsNear` and `detail` only near the view.
-  // `GALLEON_LIGHTS`' last two are the gun deck's lanterns, below her main deck.
-  const GALLEON_MASTS = [[19, 33], [2, 42], [-15.5, 28]];
-  const GALLEON_LIGHTS = [[0, 13.4, -29.4, 16], [0, 7.4, 4, 13], [0, 13.5, 35.6, 12], [0, 3.2, 8, 9], [0, 3.2, -12, 9]];
-  const galleon = cachedSteps(function* (slice = null) {
-    const G = L.GALLEON, u = 0.25, X0 = -9, Y0 = -3.75, Z0 = -34, NX = 72, NY = 102, NZ = 300, g = T.makeGrid(NX, NY, NZ), K = tools(g);
-    const BLK = 1, BLK2 = 2, OR = 3, OR_D = 4, OR_L = 5, DECK = 6, DECK2 = 7, BONE = 8, FIRE = 9, EYE = 10;
-    const cx = (v) => (v - X0) / u, cy = (v) => (v - Y0) / u, cz = (v) => (v - Z0) / u;
-    const keelAt = (a) => -G.keel * (1 - Math.pow(Math.min(1, Math.abs(a) / G.bow), 3));
-    const widthAt = (a, y) => L.galleonHalf(a) * Math.min(1, Math.pow(Math.max(0, (y - keelAt(a)) / (2.5 - keelAt(a))), 0.5));
-    const PORTS = L.GALLEON.ports, PORT_Y = L.GALLEON.portY;
-    for (let iz = 0; iz < NZ; iz++) {
-      if ((iz & 15) === 0) yield* pause(slice);
-      const a = Z0 + (iz + 0.5) * u;
-      if (a >= G.bow || a <= -G.bow + 0.5) continue;
-      const sh = L.galleonSheer(a), kl = keelAt(a), port = PORTS.some((p) => Math.abs(a - p) < 0.5), opening = PORTS.some((p) => Math.abs(a - p) < 0.7);
-      // Her gun deck and the hatch down to it, hollow (keep-layout.js `gunDeck`, `hatch`), their floors in planks; each
-      // gunport open through her side.
-      const GD = G.gunDeck, hatchY = L.hatchFloor(a);
-      // A lit window every few metres under the quarterdeck and the poop, and all across the stern.
-      const lit = a < G.quarter.z1 - 1 && Math.floor(a / 0.75) % 4 === 0, stern = a < -G.bow + 1.6;
-      for (let iy = 0; iy < NY; iy++) {
-        const y = Y0 + (iy + 0.5) * u;
-        if (y < kl || y > sh) continue;
-        for (let ix = 0; ix < NX; ix++) {
-          const x = X0 + (ix + 0.5) * u, ax = Math.abs(x), w = widthAt(a, y);
-          if (ax > w) continue;
-          const shell = ax > w - 0.75 || stern, top = L.galleonTop(a, x);
-          if (!stern && opening && Math.abs(y - PORT_Y) < 0.6 && ax > w - 0.95) continue;
-          if (!stern && L.inHatch(a, x)) { if (y >= hatchY) continue; if (y >= hatchY - u) { K.set(ix, iy, iz, Math.floor(a / 0.5) & 1 ? DECK : DECK2); continue; } }
-          if (!stern && L.inGunDeck(a, x)) { if (y >= GD.floor && y < GD.ceil) continue; if (y >= GD.floor - u && y < GD.floor) { K.set(ix, iy, iz, Math.floor(ax / 0.75) & 1 ? DECK : DECK2); continue; } }
-          if (!shell && y > top) continue;
-          if (!shell && y > top - u) { K.set(ix, iy, iz, Math.floor(ax / 0.75) & 1 ? DECK : DECK2); continue; }
-          const row = Math.floor((y - 0.3) / 0.75);
-          let c = y < 0.3 || y > sh - 0.3 ? BLK : [OR, BLK, OR_D, OR, BLK2][((row % 5) + 5) % 5];
-          if (y > sh - 0.6 && y <= sh - 0.3) c = OR_L;
-          const skin = ax > w - 0.26 || (stern && a < -G.bow + 0.76);
-          if (skin && port && Math.abs(y - PORT_Y) < 0.5 && !stern) c = BLK;
-          else if (skin && ((lit && y > G.deck + 0.6 && y < G.deck + 1.6) || (lit && a < G.poop.z1 - 1 && y > G.quarter.top + 0.6 && y < G.quarter.top + 1.6))) c = FIRE;
-          else if (skin && stern && ix % 3 !== 0 && ((y > G.deck + 0.5 && y < G.deck + 1.7) || (y > G.quarter.top + 0.5 && y < G.quarter.top + 1.7))) c = FIRE;
-          K.set(ix, iy, iz, c);
-        }
-      }
-    }
-    yield* pause(slice);
-    const blob = (x, y, z, rx, ry, rz, m) => K.shape(cx(x - rx), cx(x + rx) + 1, cy(y - ry), cy(y + ry) + 1, cz(z - rz), cz(z + rz) + 1, (i, j, k) => ((X0 + (i + 0.5) * u - x) / rx) ** 2 + ((Y0 + (j + 0.5) * u - y) / ry) ** 2 + ((Z0 + (k + 0.5) * u - z) / rz) ** 2 <= 1, m);
-    const slab = (x0, x1, y0, y1, z0, z1, m) => K.box(Math.round(cx(x0)), Math.round(cx(x1)), Math.round(cy(y0)), Math.round(cy(y1)), Math.round(cz(z0)), Math.round(cz(z1)), m);
-    // Her port lids ride with her guns and the rails across her decks' breaks are turned balusters, both below.
-    yield* pause(slice);
-    // The longship's dragon (`warship`), at half its size, its neck rising out of the stem.
-    const k = 0.5, DZ = (z) => 27.6 + (z - 45) * k, DY = (y) => 9.2 + (y - 13) * k;
-    const dblob = (x, y, z, rx, ry, rz, m) => blob(x * k, DY(y), DZ(z), Math.max(0.3, rx * k), Math.max(0.3, ry * k), Math.max(0.3, rz * k), m);
-    const dslab = (x0, x1, y0, y1, z0, z1, m) => slab(x0 * k, x1 * k, DY(y0), DY(y1), DZ(z0), DZ(z1), m);
-    const scales = (i, j, n) => { const h = hash3(i >> 1, j >> 1, n >> 1); return h < 0.45 ? OR : h < 0.75 ? OR_D : OR_L; };
-    const hide = (i, j, n) => hash3(i >> 1, j >> 1, n >> 1) < 0.7 ? BLK : BLK2;
-    const NECK = [[45.5, 13], [47.5, 15.6], [49.6, 18.2], [51.8, 20.6], [54, 22.8], [56, 24.4]];
-    NECK.forEach(([z, y], i) => { const r = 2.6 - i * 0.14; dblob(0, y, z, r * 0.82, r, r, (a, b, c) => (Z0 + (c + 0.5) * u - DZ(z)) * 0.7 - (Y0 + (b + 0.5) * u - DY(y)) * 0.5 > 0.1 ? scales(a, b, c) : hide(a, b, c)); });
-    NECK.forEach(([z, y], i) => { if (i) dblob(0, y + 2.3 - i * 0.1, z - 1.9, 0.4, 1.3, 0.8, BLK); });
-    dblob(0, 25.3, 58.2, 2.5, 2.3, 3.6, (a, b, c) => Y0 + (b + 0.5) * u > DY(26.3) ? hide(a, b, c) : scales(a, b, c));
-    dblob(0, 23.4, 58.0, 2.0, 1.7, 1.6, OR_D);
-    dblob(0, 25.4, 62.4, 1.9, 1.25, 3.6, (a, b, c) => Y0 + (b + 0.5) * u > DY(25.9) ? hide(a, b, c) : scales(a, b, c));
-    dblob(0, 26.3, 64.8, 1.1, 0.7, 1.1, BLK);
-    dblob(0, 21.4, 61.0, 1.6, 0.8, 3.5, scales);
-    dslab(-1.0, 1.0, 22.2, 24.2, 58.4, 63.2, FIRE); dslab(-0.6, 0.6, 22.6, 23.8, 57.2, 58.4, EYE);
-    for (let z = 59.2; z < 65.2; z += 1.2) for (const sx of [-1, 1]) dslab(sx > 0 ? 1.0 : -1.5, sx > 0 ? 1.5 : -1.0, 23.3, 24.3, z, z + 0.5, BONE);
-    for (const sx of [-1, 1]) { dslab(sx > 0 ? 2.0 : -2.6, sx > 0 ? 2.6 : -2.0, 25.5, 26.5, 59.4, 60.6, EYE); dblob(sx * 2.0, 26.9, 59.8, 0.9, 0.55, 1.5, BLK); }
-    for (const sx of [-1, 1]) {
-      for (let t = 0; t <= 1.001; t += 0.05) { const r = 0.95 * (1 - t) + 0.34; dblob(sx * (1.5 + 1.9 * t), 27 + 8 * Math.pow(t, 0.8), 57.4 - 8.5 * t + 3 * t * t, r, r, r, BLK); }
-      for (let t = 0; t <= 1.001; t += 0.08) { const r = 0.6 * (1 - t) + 0.3; dblob(sx * (2.2 + 1.6 * t), 25.4 + 3.2 * t, 56.2 - 4.2 * t, r, r, r, BLK); }
-    }
-    // Orange spines down the forecastle's stem, as down the longship's bow.
-    for (let a = 21; a <= 27; a += 1.6) blob(0, L.galleonSheer(a) + 0.5, a, 0.3, 0.8, 0.5, (i, j) => j & 1 ? OR : OR_L);
-    yield* pause(slice);
-    const pal = WARSHIP_HEX.map((c) => c && hexToRgb(c));
-    const hull = yield* T.gridGeometrySteps(g, { unit: u, palette: pal, origin: { x: X0, y: Y0, z: Z0 } }, slice);
-    for (const f of hull.faces) if (f.color === pal[FIRE] || f.color === pal[EYE]) f.emissive = 1;
-    yield* pause(slice);
-    // Everything past here is modelled over the voxel hull, in the same frame: the planked skin, her rig and cloth,
-    // her guns, and the fine detail a near view gets. `OUT` is how far the skin stands off the voxels' true side.
-    const IRONC = "#2a2a2e", SPAR = "#3a2a1c", SPAR_D = "#241b14", ROPE = "#8f7d5c", TAR = "#1a1613", TIMBER = "#231a14", GOLD = "#ef7a26", GLOW = "#ffb030", OAK = "#4a3420", OAK_D = "#2f2016";
-    const BLKH = WARSHIP_HEX[BLK], BLK2H = WARSHIP_HEX[BLK2], ORH = WARSHIP_HEX[OR], OR_DH = WARSHIP_HEX[OR_D];
-    const half = L.galleonHalf, sheer = L.galleonSheer, OUT = 0.2, V3 = SHIP_V3;
-    // How far out the skin stands at a height: the voxels' side there, read a cell's corner higher and half a cell
-    // either way along her, so the turn of her bilge and the run of her ends are covered too.
-    const skinW = (wa, y) => Math.max(widthAt(wa - 0.13, y + 0.19), widthAt(wa + 0.13, y + 0.19)) + OUT;
-    // Her side's reach at the rail `a` along her, by the same measure: the voxels step along her as well as up her.
-    const reach = (a) => Math.max(half(a - 0.13), half(a + 0.13));
-    const slope = (a) => { const a0 = Math.max(-G.bow + 0.5, a - 0.05), a1 = Math.min(G.bow - 0.02, a + 0.05); return (half(a1) - half(a0)) / (a1 - a0); };
-    // The way her side faces `a` along her on side `s`, in x and z.
-    const facing = (a, s) => { const d = slope(a), l = Math.hypot(1, d); return [s / l, -d / l]; };
-    // Stands a part on her side: its +x out from the skin, +y up, +z along the side, its origin `out` off the skin.
-    const place = (geo, s, a, y, out = 0) => {
-      const [nx, nz] = facing(a, s), bx = s * (reach(a) + OUT) + nx * out, bz = a + nz * out, v = geo.verts;
-      for (let i = 0; i < v.length; i += 3) { const lx = v[i], lz = v[i + 2]; v[i] = bx + lx * nx - lz * nz; v[i + 1] += y; v[i + 2] = bz + lx * nz + lz * nx; }
-      return geo;
-    };
-
-    // ---- The skin: her planking lofted over the voxels, station by station along her and row by row up her side.
-    // Stations close up where her side curves, stand either side of every gunport, and double where a deck steps.
-    const stations = [];
-    {
-      const marks = new Set([-G.bow + 0.5, G.bow - 0.15, G.fore.z0, G.quarter.z1, G.poop.z1]);
-      for (const p of PORTS) { marks.add(p - 0.65); marks.add(p + 0.65); }
-      const cuts = [...marks].sort((x, y) => x - y), at = (a, sh = sheer(a), wa = a) => stations.push({ a, wa, sh });
-      const fill = (a, b) => { const m = (a + b) / 2, len = b - a; if (len > 0.2 && (len > 1.6 || half(m) - (half(a) + half(b)) / 2 > 0.03)) { fill(a, m); at(m); fill(m, b); } };
-      // Her stern stands square a little aft of the voxels' end; her stem closes past their bow.
-      at(-G.bow + 0.25, sheer(-G.bow + 0.5), -G.bow + 0.5);
-      cuts.forEach((a, i) => {
-        if (a === G.fore.z0 || a === G.quarter.z1 || a === G.poop.z1) { at(a, sheer(a - 1e-4)); at(a, sheer(a + 1e-4)); } else at(a);
-        if (i < cuts.length - 1) fill(a, cuts[i + 1]);
-      });
-      at(G.bow + 0.05, sheer(G.bow - 0.15), G.bow - 0.15);
-      at(G.bow + 0.3, sheer(G.bow - 0.15), G.bow + 1);
-    }
-    const BILGE = [0, 0.01, 0.04, 0.1, 0.2, 0.36, 0.6], LOW = [0.3, 0.7, 1.1, 1.45, 1.8, 2.15, 2.5, 2.95, 3.35, 3.75, 4.2, 4.6, 5.0, 5.4], UPPER = 5, STRIPS = BILGE.length + LOW.length + UPPER - 1;
-    // Her strakes lift a little toward her ends, as a ship's sheer does, level along her guns.
-    const lift = (a) => { const t = Math.max(0, (Math.abs(a) - 18) / 12); return 0.6 * t * t; };
-    const rowsAt = (wa, sh) => {
-      const kl = keelAt(wa), up = lift(wa), ys = BILGE.map((b) => kl + (0.3 - kl) * b), top = 5.4 + up;
-      ys[0] -= 0.15;
-      for (const y of LOW) ys.push(y + up * Math.min(1, (y - 0.3) / 1.5));
-      for (let k = 1; k <= UPPER; k++) ys.push(top + (sh - top) * k / UPPER);
-      return ys;
-    };
-    const STRAKES = [BLK2H, ORH, ORH, BLKH, OR_DH, ORH, ORH, ORH, OR_DH, BLKH, BLK2H, ORH, BLKH], UPPERS = [BLK2H, ORH, OR_DH, ORH, BLKH];
-    const stripRgb = Array.from({ length: STRIPS }, (_, j) => j < 7 ? tone(BLKH, j & 1 ? 1.3 : 1) : j < 20 ? tone(STRAKES[j - 7], j & 1 ? 1 : 0.88) : tone(UPPERS[j - 20], j & 1 ? 1 : 0.88));
-    const planks = geometry(), flat = [], round = [], N = stations.length;
-    const grid = [-1, 1].map((s) => stations.map(({ wa, a, sh }) => rowsAt(wa, sh).map((y) => pushVert(planks, s * skinW(wa, y), y, a))));
-    const yOf = (i) => planks.verts[i * 3 + 1];
-    [-1, 1].forEach((s, si) => {
-      for (let i = 0; i < N - 1; i++) {
-        const A = stations[i], B = stations[i + 1];
-        if (B.a - A.a < 1e-3) continue;
-        const mid = (A.a + B.a) / 2, port = PORTS.some((p) => Math.abs(mid - p) < 0.65);
-        for (let j = 0; j < STRIPS; j++) {
-          // Rows 12 to 14 are the strakes her guns look out of.
-          if (port && j >= 12 && j <= 14) continue;
-          const q = [grid[si][i][j], grid[si][i][j + 1], grid[si][i + 1][j + 1], grid[si][i + 1][j]];
-          if (yOf(q[1]) - yOf(q[0]) < 1e-3 && yOf(q[2]) - yOf(q[3]) < 1e-3) continue;
-          face(planks, s > 0 ? q : q.reverse(), stripRgb[j]);
-        }
-      }
-    });
-    // Her keel's flat, her stem's face, and her transom square across the stern.
-    for (let i = 0; i < N - 1; i++) if (stations[i + 1].a - stations[i].a > 1e-3) face(planks, [grid[0][i][0], grid[1][i][0], grid[1][i + 1][0], grid[0][i + 1][0]], stripRgb[0]);
-    const transom = geometry(), pt = (i) => [planks.verts[i * 3], planks.verts[i * 3 + 1], planks.verts[i * 3 + 2]];
-    for (let j = 0; j < STRIPS; j++) {
-      face(planks, [grid[1][N - 1][j], grid[1][N - 1][j + 1], grid[0][N - 1][j + 1], grid[0][N - 1][j]], stripRgb[j]);
-      if (yOf(grid[0][0][j + 1]) - yOf(grid[0][0][j]) > 1e-3) quadN(transom, [pt(grid[0][0][j]), pt(grid[0][0][j + 1]), pt(grid[1][0][j + 1]), pt(grid[1][0][j])], [0, 0, -1], stripRgb[j]);
-    }
-    flat.push(transom);
-    // Where a deck steps, the skin's end closed back to the voxels.
-    const ends = geometry();
-    for (let i = 0; i < N - 1; i++) {
-      const A = stations[i], B = stations[i + 1];
-      if (B.a - A.a > 1e-3 || A.sh === B.sh) continue;
-      const h = reach(A.a), y0 = Math.min(A.sh, B.sh), y1 = Math.max(A.sh, B.sh);
-      for (const s of [-1, 1]) quadN(ends, [[s * (h - 0.14), y0, A.a], [s * (h + OUT), y0, A.a], [s * (h + OUT), y1, A.a], [s * (h - 0.14), y1, A.a]], [0, 0, A.sh < B.sh ? -1 : 1], tone(BLKH, 1));
-    }
-    flat.push(ends);
-    // A wale: a raised timber along her side at `y` (lifting with her strakes), `skip` where it would not show.
-    const wale = (y, hex, skip = null) => {
-      const rgb = hexToRgb(hex), PROFILE = [[-0.03, -0.11], [0.12, -0.06], [0.12, 0.06], [-0.03, 0.11]];
-      [-1, 1].forEach((s) => {
-        let prev = null;
-        for (let i = 0; i < N; i++) {
-          const S = stations[i], yy = y + lift(S.wa) * Math.min(1, (y - 0.3) / 1.5);
-          if (skip && skip(S)) { prev = null; continue; }
-          const ring = PROFILE.map(([dx, dy]) => pushVert(planks, s * (skinW(S.wa, yy + dy) + dx), yy + dy, S.a));
-          if (prev && S.a - stations[i - 1].a > 1e-3) for (let k = 0; k < 3; k++) { const q = [prev[k], prev[k + 1], ring[k + 1], ring[k]]; face(planks, s > 0 ? q : q.reverse(), rgb); }
-          prev = ring;
-        }
-      });
-    };
-    wale(1.8, TIMBER);
-    wale(3.78, GOLD);
-    wale(6.5, TIMBER, (S) => S.sh < 7);
-    // Her cap rail, rounded over the top of every bulwark, a run for each deck's height.
-    {
-      const CAP = [[OUT + 0.08, -0.12], [OUT + 0.08, 0.1], [OUT - 0.04, 0.18], [-0.72, 0.18], [-0.84, 0.1], [-0.84, -0.1]], rgb = hexToRgb(TIMBER), top = tone(SPAR, 1.15);
-      [-1, 1].forEach((s) => {
-        let prev = null;
-        for (let i = 1; i < N - 1; i++) {
-          const S = stations[i], h = reach(S.wa), ring = CAP.map(([dx, dy]) => pushVert(planks, s * Math.max(0.04, h + dx), S.sh + dy, S.a));
-          if (S.a - stations[i - 1].a < 1e-3) prev = null;
-          if (prev) for (let k = 0; k < 5; k++) { const q = [prev[k], prev[k + 1], ring[k + 1], ring[k]]; face(planks, s > 0 ? q : q.reverse(), k === 2 ? top : rgb); }
-          prev = ring;
-        }
-      });
-    }
-    // Each gunport framed in timber from the skin back to the voxels' opening.
-    for (const p of PORTS) for (const s of [-1, 1]) {
-      const x = s * (reach(p) + OUT - 0.2), w = 0.56;
-      for (const dy of [-0.59, 0.59]) flat.push(box({ w, h: 0.22, d: 1.68, color: TIMBER, offset: { x, y: PORT_Y + dy, z: p } }));
-      for (const dz of [-0.74, 0.74]) flat.push(box({ w, h: 0.96, d: 0.2, color: TIMBER, offset: { x, y: PORT_Y, z: p + dz } }));
-    }
-    // Her lit windows, each a glowing pane in a frame with a mullion and a transom bar: down both sides of the cabins
-    // under the quarterdeck and the poop, and under the forecastle.
-    const windowAt = (s, a, y, w = 0.7, h = 0.9) => flat.push(place(box({ w: 0.08, h: h + 0.18, d: w + 0.18, color: TIMBER }), s, a, y, 0.02), place(box({ w: 0.05, h, d: w, color: GLOW, emissive: 1 }), s, a, y, 0.07),
-      place(box({ w: 0.04, h, d: 0.05, color: TIMBER }), s, a, y, 0.1), place(box({ w: 0.04, h: 0.05, d: w, color: TIMBER }), s, a, y, 0.1));
-    for (const s of [-1, 1]) {
-      for (const a of [-11.5, -14, -16.5, -19, -21.5, -24, -26.2]) windowAt(s, a, G.deck + 1.1 + lift(a));
-      for (const a of [-21.8, -24.3, -26.6]) windowAt(s, a, G.quarter.top + 1.15);
-      for (const a of [17, 20]) windowAt(s, a, G.deck + 1.1, 0.5, 0.7);
-    }
-    // Her stern: two tiers of windows across the transom between gilded mouldings, a carved arch over it under the
-    // lanterns, the rudder on its irons, and a gallery round the stern at the quarterdeck's level behind turned
-    // balusters.
-    {
-      const zT = -G.bow + 0.25, hT = reach(-G.bow + 0.5) + OUT;
-      for (const y of [G.deck + 1.1, G.quarter.top + 1.2]) for (const x of [-1.3, 0, 1.3]) flat.push(box({ w: 0.98, h: 1.12, d: 0.08, color: TIMBER, offset: { x, y, z: zT - 0.03 } }), box({ w: 0.8, h: 0.94, d: 0.05, color: GLOW, emissive: 1, offset: { x, y, z: zT - 0.08 } }),
-        box({ w: 0.05, h: 0.94, d: 0.04, color: TIMBER, offset: { x, y, z: zT - 0.11 } }), box({ w: 0.8, h: 0.05, d: 0.04, color: TIMBER, offset: { x, y, z: zT - 0.11 } }));
-      for (const y of [G.deck + 0.3, G.poop.top - 0.1]) flat.push(box({ w: hT * 2 + 0.1, h: 0.12, d: 0.1, color: GOLD, offset: { x: 0, y, z: zT - 0.04 } }));
-      flat.push(bevelBox({ w: hT * 2 + 0.5, h: 0.55, d: 0.2, color: TIMBER, bevel: 0.05, offset: { x: 0, y: G.poop.top + G.rail + 0.42, z: zT + 0.02 } }), bevelBox({ w: 2.2, h: 0.5, d: 0.2, color: TIMBER, bevel: 0.05, offset: { x: 0, y: G.poop.top + G.rail + 0.9, z: zT + 0.02 } }));
-      round.push(moved(turnedX(lathe({ profile: [[0, -0.07], [0.42, -0.07], [0.48, 0], [0.42, 0.07], [0, 0.07]], segments: 10, color: GOLD }), Math.PI / 2), 0, G.poop.top + G.rail + 0.75, zT - 0.1));
-      flat.push(bevelBox({ w: 0.28, h: 4.2, d: 1.3, color: TIMBER, bevel: 0.05, offset: { x: 0, y: 0.4, z: zT - 0.62 } }));
-      for (const y of [-0.8, 0.4, 1.6]) flat.push(box({ w: 0.36, h: 0.1, d: 0.9, color: IRONC, offset: { x: 0, y, z: zT - 0.4 } }));
-      // The gallery's path round her stern, each point with the way it faces.
-      const side = (s) => [-25.2, -26.2, -27.2, -28.1, -28.9, -29.5].map((a) => { const [nx, nz] = facing(a, s); return [s * (reach(a) + OUT), a, nx, nz]; });
-      const path = [...side(1), [hT, zT, 0.5, -0.87], [-hT, zT, -0.5, -0.87], ...side(-1).reverse()], Y = G.quarter.top, W = 0.8, rail = Y + 0.9, gallery = geometry(), deck = tone(SPAR, 1.2), under = hexToRgb(TIMBER);
-      const inner = (p) => [p[0] - p[2] * 0.06, p[1] - p[3] * 0.06], outer = (p, d = W) => [p[0] + p[2] * d, p[1] + p[3] * d];
-      for (let i = 0; i < path.length - 1; i++) {
-        const a = path[i], b = path[i + 1], ai = inner(a), bi = inner(b), ao = outer(a), bo = outer(b), n = [(a[2] + b[2]) / 2, 0, (a[3] + b[3]) / 2];
-        quadN(gallery, [[ai[0], Y, ai[1]], [ao[0], Y, ao[1]], [bo[0], Y, bo[1]], [bi[0], Y, bi[1]]], [0, 1, 0], deck);
-        quadN(gallery, [[ai[0], Y - 0.2, ai[1]], [ao[0], Y - 0.2, ao[1]], [bo[0], Y - 0.2, bo[1]], [bi[0], Y - 0.2, bi[1]]], [0, -1, 0], under);
-        quadN(gallery, [[ao[0], Y - 0.2, ao[1]], [bo[0], Y - 0.2, bo[1]], [bo[0], Y, bo[1]], [ao[0], Y, ao[1]]], n, hexToRgb(GOLD));
-        const ar = outer(a, W - 0.08), br = outer(b, W - 0.08), len = Math.hypot(br[0] - ar[0], br[1] - ar[1]), count = Math.max(1, Math.round(len / 0.5));
-        flat.push(beam(ar[0], rail, ar[1], br[0], rail, br[1], 0.12, TIMBER));
-        for (let k = 0; k < count; k++) { const t = (k + 0.5) / count; round.push(moved(baluster(0.86, OR_DH), ar[0] + (br[0] - ar[0]) * t, Y, ar[1] + (br[1] - ar[1]) * t)); }
-      }
-      for (const p of [path[0], path[path.length - 1]]) { const i = inner(p), o = outer(p); quadN(gallery, [[i[0], Y - 0.2, i[1]], [o[0], Y - 0.2, o[1]], [o[0], Y, o[1]], [i[0], Y, i[1]]], [0, 0, 1], under); }
-      flat.push(gallery);
-    }
-    // Her bow: a cutwater under the dragon's neck and a cathead out over each bow.
-    flat.push(beam(0, -0.4, G.bow + 0.3, 0, 8.2, G.bow + 1.05, 0.36, TIMBER));
-    const CAT = 23.5, catY = sheer(CAT) + 0.12, catX = half(CAT);
-    for (const s of [-1, 1]) flat.push(beam(s * (catX - 0.5), catY, CAT, s * (catX + 1.6), catY + 0.2, CAT + 0.8, 0.34, TIMBER), box({ w: 0.4, h: 0.4, d: 0.4, color: GOLD, offset: { x: s * (catX + 1.62), y: catY + 0.2, z: CAT + 0.81 } }));
-    // A balustrade across each deck's break between its two stairs: turned balusters under a handrail.
-    for (const [a, top] of [[G.fore.z0 + 0.22, G.fore.top], [G.quarter.z1 - 0.22, G.quarter.top], [G.poop.z1 - 0.22, G.poop.top]]) {
-      for (let x = -2.25; x <= 2.26; x += 0.5) round.push(moved(baluster(0.88, OR_DH), x, top, a));
-      flat.push(bevelBox({ w: G.stairs[0] * 2 + 0.2, h: 0.12, d: 0.24, color: TIMBER, bevel: 0.03, offset: { x: 0, y: top + 0.94, z: a } }));
-      for (const sx of [-1, 1]) flat.push(bevelBox({ w: 0.2, h: 1.06, d: 0.2, color: TIMBER, bevel: 0.03, offset: { x: sx * G.stairs[0], y: top + 0.53, z: a } }));
-    }
-    const skin = noShadow(shaded([planks, ...round], flat));
-    yield* pause(slice);
-
-    // ---- The rig. Each mast: where it stands, the deck it stands on, its lower mast's head (`low`), its topmast's
-    // (`mid`) and its truck (`top`), how thick its foot is, its stays (each from a height on it to a point), and its
-    // square sails from the lowest up: each its head and foot, its half breadth at each, its cloths (`panels`), its
-    // rows and where its reef bands lie down it. The mizzen carries a lateen.
-    const MASTS = [
-      { z: 19, deck: G.fore.top, low: 18.2, mid: 26.6, top: 33, r: 0.36, stays: [[18.2, 0, sheer(28.6) - 0.2, 28.6], [26.6, 0, sheer(29.4) + 0.3, 29.5], [26.6, half(10.5) + 0.1, 5.5, 10.5], [26.6, -half(10.5) - 0.1, 5.5, 10.5]],
-        sails: [{ top: 16.8, foot: 10.2, head: 8, half: 8.6, panels: 11, rows: 7, reefs: [0.3] }, { top: 25.2, foot: 18.6, head: 5.4, half: 7.6, panels: 9, rows: 7, reefs: [0.25] }, { top: 31.2, foot: 27, head: 3.6, half: 5, panels: 6, rows: 5, reefs: [] }] },
-      { z: 2, deck: G.deck, low: 21.6, mid: 32.8, top: 42, r: 0.44, logo: true, stays: [[21.6, 0, G.fore.top + 1.6, 18.5], [32.8, 0, 17.4, 18.9], [41, 0, 26, 18.9], [32.8, half(-7.5) + 0.1, 5.5, -7.5], [32.8, -half(-7.5) - 0.1, 5.5, -7.5]],
-        sails: [{ top: 19.6, foot: 8.6, head: 10, half: 10.6, panels: 14, rows: 9, reefs: [] }, { top: 31.2, foot: 21.8, head: 6.8, half: 9.4, panels: 12, rows: 8, reefs: [0.22] }, { top: 39.6, foot: 33.2, head: 4.4, half: 6.2, panels: 8, rows: 6, reefs: [] }] },
-      { z: -15.5, deck: G.quarter.top, low: 19.4, top: 28, r: 0.32, lateen: true, stays: [[19.4, 0, 9, 1.5]], sails: [] }];
-    const rigRound = [], rigFlat = [], fine = [], fineFlat = [], lines = geometry(), ropes = [], cloths = [[], [], []], marks = [[], [], []], bands = [geometry(), geometry(), geometry()];
-    const mastOf = (z, y0, y1, r0, r1, hex = SPAR) => moved(turn([[0, y0], [r0, y0], [r1, y1], [0, y1]], 10, hex), 0, 0, z);
-    // Her cloth three times over: the Oogas' orange and black, BIG BTC's red, a raider's black.
-    const TINTS = [SAIL_TINTS.ooga, SAIL_TINTS.red, SAIL_TINTS.black];
-    for (const m of MASTS) {
-      const k = m.r / 0.44, platform = m.low - 0.8;
-      rigRound.push(mastOf(m.z, m.deck - 0.4, m.low, m.r, m.r * 0.84));
-      for (let y = m.deck + 2.4; y < platform - 1; y += 3.2) rigRound.push(moved(lathe({ profile: [[m.r * 0.95, -0.09], [m.r + 0.04, -0.09], [m.r + 0.04, 0.09], [m.r * 0.93, 0.09]], segments: 10, color: IRONC }), 0, y, m.z));
-      // Its top: a round tub on the lower mast's head.
-      rigRound.push(moved(turn([[m.r * 0.8, -0.12], [1.5 * k, -0.12], [1.72 * k, 0.1], [1.78 * k, 0.9], [1.66 * k, 0.9], [1.6 * k, 0.16], [m.r * 0.8, 0.16]], 12, SPAR_D), 0, platform, m.z));
-      if (m.mid) {
-        rigRound.push(mastOf(m.z, platform, m.mid, m.r * 0.66, m.r * 0.52), mastOf(m.z, m.mid - 1.2, m.top, m.r * 0.42, m.r * 0.2));
-        rigFlat.push(beam(-1.1 * k, m.mid - 0.6, m.z, 1.1 * k, m.mid - 0.6, m.z, 0.14, SPAR_D), beam(0, m.mid - 0.6, m.z - 0.7 * k, 0, m.mid - 0.6, m.z + 0.7 * k, 0.14, SPAR_D));
-        // Topmast shrouds, from the topmast's head to the top's rim.
-        for (const sx of [-1, 1]) for (const dz of [-0.8, 0, 0.6]) fine.push(cord([[sx * 0.1, m.mid - 0.8, m.z], [sx * 1.7 * k, platform + 0.9, m.z + dz * k]], 0.025, TAR));
-      } else rigRound.push(mastOf(m.z, platform, m.top, m.r * 0.6, m.r * 0.25));
-      rigRound.push(moved(lathe({ profile: [[0, -0.12], [0.16, -0.06], [0.16, 0.06], [0, 0.12]], segments: 8, color: GOLD }), 0, m.top, m.z));
-      rigFlat.push(box({ w: 0.9, h: 0.6, d: 0.05, color: "#d9611a", offset: { x: 0.45, y: m.top - 0.5, z: m.z } }));
-      for (const [y, x, ty, tz] of m.stays) rigRound.push(cord([[0, y, m.z], [x, ty, tz]], 0.04, TAR));
-      // Five shrouds a side from under the top down to a channel on her side, ratlines across them, a deadeye at each
-      // foot.
-      for (const sx of [-1, 1]) {
-        const head = [sx * m.r, platform - 0.1, m.z], feet = [-3.4, -2.5, -1.6, -0.7, 0.2].map((dz) => [sx * (reach(m.z + dz) + OUT + 0.42), sheer(m.z + dz) - 0.2, m.z + dz]);
-        for (const foot of feet) { rigRound.push(cord([head, foot], 0.035, TAR)); fineFlat.push(box({ w: 0.14, h: 0.3, d: 0.14, color: TAR, offset: { x: foot[0], y: foot[1] + 0.16, z: foot[2] } })); }
-        rigFlat.push(place(box({ w: 0.55, h: 0.1, d: 4.3, color: TIMBER }), sx, m.z - 1.6, sheer(m.z - 1.6) - 0.26, 0.2));
-        const on = (foot, t) => [foot[0] + (head[0] - foot[0]) * t, foot[1] + (head[1] - foot[1]) * t, foot[2] + (head[2] - foot[2]) * t], rungs = Math.round((head[1] - feet[0][1]) * 0.86 / 0.42);
-        for (let n = 1; n <= rungs; n++) { const t = 0.05 + 0.86 * n / rungs; ribbon(lines, on(feet[0], t), on(feet[4], t), 0.035, hexToRgb(TAR)); }
-      }
-      // A pin rail before the mast's foot.
-      if (!m.lateen) {
-        const y = m.deck, z = m.z + 1.3;
-        for (const sx of [-1, 1]) fineFlat.push(box({ w: 0.16, h: 1, d: 0.16, color: SPAR_D, offset: { x: sx * 1.1, y: y + 0.5, z } }));
-        fineFlat.push(box({ w: 2.5, h: 0.1, d: 0.22, color: SPAR, offset: { x: 0, y: y + 0.96, z } }));
-        for (let x = -0.9; x <= 0.91; x += 0.36) fineFlat.push(box({ w: 0.05, h: 0.34, d: 0.05, color: ROPE, offset: { x, y: y + 1.0, z } }));
-      }
-      m.sails.forEach((S, n) => {
-        const H = S.top - S.foot, belly = 0.14 * S.half, z0 = m.z + 0.8, yk = [1, 0.8, 0.62][n], L2 = S.head + 0.9, yy = S.top + 0.32, zz = m.z + 0.52;
-        // The sail's surface, `f` across it and `v` down it: narrower at its head, its foot arched, bellied forward
-        // both ways and swelling a little more between its seams.
-        const P = (f, v, out) => {
-          const u = 2 * f - 1, hw = S.head + (S.half - S.head) * v;
-          out[0] = u * hw; out[1] = S.top - H * v + 0.06 * H * (1 - u * u) * v * v * v;
-          out[2] = z0 + belly * Math.sin(Math.PI * (0.05 + 0.9 * v)) * (1 - 0.5 * u * u) + 0.035 * Math.sin(Math.PI * v) * (1 - Math.cos(TAU * f * S.panels));
-          return out;
-        };
-        const fs = columns(S.panels), thick = [0, 0, 0.05];
-        cloth(P, fs, S.rows, S.panels, thick, TINTS).forEach((g, i) => cloths[i].push(g));
-        // Its yard, and the bolt rope down both leeches and along the foot.
-        rigRound.push(moved(turnedZ(turn([[0, -L2], [0.09 * yk, -L2], [0.2 * yk, -L2 * 0.35], [0.2 * yk, L2 * 0.35], [0.09 * yk, L2], [0, L2]], 8, SPAR_D), Math.PI / 2), 0, yy, zz));
-        ropes.push(cord(edge(S.rows, (t) => P(0, t, V3)), 0.045, ROPE), cord(edge(S.rows, (t) => P(1, t, V3)), 0.045, ROPE), cord(fs.map((f) => { P(f, 1, V3); return [V3[0], V3[1], V3[2]]; }), 0.045, ROPE));
-        // Reef bands across it, a shade darker than the cloth they lie on, with reef points hanging from them.
-        for (const vb of S.reefs) {
-          TINTS.forEach((tint, i) => {
-            for (let c = 0; c < fs.length - 1; c++) {
-              const fc = (fs[c] + fs[c + 1]) / 2, rgb = tone(tint(fc, Math.floor(fc * S.panels)), 0.72), q = [[fs[c], vb - 0.012], [fs[c + 1], vb - 0.012], [fs[c + 1], vb + 0.012], [fs[c], vb + 0.012]].map(([f, v]) => { P(f, v, V3); return [V3[0], V3[1], V3[2]]; });
-              quadN(bands[i], q.map((p) => [p[0], p[1], p[2] + 0.03]), [0, 0, 1], rgb);
-              quadN(bands[i], q.map((p) => [p[0], p[1], p[2] - 0.08]), [0, 0, -1], rgb);
-            }
-          });
-          for (let p = 0; p < S.panels; p++) { P((p + 0.5) / S.panels, vb, V3); for (const dz of [0.05, -0.1]) fineFlat.push(box({ w: 0.04, h: 0.34, d: 0.03, color: ROPE, offset: { x: V3[0], y: V3[1] - 0.17, z: V3[2] + dz } })); }
-        }
-        // Lifts from the mast to each yardarm, a footrope sagging under the yard, a block at each yardarm.
-        for (const sx of [-1, 1]) {
-          fine.push(cord([[sx * L2 * 0.96, yy, zz], [0, yy + Math.min(2.6, 0.3 * L2), m.z + 0.1]], 0.025, ROPE));
-          fine.push(cord(Array.from({ length: 6 }, (_, q) => { const t = q / 5; return [sx * (0.3 + (L2 * 0.95 - 0.3) * t), yy - 0.22 - 0.5 * Math.sin(Math.PI * t), zz - 0.24]; }), 0.022, TAR));
-          fineFlat.push(box({ w: 0.16, h: 0.22, d: 0.12, color: TAR, offset: { x: sx * L2 * 0.96, y: yy - 0.2, z: zz } }));
-        }
-        if (!m.logo || n) return;
-        // The logo on both faces of the main course, as on the longship's sail; on BIG BTC's red its mark, on a
-        // raider's black the skull. Each run of cells is a plate short enough to lie on the cloth's curve.
-        const zAt = (x, y) => { const v = Math.min(1, Math.max(0, (S.top - y) / H)), hw = S.head + (S.half - S.head) * v; P(Math.min(1, Math.max(0, (x / hw + 1) / 2)), v, V3); return V3[2]; };
-        const mark = (rows, size, into) => {
-          const px = Math.min(size, 0.8 * H / rows.length, 1.7 * S.head / rows[0].length), logoTop = (S.top + S.foot) / 2 + rows.length * px / 2, mid = (rows[0].length - 1) / 2, run = Math.max(1, Math.min(8, Math.floor(1.4 / px)));
-          rows.forEach((line, r) => {
-            for (let c = 0; c < line.length;) {
-              if (line[c] !== "X") { c++; continue; }
-              let e = c;
-              while (e + 1 < line.length && line[e + 1] === "X" && e - c < run - 1) e++;
-              const w = (e - c + 1) * px, at = ((c + e) / 2 - mid) * px, y = logoTop - (r + 0.5) * px;
-              for (const side of [1, -1]) { const x = side * at; into.push(box({ w: w + 0.01, h: px + 0.01, d: 0.1, color: "#f4f1ea", emissive: 0.3, offset: { x, y, z: zAt(x, y) + (side > 0 ? 0.12 : -0.17) } })); }
-              c = e + 1;
-            }
-          });
-        };
-        mark(SAIL_LOGO, 0.085, marks[0]);
-        mark(BIG_BTC_MARK, 0.66, marks[1]);
-        mark(SKULL, SKULL_PX * 0.45, marks[2]);
-      });
-      if (!m.lateen) continue;
-      // The mizzen's lateen: a long yard slanting up aft across the mast, and a three-cornered sail under it from the
-      // tack forward to the peak aft, sheeted to the poop.
-      const A = [0.42, 11.6, -9.3], B = [0.42, 27.2, -25.6], C = [0.42, 11.9, -27.6], panels = 7, lerp = (p, q, t, k2) => p[k2] + (q[k2] - p[k2]) * t;
-      const PL = (f, v, out) => {
-        const s = 0.04 + 0.96 * f, bump = Math.sin(Math.PI * Math.pow(s, 0.8)) * Math.sin(Math.PI * v);
-        out[0] = A[0] + 1.3 * bump + 0.03 * Math.sin(Math.PI * v) * (1 - Math.cos(TAU * f * panels));
-        const hy = lerp(A, B, s, 1) - 0.22, fy = lerp(A, C, s, 1) - 0.22 * (1 - s), hz = lerp(A, B, s, 2);
-        out[1] = hy + (fy - hy) * v;
-        out[2] = hz + (lerp(A, C, s, 2) - hz) * v;
-        return out;
-      };
-      const fs = columns(panels);
-      cloth(PL, fs, 6, panels, [0.05, 0, 0], TINTS).forEach((g, i) => cloths[i].push(g));
-      ropes.push(cord(fs.map((f) => { PL(f, 1, V3); return [V3[0], V3[1], V3[2]]; }), 0.045, ROPE), cord(edge(6, (t) => PL(1, t, V3)), 0.045, ROPE));
-      const ext = (t) => [A[0], lerp(A, B, t, 1), lerp(A, B, t, 2)];
-      rigRound.push(cord([ext(-0.06), ext(0.3), ext(0.7), ext(1.05)], [0.08, 0.17, 0.15, 0.06], SPAR_D, 6));
-      fine.push(cord([C, [0.2, G.poop.top + G.rail, -28.4]], 0.025, ROPE), cord([[A[0], A[1] - 0.2, A[2]], [0.3, G.quarter.top + 0.2, -9.7]], 0.025, ROPE), cord([ext(1.02), [0, m.top - 1.5, m.z]], 0.025, ROPE));
-    }
-    const lantern = (x, y, z, s) => { rigFlat.push(beam(x, y - 1.6 * s, z + 0.3, x, y - 0.5 * s, z, 0.09, IRONC)); rigRound.push(moved(lathe({ profile: [[0, -0.5 * s], [0.34 * s, -0.4 * s], [0.42 * s, 0.3 * s], [0.2 * s, 0.6 * s], [0, 0.75 * s]], segments: 8, color: GLOW, emissive: 1 }), x, y, z),
-      moved(lathe({ profile: [[0.36 * s, -0.46 * s], [0.46 * s, -0.4 * s], [0.46 * s, -0.3 * s], [0.36 * s, -0.36 * s]], segments: 8, color: IRONC }), x, y, z), moved(lathe({ profile: [[0, 0.6 * s], [0.3 * s, 0.56 * s], [0.06 * s, 0.95 * s], [0, 1.0 * s]], segments: 8, color: IRONC }), x, y, z)); };
-    lantern(0, 13.2, -29.6, 1.3); lantern(-2.6, 12.2, -29.2, 0.9); lantern(2.6, 12.2, -29.2, 0.9);
-    // The gun deck's two lanterns, hung from the main deck on short chains (`GALLEON_LIGHTS`' last two).
-    for (const z of [8, -12]) {
-      const s = 0.6, y = 3.2;
-      rigFlat.push(beam(0, G.gunDeck.ceil, z, 0, y + 0.75 * s, z, 0.05, IRONC));
-      rigRound.push(moved(lathe({ profile: [[0, -0.5 * s], [0.34 * s, -0.4 * s], [0.42 * s, 0.3 * s], [0.2 * s, 0.6 * s], [0, 0.75 * s]], segments: 8, color: GLOW, emissive: 1 }), 0, y, z));
-    }
-    // The fire bowl on her main deck.
-    rigRound.push(moved(lathe({ profile: [[0, 0], [0.4, 0], [0.24, 0.7], [0.85, 1.25], [0.92, 1.55], [0, 1.55]], segments: 10, color: IRONC }), 0, G.deck, 6));
-    rigRound.push(moved(lathe({ profile: [[0, 0], [0.8, 0], [0.4, 0.7], [0, 1.15]], segments: 8, color: "#ff8a2a", emissive: 1 }), 0, G.deck + 1.55, 6));
-    const rig = shaded(rigRound, rigFlat);
-    const sailsOf = (i) => noShadow(shaded([...cloths[i], ...ropes], [bands[i], ...marks[i]]));
-    yield* pause(slice);
-
-    // ---- The guns (`shipGun`), each `GALLEON.gun` times life size on her gun deck: a plain barrel for a ship seen
-    // from off, and for a near one the turned barrel on its carriage with a breeching rope to the bulwark. Every gun
-    // also carries its port's lid, propped open over it, so a lid goes out of sight with the guns while one is manned.
-    const S = G.gun, GUN = shipGun((G.gunDeck.floor - (PORT_Y - 0.05)) / S), lid = moved(turnedX(bevelBox({ w: 0.88, h: 0.05, d: 0.64, color: OR_DH, bevel: 0.012 }), -0.26), 0, 0.585, (1.5 + OUT) / S + 0.32);
-    const gunFar = [[], []], gunNear = [[], []];
-    for (const p of PORTS) for (const sx of [-1, 1]) {
-      const put = (part) => { const b = models.turnedY(merge(part), sx * Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; return moved(b, sx * (half(p) - 1.5), PORT_Y - 0.05, p); };
-      for (const part of GUN.far) gunFar[0].push(put(part));
-      for (const part of [...GUN.near, ...GUN.rope]) gunNear[0].push(put(part));
-      gunFar[1].push(put(lid)); gunNear[1].push(put(lid));
-      for (const part of [...GUN.carriage, ...GUN.bolts]) gunNear[1].push(put(part));
-    }
-    // The same guns near the view, each a node of its own so it kicks back as it fires (scene-keep.js `kickGun`): one
-    // gun alone turned in full (`gunNear`), its muzzle out to +x (port) about its trunnions' place at the port; where each stands
-    // (`gunAt`, [x, y, z, side, size] in keep-layout.js `ship.guns`'s order, port's from the bow aft, then starboard's),
-    // turned half round on starboard; and the lids, which stay put (`gunLids`).
-    const one = (part) => { const b = models.turnedY(merge(part), Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; return b; };
-    const gunAt = [1, -1].flatMap((sx) => PORTS.map((p) => [sx * (half(p) - 1.5), PORT_Y - 0.05, p, sx, S]));
-    const lids = [];
-    for (const [x, y, z, sx] of gunAt) { const b = models.turnedY(merge(lid), sx * Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; lids.push(moved(b, x, y, z)); }
-    const gunOneNear = noShadow(shaded([...GUN.near, ...GUN.rope].map(one), [...GUN.carriage, ...GUN.bolts].map(one))), gunLids = noShadow(merge(...lids));
-    yield* pause(slice);
-
-    // ---- The fine detail a near view gets: the running rigging and ratlines gathered above, and her deck's fittings.
-    // A capstan before the fire bowl, with its bars.
-    fine.push(moved(turn([[0, 0], [0.7, 0], [0.7, 0.12], [0.42, 0.2], [0.36, 0.75], [0.55, 0.85], [0.6, 1.05], [0.5, 1.12], [0, 1.12]], 10, SPAR), 0, G.deck, 10.5));
-    for (let q = 0; q < 6; q++) { const an = q / 6 * TAU, c = Math.cos(an), s = Math.sin(an); fineFlat.push(beam(c * 0.5, G.deck + 0.95, 10.5 + s * 0.5, c * 1.7, G.deck + 0.95, 10.5 + s * 1.7, 0.07, SPAR_D)); }
-    // The ship's bell in its belfry on the forecastle, and a binnacle with its lamp before the wheel.
-    for (const sx of [-1, 1]) fineFlat.push(box({ w: 0.14, h: 1.3, d: 0.14, color: SPAR_D, offset: { x: sx * 0.38, y: G.fore.top + 0.65, z: 16.3 } }));
-    fineFlat.push(bevelBox({ w: 1.1, h: 0.16, d: 0.22, color: SPAR_D, bevel: 0.03, offset: { x: 0, y: G.fore.top + 1.36, z: 16.3 } }));
-    fine.push(moved(lathe({ profile: [[0, 0], [0.24, 0], [0.21, 0.1], [0.12, 0.3], [0.06, 0.38], [0, 0.4]], segments: 8, color: GOLD }), 0, G.fore.top + 0.86, 16.3));
-    fineFlat.push(bevelBox({ w: 0.5, h: 0.9, d: 0.4, color: SPAR, bevel: 0.04, offset: { x: 0, y: G.quarter.top + 0.45, z: G.helm + 1.4 } }), box({ w: 0.2, h: 0.14, d: 0.2, color: GLOW, emissive: 1, offset: { x: 0, y: G.quarter.top + 0.97, z: G.helm + 1.4 } }));
-    // Coamings along the hatch's sides and across its deep end.
-    { const H = G.hatch, mid = (H.a0 + H.a1) / 2, len = H.a1 - H.a0;
-      for (const sx of [-1, 1]) fineFlat.push(box({ w: 0.16, h: 0.22, d: len, color: SPAR_D, offset: { x: sx * (H.half + 0.1), y: G.deck + 0.11, z: mid } }));
-      fineFlat.push(box({ w: H.half * 2 + 0.36, h: 0.22, d: 0.16, color: SPAR_D, offset: { x: 0, y: G.deck + 0.11, z: H.a0 - 0.1 } })); }
-    // An anchor catted under each cathead: its shank, its arms and its stock, hung on a cable.
-    for (const s of [-1, 1]) {
-      const x = s * (catX + 1.55), z = CAT + 0.8, y = catY - 0.5;
-      fine.push(cord([[x, catY + 0.1, z], [x, y, z]], 0.03, ROPE));
-      fineFlat.push(beam(x, y, z, x, y - 2.4, z, 0.14, IRONC), beam(x, y - 2.4, z, x, y - 1.8, z + 0.8, 0.12, IRONC), beam(x, y - 2.4, z, x, y - 1.8, z - 0.8, 0.12, IRONC), beam(x - 0.8, y - 0.2, z, x + 0.8, y - 0.2, z, 0.14, TIMBER));
-    }
-    // A door and two lit windows in the bulkhead under each deck's break, and gilded bosses across the transom.
-    for (const [z, y, dir] of [[G.quarter.z1, G.deck, 1], [G.fore.z0, G.deck, -1], [G.poop.z1, G.quarter.top, 1]]) {
-      const at = z + dir * 0.04;
-      fineFlat.push(box({ w: 1.06, h: 1.86, d: 0.06, color: TIMBER, offset: { x: 0, y: y + 0.93, z: at } }), box({ w: 0.9, h: 1.74, d: 0.06, color: OAK, offset: { x: 0, y: y + 0.89, z: at + dir * 0.03 } }), box({ w: 0.08, h: 0.08, d: 0.08, color: GOLD, offset: { x: 0.3, y: y + 0.9, z: at + dir * 0.08 } }));
-      for (const sx of [-1, 1]) fineFlat.push(box({ w: 0.78, h: 0.66, d: 0.06, color: TIMBER, offset: { x: sx * 1.65, y: y + 1.45, z: at } }), box({ w: 0.62, h: 0.5, d: 0.06, color: GLOW, emissive: 1, offset: { x: sx * 1.65, y: y + 1.45, z: at + dir * 0.03 } }));
-    }
-    for (const x of [-0.65, 0.65]) for (const y of [G.deck + 1.1, G.quarter.top + 1.2]) fine.push(moved(turnedX(lathe({ profile: [[0, -0.04], [0.1, -0.04], [0.13, 0], [0.1, 0.04], [0, 0.04]], segments: 8, color: GOLD }), Math.PI / 2), x, y, -G.bow + 0.12));
-    const detail = noShadow(shaded(fine, [lines, ...fineFlat]));
-    return { hull, skin, rig, sails: sailsOf(0), bigBtcSails: sailsOf(1), blackSails: sailsOf(2), guns: noShadow(shaded(gunFar[0], gunFar[1])), gunsNear: noShadow(shaded(gunNear[0], gunNear[1])), gunNear: gunOneNear, gunAt, gunLids, detail };
-  });
-  // A longship's deck guns (keep-layout.js `LONGSHIP.guns`), in the hull's own frame: `n` a side, each a ship's gun
-  // (`shipGun`) on its carriage with the gunner's stool behind it, its muzzle out over the rail, on a low stand where
-  // the rail wants it lifted. `longshipGuns` is the plain gun a far view gets, `longshipGunsNear` the gun turned in
-  // full on its stepped carriage and trucks.
-  const longshipGunsOf = (n, near) => {
-    const G = L.LONGSHIP.guns[n], GUN = shipGun(-CANNON.y), round = [], flat = [];
-    for (const a of G.at) for (const sx of [-1, 1]) {
-      const x = sx * (L.longshipHalf(a) - 1.35 * G.size);
-      // A part of the gun, given about its trunnions, or (`dy` 0) about the carriage's foot on the deck.
-      const put = (part, dy = CANNON.y, dz = 0.25) => { const b = models.turnedY(moved(merge(part), 0, dy, dz), sx * Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= G.size; return moved(b, x, L.LONGSHIP.deck + G.lift, a); };
-      for (const part of near ? GUN.near : GUN.far) round.push(put(part));
-      for (const part of near ? GUN.carriage : GUN.simple) flat.push(put(part));
-      round.push(put(lathe({ profile: [[0, 0], [0.26, 0], [0.24, 0.36], [0.28, 0.4], [0, 0.4]], segments: 10, color: "#2f2016" }), 0, CANNON.stool.z));
-      if (G.lift > 0) flat.push(box({ w: 2.7 * G.size, h: G.lift, d: 1.5 * G.size, color: "#34261a", offset: { x: x - sx * 0.3 * G.size, y: L.LONGSHIP.deck + G.lift / 2, z: a } }));
-    }
-    return shaded(round, flat);
-  };
-  const longshipGuns = variants((n) => longshipGunsOf(n, false)), longshipGunsNear = variants((n) => longshipGunsOf(n, true));
-  // The same guns near the view, each a node of its own so it kicks back as it fires (scene-keep.js `kickGun`):
-  // `longshipGunNear(n)` one gun alone, turned in full, its muzzle out to +x (port) about its foot on the deck;
-  // `longshipGunAt(n)` where each stands in the hull's frame, [x, y, z, side, size], in keep-layout.js `ship.guns`'s
-  // order (port's from the bow aft, then starboard's), turned half round on starboard; `longshipGunBase(n)` what stays
-  // put about them (the gunners' stools, the stands under a lifted rail).
-  const longshipGunNear = variants((n) => {
-    const G = L.LONGSHIP.guns[n], GUN = shipGun(-CANNON.y);
-    const put = (part) => { const b = models.turnedY(moved(merge(part), 0, CANNON.y, 0.25), Math.PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= G.size; return b; };
-    return shaded(GUN.near.map(put), GUN.carriage.map(put));
-  });
-  const longshipGunAt = (n) => { const G = L.LONGSHIP.guns[n]; return [1, -1].flatMap((sx) => G.at.map((a) => [sx * (L.longshipHalf(a) - 1.35 * G.size), L.LONGSHIP.deck + G.lift, a, sx, G.size])); };
-  const longshipGunBase = variants((n) => {
-    const G = L.LONGSHIP.guns[n], round = [], flat = [];
-    for (const a of G.at) for (const sx of [-1, 1]) {
-      const x = sx * (L.longshipHalf(a) - 1.35 * G.size), b = models.turnedY(moved(merge(lathe({ profile: [[0, 0], [0.26, 0], [0.24, 0.36], [0.28, 0.4], [0, 0.4]], segments: 10, color: "#2f2016" })), 0, 0, CANNON.stool.z), sx * Math.PI / 2), v = b.verts;
-      for (let i = 0; i < v.length; i++) v[i] *= G.size;
-      round.push(moved(b, x, L.LONGSHIP.deck + G.lift, a));
-      if (G.lift > 0) flat.push(box({ w: 2.7 * G.size, h: G.lift, d: 1.5 * G.size, color: "#34261a", offset: { x: x - sx * 0.3 * G.size, y: L.LONGSHIP.deck + G.lift / 2, z: a } }));
-    }
-    return shaded(round, flat);
-  });
   // A ship's helm, a part, its foot at the origin on the deck and the bow toward +z: a spoked wheel on an oak post,
   // and the helmsman's stool behind it (`HELM`: the stool's top and how far behind the post it stands).
   const HELM = { y: 0.5, z: -1.05 };
@@ -4709,67 +3091,25 @@
     parts.push(moved(lathe({ profile: [[0, 0], [0.24, 0], [0.22, HELM.y - 0.08], [0.27, HELM.y - 0.04], [0.27, HELM.y], [0, HELM.y]], segments: 10, color: OAKD }), 0, 0, HELM.z));
     return merge(...parts);
   });
-  // A standing banner, in its own frame, its foot at the origin and its cloth facing along +z: an iron pole on a stone
-  // foot with an arm out along +x at its head, braced from the pole, a finial on the pole and at the arm's end, and its
-  // cloth hung from the arm clear of the pole (its middle `out` along) in `BANNER.strips` strips one under another, each
-  // a part about its own top edge (the scene hangs each from the one over it and stirs them in the wind): black with an
-  // orange border, the Ooga Booga logo in white on both faces, each read the right way round, its foot torn into a
-  // ragged fringe of tatters.
-  const BANNER = { pole: 4.3, bar: 4.0, w: 1.7, top: 3.92, h: 2.7, strips: 9, border: 0.11, out: 1.1 };
-  const banner = cached(() => {
-    const B = BANNER, sh = B.h / B.strips, IRONB = "#1f2024", pole = [];
-    pole.push(bevelBox({ w: 0.5, h: 0.32, d: 0.5, color: ARENA[1], bevel: 0.05, offset: { y: 0.16 } }), box({ w: 0.11, h: B.pole, d: 0.11, color: IRONB, offset: { y: B.pole / 2 } }));
-    const arm = B.out + B.w / 2 + 0.16;
-    pole.push(box({ w: arm, h: 0.08, d: 0.08, color: IRONB, offset: { x: arm / 2, y: B.bar } }), beam(0.02, B.bar - 0.75, 0, 0.7, B.bar - 0.02, 0, 0.045, IRONB));
-    pole.push(box({ w: 0.12, h: 0.12, d: 0.12, color: "#a8873c", offset: { x: arm, y: B.bar } }));
-    pole.push(moved(lathe({ profile: [[0, 0], [0.09, 0], [0.11, 0.08], [0.05, 0.22], [0, 0.34]], segments: 8, color: "#a8873c" }), 0, B.pole, 0));
-    const strips = Array.from({ length: B.strips }, () => []), px = 1.3 / SAIL_LOGO[0].length, mid = (SAIL_LOGO[0].length - 1) / 2;
-    const logoTop = B.top - B.h / 2 + SAIL_LOGO.length * px / 2 + 0.1;
-    for (let k = 0; k < B.strips - 1; k++) {
-      const parts = strips[k], y = -sh / 2;
-      parts.push(box({ w: B.w - 2 * B.border, h: sh + 0.004, d: 0.04, color: k & 1 ? "#141216" : "#18151a", offset: { y } }));
-      for (const sx of [-1, 1]) parts.push(box({ w: B.border, h: sh + 0.004, d: 0.05, color: k & 1 ? "#d9611a" : "#e06a1f", offset: { x: sx * (B.w - B.border) / 2, y } }));
-      if (k === 0) parts.push(box({ w: B.w, h: B.border, d: 0.05, color: "#e06a1f", offset: { y: -B.border / 2 } }));
-    }
-    // The foot, torn: narrow tatters each its own length, some cut short, some trailing well below the rest.
-    const rand = mulberry32(9917), cols = 20, cw = B.w / cols;
-    for (let i = 0; i < cols; i++) {
-      const edge = i === 0 || i === cols - 1, r = rand(), len = sh * (r < 0.18 ? 0.3 + rand() * 0.25 : r > 0.82 ? 1.35 + rand() * 0.7 : 0.6 + rand() * 0.6), w = cw * (0.72 + rand() * 0.3);
-      strips[B.strips - 1].push(box({ w, h: len, d: edge ? 0.05 : 0.04, color: edge ? "#d9611a" : i & 1 ? "#141216" : "#1d191f", offset: { x: -B.w / 2 + (i + 0.5) * cw, y: -len / 2 + 0.002 } }));
-      if (rand() > 0.55) strips[B.strips - 1].push(box({ w: w * 0.5, h: len * 0.35, d: 0.04, color: "#141216", offset: { x: -B.w / 2 + (i + 0.5) * cw + (rand() - 0.5) * cw * 0.6, y: -len - len * 0.17 } }));
-    }
-    SAIL_LOGO.forEach((line, r) => {
-      const y = logoTop - (r + 0.5) * px, k = Math.floor((B.top - y) / sh);
-      if (k < 0 || k >= B.strips) return;
-      const ly = y - (B.top - k * sh);
-      for (let c = 0; c < line.length;) {
-        if (line[c] !== "X") { c++; continue; }
-        let e = c;
-        while (e + 1 < line.length && line[e + 1] === "X") e++;
-        const w = (e - c + 1) * px, u = ((c + e) / 2 - mid) * px;
-        for (const side of [1, -1]) strips[k].push(box({ w: w + 0.002, h: px + 0.002, d: 0.01, color: "#f4f1ea", emissive: 0.3, offset: { x: side * u, y: ly, z: side * 0.026 } }));
-        c = e + 1;
-      }
-    });
-    return { pole: merge(...pole), strips: strips.map((p) => merge(...p)), strip: sh };
-  });
   // A flag on a spire's tip, in its own frame, the pole's foot at the origin: an iron pole with a gold finial, and its
   // cloth flying out along +x from near its head in `SPIRE_FLAG.cols` columns side by side, each a part about its own
   // edge nearer the pole (the scene hangs each from the one before it and waves them in the wind): black with an orange
   // border, the Ooga Booga logo in white on both faces, each read the right way round.
   const SPIRE_FLAG = { pole: 3.4, top: 3.15, w: 2.4, h: 1.5, cols: 10, border: 0.1 };
+  // Bitcoin's mark, for ShipWars' BITCOIN: its flag here and its sails (keep-longship.js).
+  const BITCOIN_MARK = ["....XX.XX.....", "....XX.XX.....", "XXXXXXXXXXX...", "XXXXXXXXXXXX..", "..XXX...XXXXX.", "..XXX....XXXX.", "..XXX....XXXX.", "..XXX...XXXX..", "..XXXXXXXXX...", "..XXXXXXXXXXX.", "..XXX....XXXXX", "..XXX.....XXXX", "..XXX.....XXXX", "..XXX....XXXXX", "XXXXXXXXXXXXX.", "XXXXXXXXXXXX..", "....XX.XX.....", "....XX.XX....."];
   const flagOf = variants((skull) => {
-    const bigBtc = skull === "bigbtc", pleb = skull === "pleb", cursed = skull === "cursed", LOGO = bigBtc ? BIG_BTC_MARK : skull && !pleb ? SKULL : SAIL_LOGO, EDGE_A = pleb || cursed ? "#141216" : skull ? "#cfc9bb" : "#d9611a", EDGE_B = pleb || cursed ? "#1f1c22" : skull ? "#e2dccd" : "#e06a1f";
+    const bigBtc = skull === "bigbtc", btc = skull === "bitcoin", cursed = skull === "cursed", LOGO = bigBtc ? BIG_BTC_MARK : btc ? BITCOIN_MARK : skull ? SKULL : SAIL_LOGO, EDGE_A = cursed ? "#141216" : skull ? "#cfc9bb" : "#d9611a", EDGE_B = cursed ? "#1f1c22" : skull ? "#e2dccd" : "#e06a1f";
     const F = SPIRE_FLAG, cw = F.w / F.cols, IRONB = "#1f2024", cols = Array.from({ length: F.cols }, () => []);
     const pole = merge(box({ w: 0.1, h: F.pole, d: 0.1, color: IRONB, offset: { y: F.pole / 2 } }), moved(lathe({ profile: [[0, 0], [0.08, 0], [0.11, 0.08], [0.06, 0.2], [0, 0.3]], segments: 8, color: "#a8873c" }), 0, F.pole, 0));
     const y0 = -F.h / 2;
     for (let k = 0; k < F.cols; k++) {
       const parts = cols[k], x = cw / 2, edgeX = k === F.cols - 1, tall = cursed ? F.h * (1 - 0.075 * k) : F.h;
-      parts.push(box({ w: cw + 0.004, h: tall - 2 * F.border, d: 0.035, color: pleb ? (k & 1 ? "#e6e2d9" : "#f4f1ea") : bigBtc ? (k & 1 ? "#a01912" : "#b82117") : k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
+      parts.push(box({ w: cw + 0.004, h: tall - 2 * F.border, d: 0.035, color: btc ? (k & 1 ? "#e88a12" : "#f7931a") : bigBtc ? (k & 1 ? "#a01912" : "#b82117") : k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
       for (const sy of [-1, 1]) parts.push(box({ w: cw + 0.004, h: F.border, d: 0.045, color: k & 1 ? EDGE_A : EDGE_B, offset: { x, y: y0 + sy * (tall - F.border) / 2 } }));
       if (edgeX) parts.push(box({ w: F.border, h: tall, d: 0.045, color: EDGE_B, offset: { x: cw - F.border / 2, y: y0 } }));
     }
-    const px = Math.min((F.w * (cursed ? 0.4 : 0.66)) / LOGO[0].length, bigBtc ? (F.h - 2 * F.border) * 0.8 / LOGO.length : Infinity), n = LOGO[0].length, x0 = cursed ? 0.2 : (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
+    const px = Math.min((F.w * (cursed ? 0.4 : 0.66)) / LOGO[0].length, bigBtc || btc ? (F.h - 2 * F.border) * 0.8 / LOGO.length : Infinity), n = LOGO[0].length, x0 = cursed ? 0.2 : (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
     LOGO.forEach((line, r) => {
       const y = ly0 - (r + 0.5) * px;
       for (const side of [1, -1]) {
@@ -4781,7 +3121,7 @@
           let e = c;
           while (e + 1 < n && line[e + 1] === "X" && col(e + 1) === col(c)) e++;
           const k = col(c), a = at(c), b = at(e), mid = (a + b) / 2 + px / 2;
-          cols[k].push(box({ w: (e - c + 1) * px + 0.002, h: px + 0.002, d: 0.01, color: pleb ? "#141216" : "#f4f1ea", emissive: pleb ? 0 : 0.3, offset: { x: mid - k * cw, y, z: side * 0.022 } }));
+          cols[k].push(box({ w: (e - c + 1) * px + 0.002, h: px + 0.002, d: 0.01, color: "#f4f1ea", emissive: 0.3, offset: { x: mid - k * cw, y, z: side * 0.022 } }));
           c = e + 1;
         }
       }
@@ -4795,8 +3135,8 @@
   const cursedFlag = () => flagOf("cursed");
   // BIG BTC's: red under a white border, BIG BTC in white.
   const bigBtcFlag = () => flagOf("bigbtc");
-  // PLEB ARMY's (ShipWars): white under a black border, the Ooga Booga logo in black.
-  const plebFlag = () => flagOf("pleb");
+  // BITCOIN's (ShipWars): its orange under a pale border, its mark in white.
+  const bitcoinFlag = () => flagOf("bitcoin");
   // The mark over the head of whoever has a quest to give ("!") or is waiting to hear one is done ("?"): a gold glyph
   // of light a unit tall about its middle, turned to the view by the scene.
   const questMark = variants((glyph) => lightPicture(96, 128, 64, (g, w, h) => {
@@ -4804,6 +3144,35 @@
     g.shadowColor = "rgba(255,170,40,0.9)"; g.shadowBlur = 14; g.fillStyle = "#ffd76a";
     g.fillText(glyph, w / 2, h / 2 + 4);
   }));
+  // A word in light over a ship of light's ring (scene-keep.js `holoMark`), a unit tall about its middle: pale blue
+  // capitals in the face its messages are set in (the titles' own D is hard to read alone), edged in deep blue so they
+  // stand out over a lit window, turned to the view by the scene.
+  // `word|side` has it in a ShipWars side's own colour instead.
+  const HOLO_INK = { "": ["rgba(8,34,72,0.85)", "rgba(90,180,255,0.95)", "#cfeaff", "#f4fbff"], fiat: ["rgba(4,40,20,0.9)", "rgba(50,235,120,0.95)", "#43dc7c", "#6cf59f"], bitcoin: ["rgba(64,26,2,0.9)", "rgba(255,140,30,0.95)", "#f7931a", "#ffac40"] };
+  // A power-up's name, in its kind's own colour (`SHARD_HEX`).
+  const shardInk = (kind) => { const c = hexToRgb(SHARD_HEX[kind]), pale = c.map((v) => Math.round(v + (255 - v) * 0.45)); return ["rgba(4,10,24,0.92)", rgba(c, 0.95), rgba(pale, 1), "#ffffff"]; };
+  // Broken between words into as many lines as keep it within `wide` px.
+  const wordPicture = (word, [edge, glow, fill, core], wide = Infinity) => {
+    const text = word.toUpperCase(), px = 96, pad = 26, probe = document.createElement("canvas").getContext("2d");
+    probe.font = `400 ${px}px "${BL.keepTextFont.family}", Georgia, serif`; probe.letterSpacing = "6px";
+    const lines = [];
+    for (const part of wide < Infinity ? text.split(" ") : [text]) { const last = lines[lines.length - 1]; if (last && probe.measureText(`${last} ${part}`).width <= wide) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); }
+    const w = Math.ceil(Math.max(...lines.map((line) => probe.measureText(line).width))) + pad * 2, h = px * lines.length + pad * 2;
+    const geo = lightPicture(w, h, h / 2, (g) => {
+      g.font = probe.font; g.letterSpacing = "6px"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+      const each = (draw) => lines.forEach((line, i) => draw.call(g, line, w / 2 + 3, pad + px * (i + 0.5) + 4));
+      g.strokeStyle = edge; g.lineWidth = 12; each(g.strokeText);
+      g.shadowColor = glow; g.shadowBlur = 20; g.fillStyle = fill; each(g.fillText);
+      g.shadowBlur = 5; g.fillStyle = core; each(g.fillText);
+    });
+    geo.imageSurface.blend = "alpha"; return geo;
+  };
+  const holoWord = variants((key) => { const [word, side = ""] = key.split("|"); return wordPicture(word, HOLO_INK[side] || shardInk(side)); });
+  // A word of the Alchemy Room's quest (keep-alchemy.js), made for the one who asks and kept by nobody: bitten into the ice
+  // (`ice`), showing through the hall's dark, or in the land's orange over a station.
+  const questWord = (word, ice) => { const geo = wordPicture(word, ice ? ["rgba(3,22,52,0.95)", "rgba(120,205,255,0.95)", "#e4f6ff", "#ffffff"] : ["rgba(64,26,2,0.9)", "rgba(255,140,30,0.95)", "#ffb45a", "#ffe2b8"]); geo.fogPierce = 1; return geo; };
+  // Where one of the dice's portals leads (keep-die.js), wrapped to stand in its middle, in its sheet's light: `kind|name`, `portalSheet`'s kinds.
+  const portalWord = variants((key) => { const [kind, name] = key.split("|"), geo = wordPicture(name, kind === "1" ? HOLO_INK.bitcoin.slice(0, 2).concat("#ffd9a0", "#ffffff") : HOLO_INK[""], 560); geo.fogPierce = 1; return geo; });
   // A shipwright's mallet, a part, its grip at the origin and its handle down along -y to its head.
   const mallet = cached(() => merge(box({ w: 0.05, h: 0.42, d: 0.05, color: "#5a4028", offset: { y: -0.21 } }), bevelBox({ w: 0.26, h: 0.14, d: 0.14, color: "#3a2a1c", bevel: 0.02, offset: { y: -0.45 } })));
   // A fire arrow, in its own frame: its iron head's point at the origin, its shaft back along -z (`ARROW.length`), goose
@@ -4908,6 +3277,27 @@
     g.strokeStyle = rgba(SLAM_WHITE, 1); g.lineWidth = w * 0.045;
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
+  // What fills the ice die's portal (keep-die.js): a sheet of blue light a metre across, faint in its middle and
+  // brightest just inside its edge, with a slow curl of paler light through it.
+  // Variant 1 the Citadel Dice's, orange.
+  const SHEET_INK = [[[150, 220, 255], [60, 150, 255], [40, 130, 255], [120, 210, 255], [190, 235, 255]], [[255, 214, 150], [255, 150, 50], [240, 110, 24], [255, 190, 110], [255, 226, 184]]];
+  const portalSheet = variants((kind = 0) => lightPicture(256, 256, 128, (g, w) => {
+    const m = w / 2, fill = g.createRadialGradient(m, m, 0, m, m, m), [heart, mid, out, edge, curl] = SHEET_INK[kind];
+    fill.addColorStop(0, rgba(heart, 0.5)); fill.addColorStop(0.35, rgba(mid, 0.28)); fill.addColorStop(0.8, rgba(out, 0.5)); fill.addColorStop(0.93, rgba(edge, 0.75)); fill.addColorStop(1, rgba(out, 0));
+    g.fillStyle = fill; g.fillRect(0, 0, w, w);
+    g.lineCap = "round";
+    for (let i = 0; i < 5; i++) {
+      g.beginPath();
+      for (let j = 0; j <= 40; j++) { const a = i / 5 * Math.PI * 2 + j * 0.06, r = m * (0.12 + 0.72 * j / 40); g.lineTo(m + Math.cos(a) * r, m + Math.sin(a) * r); }
+      g.strokeStyle = rgba(curl, 0.16); g.lineWidth = w * 0.035; g.stroke();
+    }
+  }));
+  // The flare at a Draugr's eye as he gapes (keep-draugr.js): white at its heart, cold blue round it.
+  const eyeFlare = cached(() => lightPicture(96, 96, 48, (g, w) => {
+    const m = w / 2, glow = g.createRadialGradient(m, m, 0, m, m, m);
+    glow.addColorStop(0, "rgba(255,255,255,1)"); glow.addColorStop(0.16, "rgba(190,235,255,0.95)"); glow.addColorStop(0.4, "rgba(60,160,255,0.5)"); glow.addColorStop(1, "rgba(30,110,255,0)");
+    g.fillStyle = glow; g.fillRect(0, 0, w, w);
+  }));
   // The volcano's eruption: `fireGlow`, a soft ball of orange light a metre across, its middle at the origin, added to
   // what is behind it and showing through the haze (the fountain's blobs and the glow over the crater); `ashPuff`, a
   // soft dark puff of ash the same size, blended over what is behind it.
@@ -4931,9 +3321,9 @@
     geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
     return geo;
   });
-  // The alchemy cauldron's bubbles, glowing green domes, and its mist: a soft pale green puff, its middle at the
+  // The alchemy cauldron's bubbles, glowing orange domes, and its mist: a soft pale green puff, its middle at the
   // origin, a metre across, blended over what is behind it.
-  const brewBubble = cached(() => noShadow(lathe({ profile: [[0, 0], [0.7, 0.15], [1, 0.55], [0.7, 0.9], [0, 1]], segments: 10, color: "#7dffb0", emissive: 0.85 })));
+  const brewBubble = cached(() => noShadow(lathe({ profile: [[0, 0], [0.7, 0.15], [1, 0.55], [0.7, 0.9], [0, 1]], segments: 10, color: "#ffb45a", emissive: 0.85 })));
   const brewMist = cached(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 128;
@@ -4991,16 +3381,6 @@
     geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.45 };
     return geo;
   });
-  // The alchemy cauldron's beam: the same column of light in a faint green.
-  const greenBeam = cached(() => lightPicture(64, 256, 0, (g, w, h) => {
-    const G = [70, 255, 140], C = [200, 255, 215], across = g.createLinearGradient(0, 0, w, 0);
-    across.addColorStop(0, rgba(G, 0)); across.addColorStop(0.35, rgba(G, 0.4)); across.addColorStop(0.5, rgba(C, 0.75));
-    across.addColorStop(0.65, rgba(G, 0.4)); across.addColorStop(1, rgba(G, 0));
-    g.fillStyle = across; g.fillRect(0, 0, w, h);
-    const up = g.createLinearGradient(0, h, 0, 0);
-    up.addColorStop(0, "rgba(0,0,0,1)"); up.addColorStop(0.75, "rgba(0,0,0,0.7)"); up.addColorStop(1, "rgba(0,0,0,0.15)");
-    g.globalCompositeOperation = "destination-in"; g.fillStyle = up; g.fillRect(0, 0, w, h);
-  }));
   // The wand's fourth step's fire, burning low over the ground like lava: a squat, wide flame of short tongues licking
   // up off a broad root, in a fire's own colours (white-gold at the root through orange to deep red at the tips),
   // three shapes for variety; smooth and unshadowed.
@@ -5019,6 +3399,11 @@
     return noShadow(geo);
   }));
   const lavaFlame = (i) => LAVA_FLAMES[i]();
+  // The hall's smooth blaze (blaze.js) in blue: all but white at its root, deep blue at its tips.
+  const blueFlame = cached(() => {
+    const g = BL.blaze.smooth();
+    return noShadow({ ...g, faces: g.faces.map((f) => { const t = Math.min(1, Math.max(0, (f.color[1] / 255 - 0.36) / 0.6)); return { ...f, color: [18 + 206 * t * t, 84 + 164 * t, 246 + 9 * t] }; }) });
+  });
   // The molten ground under it: a pool of lava a unit across lying flat, glowing yellow-orange at its heart through
   // orange cracks between dark crusted plates, its edge cooling to black crust and then nothing.
   const lavaPool = cached(() => {
@@ -5052,39 +3437,40 @@
     up.addColorStop(0, "rgba(0,0,0,1)"); up.addColorStop(0.6, "rgba(0,0,0,0.85)"); up.addColorStop(1, "rgba(0,0,0,0)");
     g.globalCompositeOperation = "destination-in"; g.fillStyle = up; g.fillRect(0, 0, w, h);
   }); geo.imageSurface.bright = 2; return geo; });
+  // The light under the shipyard's ship of light (scene-keep.js `holoMark`): faint white rays side by side, a unit tall and
+  // as wide, fading at both sides and both ends.
+  const holoLight = cached(() => lightPicture(256, 256, 0, (g, w, h) => {
+    const rand = mulberry32(77);
+    for (let i = 0; i < 26; i++) { const x = w * (0.06 + 0.88 * rand()), r = 3 + rand() * 13, ray = g.createLinearGradient(x - r, 0, x + r, 0), a = 0.12 + rand() * 0.3; ray.addColorStop(0, rgba([225, 238, 255], 0)); ray.addColorStop(0.5, rgba([245, 250, 255], a)); ray.addColorStop(1, rgba([225, 238, 255], 0)); g.fillStyle = ray; g.fillRect(x - r, 0, 2 * r, h); }
+    g.globalCompositeOperation = "destination-in";
+    for (const fade of [g.createLinearGradient(0, h, 0, 0), g.createLinearGradient(0, 0, w, 0)]) { fade.addColorStop(0, "rgba(0,0,0,0)"); fade.addColorStop(0.14, "rgba(0,0,0,1)"); fade.addColorStop(0.72, "rgba(0,0,0,.75)"); fade.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = fade; g.fillRect(0, 0, w, h); }
+  }));
+  // A wisp of wind on a sail (scene-keep.js `windUpdate`), a unit tall and `WISP` long about its middle, blown toward +x:
+  // two or three long, faint, hair-thin strands side by side, each a slow wave that thins away at both ends, `0` to `2` of them unlike.
+  const WISP = 5;
+  const windWisp = variants((n) => {
+    const geo = lightPicture(400, 80, 40, (g, w, h) => {
+      const rand = mulberry32(311 + n * 17); g.lineCap = "round";
+      for (let j = 0; j < 2 + n % 2; j++) {
+        const y = h * (0.28 + 0.44 * (j + 0.3 * rand()) / (1 + n % 2)), from = w * (0.03 + 0.12 * rand()), l = w * (0.65 + 0.17 * rand()), bend = 4 + rand() * 6, phase = rand() * Math.PI, N = 60;
+        const at = (k) => [from + l * k, y + bend * Math.sin(phase + k * Math.PI * 1.5)];
+        for (let i = 0; i < N; i++) {
+          const s = Math.sin(Math.PI * i / N) ** 1.4;
+          for (const [wide, c] of [[4.5, 0.1], [1.3, 0.7]]) { g.strokeStyle = rgba([232, 242, 255], s * c * (j ? 0.7 : 1)); g.lineWidth = wide; g.beginPath(); g.moveTo(...at(i / N)); g.lineTo(...at((i + 1) / N)); g.stroke(); }
+        }
+      }
+    });
+    // Seen from either side.
+    geo.faces.push({ ...geo.faces[0], i: [3, 2, 1, 0] }); return geo;
+  });
   const glowDisc = cached(() => lightPicture(128, 128, 64, (g, w, h) => {
     const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
     grad.addColorStop(0, rgba(BEAM_GLOW, 0.9)); grad.addColorStop(0.45, rgba(BEAM_GLOW, 0.45)); grad.addColorStop(1, rgba(BEAM_GLOW, 0));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
-  // Where to stand to take a helm or mend a hull: a clear green circle on the deck, its edge bright and its inside
-  // faintly filled, `STAND_R` of a unit across its middle (the scene scales it to the reach it marks).
-  const STAND_R = 0.46;
-  const standRing = cached(() => lightPicture(256, 256, 128, (g, w) => {
-    const fill = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w * STAND_R);
-    fill.addColorStop(0, "rgba(60, 255, 120, 0.05)"); fill.addColorStop(0.8, "rgba(60, 255, 120, 0.14)"); fill.addColorStop(1, "rgba(60, 255, 120, 0.3)");
-    g.fillStyle = fill; g.beginPath(); g.arc(w / 2, w / 2, w * STAND_R, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(120, 255, 150, 1)"; g.lineWidth = w * 0.03;
-    g.beginPath(); g.arc(w / 2, w / 2, w * (STAND_R - 0.015), 0, Math.PI * 2); g.stroke();
-  }));
-  // A ShipWars faction's zone on the dock (keep-layout.js `SHIPWARS.zones`): a rectangle `w` by `d` metres in the
-  // faction's colour, BIG BTC's red (0) or PLEB ARMY's white (1), its edge bright and its inside faintly filled,
-  // brighter toward its edge; a part a unit long (`d`) about its middle, for the scene to scale by `d` and lay flat.
-  const ZONE_PX = 24;
-  const zoneRect = (f, w, d) => zoneRectOf(f + ":" + w.toFixed(2) + ":" + d.toFixed(2));
-  const zoneRectOf = variants((key) => {
-    const [f, w, d] = key.split(":").map(Number), W = Math.round(w * ZONE_PX), H = Math.round(d * ZONE_PX);
-    return lightPicture(W, H, H / 2, (g) => {
-      const c = f ? "235, 240, 255" : "255, 60, 40", edge = ZONE_PX * 0.9;
-      g.fillStyle = `rgba(${c}, 0.1)`; g.fillRect(0, 0, W, H);
-      for (let i = 0; i < 4; i++) { const k = edge * (1 - i / 4); g.fillStyle = `rgba(${c}, 0.07)`; g.fillRect(0, 0, W, k); g.fillRect(0, H - k, W, k); g.fillRect(0, 0, k, H); g.fillRect(W - k, 0, k, H); }
-      g.strokeStyle = `rgba(${c}, 1)`; g.lineWidth = ZONE_PX * 0.14;
-      g.strokeRect(g.lineWidth, g.lineWidth, W - 2 * g.lineWidth, H - 2 * g.lineWidth);
-    });
-  });
   // A ShipWars shard (keep-shipwars.js `KINDS`), a part about its foot, a unit and a half tall: a cluster of glowing
   // crystal in its kind's colour, and `shardGlow(kind)` the soft light of the same colour round it.
-  const SHARD_HEX = { health: "#39e87a", shield: "#3aa0ff", fire: "#ff8a1f", sail: "#ffd83a", reload: "#b36bff", ink: "#3b3550", ghost: "#b8ffd8", thor: "#ffffff" };
+  const SHARD_HEX = { health: "#39e87a", shield: "#3aa0ff", fire: "#ff8a1f", sail: "#ffd83a", reload: "#b36bff", ink: "#8a5cff", ghost: "#b8ffd8", hash: "#b6ff3a", cold: "#7fe6ff", mines: "#ff4a3d", thor: "#ffffff" };
   const shard = variants((kind) => {
     const c = SHARD_HEX[kind] || "#ffffff";
     const piece = (len, r, tilt, a, x, z, emissive) => moved(models.turnedY(turnedZ(lathe({ profile: [[0, 0], [r, len * 0.28], [r * 0.9, len * 0.7], [0, len]], segments: 6, color: c, emissive }), tilt), a), x, 0, z);
@@ -5107,8 +3493,9 @@
   // Where a ship is boarded from her dock or her helm taken: a glowing white ring, `BOARD_R` of a unit across its middle,
   // its inside clear but for a soft glow at its edge, no symbol within (the wand's loadup's ring without its rune).
   const BOARD_R = 0.4;
-  // `tone` 1 the same in green: FUD Island's circles to stand in together (scene-keep-halls.js).
-  const BOARD_TONES = [[[235, 242, 255], [225, 238, 255], [255, 255, 255]], [[90, 255, 150], [70, 255, 140], [190, 255, 210]]];
+  // `tone` 1 the same in green: ShipWars' FIAT's; 2 in
+  // orange, its BITCOIN's; 3 in ice blue, an island of its kept cold.
+  const BOARD_TONES = [[[235, 242, 255], [225, 238, 255], [255, 255, 255]], [[90, 255, 150], [70, 255, 140], [190, 255, 210]], [[255, 150, 50], [255, 140, 30], [255, 214, 160]], [[120, 225, 255], [100, 215, 255], [225, 250, 255]]];
   const boardRing = variants((tone = 0) => lightPicture(256, 256, 128, (g, w) => {
     const [haze, shine, line] = BOARD_TONES[tone], halo = g.createRadialGradient(w / 2, w / 2, w * (BOARD_R - 0.12), w / 2, w / 2, w * (BOARD_R + 0.06));
     halo.addColorStop(0, rgba(haze, 0)); halo.addColorStop(0.65, rgba(haze, 0.35)); halo.addColorStop(1, rgba(haze, 0));
@@ -5253,8 +3640,8 @@
   // A beam of northern light standing on its foot: a soft curtain a unit tall, green at its foot through teal into
   // violet at its top, fading at its edges and its ends.
   // Variants 1 and 2 the same in fire: red into orange, and orange into gold (the wand's); 3 white (the frost blade's);
-  // 4 spectral blue, pale ice into blue and a violet blue (Cold Storj's great dice's).
-  const AURORAS = [[[120, 255, 170], [80, 230, 210], [150, 120, 255]], [[255, 40, 20], [255, 90, 20], [255, 150, 40]], [[255, 110, 20], [255, 160, 40], [255, 210, 90]], [[255, 255, 255], [232, 240, 255], [205, 220, 255]], [[170, 230, 255], [70, 170, 255], [120, 140, 255]]];
+  // 4 spectral blue, pale ice into blue and a violet blue (Cold Storj's great dice's); 5 red (under Outpost Island's fallen).
+  const AURORAS = [[[120, 255, 170], [80, 230, 210], [150, 120, 255]], [[255, 40, 20], [255, 90, 20], [255, 150, 40]], [[255, 110, 20], [255, 160, 40], [255, 210, 90]], [[255, 255, 255], [232, 240, 255], [205, 220, 255]], [[170, 230, 255], [70, 170, 255], [120, 140, 255]], [[255, 70, 44], [240, 26, 14], [190, 8, 8]], [[120, 255, 160], [80, 235, 130], [50, 200, 100]]];
   const auroraBeam = variants((i = 0) => lightPicture(64, 256, 0, (g, w, h) => {
     const AURORA = AURORAS[i], up = g.createLinearGradient(0, h, 0, 0);
     up.addColorStop(0, rgba(AURORA[0], 0)); up.addColorStop(0.08, rgba(AURORA[0], 0.95)); up.addColorStop(0.45, rgba(AURORA[1], 0.75)); up.addColorStop(0.8, rgba(AURORA[2], 0.45)); up.addColorStop(1, rgba(AURORA[2], 0));
@@ -5289,6 +3676,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { shipKit: { cord, ribbon, shipGun, tone, faceN, quadN, turnAt }, blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, captain, questMark, raiderFlag, cursedFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
-    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, GALLEON_MASTS, longshipGunsNear, longshipGunNear, longshipGunAt, longshipGunBase, WARSHIP_MASTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
+  BL.keepModels = { SHARD_HEX, holoLight, windWisp, WISP, DIE_HELD, citadelDie, citadelDiePips, questWord, portalWord, portalSheet, eyeFlare, iceShard, ICE_SHARDS, archBridge, shipKit: { cord, ribbon, tone, faceN, quadN, turnAt, baluster, BIG_BTC_MARK, BITCOIN_MARK, LOGO_MARK: SAIL_LOGO }, blockFace, candleGlow, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjSign, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, questMark, holoWord, raiderFlag, cursedFlag, bigBtcFlag, bigBtcWall, mallet, helm, HELM, fireGlow, ashPuff, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, bitcoinFlag, shard, shardGlow, SHARD_HEX, shieldWall, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, CANNON, fireball, blueFireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, smash, waterCandle, CANDLE, hangChain, balcony, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, whiteBeam, lavaFlame, blueFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, westBridge, westPortcullis, shipyard, armoryDock, yardProp, FURNACE, wordSign, smith, alchemist, leaf, chainLink, portcullis, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

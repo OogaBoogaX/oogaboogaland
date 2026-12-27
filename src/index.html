@@ -2715,7 +2715,7 @@
     </dialog>
     <div class="bottom-hud">
       <div class="keep-status" id="keep-status" hidden>
-        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-arc" viewBox="0 0 80 46" aria-hidden="true"><defs><linearGradient id="keep-hull-grad" x1="8" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d8432f"/><stop offset="0.5" stop-color="#f0a830"/><stop offset="1" stop-color="#4caf50"/></linearGradient></defs><path class="keep-hull-track" d="M8 40 A32 32 0 0 1 72 40"/><path class="keep-hull-fill" d="M8 40 A32 32 0 0 1 72 40" pathLength="100" stroke-dasharray="100 100"/><text class="keep-hull-text" x="40" y="38" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
+        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-ship" viewBox="0 0 184 92" aria-hidden="true"><defs><linearGradient id="keep-hull-ember" x1="0" y1="50" x2="0" y2="84" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffc163"/><stop offset="0.45" stop-color="#f27c1e"/><stop offset="1" stop-color="#a83a0b"/></linearGradient><linearGradient id="keep-hull-blood" x1="0" y1="50" x2="0" y2="84" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff7a5a"/><stop offset="0.45" stop-color="#d42a18"/><stop offset="1" stop-color="#6d0d08"/></linearGradient><clipPath id="keep-hull-clip"><path d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/></clipPath></defs><path class="keep-hull-wood" d="M36 62C20 52 12 36 17 24C21 15 33 17 32 26C31 32 24 31 25 26C21 34 28 46 40 54ZM150 60C158 50 159 36 154 27C150 18 156 9 166 8L163 3L171 8L181 13L171 16L180 20L168 22C164 24 166 30 168 37C171 50 162 64 152 70Z"/><circle class="keep-hull-eye" cx="167" cy="12" r="1.6"/><path class="keep-hull-dark" d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/><g clip-path="url(#keep-hull-clip)"><rect class="keep-hull-fill" x="24" y="40" width="136" height="50"/><path class="keep-hull-plank" d="M20 56C40 68 66 71 94 71C122 71 146 67 164 52M22 64C40 75 66 77 94 77C122 77 146 74 164 60M60 60V72M88 70V78M116 62V72M140 66V80M44 70V84M74 76V88M104 76V88M128 74V86"/></g><path class="keep-hull-rim" d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/><path class="keep-hull-mast" d="M94 2V64M48 8H140"/><path class="keep-hull-sail" d="M52 9Q94 5 136 9C131 22 131 36 138 50Q94 60 50 50C57 36 57 22 52 9Z"/><path class="keep-hull-knot" d="M57 13Q94 9 131 13C127 24 127 36 132 47Q94 55 56 47C61 36 61 24 57 13Z"/><path class="keep-hull-gem" d="M94 11L97 14L94 17L91 14ZM94 44L97 47L94 50L91 47Z"/><g class="keep-hull-shield"><circle cx="46" cy="62" r="5"/><circle cx="64" cy="65" r="5"/><circle cx="124" cy="65" r="5"/><circle cx="142" cy="60" r="5"/></g><path class="keep-hull-gem" d="M46 60A2 2 0 1 0 46.1 60ZM64 63A2 2 0 1 0 64.1 63ZM124 63A2 2 0 1 0 124.1 63ZM142 58A2 2 0 1 0 142.1 58Z"/><text class="keep-hull-text" x="94" y="37" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
       </div>
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
@@ -2725,6 +2725,8 @@
     </div>
     <div class="message-feed" id="message-feed">
       <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+      <button type="button" class="message-line keep-dock-note" id="keep-dock-note" hidden><i></i> </button>
+      <button type="button" class="message-line keep-dock-note" id="keep-speak-note" hidden><i></i> </button>
     </div>
     <button type="button" class="mic-note" id="mic-note" data-action="rail-mic" data-muted="false" aria-live="polite" disabled hidden></button>
     <button type="button" class="pet-note" id="pet-note" hidden><span>P · </span><span></span></button>
@@ -2792,82 +2794,135 @@
       </div>
     </section>
     <canvas class="ghost-minimap" id="ghost-minimap" aria-hidden="true" hidden></canvas>
-    <dialog class="modal keep-shop" id="keep-shop" aria-labelledby="keep-shop-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-shop-title">Aras-Son's armory</h3>
-        <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">×</button>
-      </div>
-      <p class="keep-shop-purse" id="keep-shop-purse"></p>
-      <ul class="keep-shop-list slab" id="keep-shop-list"></ul>
-      <p class="keep-shop-note">Bananas here are the Keep's own.</p>
-    </dialog>
-    <dialog class="modal keep-map" id="keep-map" aria-labelledby="keep-map-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-map-title">Map of Valhodl</h3>
-        <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">×</button>
-      </div>
-      <div class="keep-map-view">
-        <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
-      </div>
-      <div class="keep-map-tools">
-        <button type="button" id="keep-map-in">Zoom in</button>
-        <button type="button" id="keep-map-out">Zoom out</button>
-        <button type="button" id="keep-map-me">Locate me</button>
-      </div>
-      <p class="keep-shop-note">Drag to pan · Scroll or pinch to zoom</p>
-    </dialog>
-    <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-player-title">Your player</h3>
-        <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">×</button>
-      </div>
-      <div class="keep-player-top">
-        <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
-        <div class="keep-player-who">
-          <span class="keep-player-name" id="keep-player-name"></span>
-          <span class="keep-player-saved" id="keep-player-saved"></span>
+    <dialog class="modal keep-yard" id="keep-shop" aria-labelledby="keep-shop-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-shop-title">Aras-Son's Armory</h3>
+          <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-wright-purse" id="keep-shop-purse" role="status"></p>
+          <p class="keep-wright-note">Bananas here are the Keep's own.</p>
+          <ul class="keep-wright-list" id="keep-shop-list"></ul>
         </div>
       </div>
-      <ul class="keep-shop-list keep-player-list slab" id="keep-player-list"></ul>
     </dialog>
-    <dialog class="modal keep-shop keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-yard-title">Old Gunnar's Shipwright's Hall</h3>
-        <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-map" id="keep-map" aria-labelledby="keep-map-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-map-title">Map of Valhodl</h3>
+          <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-map-view">
+            <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
+          </div>
+          <div class="keep-map-tools">
+            <button type="button" id="keep-map-in">Zoom in</button>
+            <button type="button" id="keep-map-out">Zoom out</button>
+            <button type="button" id="keep-map-me">Locate me</button>
+          </div>
+          <p class="keep-wright-note">Drag to pan · Scroll or pinch to zoom</p>
+        </div>
       </div>
-      <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
-        <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
-        <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
-        <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
-      </div>
-      <p class="keep-shop-purse" id="keep-yard-purse"></p>
-      <ul class="keep-shop-list keep-yard-list slab" id="keep-yard-list" role="tabpanel"></ul>
-      <p class="keep-shop-note" id="keep-yard-note"></p>
     </dialog>
-    <dialog class="modal keep-shop keep-boats" id="keep-boats" aria-labelledby="keep-boats-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-boats-title">Choose a boat</h3>
-        <button type="button" class="modal-close" id="keep-boats-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-player" id="keep-player" aria-labelledby="keep-player-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-player-title">Your player</h3>
+          <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-player-top">
+            <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
+            <div class="keep-player-who">
+              <span class="keep-player-name" id="keep-player-name"></span>
+              <span class="keep-player-saved" id="keep-player-saved"></span>
+            </div>
+          </div>
+          <ul class="keep-wright-list" id="keep-player-list"></ul>
+        </div>
       </div>
-      <ul class="keep-shop-list keep-boats-list slab" id="keep-boats-list"></ul>
     </dialog>
-    <dialog class="modal keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
-      <div class="keep-shop-head">
-        <h3 id="keep-talk-name">Eryk</h3>
-        <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-yard-title">Old Gunnar the Shipwright</h3>
+          <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
+            <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
+            <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
+            <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
+          </div>
+          <p class="keep-wright-purse" id="keep-yard-purse"></p>
+          <ul class="keep-wright-list" id="keep-yard-list" role="tabpanel"></ul>
+          <p class="keep-wright-note" id="keep-yard-note"></p>
+        </div>
       </div>
-      <p class="keep-talk-line slab" id="keep-talk-line" aria-live="polite"></p>
-      <div class="keep-talk-actions" id="keep-talk-actions"></div>
     </dialog>
-    <dialog class="modal keep-quests" id="keep-quests" aria-labelledby="keep-quests-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-quests-title">Quests</h3>
-        <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-boats" id="keep-boats" aria-labelledby="keep-boats-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-boats-title">Board a ship</h3>
+          <button type="button" class="modal-close" id="keep-boats-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <ul class="keep-wright-list" id="keep-boats-list"></ul>
+        </div>
       </div>
-      <ul class="keep-quests-list slab" id="keep-quests-list"></ul>
-      <div class="keep-quests-foot">
-        <p class="keep-quests-note" id="keep-quests-note" role="status"></p>
-        <button type="button" class="keep-quests-reset" id="keep-quests-reset" hidden>Reset quests</button>
+    </dialog>
+    <dialog class="modal keep-yard keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-talk-name">Frey</h3>
+          <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-talk-lead" id="keep-talk-lead" hidden><strong></strong><span></span></p>
+          <p class="keep-talk-line" id="keep-talk-line" aria-live="polite"></p>
+          <div class="keep-wright-act keep-talk-actions" id="keep-talk-actions"></div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-word" id="keep-word" aria-labelledby="keep-word-name">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-word-name">Station I</h3>
+          <button type="button" class="modal-close" aria-label="Close">×</button>
+        </div>
+        <form class="keep-wright-room" id="keep-word-form">
+          <label class="keep-word-say" id="keep-word-say" for="keep-word-text"></label>
+          <input type="text" class="keep-word-text" id="keep-word-text" maxlength="8" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="keep-word-tell keep-word-safe">
+          <div class="keep-word-list" id="keep-word-list" role="group" aria-label="Words that fit"></div>
+          <p class="keep-word-tell" id="keep-word-tell" role="status"></p>
+          <p class="keep-word-safe" id="keep-word-safe">These are game words. Never type your wallet's real words into any website.</p>
+          <div class="keep-wright-act keep-talk-actions"><button type="submit" data-main="1">Set the word</button></div>
+        </form>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-quests" id="keep-quests" aria-labelledby="keep-quests-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-quests-title">Quests</h3>
+          <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <ul class="keep-wright-list" id="keep-quests-list"></ul>
+          <div class="keep-quests-foot">
+            <p class="keep-wright-note" id="keep-quests-note" role="status"></p>
+            <button type="button" class="keep-wright-small" id="keep-quests-reset" hidden>Reset quests</button>
+          </div>
+        </div>
       </div>
     </dialog>
     <div class="poker-now" id="keep-now" role="group" aria-label="Now playing" hidden>
@@ -2880,10 +2935,83 @@
           <path class="poker-silent" d="m16 9 6 6m0-6-6 6"/>
         </svg>
       </button>
+      <button type="button" class="keep-now-next" id="keep-now-next" title="Next song" aria-label="Next song" disabled>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 5 10 7-10 7zM19 5v14"/>
+        </svg>
+      </button>
     </div>
     <div class="keep-hurt" id="keep-hurt" aria-hidden="true" hidden></div>
     <div class="keep-area" id="keep-area" role="status" aria-live="polite" hidden></div>
-    <div class="keep-shipwars" id="keep-shipwars" role="status" aria-live="polite" hidden></div>
+    <canvas class="keep-sw-map" id="keep-shipwars-map" width="400" height="400" role="img" aria-label="Map of the battle: islands, ships, currents and safe water" hidden></canvas>
+    <div class="keep-shipwars" id="keep-shipwars" role="group" aria-label="ShipWars" hidden>
+      <div class="keep-sw-scroll">
+        <span id="keep-shipwars-line"></span>
+        <div class="keep-sw-score" id="keep-shipwars-score" hidden>
+          <span class="keep-sw-side-0">FIAT <b id="keep-shipwars-n-0">0</b></span>
+          <span class="keep-sw-clock"><b id="keep-shipwars-clock">0:00</b><span id="keep-shipwars-next"></span></span>
+          <span class="keep-sw-side-1"><b id="keep-shipwars-n-1">0</b> BITCOIN</span>
+        </div>
+        <button type="button" id="keep-shipwars-go" hidden>Start now</button>
+        <button type="button" id="keep-shipwars-out" hidden>Give up my place</button>
+      </div>
+    </div>
+    <dialog class="modal keep-yard keep-boats keep-sw" id="keep-sw" aria-labelledby="keep-sw-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-sw-title">ShipWars</h3>
+          <button type="button" class="modal-close" id="keep-sw-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-sw-story">Two kinds of money meet at sea. People decide how much fiat there is, and can make more. Bitcoin's supply follows rules anyone can check: just under 21 million, ever.</p>
+          <ul class="keep-wright-list">
+            <li class="keep-sw-fiat">
+              <div class="keep-wright-info"><span class="keep-wright-name">FIAT</span><span class="keep-wright-about">The banknote ship, under black and green sails.</span><span class="keep-wright-needs" id="keep-sw-who-0"></span></div>
+              <div class="keep-wright-act"><button type="button" id="keep-sw-join-0" data-side="0" aria-describedby="keep-sw-who-0">Join</button></div>
+            </li>
+            <li class="keep-sw-bitcoin">
+              <div class="keep-wright-info"><span class="keep-wright-name">BITCOIN</span><span class="keep-wright-about">The galleon, under orange sails.</span><span class="keep-wright-needs" id="keep-sw-who-1"></span></div>
+              <div class="keep-wright-act"><button type="button" id="keep-sw-join-1" data-side="1" aria-describedby="keep-sw-who-1">Join</button></div>
+            </li>
+          </ul>
+          <p class="keep-wright-note" id="keep-sw-note" role="status"></p>
+          <div class="keep-wright-act keep-sw-foot">
+            <button type="button" id="keep-sw-any" data-side="-1">Either side</button>
+            <button type="button" id="keep-sw-go" hidden>Start now</button>
+            <button type="button" id="keep-sw-out" hidden>Give up my place</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-boats keep-swb" id="keep-swb" aria-labelledby="keep-swb-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-swb-title">ShipWars leaderboard</h3>
+          <button type="button" class="modal-close" id="keep-swb-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-swb-sides"><canvas id="keep-swb-0" role="img"></canvas><canvas id="keep-swb-1" role="img"></canvas></div>
+          <p class="keep-sw-story">Matches with players on both sides count here. Everyone on the winning side gets the win, captains and crew.</p>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="keep-die-told" id="keep-die-told" aria-labelledby="keep-die-told-name">
+      <span class="keep-die-told-kicker">New item</span>
+      <div class="keep-die-told-picture" id="keep-die-told-picture"></div>
+      <h3 class="keep-die-told-name" id="keep-die-told-name">The Teleportation Dice</h3>
+      <p class="keep-die-told-hail" id="keep-die-told-hail"></p>
+      <p class="keep-die-told-won" id="keep-die-told-won"></p>
+      <p class="keep-die-told-about" id="keep-die-told-about"></p>
+      <ol class="keep-die-told-steps">
+        <li id="keep-die-told-hold"></li>
+        <li id="keep-die-told-throw"></li>
+        <li id="keep-die-told-walk"></li>
+      </ol>
+      <p class="keep-die-told-keep">It's yours to keep, and comes back to your hand after every throw.</p>
+      <button type="button" class="keep-die-told-close" id="keep-die-told-close">Got it</button>
+    </dialog>
     <div class="keep-weapon-reveal" id="keep-weapon-reveal" role="status" aria-live="polite" hidden>
       <span class="keep-weapon-reveal-kicker" id="keep-weapon-reveal-kicker">New weapon</span>
       <div class="keep-weapon-reveal-picture" id="keep-weapon-reveal-picture"></div>
@@ -2905,6 +3033,11 @@
       <nav class="keep-arms" id="keep-arms" aria-label="Weapons" hidden>
         <button type="button" class="keep-arm keep-arms-open" id="keep-arms-open" aria-expanded="false" aria-controls="keep-arms-fan"></button>
         <div class="keep-arms-fan" id="keep-arms-fan" role="group" aria-label="Choose a weapon"></div>
+      </nav>
+      <nav class="keep-arms" id="keep-dice" aria-label="Teleport dice" hidden>
+        <button type="button" class="keep-arm keep-arms-open" id="keep-dice-open" aria-expanded="false" aria-controls="keep-dice-fan"></button>
+        <div class="keep-arms-fan" id="keep-dice-fan" role="group" aria-label="Choose a die"></div>
+        <div class="keep-dice-cue" id="keep-dice-cue" role="status" hidden>Your dice are here<b id="keep-dice-cue-how"></b></div>
       </nav>
       <nav class="keep-arms keep-ship" id="keep-ship" aria-label="Ship" hidden>
         <button type="button" class="keep-arm keep-ship-act" data-act="0" data-state="ready" title="Full sail: faster for a few seconds"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#7a4a26" d="M7 1h1v12H7zM3 13h10v1H4v1h8v-1"/><path fill="#e8dcc0" d="M8 2h4v2h1v5h-1v2H8z"/><path fill="#c9bda0" d="M3 5h4v6H4V9H3z"/></svg></span><span>Full sail · 1</span><b></b></button>
@@ -3828,27 +3961,54 @@
   <script src="js/keep-progress.js" data-defer="keep-scene"></script>
   <script src="js/keep-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-foes-sim.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud-stages.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud.js" data-defer="keep-scene"></script>
   <script src="js/keep-shipwars.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars-hud.js" data-defer="keep-scene"></script>
   <script src="js/keep-font-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-text-font-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-snapshot.js" data-defer="keep-scene"></script>
   <script src="js/keep-pack.js" data-defer="keep-scene"></script>
   <script src="js/keep-models.js" data-defer="keep-scene"></script>
+  <script src="js/keep-speech.js" data-defer="keep-scene"></script>
   <script src="js/keep-sculpt.js" data-defer="keep-scene"></script>
+  <script src="js/keep-cannon.js" data-defer="keep-scene"></script>
+  <script src="js/keep-ring.js" data-defer="keep-scene"></script>
   <script src="js/keep-cursed.js" data-defer="keep-scene"></script>
-  <script src="js/keep-knight.js" data-defer="keep-scene"></script>
+  <script src="js/keep-longship-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-longship.js" data-defer="keep-scene"></script>
+  <script src="js/keep-galleon.js" data-defer="keep-scene"></script>
   <script src="js/keep-mage.js" data-defer="keep-scene"></script>
+  <script src="js/keep-spiked.js" data-defer="keep-scene"></script>
+  <script src="js/keep-draugr.js" data-defer="keep-scene"></script>
+  <script src="js/keep-stall-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-stall.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars-models.js" data-defer="keep-scene"></script>
+  <script src="js/keep-frey-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-frey.js" data-defer="keep-scene"></script>
+  <script src="js/keep-gunnar-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-gunnar.js" data-defer="keep-scene"></script>
+  <script src="js/keep-ogre.js" data-defer="keep-scene"></script>
+  <script src="js/keep-warden.js" data-defer="keep-scene"></script>
   <script src="js/keep-storj-mountain.js" data-defer="keep-scene"></script>
   <script src="js/keep-audio-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-music-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-audio.js" data-defer="keep-scene"></script>
   <script src="js/keep-now.js" data-defer="keep-scene"></script>
   <script src="js/keep-icon-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-dice-pictures.js" data-defer="keep-scene"></script>
+  <script src="js/keep-die.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud-run.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-layout.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath-foes.js" data-defer="keep-scene"></script>
+  <script src="js/keep-boss.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shark.js" data-defer="keep-scene"></script>
   <script src="js/keep-storj-cave.js" data-defer="keep-scene"></script>
+  <script src="js/keep-bip39-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-alchemy.js" data-defer="keep-scene"></script>
+  <script src="js/keep-graves.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath.js" data-defer="keep-scene"></script>
+  <script src="js/keep-couch.js" data-defer="keep-scene"></script>
+  <script src="js/keep-hearth.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-models.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep-halls.js" data-defer="keep-scene"></script>
   <!-- HALLOWEEN: only the herald is present at entry; the hunt loads when a player starts or joins. -->

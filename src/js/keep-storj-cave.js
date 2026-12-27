@@ -1,36 +1,47 @@
 // Cold Storj's great cave under the iceberg (keep-halls-layout.js `STORJ_CAVE`), drawn as the Ember Den's lower deck
 // is (poker-glacier.js `carveGallery`): bays of glacier ice round an oval floor, each a superellipse of clear ice
-// looking out on the sea, a column of ice flaring into the vault at every joint, and over them a vault hung with
-// icicles. The bay to the west is the tunnel's mouth, an arch cut to its shape. Everything wears the Ember Den's
-// frost (poker-ice.js `material`, gl-renderer's `frostSkin`). In the hall's own frame about its middle (`hall.at` in
+// looking out on the sea, a column of ice flaring into the vault at every joint, and over them a vault of broken blue ice hung
+// with shards, the Frost Warden's arena's own (keep-beneath.js `iceVault`). The bay to the west is the tunnel's mouth, an arch cut to its shape. Its walls are black ice
+// (`black`) under the Ember Den's own mineral sheen (poker-ice.js `material`), its floor blue ice in the Den's frost
+// (`blue`, gl-renderer's `frostSkin`). In the hall's own frame about its middle (`hall.at` in
 // from the cave's mouth), the floor at the tunnel's foot.
 //
-// `hall(lite)` is the ice, built once for each renderer kind: `{ wall, floor, pane }`, and `tunnel(lite)` the tunnel's
-// down to it: `{ wall, floor }`. `sea(parent, lite)` stands the
-// Ember Den's reef round it (poker-reef.js, without the volcano) under `parent` and returns its `{ update, lid }`.
+// The hall lies in the dark, lit by its twelve windows, each with its Roman numeral in the floor before it, and by a torch
+// on every column between them (`torches`, stood by keep-halls-models.js `lamps`).
+//
+// `hall(lite)` is the ice, built once for each renderer kind: `{ wall, vault, floor, pane, numeral }`, and `tunnel(lite)` the
+// tunnel's down to it: `{ wall, floor }`. `sea(parent, lite)` stands the Ember Den's water round it (poker-reef.js, in
+// without the reef, the volcano or its animals) under `parent`, the graves on its floor (keep-graves.js) and the money sharks in it (keep-shark.js), and returns
+// its `{ update, lid, mark, inscribe }`; `update` answers the pane a shark has just rammed, or null (keep-shark.js).
+// `stands` is where each window's numeral lies in the hall's frame, and `onNumeral(x, z)` which one a body stands on, or -1.
 (() => {
   "use strict";
-  const BL = window.BL, M = BL.models, S = BL.scene, { sin, cos, abs, PI, sqrt } = Math, tau = 2 * PI;
+  const BL = window.BL, M = BL.models, S = BL.scene, { sin, cos, abs, PI } = Math, tau = 2 * PI;
   const HL = BL.keepHallsLayout, C = HL.STORJ_CAVE, E = C.entry, H = C.hall;
   // The floor, the top of the wall (where the vault springs) and the vault's crown.
-  const Y0 = -E.drop, Y1 = Y0 + H.wall, TOP = Y0 + H.top;
-  const rgb = BL.math.hexToRgb, tint = (c, k) => [c[0] * k, c[1] * k, c[2] * k], clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v, smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
+  const HANG = 11, Y0 = -E.drop, Y1 = Y0 + H.wall, TOP = Y0 + H.top;
+  const rgb = BL.math.hexToRgb, tint = (c, k) => [c[0] * k, c[1] * k, c[2] * k], clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   const blues = ["#0e2548", "#143761", "#1c4979", "#276196", "#387fb3", "#56a2ca", "#8bd6ec", "#ccf4fa"].map(rgb);
-  // The Ember Den's frost layers (poker-glacier.js `layered`), over one atlas spanning the whole hall.
-  const ROCK = [-37, 1 / 17, 0.94], FLAT = [-37, 1 / 12, 0.48], ATLAS_MIN = [-H.a - 4, Y0 - 12, -H.b - 4], ATLAS_MAX = [H.a + 4, TOP, H.b + 4];
-  const frost = (g, lite, flat = false, atlas = null) => {
-    BL.pokerIce.material(g, lite); g.castShadow = false;
-    const layers = flat ? FLAT : ROCK;
-    if (g.imageSurface) { g.imageSurface.atlasMin = atlas ? atlas[0] : ATLAS_MIN; g.imageSurface.atlasMax = atlas ? atlas[1] : ATLAS_MAX; g.frostSkin = 1; g.frostLayers = layers; }
-    else if (lite) {
-      // The painter has no frost shader: the folds echoed in the facets' colours.
-      for (const f of g.faces) {
-        const i = f.i[0] * 3, x = g.verts[i], y = g.verts[i + 1], z = g.verts[i + 2];
-        const wave = 0.5 + 0.5 * cos(0.65 * x + 1.94 * y + 0.88 * z + 1.65 * sin(0.37 * z - 0.18 * x + 0.55 * y));
-        const t = layers[2] * (0.39 * wave ** 3 + 0.38 * (1 - smooth((layers[0] - z) * layers[1])));
-        f.color = f.color.map((a, j) => a + (blues[6][j] - a) * t);
-      }
+  // One atlas spans the whole hall.
+  const ATLAS_MIN = [-H.a - 4, Y0 - 12, -H.b - 4], ATLAS_MAX = [H.a + 4, TOP, H.b + 4];
+  // Black ice: each face's own blue taken for how light it is, from near black to a cold dark grey, and next to no light
+  // of its own.
+  const DARK = [13, 14, 17], PALE = [88, 94, 106];
+  const black = (g, lite, atlas = null) => {
+    for (const f of g.faces) {
+      const c = typeof f.color === "string" ? rgb(f.color) : f.color, t = clamp01((c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2) / 170);
+      f.color = [0, 1, 2].map((i) => DARK[i] + (PALE[i] - DARK[i]) * t); f.emissive *= 0.12;
     }
+    BL.pokerIce.material(g, lite); g.castShadow = false;
+    if (g.imageSurface && atlas) { g.imageSurface.atlasMin = atlas[0]; g.imageSurface.atlasMax = atlas[1]; }
+    return BL.pokerMarble.staticMesh(g);
+  };
+  // Blue ice, frosted as the Ember Den's floor is, at `BLUE` of its light for the dark it lies in.
+  const BLUE = 0.5;
+  const blue = (g, lite, atlas) => {
+    for (const f of g.faces) f.emissive *= BLUE * BLUE;
+    BL.pokerIce.material(g, lite); g.castShadow = false;
+    if (g.imageSurface) { g.imageSurface.atlasMin = atlas[0]; g.imageSurface.atlasMax = atlas[1]; g.frostSkin = BLUE; g.frostLayers = [-37, 1 / 12, 0.48]; }
     return BL.pokerMarble.staticMesh(g);
   };
   const vert = (g, x, y, z) => M.pushVert(g, x, y, z);
@@ -44,7 +55,7 @@
   };
   // Round the oval: the tunnel's bay (`door` either side of the axis, on the west), then the rest in bays of equal
   // length. `joints` runs from the door's south end round by the east to its north end.
-  const BAYS = 15;
+  const BAYS = 12;
   const joints = (() => {
     const d = Math.asin(H.door / H.b), from = PI + d, span = tau - 2 * d, n = 1440, at = [0];
     let px = H.a * cos(from), pz = H.b * sin(from);
@@ -58,6 +69,50 @@
     }
     return out;
   })();
+  // The windows, from the tunnel's south side round by the east to its north: each pane's middle, the way out through it
+  // and half its width, and the least way along it (`-` to the left from within) a shark comes at it, clear of the gravestones there (keep-graves.js).
+  const PANE = { deep: 0.72, half: 0.4, mid: 0.45 };
+  const windows = joints.slice(0, BAYS).map(([x, z], k) => {
+    const [X, Z] = joints[k + 1], dx = X - x, dz = Z - z, l = Math.hypot(dx, dz), nx = dz / l, nz = -dx / l;
+    return { x: (x + X) / 2 + nx * PANE.deep, z: (z + Z) / 2 + nz * PANE.deep, nx, nz, half: l * PANE.half, least: k === BAYS - 1 ? 1.6 : -0.6 };
+  });
+  // A torch on every column, between one window and the next and either side of the tunnel's arch: its place on the
+  // column's face, the way it looks (in toward the middle), its light's reach and its size, in the land's frame.
+  const TORCH = { up: 3.4, out: 0.62, reach: 15, size: 1.6 };
+  const torches = joints.map(([x, z]) => { const nx = -x / (H.a * H.a), nz = -z / (H.b * H.b), l = Math.hypot(nx, nz); return [C.x + H.at + x + nx / l * TORCH.out, Y0 + TORCH.up, C.z + z + nz / l * TORCH.out, Math.atan2(nx, nz), TORCH.reach, TORCH.size]; });
+  // The numerals I to XII, one set flat in the floor `IN` m in from each pane, short of the cracks round the hole
+  // (keep-beneath.js `CRACKED`), read by whoever stands looking out of it: from the tunnel, I the first on the left and on round to XII
+  // on the right. Strokes with feet, thick in a down stroke and thin in an up, in blue ice alight.
+  const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"], TALL = 4.4, SMALL = 1.4 / TALL, IN = 3.5, WIDE = { I: 1.0, V: 2.7, X: 2.7 };
+  const stands = windows.map((w) => ({ x: w.x - w.nx * IN, y: Y0, z: w.z - w.nz * IN }));
+  const onNumeral = (x, z) => { for (let k = 0; k < stands.length; k++) if (Math.hypot(x - stands[k].x, z - stands[k].z) < 1.5) return k; return -1; };
+  const numerals = (lite) => {
+    const g = M.geometry(), CORE = rgb("#c4efff"), RIM = rgb("#0f5fb0");
+    windows.forEach((w, k) => {
+      // Its right is the pane's as seen from within, and its top is toward the pane.
+      const word = NUMERALS[k], total = [...word].reduce((t, c) => t + WIDE[c], 0), s = SMALL, rx = -w.nz, rz = w.nx, ox = w.x - w.nx * IN, oz = w.z - w.nz * IN;
+      const at = (x, y, d) => vert(g, ox + (rx * x + w.nx * y) * s, Y0 + 0.02 + d * 0.5, oz + (rz * x + w.nz * y) * s);
+      // A slab of ice `pts` round, lying face up: a bright face, and round it a rim sloping down to the floor.
+      const slab = (pts, wide = 0.11) => {
+        const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+        const out = pts.map(([x, y]) => { const d = Math.hypot(x - cx, y - cy) || 1; return at(x + (x - cx) / d * wide, y + (y - cy) / d * wide, 0); }), top = pts.map(([x, y]) => at(x, y, 0.09));
+        for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; if (i > 0 && j > 0) facing(g, top[0], top[i], top[j], CORE, 1, 0, 1, 0); facing(g, out[i], out[j], top[j], RIM, 0.85, 0, 1, 0); facing(g, out[i], top[j], top[i], RIM, 0.85, 0, 1, 0); }
+      };
+      const h = TALL / 2, foot = (x, y, half) => slab([[x - half, y - 0.1], [x + half, y - 0.1], [x + half, y + 0.1], [x - half, y + 0.1]], 0.07);
+      const stroke = (x, X, t, y0 = h, y1 = -h) => slab([[x - t, y0], [x + t, y0], [X + t, y1], [X - t, y1]]);
+      let x = -total / 2;
+      for (const c of word) {
+        const m = x + WIDE[c] / 2;
+        if (c === "I") { stroke(m, m, 0.2); foot(m, h, 0.42); foot(m, -h, 0.42); }
+        else if (c === "V") { stroke(m - 0.86, m, 0.22); stroke(m + 0.86, m, 0.11); foot(m - 0.86, h, 0.46); foot(m + 0.86, h, 0.38); }
+        else { stroke(m - 0.86, m + 0.86, 0.22); stroke(m + 0.86, m - 0.86, 0.11); for (const v of [-1, 1]) for (const u of [-0.86, 0.86]) foot(m + u, v * h, 0.42); }
+        x += WIDE[c];
+      }
+    });
+    if (!lite) g.fogPierce = 1;
+    g.castShadow = false;
+    return BL.pokerMarble.staticMesh(g);
+  };
   // The rim round the vault's foot, `per` points a bay along the wall's line, the tunnel's bay last.
   const rim = (per) => {
     const out = [], ring = [...joints, joints[0]];
@@ -120,8 +175,9 @@
     const [x, z] = joints[BAYS], [, Z] = joints[0], half = E.half - 0.35, tall = E.tall - 0.6, deep = 0.9;
     const foot = (zz) => abs(zz) < half ? Y0 + HL.storjEntryRoof(zz / half) * tall / E.tall : Y0;
     for (let i = 0; i < steps; i++) {
-      const z0 = z + (Z - z) * i / steps, z1 = z + (Z - z) * (i + 1) / steps, b0 = foot(z0), b1 = foot(z1), chip = 0.12 * sin(i * 1.7);
-      const a = vert(g, x - chip, b0, z0), b = vert(g, x - chip, b1, z1), c = vert(g, x, Y1, z1), d = vert(g, x, Y1, z0);
+      const z0 = z + (Z - z) * i / steps, z1 = z + (Z - z) * (i + 1) / steps, b0 = foot(z0), b1 = foot(z1);
+      // Each strip meets the next all the way up, or the sea shows between them.
+      const a = vert(g, x - 0.12 * sin(i * 1.7), b0, z0), b = vert(g, x - 0.12 * sin((i + 1) * 1.7), b1, z1), c = vert(g, x, Y1, z1), d = vert(g, x, Y1, z0);
       facing(g, a, b, c, blues[2], 0.5, 1, 0, 0); facing(g, a, c, d, blues[2], 0.5, 1, 0, 0);
       if (b0 === Y0 && b1 === Y0) continue;
       const p = vert(g, x - deep, b0, z0), q = vert(g, x - deep, b1, z1), ty = -1, tz = -(z0 + z1) / 2 / half;
@@ -149,27 +205,45 @@
   const halls = new Map();
   const hall = (lite) => {
     if (halls.has(lite)) return halls.get(lite);
-    const rock = M.geometry(), pane = M.geometry(), floor = M.geometry(), rng = BL.math.mulberry32(91573), n = lite ? 24 : 64;
+    let pane = M.geometry();
+    const rock = M.geometry(), floor = M.geometry(), rng = BL.math.mulberry32(91573), n = lite ? 24 : 64;
     for (let k = 0; k < BAYS; k++) bay(rock, pane, joints[k][0], joints[k][1], joints[k + 1][0], joints[k + 1][1], n);
     doorway(rock, lite ? 12 : 32);
     for (const [x, z] of joints) column(rock, x, z, 0.9, rng, lite ? 9 : 17);
-    // The vault: down-facing, from the wall's top up to its crown, broken by folds, hung with icicles.
-    const ring = rim(lite ? 3 : 8), rows = lite ? [1, 0.75, 0.45, 0] : [1, 0.88, 0.74, 0.6, 0.45, 0.3, 0.15, 0];
-    const vaultY = (s) => Y1 + (TOP - Y1) * sqrt(1 - s * s);
-    shell(rock, ring, rows, vaultY, (x, y, z) => { AIM[0] = -x; AIM[1] = Y0 + 4 - y; AIM[2] = -z; }, (i, s) => blues[(i + Math.round(s * 7)) % 3 ? 3 : 2], 0.7);
-    const drips = [];
-    for (const s of lite ? [0.75] : [0.88, 0.6, 0.3]) for (let i = 0; i < ring.length; i += lite ? 6 : 5) {
-      const [x, z] = ring[i], [X, Z] = ring[(i + 1) % ring.length], y = vaultY(s) - 0.15;
-      drips.push(BL.pokerIce.icicles([[x * s, y, z * s], [X * s, y, Z * s]], 4, 1.2 + 1.6 * (1 - s), 7001 + i, lite));
+    // The vault, from the wall's top up to its crown, its shards no lower than `HANG` over the floor, clear of the great die.
+    const vault = BL.keepBeneath.iceVault(lite, rim(lite ? 3 : 8), Y1, TOP - Y1, Y0 + HANG);
+    // Under the floor and the bays, out of sight but through the glass: the berg's keel, shallow over the caves beneath
+    // and open in the middle, where they are.
+    shell(rock, rim(lite ? 2 : 4), [1.05, 1.03, 0.85, 0.55], (s) => Y0 - (s > 1.04 ? 0.05 : 1.4),
+      (x, y, z) => { AIM[0] = x; AIM[1] = -6; AIM[2] = z; }, (i) => blues[i % 2 ? 2 : 1], 0);
+    // The floor: one frosted sheet out under the bays, cracked open in its middle on the hole's broken edge
+    // (keep-beneath-layout.js `holeR`).
+    const edge = rim(lite ? 2 : 6), tones = rgb("#284e72"), { HOLE, holeR } = BL.keepBeneathLayout, cuts = new Set([0]);
+    shell(floor, edge, lite ? [1.04, 0.55] : [1.04, 0.8, 0.55], () => Y0, () => { AIM[0] = 0; AIM[1] = 1; AIM[2] = 0; }, () => tones, 0);
+    for (let i = 1, n = HOLE.n * (lite ? 1 : 2); i < n; i++) cuts.add(i / n * tau);
+    for (const [x, z] of edge) cuts.add((Math.atan2(z, x) + tau) % tau);
+    const turns = [...cuts].sort((a, b) => a - b).filter((a, i, all) => !i || a - all[i - 1] > 1e-6); turns.push(tau);
+    // The oval's inner row at a bearing: where the straight line between the two corners either side of it lies.
+    const inner = (a) => {
+      const c = cos(a), s = sin(a);
+      for (let i = 0; i < edge.length; i++) {
+        const [x, z] = edge[i], [X, Z] = edge[(i + 1) % edge.length], ex = X - x, ez = Z - z, d = c * ez - s * ex;
+        if (abs(d) < 1e-9) continue;
+        const r = (x * ez - z * ex) / d, u = (x * s - z * c) / d;
+        if (r > 0 && u >= -1e-6 && u <= 1 + 1e-6) return r * 0.55;
+      }
+      return H.b * 0.55;
+    };
+    let was = null;
+    for (const a of turns) {
+      const row = [holeR(a), 13, inner(a)].map((r) => vert(floor, cos(a) * r, Y0, sin(a) * r));
+      if (was) for (let j = 0; j < 2; j++) { facing(floor, was.row[j], row[j], row[j + 1], tones, 0.42, 0, 1, 0); facing(floor, was.row[j], row[j + 1], was.row[j + 1], tones, 0.42, 0, 1, 0); }
+      was = { row };
     }
-    // Under the floor and the bays, out of sight but through the glass: the berg's keel.
-    shell(rock, rim(lite ? 2 : 4), [1.05, 1.03, 0.85, 0.5, 0], (s) => Y0 - (s > 1.04 ? 0.05 : s > 1 ? 3 : s > 0.6 ? 7 : s > 0 ? 9.5 : 10.5),
-      (x, y, z) => { AIM[0] = x; AIM[1] = y - (Y0 - 3); AIM[2] = z; }, (i) => blues[i % 2 ? 2 : 1], 0);
-    // The floor: one frosted sheet out under the bays.
-    shell(floor, rim(lite ? 2 : 6), lite ? [1.04, 0.5, 0] : [1.04, 0.8, 0.55, 0.3, 0], () => Y0,
-      () => { AIM[0] = 0; AIM[1] = 1; AIM[2] = 0; }, () => rgb("#284e72"), 0);
-    pane.glassOpacity = 0.57; pane.glassGrazing = 0.18;
-    const out = { wall: frost(M.merge(rock, ...drips), lite), floor: frost(floor, lite, true), pane: frost(pane, lite) };
+    // Clear, dark blue glass, with no frost on it to hide what comes up to it.
+    for (const f of pane.faces) { f.color = rgb("#0c2f4a"); f.emissive = 0.3; }
+    pane.glassOpacity = 0.2; pane.glassGrazing = 0.3; pane.castShadow = false; pane = BL.pokerMarble.staticMesh(pane);
+    const out = { wall: black(rock, lite, [ATLAS_MIN, ATLAS_MAX]), vault, floor: blue(floor, lite, [ATLAS_MIN, ATLAS_MAX]), pane, numeral: numerals(lite) };
     halls.set(lite, out);
     return out;
   };
@@ -177,12 +251,12 @@
   // straight walls of the vault's ice and its round vault over a flat walkway sloping evenly down, rings of jittered
   // points a stride apart, its faces tinted in the hall's bands and turned in toward its middle, icicles down its crown;
   // and the walkway paved in the gate's near-black stone, flagstones in staggered rows on the slope over black mortar; from
-  // the mouth's end (`carve.x0`) to the hall's doorway, whose arch closes over its end. The ice's own atlas, its length.
+  // the mouth's end (`carve.x0`) to the hall's doorway, whose arch closes over its end, a little short of the arch's face so none of it shows past it. The ice's own atlas, its length.
   const tunnels = new Map(), FLAGS = ["#1a1b1e", "#1f2024", "#16171a", "#24252a", "#2a2c30"].map(rgb), MORTAR = rgb("#0b0b0d");
   const tunnel = (lite) => {
     if (tunnels.has(lite)) return tunnels.get(lite);
     const KL = BL.keepLayout, rock = M.geometry(), floor = M.geometry(), drips = [], rng = BL.math.mulberry32(91597);
-    const lx0 = C.carve.x0, lx1 = H.at + joints[BAYS][0] + 0.3, n = Math.ceil((lx1 - lx0) / (lite ? 1.6 : 0.8)), across = lite ? 10 : 22;
+    const lx0 = C.carve.x0, lx1 = H.at + joints[BAYS][0] - 0.2, n = Math.ceil((lx1 - lx0) / (lite ? 1.6 : 0.8)), across = lite ? 10 : 22;
     const foot = HL.storjEntryFloor, W = lite ? 2 : 4, vault = across - 2 * W;
     let last = null, lastFloor = null;
     for (let r = 0; r <= n; r++) {
@@ -194,7 +268,7 @@
         const rise = i <= W ? E.side * i / W : i >= across - W ? E.side * (across - i) / W : E.side + (E.tall - E.side) * Math.sin(t) + rough * 0.5;
         const y = y0 + rise + (end || i === 0 || i === across ? 0 : (rng() - 0.5) * 0.3);
         row.push(vert(rock, x + (end ? 0 : (rng() - 0.5) * 0.3), y, k * half));
-        if (i === 0 || i === across) ground.push(vert(floor, x, y0 + 0.01, k * half));
+        if (i === 0 || i === across) ground.push(vert(floor, x, y0 + 0.03, k * half));
       }
       if (last) {
         for (let i = 0; i < across; i++) {
@@ -219,7 +293,7 @@
       let z = -E.half - rng() * 0.8;
       while (z < E.half) {
         const z1 = Math.min(E.half, z + (lite ? 2.6 : 1.1 + rng() * 0.9)), za = Math.max(-E.half, z);
-        const ids = [[a + JOINT, za + JOINT], [a + JOINT, z1 - JOINT], [b - JOINT, z1 - JOINT], [b - JOINT, za + JOINT]].map(([lx, zz]) => vert(floor, lx - H.at, foot(lx) + 0.04, zz));
+        const ids = [[a + JOINT, za + JOINT], [a + JOINT, z1 - JOINT], [b - JOINT, z1 - JOINT], [b - JOINT, za + JOINT]].map(([lx, zz]) => vert(floor, lx - H.at, foot(lx) + 0.06, zz));
         const tone = FLAGS[Math.floor(rng() * FLAGS.length)];
         facing(floor, ids[0], ids[1], ids[2], tint(tone, 0.9 + rng() * 0.2), 0, 0, 1, 0);
         facing(floor, ids[0], ids[2], ids[3], tint(tone, 0.9 + rng() * 0.2), 0, 0, 1, 0);
@@ -227,7 +301,7 @@
       }
     }
     const atlas = [[lx0 - H.at - 2, Y0 - 2, -E.half - 2], [lx1 - H.at + 2, E.tall + 2, E.half + 2]];
-    const out = { wall: frost(M.merge(rock, ...drips), lite, false, atlas), floor };
+    const out = { wall: black(M.merge(rock, ...drips), lite, atlas), floor };
     tunnels.set(lite, out);
     return out;
   };
@@ -241,10 +315,15 @@
       const n = S.createNode({ geometry, position: { x, y, z }, rotation: { x: 0, y: ry, z: 0 } });
       n.scale.x = sx; n.scale.z = sz; S.addChild(node, n); return n;
     };
-    const steps = BL.pokerReef.buildSteps(add, lite, null, { west: -H.a, east: H.a, rear: -H.b, front: H.b, den: false, clear: CLEAR });
+    const steps = BL.pokerReef.buildSteps(add, lite, null, { west: -H.a, east: H.a, rear: -H.b, front: H.b, den: false, clear: CLEAR, still: true });
     let r = steps.next();
     while (!r.done) r = steps.next();
-    return r.value;
+    BL.keepGraves.stand(parent, lite);
+    const reef = r.value, sharks = BL.keepShark.create(parent, lite, { a: H.a, b: H.b, origin: { x: C.x + H.at, y: 0, z: C.z }, floor: Y0, windows, stones: BL.keepGraves.sites });
+    /** `who` the visitor's place in the hall's frame, or null while they are not in it; `want` the window a shark is wanted at, or -1. */
+    const update = (elapsed, dt, calm, who, want) => { reef.update(elapsed, calm, 0, NO_SHARKS); return sharks.update(elapsed, dt, calm, who, want); };
+    return { update, lid: reef.lid, mark: sharks.mark, inscribe: sharks.inscribe };
   };
-  BL.keepStorjCave = Object.freeze({ hall, tunnel, sea });
+  const NO_SHARKS = [];
+  BL.keepStorjCave = Object.freeze({ hall, tunnel, sea, windows, stands, onNumeral, torches, black });
 })();

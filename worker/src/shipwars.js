@@ -1,13 +1,14 @@
-// ShipWars' leaderboard (D1 `shipwars_factions` and `shipwars_captains`, migration 0021): every match the Keep's
+// ShipWars' leaderboard (D1 `shipwars_factions` and `shipwars_captains`, migrations 0021 and 0056): every ranked match the Keep's
 // object ends (worker/src/games/keep.js, src/js/keep-shipwars.js `takeResult`) is recorded once with `record`: a win
-// for the winning faction, a loss for the other, and a win for each captain of the winning side (whoever was at a
-// ship's helm as the match ended, never the crew). A draw records nothing.
-// `GET /api/shipwars` answers the board for anyone: each faction's wins and losses and its five captains with the
+// for the winning faction, a loss for the other, and a win for each player on the winning side as
+// it ended, crew as well as captains. A draw records nothing, nor does a match one side had no players in for half of it.
+// The rows of the first two factions, `bigbtc` and `pleb`, stay as they were and are shown nowhere.
+// `GET /api/shipwars` answers the board for anyone: each faction's wins and losses and its five players with the
 // most wins (level on wins, the latest win first), by display name and login, never an id. Kept in the edge cache
 // (`caches.default`, as game-summaries.js does) for `SNAPSHOT_S` seconds, so a data centre reads D1 once a while.
 import { json } from "./http.js";
 
-export const FACTIONS = ["bigbtc", "pleb"];
+export const FACTIONS = ["fiat", "bitcoin"];
 const TOP = 5, SNAPSHOT_S = 15;
 
 /** Records a match: `{ winner, loser, captains: [{ id }] }`. Resolves true when something was written. */
@@ -17,14 +18,14 @@ export const record = async (db, result, now = Math.floor(Date.now() / 1000)) =>
   await db.batch([
     db.prepare("UPDATE shipwars_factions SET wins = wins + 1 WHERE faction = ?1").bind(result.winner),
     db.prepare("UPDATE shipwars_factions SET losses = losses + 1 WHERE faction = ?1").bind(result.loser),
-    // A captain with no account row (never signed in on this site) keeps no entry.
+    // A player with no account row (never signed in on this site) keeps no entry.
     ...ids.map((id) => db.prepare(`INSERT INTO shipwars_captains (player_id, faction, wins, last_win_at) SELECT id, ?2, 1, ?3 FROM players WHERE id = ?1
       ON CONFLICT(player_id, faction) DO UPDATE SET wins = wins + 1, last_win_at = excluded.last_win_at`).bind(id, result.winner, now))
   ]);
   return true;
 };
 
-/** The board: `{ factions: { bigbtc: { wins, losses, top: [{ name, login, wins }] }, pleb: … } }`. */
+/** The board: `{ factions: { fiat: { wins, losses, top: [{ name, login, wins }] }, bitcoin: … } }`. */
 export const board = async (db) => {
   const out = { factions: {} };
   for (const f of FACTIONS) out.factions[f] = { wins: 0, losses: 0, top: [] };
