@@ -41996,6 +41996,18 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
 } };
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 // Frey's cloth is sixty-nine thousand faces rebuilt as they move. Off view, her shadow with her, none of it is.
+const keepPictures = { name: "keep pictures", why: "regression: every ship's painted sides and sails stayed on canvases for the page's life, 167 MB of them, most never drawn", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const seen = new Set(), made = [], visit = (n) => { const p = n.geometry && n.geometry.imageSurface && n.geometry.imageSurface.picture; if (p) seen.add(p); for (const c of n.children) visit(c); };
+    visit(__ooga.scene.root || BL.scenes.keep.root);
+    // Whatever was painted before this is let go already, so each is asked for anew.
+    for (const p of seen) { const paint = p.paint; p.paint = () => { const c = paint(); made.push(c); return c; }; p.version++; }
+    const step = (n) => { for (let i = 0; i < n; i++) __ooga.advance(1 / 60, 1 / 60); };
+    step(10); const first = made.length; step(10);
+    return { pictures: seen.size, first, again: made.length - first, kept: made.filter((c) => c.width || c.height).length };
+  })()`);
+  record("keep pictures: a ship's picture is painted for its texture, its canvas let go, and not painted again", r.pictures > 10 && r.first > 0 && r.again === 0 && r.kept === 0, JSON.stringify(r));
+} };
 const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
   const r = await b.evaluate(`(() => {
     const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
@@ -42045,7 +42057,7 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
-scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepFigures] });
+scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {

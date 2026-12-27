@@ -16,7 +16,7 @@
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, G = L.CURSED;
   const { geometry, pushVert, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
-  const { sin, cos, abs, min, max, hypot, sqrt, atan2, floor, PI, TAU, clamp, lerp, ramp, pause } = BL.keepSculpt, { round, pow } = Math;
+  const { sin, cos, abs, min, max, hypot, sqrt, atan2, floor, PI, TAU, clamp, lerp, ramp, pause, picture, pictured } = BL.keepSculpt, { round, pow } = Math;
 
   // Her masts, from the bow aft: where each stands along her, its head, its fighting top, and its sails (head and foot,
   // half breadth at each, and what is drawn on it).
@@ -164,9 +164,13 @@
     return out;
   };
   const V = [0, 0, 0];
-  // One mast's sails drawn on one canvas, `px` to the metre: {canvas, rect}.
-  const paintSails = (m, px, seed) => {
-    const x1 = max(...m.sails.map((S) => S.half)) + 0.2, y0 = min(...m.sails.map((S) => S.foot)) - 0.2, y1 = m.sails[0].top + 0.2, c = canvasOf(round(2 * x1 * px), round((y1 - y0) * px)), g = c.getContext("2d"), rand = mulberry32(seed);
+  // One mast's sails drawn on one canvas, `px` to the metre.
+  const sailsPicture = (m, px, seed) => {
+    const x1 = max(...m.sails.map((S) => S.half)) + 0.2, y0 = min(...m.sails.map((S) => S.foot)) - 0.2, y1 = m.sails[0].top + 0.2, w = round(2 * x1 * px), h = round((y1 - y0) * px);
+    return picture([-x1, y0, w / px, h / px], () => paintSails(m, px, seed, x1, y1, canvasOf(w, h)));
+  };
+  const paintSails = (m, px, seed, x1, y1, c) => {
+    const g = c.getContext("2d"), rand = mulberry32(seed);
     for (const S of m.sails) {
       const w = 2 * S.half * px, h = (S.top - S.foot) * px, s = canvasOf(Math.ceil(w), Math.ceil(h)), q = s.getContext("2d"), dark = S.art === "black" || S.art === "dark";
       if (S.art === "black") {
@@ -196,7 +200,7 @@
       for (let i = 0; i < 6; i++) bite(w * (0.08 + 0.84 * rand()), h * (i & 1 ? 0.8 + 0.1 * rand() : 0.12 + 0.7 * rand()), 0.6 + rand() * 0.6, 0.6 + rand(), px * (0.1 + 0.2 * rand()));
       g.drawImage(s, 0, 0, w, h, (x1 - S.half) * px, (y1 - S.top) * px, w, h);
     }
-    return { canvas: c, rect: [-x1, y0, c.width / px, c.height / px] };
+    return c;
   };
     // Her planks papered over with old notes, darker and greener under the water: one sheet, `HULL_W` by `HULL_H` metres
   // about her middle from `HULL_Y` up, for both her sides and her transom.
@@ -217,9 +221,9 @@
     weather(g, w, h, rand, NIGHT, 0.8); weather(g, w, h, rand, [40, 34, 24], 0.5);
     // Paper torn away to the dark wood.
     for (let i = 0; i < 46; i++) { const x = rand() * w, y = rand() * h, r = (0.1 + 0.4 * rand() * rand()) * px; g.fillStyle = `rgba(24,21,17,${0.6 + 0.35 * rand()})`; g.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, d = r * (0.4 + rand()); g.lineTo(x + cos(a) * d * 2.4, y + sin(a) * d * 0.7); } g.fill(); }
-    return { canvas: c, rect: [-HULL_W / 2, HULL_Y, HULL_W, HULL_H] };
+    return c;
   };
-  const surfaceOf = (P, back) => ({ canvas: P.canvas, rect: P.rect, smooth: true, mips: true, sharedAtlas: true, version: 1, background: back });
+  const surfaceOf = (P, back) => pictured(P, P.rect, back);
 
   // ---------- her shape ----------
   const END = -24, step = (a, z, w) => ramp(z - w, z + w, a);
@@ -251,7 +255,7 @@
   const ship = cachedSteps(function* (slice = null) {
     const round_ = [], flat = [], lines = geometry(), rigR = [], rigF = [lines], fine = [], fineF = [];
     // ---- Her papered sides and transom, each in the frame its picture is laid on in.
-    const paper = paintHull(); yield* pause(slice);
+    const paper = picture([-HULL_W / 2, HULL_Y, HULL_W, HULL_H], paintHull); yield* pause(slice);
     const white = [255, 255, 255], NA = 56, NY = 16, papers = [];
     for (const s of [1, -1]) {
       const g = geometry(), cols = Array.from({ length: NA + 1 }, (_, i) => { const a = lerp(END, G.bow - 0.05, i / NA); return Array.from({ length: NY + 1 }, (_, j) => { const y = lerp(keel(a), sheer(a), j / NY); return pushVert(g, -s * a, y, side(a, y)); }); });
@@ -391,7 +395,7 @@
     // ---- Her sails, a mast at a time.
     const sails = [], pictures = [];
     for (let i = 0; i < RIG.length; i++) {
-      const P = paintSails(RIG[i], i < 2 ? 48 : 40, 77 + i * 31), g = sailGeometry(RIG[i]);
+      const P = sailsPicture(RIG[i], i < 2 ? 48 : 40, 77 + i * 31), g = sailGeometry(RIG[i]);
       g.imageSurface = surfaceOf(P, [30, 38, 32]); sails.push({ geometry: g, yaw: 0 }); pictures.push(P);
       yield* pause(slice);
     }
@@ -407,9 +411,9 @@
   const deckAt = (a) => a >= G.fore.z0 ? G.fore.top : a <= G.poop.z1 ? G.poop.top : a <= G.quarter.z1 ? G.quarter.top : G.deck;
   // Her papers and sails without pictures: each face in its picture's own colour at its middle, torn places left out.
   const plain = cached(() => {
-    const S = ship(), read = new Map(S.pictures.map((P) => [P.canvas, { P, d: P.canvas.getContext("2d").getImageData(0, 0, P.canvas.width, P.canvas.height).data }]));
+    const S = ship(), read = new Map(S.pictures.map((P) => [P, P.read()]));
     const of = (part) => {
-      const g = part.geometry, { P, d } = read.get(g.imageSurface.canvas), w = P.canvas.width, h = P.canvas.height, [x0, y0, rw, rh] = P.rect, faces = [];
+      const g = part.geometry, P = g.imageSurface.picture, { width: w, height: h, data: d } = read.get(P), [x0, y0, rw, rh] = P.rect, faces = [];
       for (const f of g.faces) {
         let x = 0, y = 0; for (const i of f.i) { x += g.verts[i * 3] / f.i.length; y += g.verts[i * 3 + 1] / f.i.length; }
         const o = (clamp(floor((1 - (y - y0) / rh) * h), 0, h - 1) * w + clamp(floor((x - x0) / rw * w), 0, w - 1)) * 4;

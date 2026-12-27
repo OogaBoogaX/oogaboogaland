@@ -14,8 +14,8 @@
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, LS = BL.keepLongship, G = L.GALLEON;
   const { geometry, pushVert, box, bevelBox, lathe, moved, turnedX, turnedY, turnedZ, torus, noShadow, cachedSteps, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN, baluster } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
-  const { WOOD, ORANGE, IRON, IRON_D, TIMBER, TIMBER_L, ROPE, TAR, PAINT, GLOW, SIDES, SHIELD, V, canvasOf, rgba, line, plait, star, runes, weather, specks, hang, paintSail, sailOf, farOf, remap, TINTS } = LS.kit;
-  const { sin, cos, abs, min, max, hypot, sqrt, PI, TAU, clamp, lerp, pause } = BL.keepSculpt, { round, pow, atan2 } = Math;
+  const { WOOD, ORANGE, IRON, IRON_D, TIMBER, TIMBER_L, ROPE, TAR, PAINT, GLOW, SIDES, SHIELD, V, canvasOf, rgba, line, plait, star, runes, weather, specks, hang, sailPicture, sailOf, farOf, remap, TINTS } = LS.kit;
+  const { sin, cos, abs, min, max, hypot, sqrt, PI, TAU, clamp, lerp, pause, picture } = BL.keepSculpt, { round, pow, atan2 } = Math;
   const WHITE = [255, 255, 255], GILT = "#d8661f", OUT = 0.2, LAP = 0.075, PORT = { y: G.portY, w: 0.7, y0: 2.1, y1: 3.4 };
 
   // ---------- her shape ----------
@@ -73,7 +73,7 @@
     for (const p of G.ports) { g.fillStyle = "#050404"; g.fillRect(X(p - PORT.w), Y(PORT.y1), 2 * PORT.w * px, (PORT.y1 - PORT.y0) * py); }
     specks(g, w, h, rand, 900, 1.9, rgba([26, 21, 19]));
     const wet = g.createLinearGradient(0, Y(2), 0, Y(-1)); wet.addColorStop(0, "rgba(5,7,9,0)"); wet.addColorStop(1, "rgba(5,9,11,.78)"); g.fillStyle = wet; g.fillRect(0, 0, w, h);
-    return { canvas: c, rect: HULL };
+    return c;
   };
 
   // ---------- her rig ----------
@@ -101,7 +101,7 @@
     for (const [p, r, side2] of [[B, D, 1], [D, A, 1], [A, B, 1]]) { const dx = r[0] - p[0], dy = r[1] - p[1], l = hypot(dx, dy), nx = dy / l * -side2, ny = dx / l * side2, d = 40, on = (t, e) => [p[0] + dx * t - nx * (d / 2 + e * d / 2), p[1] + dy * t - ny * (d / 2 + e * d / 2)]; g.fillStyle = rgba(C.dark, 0.95); g.beginPath(); for (const [t, e] of [[0, -1], [1, -1], [1, 1.25], [0, 1.25]]) g.lineTo(...on(t, e)); g.fill(); plait(g, (t, e) => on(t, e * 0.62), round(l / 34), 4.6, rgba(C.paint), rgba(C.dark)); }
     star(g, (A[0] + B[0] + D[0] * 1.4) / 3.4, (A[1] + B[1] + D[1] * 1.4) / 3.4 + 4, 72, 6, rgba(C.ink, 0.95), 5);
     specks(g, w, h, rand, 120, 2.2, rgba(C.cloth[1]));
-    return { canvas: c, rect: [-rect[0], rect[1], -rect[2], rect[3]] };
+    return c;
   };
 
   const PLAN = {
@@ -308,7 +308,7 @@
   // ---------- all of her ----------
   const lateenOf = (nf, nv) => { const g = geometry(); for (const b of [0, 1]) { const grid = Array.from({ length: nf + 1 }, (_, p) => Array.from({ length: nv + 1 }, (_, q) => { lateenAt(p / nf, q / nv, V); return pushVert(g, -V[2], V[1], V[0] - b * 0.05); })); for (let p = 0; p < nf; p++) for (let q = 0; q < nv; q++) faceN(g, [grid[p][q], grid[p][q + 1], grid[p + 1][q + 1], grid[p + 1][q]], [0, 0, b ? -1 : 1], WHITE, 0.2); } g.smooth = true; return { geometry: noShadow(g), yaw: PI / 2, cloth: SAILS.length, back: [60, 30, 20] }; };
   const base = cachedSteps(function* (slice = null) {
-    const { dragon } = yield* LS.kit.base.steps(slice), looks = { sheets: { own: paintHull() }, cloths: new Map(), lists: new Map() }; yield* pause(slice);
+    const { dragon } = yield* LS.kit.base.steps(slice), looks = { sheets: { own: picture(HULL, paintHull) }, cloths: new Map(), lists: new Map() }; yield* pause(slice);
     const hung = (near) => [...SAILS.map(({ m, S }, i) => ({ ...sailOf(S, near ? S.cloths * 2 : 8, near ? 10 : 5, i), yaw: -BRACE, z: m.z })), lateenOf(near ? 14 : 7, near ? 7 : 3)];
     // The longships' dragon at half its size on her stem, and a lesser one looking back over her stern.
     const STEM = { x: 0, y: 2.7, z: 5.1, yaw: 0, k: 0.5 }, STERN = { x: 0, y: 6.5, z: -15, yaw: PI, k: 0.28 }, stood = (list, at) => list.map((p) => ({ ...p, ...at, yaw: p.yaw + at.yaw }));
@@ -316,7 +316,7 @@
     const near = [...sidesOf(), ...B.parts, ...hung(true), ...stood(dragon.near, STEM), ...stood(dragon.mid, STERN)]; yield* pause(slice);
     return { near, far: [...farOf(bodyFar(), dragon.tiny, STEM, STERN), ...sidesFar(), ...hung(false)], bowls: B.bowls, looks };
   });
-  const clothOf = (looks) => (i, which) => { const key = `${i} ${which}`; if (!looks.cloths.has(key)) looks.cloths.set(key, i < SAILS.length ? paintSail(SAILS[i].S, SAILS[i].S.px * ((which === "own" || which === "bitcoin") && SAILS[i].S.own ? 2 : 1), 40 + i * 13, which) : paintLateen(which)); return looks.cloths.get(key); };
+  const clothOf = (looks) => (i, which) => { const key = `${i} ${which}`; if (!looks.cloths.has(key)) looks.cloths.set(key, i < SAILS.length ? sailPicture(SAILS[i].S, SAILS[i].S.px * ((which === "own" || which === "bitcoin") && SAILS[i].S.own ? 2 : 1), 40 + i * 13, which) : picture([28, 11, -19.2, 16.6], () => paintLateen(which))); return looks.cloths.get(key); };
   const listed = LS.kit.listed;
   const parts = (which = "own", near = true) => {
     const S = base(), ships = LS.kit.base().looks, { tint } = SIDES[which];

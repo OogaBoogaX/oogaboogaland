@@ -226,5 +226,18 @@
     for (const name of Object.keys(parts)) if (name !== but) for (const g of Object.values(parts[name])) { packed(g); yield* pause(slice); }
     return parts;
   };
-  BL.keepSculpt = { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, asin, acos, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, RGB, mold, sheet, rod, ball, tools, shade, finish, packed, pack };
+  // A picture painted anew, by `paint`, for whoever needs it: WebGL for its texture (gl-renderer.js `bindPicture`), `read`
+  // for its pixels; neither keeps the canvas. `canvas` is one that is kept, for Canvas 2D, which draws from it every frame.
+  // A new `version` has it painted again.
+  const picture = (rect, paint) => {
+    let kept = null, at = 0;
+    return {
+      rect, version: 1, paint,
+      read: () => { const c = paint(), d = c.getContext("2d").getImageData(0, 0, c.width, c.height); c.width = c.height = 0; return d; },
+      get canvas() { if (at !== this.version) { kept = paint(); at = this.version; } return kept; }
+    };
+  };
+  // A geometry's surface wearing picture `P`, laid over `rect`.
+  const pictured = (P, rect, background) => ({ picture: P, get canvas() { return P.canvas; }, get version() { return P.version; }, rect, smooth: true, mips: true, sharedAtlas: true, background });
+  BL.keepSculpt = { picture, pictured, sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, asin, acos, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, RGB, mold, sheet, rod, ball, tools, shade, finish, packed, pack };
 })();
