@@ -630,9 +630,13 @@ body .hc-throw-banner { color: var(--accent-text); }
   border: 0; border-radius: var(--ui-r-btn); background: none;
   color: var(--ui-text); font: 600 14px var(--ui-font); cursor: pointer; text-align: left;
 }
-.oc-side-button svg { flex: none; width: 24px; height: 24px; color: var(--ui-muted); }
-.oc-side-button svg:not(.banana-icon), .oc-level svg { flex: none; width: 20px; height: 20px; color: var(--ui-muted); }
-.oc-side-button:has(.banana-icon) { gap: 6px; }
+.oc-side-button svg, .oc-level svg { flex: none; width: 20px; height: 20px; color: var(--ui-muted); }
+/* Native pixel grids (native-icons.js): one pixel per island cell, two per banana cell.
+   Only the standalone shortcuts hide the banana's brown outline. */
+.oc .obl-icon { flex: none; width: 16px; height: 16px; justify-self: center; }
+.oc-side-button .obl-icon { margin-inline: 2px; }
+.oc-menu .banana-icon { width: 20px; height: 20px; justify-self: center; }
+:is(.oc-menu, .oc-side-button) .banana-icon > path[fill="#2b1b10"] { display: none; }
 .oc-side-button:hover { background: var(--ui-face-hover); }
 .oc-side-button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 1px; }
 .oc:has(.oc-chat[data-space="list"]) .oc-side-button[aria-pressed=true] { background: var(--ui-on-face); color: var(--ui-on-text); }
@@ -882,7 +886,6 @@ body .hc-throw-banner { color: var(--accent-text); }
   color: var(--paper); font: 650 12px var(--ui-font); letter-spacing: normal; text-shadow: none; text-transform: none;
 }
 .oc .oc-chat .hc-open-island:hover { background: var(--ui-face-hover); }
-.oc .oc-chat .hc-open-island svg { width: 18px; height: 18px; }
 @media (max-width: 1280px) {
   .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island { width: 44px; height: 44px; padding: 0; }
   .oc:is(:not(.oc-wide), .oc-docked) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -123,7 +123,7 @@
     conversation.setLive({ live, me: player ? player.login : "", words: room === "revoked" ? ROOM_WORDS.revoked
       : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.")
       : room === "paused" && net.state.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[room] || "" });
-    if (live) input.placeholder = "Message the island";
+    if (live) input.placeholder = "Say something to everyone";
   };
 
   // Acknowledging notices in the bell must leave focus there. On a phone, wait for a tap on the composer.

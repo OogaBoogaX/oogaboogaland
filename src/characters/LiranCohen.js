@@ -96,9 +96,7 @@
         const jeanLeg = (side) => {
           const v = makeVox();
           v.fill(0, 3, 2, 4, 0, 3, denimAt);
-          v.fill(0, 3, 0, 0, 0, 5, sole);
-          v.set(side < 0 ? 3 : 0, 0, 6, sole);
-          v.set(side < 0 ? 1 : 2, 0, 6, sole);
+          // OBL helper shoeSole 16268cb8e1f6683ba75d2e1f84fd118d2a731aa7e9b3baed4b03907adf3f5804
           v.fill(0, 3, 1, 1, 0, 5, shoe);
           return k.vg(v, { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
         };

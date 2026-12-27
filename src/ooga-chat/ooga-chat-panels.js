@@ -211,7 +211,8 @@
     const roomScope = make("p", "oc-scope", "Only people in this room can see messages.");
     let room = null, inRoom = null, last = null, request = 0, retry = "", shown = "", connection = "";
     const account = accountRow(ctx);
-    const town = stream(ctx, "The Commons", "Say something to everyone on the island", {
+    const prompt = "Say something to everyone";
+    const town = stream(ctx, "The Commons", prompt, {
       send: (text, clientId) => !inRoom && ctx.commons.send({ t: "chat", text, clientId }),
       unicode: () => model.state.unicode, escape: returnFocus
     });
@@ -347,7 +348,7 @@
       chip.textContent = live ? count + " online" : socket === "closed" ? "Closed" : "Offline";
       chip.dataset.tone = live ? "live" : socket === "closed" ? "closed" : "idle";
       town.setLive({ live: live && model.state.send, me: model.state.you?.login || "", words });
-      if (!town.input.disabled) town.input.placeholder = "Message The Commons";
+      if (!town.input.disabled) town.input.placeholder = prompt;
     };
     const dispose = () => {
       watch.dispose();
