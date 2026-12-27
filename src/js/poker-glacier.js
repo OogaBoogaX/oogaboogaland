@@ -1621,7 +1621,7 @@
       add(root,base,0,plinth/2,0);
       // The name and the summary are a single inclined instrument. Its
       // upper edge meets the rim without blocking the view into the shaft.
-      const panel=painted(1.95,.809,800,332,()=>{}),tilt=.61;
+      const panel=painted(1.95,.809,800,332,()=>{rack.shown=true;rack.print?.();}),tilt=.61;
       const plaque=add(root,panel,0,.359,1.493);
       plaque.rotation.x=-tilt;
       if(!frame){
@@ -1647,7 +1647,8 @@
       // The receiver keeps the outgoing parcel until it clears the ledge.
       const places=exposed+2,deep=submergedStack(deepRoot,0,0);
       for(let j=0;j<places;j++)items.push(shipment(j>exposed?deepRoot:root,lite));
-      racks.push({items,piston,deep,plaque,rank,opened:null,surface:panel.imageSurface,start:-1,size:0,duration:null,adjustment:null});
+      const rack={items,piston,deep,plaque,rank,opened:null,surface:panel.imageSurface,start:-1,size:0,duration:null,adjustment:null,shown:false,print:null};
+      racks.push(rack);
       for(let j=-1;j<=1;j++){
         const q=j*.86+rng()*.18,h=.48+rng()*1.12;
         tooth(shelves,rng,x+q*c-1.52*s,0,z-q*s-1.52*c,.42,collar+h,.43,.25,3);
@@ -1689,7 +1690,8 @@
           adjustment===rack.adjustment && estimate===rack.estimate)continue;
         rack.start=start;rack.size=count;rack.target=target;rack.duration=duration;rack.adjustment=adjustment;rack.estimate=estimate;
         rack.opened=opened;
-        rackPlate(rack.surface,group,rack.rank,count,target,duration,adjustment,estimate,opened);
+        rack.print=()=>rackPlate(rack.surface,group,rack.rank,count,target,duration,adjustment,estimate,opened);
+        if(rack.shown)rack.print();
       }
       if(moved || lastSchedule!==scheduled)epochPlate(face.imageSurface,epoch,racks[0],chain.historical);
       lastSchedule=scheduled;

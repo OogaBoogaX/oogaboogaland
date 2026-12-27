@@ -186,13 +186,13 @@
       // Smooth stair/ramp tops bridge carved voxel steps. Cap the exact part of
       // each triangular prism below its top, never the traversable void above it.
       for (let layer = 0; layer < rampColumns.length; layer++) {
-        const { info, columns } = rampColumns[layer], verts = source.rampGeometry.verts, faces = source.rampGeometry.faces;
+        const { info, columns } = rampColumns[layer], verts = source.rampGeometry.verts, faces = source.rampFaces;
         for (let i = 0; i < columns.length; i++) {
           const column = columns[i];
           const range = info.ranges[column];
           if (!range || y < origin.y + (info.cavities[column] & 255) * unit) continue;
           for (let n = 0; n < (range & 3); n++) {
-            const face = faces[source.rampFaceOffset + (range >>> 2) + n]; let count = 0;
+            const face = faces[(range >>> 2) + n]; let count = 0;
             for (let edge = 0; edge < 3; edge++) {
               const a = face.i[edge] * 3, b = face.i[(edge + 1) % 3] * 3, ay = verts[a + 1], by = verts[b + 1];
               if (ay > y) { polygon[count * 2] = verts[a]; polygon[count * 2 + 1] = verts[a + 2]; count++; }
@@ -247,8 +247,9 @@
   // Long edges of merged hall tiles can meet several shorter edges. The GPU
   // rounds their projected endpoints independently, leaving pinholes. Split
   // only the affected triangles at existing voxel corners in the render copy.
-  const joinHallTiles = (geometry, source, levels) => {
-    const { verts, faces } = geometry, { unit, origin } = source;
+  // `picks` are the mesh's faces by number; a tile that is cut takes its new corners in `cut`, by place in the list.
+  const joinHallTiles = ({ verts }, faceAt, picks, cut, source, levels) => {
+    const { unit, origin } = source;
     const row = source.sx + 1, plane = row * (source.sz + 1);
     const key = i => (verts[i * 3] - origin.x + (verts[i * 3 + 2] - origin.z) * row + (verts[i * 3 + 1] - origin.y) * plane) / unit;
     const corners = new Map();
@@ -259,18 +260,19 @@
     }
     // Each half of a quad has two outer edges. Fan the first towards the
     // opposite vertex, then the second towards the last split on the first.
-    const edge = (a, b, c, face) => {
+    const add = (pick, ids) => { cut.set(picks.length, ids); picks.push(pick); };
+    const edge = (a, b, c, pick) => {
       const start = key(a), end = key(b), stride = Math.sign(end - start) * (verts[a * 3] === verts[b * 3] ? row : 1);
       for (let k = start + stride; stride > 0 ? k < end : k > end; k += stride) {
         const mid = corners.get(k);
         if (mid === undefined) continue;
-        faces.push({ ...face, i: [a, mid, c] });
+        add(pick, [a, mid, c]);
         a = mid;
       }
       return a;
     };
-    for (let i = 0, count = faces.length; i < count; i++) {
-      const face = faces[i], ids = face.i;
+    for (let i = 0, count = picks.length; i < count; i++) {
+      const pick = picks[i], ids = faceAt(pick).i;
       if (ids.length !== 4 || !levels.has(verts[ids[0] * 3 + 1])) continue;
       const a = ids[0], b = ids[1], c = ids[2], d = ids[3], y = verts[a * 3 + 1];
       if (verts[b * 3 + 1] !== y || verts[c * 3 + 1] !== y || verts[d * 3 + 1] !== y) continue;
@@ -279,12 +281,12 @@
       // Exclude the slanted and clipped faces of ramps and window reveals.
       if (!Number.isInteger(dx) || !Number.isInteger(dz) || !dx || !dz) continue;
       if (verts[a * 3] !== verts[b * 3] && verts[a * 3 + 2] !== verts[b * 3 + 2]) continue;
-      const before = faces.length;
-      const ab = edge(a, b, c, face), bc = edge(b, c, ab, face);
-      const cd = edge(c, d, a, face), da = edge(d, a, cd, face);
-      if (faces.length === before) continue;
-      faces[i] = { ...face, i: [ab, bc, c] };
-      faces.push({ ...face, i: [cd, da, a] });
+      const before = picks.length;
+      const ab = edge(a, b, c, pick), bc = edge(b, c, ab, pick);
+      const cd = edge(c, d, a, pick), da = edge(d, a, cd, pick);
+      if (picks.length === before) continue;
+      cut.set(i, [ab, bc, c]);
+      add(pick, [cd, da, a]);
     }
   };
   // Split the authored ramp-ceiling columns out of the island render mesh and
@@ -295,7 +297,7 @@
   const createRampRoof = (source, canonicalGeometry, releaseGeometry = () => {}, halls = []) => {
     const paths = source?.cutawayPaths;
     const birdseyeWindows = source?.birdseyeWindows;
-    const makeGeometry = (template = canonicalGeometry) => ({ ...template, verts: template.verts, faces: [], lines: [] });
+    const makeGeometry = (template = canonicalGeometry) => ({ ...template, compactGeometry: undefined, verts: template.verts, faces: [], lines: [] });
     const baseGeometry = makeGeometry(), keptGeometry = makeGeometry();
     const cutGeometry = Array.from({ length: 4 }, () => makeGeometry());
     const lowerFloorGeometry = Array.from({ length: 2 }, () => makeGeometry());
@@ -354,21 +356,31 @@
       }
       return -1;
     };
-    for (let i = 0; i < canonicalGeometry.faces.length; i++) {
-      const face = canonicalGeometry.faces[i];
+    const compact = BL.compactGeometry, packed = compact.storageOf(canonicalGeometry), faceAt = compact.reader(canonicalGeometry,
+      ["cutawayPathKey", "cutawayPathBottom", "cutawayWindowMask", "cutawayWindowColumn", "cutawayFloorChannel", "cutawayFloorStation"]);
+    // The stable meshes are lists of the canonical faces, packed as it is; only what a cutaway moves stands as objects.
+    const basePicks = [], windowRoofPicks = windowRoofGeometry.map(() => []), cut = new Map();
+    const fill = (geometry, picks, cut) => {
+      if (packed) { if (picks.length) compact.select(geometry, canonicalGeometry, picks, cut); }
+      else picks.forEach((pick, n) => geometry.faces.push(cut.has(n) ? { ...canonicalGeometry.faces[pick], i: cut.get(n) } : canonicalGeometry.faces[pick]));
+    };
+    for (let i = 0, count = canonicalGeometry.faces.length; i < count; i++) {
+      const face = faceAt(i);
       if (face.cutawayFloorChannel >= 2 && face.cutawayFloorChannel < 4 && face.cutawayFloorStation) {
-        lowerFloorFaces.push({ face, channel: face.cutawayFloorChannel, station: face.cutawayFloorStation });
+        lowerFloorFaces.push({ face: compact.copyFace(canonicalGeometry, i), channel: face.cutawayFloorChannel, station: face.cutawayFloorStation });
         continue;
       }
       const windowLevel = windowRoofLevel(face);
-      if (windowLevel >= 0) { windowRoofGeometry[windowLevel].faces.push(face); continue; }
+      if (windowLevel >= 0) { windowRoofPicks[windowLevel].push(i); continue; }
       const part = aboveCeiling(face) && pathPart(face.cutawayPathKey);
-      if (part) removable.push({ face, channel: part >>> 8, station: part & 255 });
-      else baseGeometry.faces.push(face);
+      if (part) removable.push({ face: compact.copyFace(canonicalGeometry, i), channel: part >>> 8, station: part & 255 });
+      else basePicks.push(i);
     }
     const levels = new Set();
     for (const h of halls) { levels.add(h.ceiling); levels.add(h.floor); levels.add(h.balconyFloor); }
-    joinHallTiles(baseGeometry, source, levels);
+    joinHallTiles(canonicalGeometry, faceAt, basePicks, cut, source, levels);
+    fill(baseGeometry, basePicks, cut);
+    windowRoofGeometry.forEach((geometry, level) => fill(geometry, windowRoofPicks[level], new Map()));
     // Lines are not path-tagged. They remain on the stable base mesh exactly
     // once, while split face meshes share the immutable canonical vertices.
     baseGeometry.lines = canonicalGeometry.lines || [];
@@ -525,10 +537,9 @@
       if (disposed) return;
       releaseGeometry(baseGeometry);
       releaseMutable();
-      baseGeometry.faces.length = keptGeometry.faces.length = removable.length = lowerFloorFaces.length = 0;
+      keptGeometry.faces.length = removable.length = lowerFloorFaces.length = 0;
       for (let level = 0; level < windowRoofGeometry.length; level++) {
         releaseGeometry(windowRoofGeometry[level]);
-        windowRoofGeometry[level].faces.length = 0;
         windowRoofNodes[level].geometry = null;
       }
       for (let channel = 0; channel < 4; channel++) {

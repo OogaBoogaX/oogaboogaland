@@ -614,6 +614,8 @@
       finish();
       t.entering = t.building = false;
       done();
+      // The time spent building is no frame: without this the first one steps 0.1 s, a jump for a walk carried across.
+      lastTime = performance.now();
     }).catch(error => entryFailed(t, error));
     return false;
   };

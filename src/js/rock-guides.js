@@ -165,7 +165,7 @@
     // Wall faces are clipped at that same piecewise-linear floor during build.
     const floorVertices = new Map();
     const floorKey = (context, x, z) => `${context.basement ? 1 : 0}:${context.index}:${round(x)},${round(z)}`;
-    for (const face of island.geometry.faces) {
+    for (const face of island.rampFaces) {
       if (due(slice, 63)) yield* pause(slice);
       if (!face.headquartersRamp && !face.headquartersBasementRamp) continue;
       const v = island.geometry.verts;
@@ -532,7 +532,9 @@
       return false;
     };
     let tested = 0, creases = 0, windowReveals = 0;
-    for (const face of island.geometry.faces) {
+    const faceAt = BL.compactGeometry.reader(island.geometry, ["headquartersWindowReveal", "windowIndex", "headquartersRamp", "headquartersBasementRamp"]), faceCount = island.geometry.faces.length;
+    for (let at = 0; at < faceCount; at++) {
+      const face = faceAt(at);
       // A long ramp face can cross many floor samples. Keep busy slices short.
       if (due(slice, 7)) yield* pause(slice);
       if (face.i.length < 3) continue;
@@ -612,7 +614,8 @@
     }
     // Keep each connected hillside aspect together, including its short stair treads.
     // Opposing aspects stop at the crest and qualify separately.
-    for (const face of island.geometry.faces) {
+    for (let at = 0; at < faceCount; at++) {
+      const face = faceAt(at);
       if (due(slice, 15)) yield* pause(slice);
       if (face.i.length < 3 || face.headquartersWindowReveal || face.windowIndex !== undefined) continue;
       const ia = face.i[0] * 3, ib = face.i[1] * 3, ic = face.i[2] * 3;

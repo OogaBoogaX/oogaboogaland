@@ -61,6 +61,7 @@
     const idle=Array.from({length:3*n},(_,k)=>(k+index)%9);
     idle[line[0]]=1;idle[line[1]]=7;
     const canvas=document.createElement("canvas"),c=canvas.getContext("2d");
+    canvas.width=canvas.height=1; // Until its first paint, which sizes it.
     const surface={canvas,version:0,rect:[-.608,1.1,1.216,2.1],smooth:true,tessellated:true};
     const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
     const text=(s,x,y,font,color,width=732)=>{

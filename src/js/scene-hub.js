@@ -947,7 +947,7 @@
   // Camera ramp ownership still needs these faces after retiring the glyph layouts.
   const islandFaceIndex = () => {
     if (island.faceIndex) return island.faceIndex;
-    const ramps = island.geometry.faces.filter(face => face.headquartersRamp || face.headquartersBasementRamp);
+    const ramps = island.rampFaces.filter(face => face.headquartersRamp || face.headquartersBasementRamp);
     return island.faceIndex = { ramps };
   };
   const MATRIX_CAMERA_COLUMN = { caveIndex: 0, floor: 0, ceiling: 0 };

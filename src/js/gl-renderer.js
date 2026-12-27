@@ -4269,17 +4269,19 @@ void main() {
       };
     };
     const buildMeshPart = (geometry, ibo, dataOnly = false, cache = false) => meshSteps(geometry, ibo, dataOnly, null, cache).next().value;
+    // The face fields `meshSteps` draws by, corners and colour aside: a packed mesh's other columns stay unread.
+    const MESH_FIELDS = ["water", "lake", "road", "emissive", "matrixCave", "matrixLocalGlyphSurface", "matrixWorldGlyphSurface", "matrixPermanentFallback", "glossScale"];
     // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
-      const { verts, faces } = geometry;
+      const { verts, faces } = geometry, faceCount = faces.length;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
       // A packed mesh gives its corners and colour straight from its arrays (`m` of `ids` from `base`); its
       // other fields sit in columns, rewritten only where a face differs from the last one read.
-      const fields = packed ? BL.compactGeometry.createFields(packed) : null;
-      const readFace = index => fields ? BL.compactGeometry.readFields(packed, index, fields) : faces[index];
+      const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null;
+      const readFace = index => fields ? BL.compactGeometry.readFields(index, fields) : faces[index];
       let triCount = 0, corners = 0;
-      for (let index = 0; index < faces.length; index++) {
+      for (let index = 0; index < faceCount; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
         if (size > 2) { triCount += size - 2; corners += size; }
@@ -4313,7 +4315,7 @@ void main() {
       // `normals` (one per vertex, all zeros for "not set") wins over both: foliage cards light as one soft mass by
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
-      if (smooth) for (let index = 0; index < faces.length; index++) {
+      if (smooth) for (let index = 0; index < faceCount; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const ids = packed ? packed.indices : faces[index].i, base = packed ? packed.offsets[index] : 0;
         const m = packed ? packed.offsets[index + 1] - base : ids.length;
@@ -4446,31 +4448,31 @@ void main() {
       // pass draws that range through it and the rest through the full shader. Blended meshes keep their face order.
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
       const remember = cache && !dynamic && !source && !geometry.imageSurface && !geometry.foliageLods && !geometry.smallDetail &&
-        !geometry.projective && !geometry.reflector && faces.length >= 64;
+        !geometry.projective && !geometry.reflector && faceCount >= 64;
       let split = null;
       let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faces.length; index++) {
+        for (let index = 0; index < faceCount; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
         }
       } else {
-        let firstSpecial = faces.length;
-        for (let index = 0; index < faces.length; index++) {
+        let firstSpecial = faceCount;
+        for (let index = 0; index < faceCount; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index);
           if (f.road) road = true;
           if (!special(f)) writeFace(f, index);
           else {
-            if (firstSpecial === faces.length) {
+            if (firstSpecial === faceCount) {
               firstSpecial = index;
-              if (remember) split = new Uint8Array(Math.ceil(faces.length / 8));
+              if (remember) split = new Uint8Array(Math.ceil(faceCount / 8));
             }
             if (split) split[index >> 3] |= 1 << (index & 7);
           }
         }
         plainCount = n;
-        for (let index = firstSpecial; index < faces.length; index++) {
+        for (let index = firstSpecial; index < faceCount; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index); if (special(f)) writeFace(f, index);
         }

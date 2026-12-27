@@ -5,10 +5,10 @@ import { runInNewContext } from "node:vm";
 
 const source = name => readFileSync(new URL("../src/js/" + name + ".js", import.meta.url), "utf8");
 const target = new URL("../worker/src/duel-terrain.gen.js", import.meta.url);
-const window = {};
-for (const name of ["math", "scene", "models", "convex", "terrain", "caves", "sign-glyphs", "hub-models",
+const window = { location: { search: "" } };
+for (const name of ["math", "compact-geometry", "scene", "models", "convex", "terrain", "caves", "sign-glyphs", "hub-models",
   "build-tasks", "pool-layout", "pool-models", "timechain-models", "repo-island-models", "bifrost-models", "bifrost-gate", "bifrost-isle"])
-  runInNewContext(source(name), { window }, { filename: name + ".js" });
+  runInNewContext(source(name), { window, URLSearchParams }, { filename: name + ".js" });
 // The options the hub builds its own island with. No page, browser assets
 // or external input. A changed declaration below must stop this bake.
 const hub = source("scene-hub");

@@ -996,11 +996,12 @@
       firstNew=root.children.length;
     };
     const advance=steps=>steps.next().done;
-    // The ground floor has no view of the B2 displays. Paint one per frame at the lift
+    // The ground floor has no view of the B2 displays. Paint one, and its crown, per frame at the lift
     // and continue downstairs on a skip. Direct entry paints them before play.
     let nextScreen=0,started=false;
     const paintNext=()=>{
-      const display=root.slots[nextScreen++].display;
+      const slot=root.slots[nextScreen++],display=slot.display;
+      slot.paintCrown();
       if(!display.surface.version)display.paint(null,0,false,false);
     };
     // A direct gallery arrival has no lift ride to build during. Drain the same

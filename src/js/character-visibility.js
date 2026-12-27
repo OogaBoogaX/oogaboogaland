@@ -81,12 +81,14 @@
   // Keep the long loops in ordinary functions. Only the outer traversal needs
   // to suspend when an idle callback runs out of time.
   const fillTriangles = (geometry, from, to, n, indices, boxes, order, keys) => {
-    const vertices = geometry.verts;
+    const vertices = geometry.verts, data = BL.compactGeometry?.storageOf(geometry);
     for (let index = from; index < to; index++) {
-      const face = readFace(geometry, index);
-      if (face.visibility === false) continue;
-      for (let i = 1; i + 1 < face.i.length; i++) {
-        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
+      const face = data ? null : geometry.faces[index];
+      if (data ? data.flags[index] & 1 : face.visibility === false) continue;
+      // A packed face's corners run on in one array from its offset.
+      const ids = data ? data.indices : face.i, first = data ? data.offsets[index] : 0, end = data ? data.offsets[index + 1] : ids.length;
+      for (let i = first + 1; i + 1 < end; i++) {
+        const a = ids[first] * 3, b = ids[i] * 3, c = ids[i + 1] * 3;
         indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; order[n] = n;
         for (let axis = 0; axis < 3; axis++) {
           const va = vertices[a + axis], vb = vertices[b + axis], vc = vertices[c + axis];
@@ -195,19 +197,20 @@
     const vertices = geometry.verts, nodes = [];
     // An immediate query drains the range. Idle work stops at 512-item boundaries.
     const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);
+    const data = BL.compactGeometry?.storageOf(geometry), faceCount = geometry.faces.length;
     let count = 0;
-    for (let index = 0; index < geometry.faces.length; index++) {
+    for (let index = 0; index < faceCount; index++) {
       if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-      const face = readFace(geometry, index);
-      if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
+      const face = data ? null : geometry.faces[index], size = data ? data.offsets[index + 1] - data.offsets[index] : face.i.length;
+      if (size > 2 && !(data ? data.flags[index] & 1 : face.visibility === false)) count += size - 2;
     }
     const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
     const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
-    for (let i = 0; i < geometry.faces.length;) {
+    for (let i = 0; i < faceCount;) {
       if (slice.until !== Infinity && performance.now() >= slice.until) yield;
-      const end = chunkEnd(i, geometry.faces.length);
+      const end = chunkEnd(i, faceCount);
       n = fillTriangles(geometry, i, end, n, indices, boxes, order, keys);
       i = end;
     }

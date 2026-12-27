@@ -475,9 +475,10 @@
       c.fillStyle="#14303a";c.fillRect(0,0,w,h);
     });
     const image=new Image(),surface=picture.imageSurface;
+    surface.rests=false;
     image.onload=()=>{
       const canvas=surface.canvas,c=canvas.getContext("2d");
-      c.resetTransform();c.drawImage(image,0,0,canvas.width,canvas.height);surface.version++;
+      c.resetTransform();c.drawImage(image,0,0,canvas.width,canvas.height);surface.version++;surface.rests=true;
     };
     image.src=BL.pokerRailwayArt;
     add(wall,picture,x,y,.174);
@@ -492,10 +493,11 @@
       c.fillStyle="#123039";c.fillRect(0,0,w,h);
     });
     const image=new Image(),surface=field.imageSurface;
+    surface.rests=false;
     image.onload=()=>{
       const c=surface.canvas.getContext("2d");
       c.resetTransform();c.drawImage(image,0,0,c.canvas.width,c.canvas.height);
-      surface.version++;
+      surface.version++;surface.rests=true;
     };
     image.src=BL.pokerViaductArt;
     add(wall,field,0,2.94,.116);

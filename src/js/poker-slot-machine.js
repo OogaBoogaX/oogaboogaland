@@ -215,28 +215,34 @@
         j===1?blue:bronze,j===1?1.05:.77);
     }
     const sign=M.panel({w:1.035,h:.28,tilesX:1,tilesY:1,color:"#ffffff",emissive:.83});
-    const canvas=document.createElement("canvas");canvas.width=576;canvas.height=112;
-    const c=canvas.getContext("2d"),name=game.title.toUpperCase();
-    const enamel=c.createLinearGradient(0,0,0,112);
-    enamel.addColorStop(0,base);enamel.addColorStop(.42,"#120f25");enamel.addColorStop(1,"#060919");
-    c.fillStyle=enamel;c.fillRect(0,0,576,112);
-    // Keep both colours and the full title on the crown. Fit the words
-    // together so a long second half cannot run into the trim.
-    c.font=display.slant+" 900 76px "+display.family;c.textAlign="left";
-    const metrics=c.measureText(name);
-    const prefix=theme[2].toUpperCase(),suffix=name.slice(prefix.length+1);
-    const offset=c.measureText(prefix+" ").width;
-    const span=offset+c.measureText(suffix).width;
-    c.save();c.translate(288,56);
-    c.scale(Math.min(1,526/span),Math.min(1,79/(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent)));
-    const yText=(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2;
-    c.lineJoin="round";c.lineWidth=8;c.strokeStyle=black;
-    c.strokeText(prefix,-span/2,yText);c.strokeText(suffix,offset-span/2,yText);
-    c.fillStyle="#fff9df";c.fillText(prefix,-span/2,yText);
-    c.fillStyle=blue;c.fillText(suffix,offset-span/2,yText);
-    c.restore();
-    c.fillStyle=blue;c.fillRect(36,5,504,3);c.fillRect(36,104,504,3);
-    sign.imageSurface={canvas,version:1,rect:[-.5175,-.14,1.035,.28],smooth:true};
+    let crown=null;
+    const paintCrown=()=>{
+      if(crown)return crown;
+      const canvas=document.createElement("canvas");canvas.width=576;canvas.height=112;
+      const c=canvas.getContext("2d"),name=game.title.toUpperCase();
+      const enamel=c.createLinearGradient(0,0,0,112);
+      enamel.addColorStop(0,base);enamel.addColorStop(.42,"#120f25");enamel.addColorStop(1,"#060919");
+      c.fillStyle=enamel;c.fillRect(0,0,576,112);
+      // Keep both colours and the full title on the crown. Fit the words
+      // together so a long second half cannot run into the trim.
+      c.font=display.slant+" 900 76px "+display.family;c.textAlign="left";
+      const metrics=c.measureText(name);
+      const prefix=theme[2].toUpperCase(),suffix=name.slice(prefix.length+1);
+      const offset=c.measureText(prefix+" ").width;
+      const span=offset+c.measureText(suffix).width;
+      c.save();c.translate(288,56);
+      c.scale(Math.min(1,526/span),Math.min(1,79/(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent)));
+      const yText=(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2;
+      c.lineJoin="round";c.lineWidth=8;c.strokeStyle=black;
+      c.strokeText(prefix,-span/2,yText);c.strokeText(suffix,offset-span/2,yText);
+      c.fillStyle="#fff9df";c.fillText(prefix,-span/2,yText);
+      c.fillStyle=blue;c.fillText(suffix,offset-span/2,yText);
+      c.restore();
+      c.fillStyle=blue;c.fillRect(36,5,504,3);c.fillRect(36,104,504,3);
+      return crown=canvas;
+    };
+    // Most visits never come down to the casino floor: painted beside its screen at the lift, or when first shown.
+    sign.imageSurface={get canvas(){return paintCrown();},version:1,rect:[-.5175,-.14,1.035,.28],smooth:true,rests:true};
     const plaque=mount(sign,0,1.1+2.52*rise,.2);
     plaque.scale.x=width;plaque.scale.y=rise;
     const frame=mount(M.merge(...parts));parts.length=0;
@@ -284,7 +290,7 @@
     if(BL.compactGeometry?.enabled)for(const part of [frame,node,lever,deck,...bulbs]){
       if(part)BL.compactGeometry.pack(part.geometry,{immutable:true,renderOnly:true,precision:64});
     }
-    return {root,face,frame,seat,lever,display,place,game,button,bulbs,deck};
+    return {root,face,frame,seat,lever,display,place,game,button,bulbs,deck,paintCrown};
   };
   // The WebP symbols sit on a navy matte. Key it out once on decode,
   // including the holes in the scales and atom. Despill the antialiased

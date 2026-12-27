@@ -11,10 +11,12 @@
   // instead of a string key per vertex.
   // Builders can be exhausted synchronously or advanced between tasks; only the async path reads the slice clock.
   const finishBuild = (steps) => { let step; do { step = steps.next(); } while (!step.done); return step.value; };
-  const compactVerticesSteps = function* (geometry, slice = null) {
+  // Welds the first `count` vertices of `source` in place: the kept ones close up towards its front, never past the one
+  // being read. Returns them, and each old vertex's number among them.
+  const weldSteps = function* (source, count, slice) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
-    const count = geometry.verts.length / 3, source = Float64Array.from(geometry.verts), bits = new Uint32Array(source.buffer);
-    const vertices = [], indices = new Uint32Array(count);
+    const bits = new Uint32Array(source.buffer), indices = new Uint32Array(count);
+    let kept = 0;
     let size = 1;
     while (size < count * 2) { size *= 2; }
     const table = new Int32Array(size).fill(-1), mask = size - 1;
@@ -28,19 +30,22 @@
         if (first < 0) break;
         const other = first * 6;
         if (bits[other] === bits[at] && bits[other + 1] === bits[at + 1] && bits[other + 2] === bits[at + 2]
-          && bits[other + 3] === bits[at + 3] && bits[other + 4] === bits[at + 4] && bits[other + 5] === bits[at + 5]) { index = indices[first]; break; }
+          && bits[other + 3] === bits[at + 3] && bits[other + 4] === bits[at + 4] && bits[other + 5] === bits[at + 5]) { index = first; break; }
         slot = slot + 1 & mask;
       }
       if (index < 0) {
-        index = vertices.length / 3;
-        table[slot] = v;
-        vertices.push(source[v * 3], source[v * 3 + 1], source[v * 3 + 2]);
+        table[slot] = index = kept++;
+        for (let k = 0; k < 3; k++) source[index * 3 + k] = source[v * 3 + k];
       }
       indices[v] = index;
     }
+    return { positions: source.slice(0, kept * 3), indices };
+  };
+  const compactVerticesSteps = function* (geometry, slice = null) {
+    const { positions, indices } = yield* weldSteps(Float64Array.from(geometry.verts), geometry.verts.length / 3, slice);
     for (const face of geometry.faces) { if (due(slice, 63)) yield* pause(slice); for (let i = 0; i < face.i.length; i++) { face.i[i] = indices[face.i[i]]; } }
     for (const line of geometry.lines) { if (due(slice, 63)) yield* pause(slice); for (let i = 0; i < line.i.length; i++) { line.i[i] = indices[line.i[i]]; } }
-    geometry.verts = new Float64Array(vertices);
+    geometry.verts = positions;
   };
   const compactVertices = (...args) => finishBuild(compactVerticesSteps(...args));
   // Dense voxel grid; value 0 and out-of-bounds are both empty.
@@ -86,11 +91,13 @@
   };
   // Exposed grid faces, greedy-meshed one slice at a time.
   const DIR_BIT = 0x100, FLOOR_DETAIL_BIT = 0x4000;
-  const gridGeometrySteps = function* (grid, { unit, palette, origin = { x: 0, y: 0, z: 0 }, matrixCaves = null, floorRooms = [], cutawayPathKeys = null, cutawayPathBottoms = null, cutawayWindowMask = null, cutawayWindowTops = null, cutawayWindowCeilings = null }, slice = null) {
+  const gridGeometrySteps = function* (grid, { unit, palette, origin = { x: 0, y: 0, z: 0 }, matrixCaves = null, floorRooms = [], cutawayPathKeys = null, cutawayPathBottoms = null, cutawayWindowMask = null, cutawayWindowTops = null, cutawayWindowCeilings = null, into = null }, slice = null) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
     const { data, sx, sy, sz } = grid;
     const dims = [sx, sy, sz], strides = [sy * sz, sz, 1];
-    const geo = { verts: [], faces: [], lines: [], voxel: new Float32Array([unit, origin.x, origin.y, origin.z]) };
+    // `into` takes the vertices and faces as they come, for a mesh written packed (compact-geometry.js).
+    const { verts, faces } = into || { verts: [], faces: [] };
+    const geo = { verts, faces, lines: [], voxel: new Float32Array([unit, origin.x, origin.y, origin.z]) };
     const mask = new Int16Array(Math.max(sx * sy, sy * sz, sz * sx));
     const pathMask = cutawayPathKeys ? new Uint32Array(mask.length) : null;
     const pathBottomMask = cutawayPathBottoms ? new Float32Array(mask.length) : null;
@@ -250,7 +257,9 @@
       extents[at + 3] = extents[at + 4] = extents[at + 5] = -1;
     }
     const v = geometry.verts;
-    for (const face of geometry.faces) { if (due(slice, 63)) yield* pause(slice);
+    const faceAt = BL.compactGeometry.reader(geometry, ["matrixCave"]);
+    for (let index = 0, count = geometry.faces.length; index < count; index++) { if (due(slice, 63)) yield* pause(slice);
+      const face = faceAt(index);
       const cave = face.matrixCave || 0;
       if (cave < 1 || cave > CLOCKS.length) continue;
       const at = (cave - 1) * 6;
@@ -534,7 +543,7 @@
       const i = column(x, z);
       return i < 0 ? 0 : rampCells[i] ? Math.max(surface[i], rampFloorAt(x, z)) : surface[i];
     };
-    const forMesh = (geometry, rampFaceOffset) => {
+    const forMesh = (geometry, rampFaces) => {
       // Pick the supporting run by height, shelves and window sills included; a rock column taller than maxStep
       // returns its own top so callers can reject it instead of falling back to the room below.
       const voxelSupportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null) => {
@@ -649,7 +658,7 @@
             const base = hallFloor(layer ? basementCavities[i] : lowerCavities[i]);
             if (!range || y + bodyHeight <= base + epsilon) continue;
             for (let n = 0; n < (range & 3); n++) {
-              const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
+              const face = rampFaces[(range >>> 2) + n], verts = geometry.verts;
               if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= y + epsilon) continue;
               if (rampTriangleTop(face, x, z, radius) > y + epsilon) return false;
             }
@@ -712,7 +721,7 @@
             const floor = hallFloor(layer ? basementCavities[cell] : lowerCavities[cell]);
             if (!range || maxY <= floor) continue;
             for (let n = 0; n < (range & 3); n++) {
-              const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
+              const face = rampFaces[(range >>> 2) + n], verts = geometry.verts;
               if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= minY) continue;
               for (let k = 0; k < 3; k++) {
                 const at = k * 3, v = face.i[k] * 3;
@@ -2091,37 +2100,57 @@
       initial: cutawayPathInitial, bottomByStation: cutawayPathBottomByStation, width: SX, height: SZ, unit: UNIT, origin: ORIGIN,
       ramps: [headquartersRamps[0], headquartersRamps[1], basement.ramps[0], basement.ramps[1]] };
     const birdseyeWindowCeilings = new Float32Array([HEADQUARTERS_CEILING, HEADQUARTERS_FLOOR + HEADQUARTERS_HEIGHT, basement.ceiling, basement.floor + HEADQUARTERS_HEIGHT]);
-    const geometry = yield* gridGeometrySteps(grid, { unit: UNIT, palette: PALETTE, origin: ORIGIN, matrixCaves,
-      floorRooms: [...headquartersRooms, ...basement.rooms], cutawayPathKeys, cutawayPathBottoms, cutawayWindowMask: birdseyeWindowMask,
-      cutawayWindowTops: birdseyeWindowTops, cutawayWindowCeilings: birdseyeWindowCeilings }, slice);
+    // The ground is hundreds of thousands of faces: they go straight into typed columns and never stand as objects.
+    const mesh = BL.compactGeometry.createWriter();
     let roofOpening = null;
+    const append = (part) => {
+      const base = mesh.verts.length / 3;
+      for (let n = 0; n < part.verts.length; n += 3) mesh.verts.push(part.verts[n], part.verts[n + 1], part.verts[n + 2]);
+      for (const face of part.faces) mesh.faces.push({ ...face, i: face.i.map((n) => n + base) });
+    };
     const roofMouth = roofHole && mouths.find(m => m.id === roofHole.id);
     if (roofMouth) {
       const sr = Math.sin(roofMouth.ry), cr = Math.cos(roofMouth.ry);
       const x = roofMouth.x + cr * roofHole.x + sr * roofHole.z, z = roofMouth.z - sr * roofHole.x + cr * roofHole.z;
       const top = ground.surfaceAt(x, z);
       roofOpening = { x, z, radius: roofHole.radius, y: top - 0.4, bottom: top - 1.3 };
-      // A centimetre of clearance hides the voxel edge behind the rotated iron liner.
-      BL.models.cutCylinder(geometry, x, z, roofHole.radius + 0.01, roofOpening.bottom);
     }
-    const rampOffset = geometry.verts.length / 3;
-    const rampFaceOffset = geometry.faces.length;
-    for (const v of rampGeometry.verts) { if (due(slice, 63)) yield* pause(slice); geometry.verts.push(v); }
-    for (const face of rampGeometry.faces) { if (due(slice, 63)) yield* pause(slice); geometry.faces.push({ ...face, i: face.i.map((i) => i + rampOffset) }); }
-    const windowOffset = geometry.verts.length / 3;
-    for (const value of windowGeometry.verts) { if (due(slice, 63)) yield* pause(slice); geometry.verts.push(value); }
+    // A face the roof opening meets goes in as what the cut leaves of it.
+    const pushCut = (face) => {
+      // A centimetre of clearance hides the voxel edge behind the rotated iron liner.
+      const { x, z, bottom } = roofOpening, radius = roofHole.radius + 0.01, v = mesh.verts.data;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, top = -Infinity;
+      for (const n of face.i) {
+        minX = Math.min(minX, v[n * 3]); maxX = Math.max(maxX, v[n * 3]); top = Math.max(top, v[n * 3 + 1]);
+        minZ = Math.min(minZ, v[n * 3 + 2]); maxZ = Math.max(maxZ, v[n * 3 + 2]);
+      }
+      if (maxX <= x - radius || minX >= x + radius || maxZ <= z - radius || minZ >= z + radius || top < bottom) { mesh.faces.push(face); return; }
+      const piece = { verts: [], faces: [{ ...face, i: face.i.map((_, n) => n) }], lines: [] };
+      for (const n of face.i) piece.verts.push(v[n * 3], v[n * 3 + 1], v[n * 3 + 2]);
+      append(BL.models.cutCylinder(piece, x, z, radius, bottom));
+    };
+    const { lines, voxel } = yield* gridGeometrySteps(grid, { unit: UNIT, palette: PALETTE, origin: ORIGIN, matrixCaves,
+      floorRooms: [...headquartersRooms, ...basement.rooms], cutawayPathKeys, cutawayPathBottoms, cutawayWindowMask: birdseyeWindowMask,
+      cutawayWindowTops: birdseyeWindowTops, cutawayWindowCeilings: birdseyeWindowCeilings, into: { verts: mesh.verts, faces: roofOpening ? { push: pushCut } : mesh.faces } }, slice);
+    const rampFaceOffset = mesh.faces.length;
+    append(rampGeometry);
+    yield* pause(slice);
+    const windowOffset = mesh.verts.length / 3;
+    for (let n = 0; n < windowGeometry.verts.length; n += 3) { if (due(slice, 63)) yield* pause(slice); mesh.verts.push(windowGeometry.verts[n], windowGeometry.verts[n + 1], windowGeometry.verts[n + 2]); }
     for (const face of windowGeometry.faces) { if (due(slice, 63)) yield* pause(slice);
       const { i, color, emissive, headquartersWindowReveal, windowIndex, cutawayColumn, matrixCave, matrixLocalGlyphSurface } = face;
       const pathKey = cutawayPathKeys[cutawayColumn];
       // The staging mesh has no other reader. Adopt its index list in place.
       for (let k = 0; k < i.length; k++) i[k] += windowOffset;
-      geometry.faces.push({ i, color, emissive, headquartersWindowReveal, windowIndex, matrixCave, matrixLocalGlyphSurface,
+      mesh.faces.push({ i, color, emissive, headquartersWindowReveal, windowIndex, matrixCave, matrixLocalGlyphSurface,
         cutawayPathKey: pathKey, cutawayPathBottom: pathKey ? cutawayPathBottoms[cutawayColumn] : undefined,
         cutawayWindowMask: birdseyeWindowMask[cutawayColumn], cutawayWindowColumn: birdseyeWindowMask[cutawayColumn] ? cutawayColumn : -1 });
     }
     windowGeometry.verts.length = 0;
-    // Every ramp and window is appended before indices are compacted for the consumers below.
-    yield* compactVerticesSteps(geometry, slice);
+    // Every ramp and window is written before the vertices are welded for the consumers below.
+    const welded = yield* weldSteps(mesh.verts.data, mesh.verts.length / 3, slice);
+    yield* pause(slice);
+    const geometry = mesh.finish({ lines, voxel }, welded.positions, welded.indices);
     const rockCaves = yield* compactCaveLabelsSteps(matrixCaves, geometry, grid, UNIT, ORIGIN, slice);
     matrixCaves = null;
     // Four half-spaces give each continuous ramp's triangular footprint and sloping top; its column supplies the
@@ -2129,7 +2158,7 @@
     const rampFaceCount = rampGeometry.faces.length;
     const rampSight = new Float64Array(rampFaceCount * 17);
     for (let i = 0; i < rampFaceCount; i++) { if (due(slice, 63)) yield* pause(slice);
-      const face = geometry.faces[rampFaceOffset + i], v = geometry.verts, a = face.i[0] * 3, b = face.i[1] * 3, c = face.i[2] * 3, at = i * 17;
+      const face = BL.compactGeometry.copyFace(geometry, rampFaceOffset + i), v = geometry.verts, a = face.i[0] * 3, b = face.i[1] * 3, c = face.i[2] * 3, at = i * 17;
       const ax = v[a], ay = v[a + 1], az = v[a + 2], bx = v[b] - ax, by = v[b + 1] - ay, bz = v[b + 2] - az, cx = v[c] - ax, cy = v[c + 1] - ay, cz = v[c + 2] - az;
       const determinant = bx * cz - bz * cx;
       if (Math.abs(determinant) < 1e-12) { rampSight[at + 16] = -Infinity; continue; }
@@ -2152,6 +2181,8 @@
       constants: { UNIT, SX, SY, SZ, PX, PZ, SURFACE, ORIGIN, RADIUS, MEADOW, DEPTH, RING_HALF, PATH_UNIT, PATH_CAPACITY, PATH_LIFT, GATE_Z, PASS_HALF, STAIR_TERRACE, TIMECHAIN, TIMECHAIN_X, TIMECHAIN_Z, POOL_APPROACH, POOL_X, POOL_Z, P, PALETTE, PATH_TILE, UNDER_SPHERE_CENTER, UNDER_SPHERE_RADIUS, HEADQUARTERS_CAVE, HEADQUARTERS_FLOOR, HEADQUARTERS_CEILING, HEADQUARTERS_HEIGHT, HEADQUARTERS_ROCK, HEADQUARTERS_ROOM },
       cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersOutlooks, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
       basement, windowFaceCount: windowGeometry.faces.length };
+    // A snapshot, and a page that asked for classic meshes, take the faces as plain records.
+    if (snapshotOnly || !BL.compactGeometry.enabled) state.geometry = BL.compactGeometry.unpack(geometry);
     if (snapshotOnly) return state;
     return rememberIsland(cacheKey, finishIsland(state, ground));
   };
@@ -2169,12 +2200,14 @@
     const { gridData: data, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCollision, rampCells, rampCollision,
       surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms,
       headquartersWindows, headquartersOutlooks, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
-      birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork,
+      birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, windowFaceCount, rockCaves, rampSight, sightColumnWork,
       masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount } = state;
     const grid = makeGrid(SX, SY, SZ, data);
+    // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay whole.
+    const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, i) => BL.compactGeometry.copyFace(geometry, rampFaceOffset + i));
     const { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement } = ground;
     const { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
-      cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaceOffset);
+      cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaces);
     const pathData = new Float32Array(PATH_CAPACITY * 20);
     let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
     let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
@@ -2411,7 +2444,7 @@
         const base = hallFloor(layer ? basementCavities[i] : lowerCavities[i]);
         if (!range || y <= base + 1e-7) continue;
         for (let n = 0; n < (range & 3); n++) {
-          const face = geometry.faces[rampFaceOffset + (range >>> 2) + n];
+          const face = rampFaces[(range >>> 2) + n];
           if (rampTriangleTop(face, x, z, 0) > y + 1e-7) return face.color;
         }
       }
@@ -2589,12 +2622,13 @@
     };
     return {
       geometry,
+      rampFaces,
       roofOpening,
       // Shared construction data is read-only to rendering. The cap builder
       // fills only actual solid cells and the continuous window/ramp remnants.
       cutawaySource: { data, sx: SX, sy: SY, sz: SZ, unit: UNIT, origin: ORIGIN, palette: PALETTE, windows: windowColumns, cutawayPaths,
         birdseyeWindows: { mask: birdseyeWindowMask, tops: birdseyeWindowTops, ceilings: birdseyeWindowCeilings, levels: 4 },
-        rampGeometry: geometry, rampFaceOffset, rampLayers: [{ ranges: rampCollision, cavities: lowerCavities }, { ranges: basementCollision, cavities: basementCavities }] },
+        rampGeometry: geometry, rampFaces, rampLayers: [{ ranges: rampCollision, cavities: lowerCavities }, { ranges: basementCollision, cavities: basementCavities }] },
       path,
       cutawayPaths,
       heightAt,

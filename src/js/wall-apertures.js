@@ -9,11 +9,11 @@
   const terrainTree = (geometry) => {
     if (!geometry) return null;
     if (trees.has(geometry)) return trees.get(geometry);
-    const count = geometry.faces.length, v = geometry.verts;
+    const count = geometry.faces.length, v = geometry.verts, faceAt = BL.compactGeometry.reader(geometry);
     const bounds = new Float64Array(count * 6), keys = new Float64Array(count * 3), ids = new Uint32Array(count);
     let size = 0;
     for (let face = 0; face < count; face++) {
-      const indices = geometry.faces[face].i;
+      const indices = faceAt(face).i;
       if (indices.length < 3) continue;
       let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
       for (let i = 0; i < indices.length; i++) {
@@ -51,7 +51,7 @@
       return node;
     };
     const root = build(0, size, -1);
-    const tree = { root, nodeBounds: new Float64Array(nodeBounds), nodeStart: new Uint32Array(nodeStart), nodeEnd: new Uint32Array(nodeEnd), nodeLeft: new Int32Array(nodeLeft), nodeRight: new Int32Array(nodeRight), order: ids, bounds, geometry };
+    const tree = { root, nodeBounds: new Float64Array(nodeBounds), nodeStart: new Uint32Array(nodeStart), nodeEnd: new Uint32Array(nodeEnd), nodeLeft: new Int32Array(nodeLeft), nodeRight: new Int32Array(nodeRight), order: ids, bounds, geometry, faceAt };
     trees.set(geometry, tree); return tree;
   };
   const create = ({ windows, island }) => {
@@ -143,7 +143,7 @@
       for (let n = terrain.nodeStart[node], end = terrain.nodeEnd[node]; n < end; n++) {
         const face = terrain.order[n];
         if (!intersects(terrain.bounds, face * 6, entry.planes, true)) continue;
-        const indices = geometry.faces[face].i;
+        const indices = terrain.faceAt(face).i;
         for (let fan = 1; fan + 1 < indices.length; fan++) {
           for (let corner = 0; corner < 3; corner++) {
             const at = indices[corner ? fan + corner - 1 : 0] * 3;
