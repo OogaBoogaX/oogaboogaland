@@ -81,27 +81,6 @@
     set(el, "title", labels === OC_MODES && zone === "live" ? "Live gameplay from Ooga Booga Land" : ZONE_NAMES[zone] || "");
     return el;
   };
-  // Main Island's mark for the zone cards, drawn as DSB Land's is (native-icons.js `dsb`): a floating isle on the sea,
-  // its grass, a cave mouth, a palm and the banana pile. Kept here, in the deferred chunk, off the first load.
-  const MAIN_ISLAND = [
-    ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],
-    ["#8a6a45", "m7 28 12-9 14-5 14 3 11 10-6 8-21 7-20-7z"],
-    ["#639922", "m10 27 11-7 12-4 12 3 9 8-5 6-18 6-17-6z"],
-    ["#97c459", "m15 25 9-5 9-2 9 2 6 5-4 3-12 3-13-3z"],
-    ["#4a3a2a", "M12 21h6v6h-6zM13 19h4v2h-4z"],
-    ["#7a5a32", "M46 12h2v13h-2z"],
-    ["#3b6d11", "M40 10h6v2h-6zM48 10h7v2h-7zM42 8h4v2h-4zM48 8h5v2h-5zM45 6h4v2h-4z"],
-    ["#ef9f27", "M27 21h10v3H27zM29 19h6v2h-6zM31 17h2v2h-2z"],
-    ["#fac775", "M29 21h2v1h-2zM33 20h2v1h-2z"],
-    ["#69b6c5", "m8 39 22 6 22-7v2l-22 7-22-6z"],
-  ];
-  const mainIsland = () => {
-    const ns = "http://www.w3.org/2000/svg", el = document.createElementNS(ns, "svg");
-    el.setAttribute("viewBox", "0 0 64 48");
-    el.setAttribute("aria-hidden", "true");
-    for (const [fill, d] of MAIN_ISLAND) { const path = document.createElementNS(ns, "path"); path.setAttribute("d", d); path.setAttribute("fill", fill); el.append(path); }
-    return el;
-  };
   const LIST_MS = 10000, PREVIEW_MS = 5000, ASKED_MS = 5000, SHOWN_MS = 6000, TITLE_MAX = 60;
   const LEVEL = { host: 2, cohost: 1 };
   // Co-hosts and open co-host offers share these slots (docs/ooga-chat-hosts.md, Roles).
@@ -217,7 +196,8 @@
     cards.setAttribute("role", "radiogroup");
     cards.setAttribute("aria-label", "Chat mode");
     const zones = Object.entries(openIsland ? OC_MODES : ZONE_NAMES).map(([value, words]) => {
-      const card = tap("hc-zone-card", make("span", "hc-zone-art", value === "live" ? mainIsland() : BL.nativeIcons.svg("cloud")), make("span", "hc-zone-name", words));
+      const art = BL.nativeIcons.svg(value === "live" ? "stream" : "wave");
+      const card = tap("hc-zone-card", make("span", "hc-zone-art", art), make("span", "hc-zone-name", words));
       card.setAttribute("role", "radio");
       card.dataset.zone = value;
       cards.append(card);
@@ -1236,5 +1216,5 @@
     };
     return { setupLive: (called) => starter.open(state.session.identity.display, "live", called), update: (next) => { attach(); update(next); }, redraw, preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, signOutFrom, dispose };
   };
-  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, icon, ZONE_NAMES, ZONE_TAGS, OC_MODES, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, icon, ZONE_NAMES, ZONE_TAGS, OC_MODES, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

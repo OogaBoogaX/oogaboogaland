@@ -129,7 +129,8 @@ at any time. When a chat ends, everyone in it sees **The chat ended**, its voice
 
 ## Where each control lives
 
-**Start a chat** offers Voice Only first. The standalone app calls a gameplay broadcast **OBL Live Stream**.
+**Start a chat** offers Voice Only first. Both pages use the same icons as Browse chats. A waveform marks
+**Voice Only** and a screen with a play symbol marks **OBL Live Stream** (**Go Live** on the island).
 Choosing it and pressing **Open Ooga Booga Land** opens the island’s **Go Live** setup with the chat name
 filled in. The name travels in the address's fragment, which no server receives, and waits in the tab's
 sessionStorage through a sign-in. Only explicit Start on the island creates a Go Live chat. The directory
