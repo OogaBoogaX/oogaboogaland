@@ -67,7 +67,7 @@ Shared with the island, one copy each:
 | `src/js/voice-handoff.js` | The voice switch prompt's card, the island's and Ooga Chat's alike (Voice on another device, below): Switch here inside its click, Not now, and no focus taken by itself |
 | `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`). Their look is placed by `ooga-chat.css` |
 | `src/js/qr.js`, `src/js/banana-icon.js`, `src/js/jumbotron-font.js`, `src/js/factory-kiosk-core.js`, `src/js/factory-kiosk.js`, `src/js/donation-popup.js` | Feed the Oogas: the island's donation dialog and its kiosk screen, with the QR codes, the banana and the 5x7 letters they draw. The app opens it from its menu's Feed the Oogas while the feed is live (the fixture entry's demo aside), real over its own `/donations` relay, with `ooga-chat-donor.js` as its `game`; its frame is placed by `ooga-chat.css` |
-| `src/js/native-icons.js` | `BL.nativeIcons`: the menu's pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the menu icon on the island, and the app's favicons and icons), DSB Land's destination mark `dsb` and `voice()`, the roster's voice mark. `hud.js` fills the island's menu icons (`data-native-icon`) from it and draws its roster's voice mark with it |
+| `src/js/native-icons.js` | `BL.nativeIcons`: the menu's pixel icons (`bananas`, `roster`, `players`, `chat`), the island shortcut `obl`, Ooga Chat's mark `offbeat` (the header, island menu, favicons and app icons), the voice-only `cloud`, DSB Land's destination mark `dsb` and `voice()`, the roster's voice mark. `hud.js` fills the island's menu icons (`data-native-icon`) from it and draws its roster's voice mark with it |
 
 A module the app may load is either `src/ooga-chat/ooga-chat-*.js` or named in `SHARED` in `scripts/ooga-chat.mjs`;
 the build fails on anything else, so a renderer, scene, socket or game cannot reach the app by accident. A shared
@@ -723,10 +723,10 @@ zones, roles or privacy, grants no background microphone, and never gates listen
 
 **Manifest.** `manifest.webmanifest`: `id` and `start_url` `/`, `scope` `/`, `display` `standalone`, name and short
 name Ooga Chat, background and theme `#0a0a0b`, icons at 192, 512 and 512 maskable, plus the 32px and 64px favicons
-and the 180px Apple touch icon linked from the page. Every icon is Ooga Chat's mark (`nativeIcons.cloud`: the cloud
-under three dots in the purple of its speakers) drawn pixel for pixel by whole-number scaling, with its outline taking
-the colour of what it outlines so it reads on black: the manifest's icons on the theme colour, the maskable one inside
-the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build).
+and the 180px Apple touch icon linked from the page. The header and icons share the Offbeat waveform, five purple
+bars on a 16px grid (`nativeIcons.ICONS.offbeat`). The build scales them by whole pixels on the theme colour,
+keeping the maskable icon inside the platform's safe circle. The favicons have rounded corners
+(`appIcon` and `favicon` in the build).
 An installed launch opens `/`. A direct room link loads the app at `/<chat-code>`. The app remembers the code in
 that tab for the preview after sign-in and clears it from the address bar. An unknown path gets `404.html`,
 which sends it home. The sign-in return is `/` with a result code, so it works from

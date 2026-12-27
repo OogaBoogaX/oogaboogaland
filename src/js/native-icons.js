@@ -1,6 +1,6 @@
 // Pixel icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
 // neither redraws them. `svg(name)` returns a fresh element; an element carrying `data-native-icon="<name>"` gets one
-// prepended by `fill(root)` (hud.js fills the island's menu at load). `cloud` is Ooga Chat's mark, which its build also
+// prepended by `fill(root)` (hud.js fills the island's menu at load). `offbeat` is Ooga Chat's mark, which its build also
 // draws as the app's favicons and icons (scripts/ooga-chat.mjs), and `dsb` DSB Land's destination mark; `voice()` is the roster's voice mark (the microphone, `mic`, and `drawMic` on a canvas), which hud.js and Ooga Chat both draw, and `link()` with `LINK_WORDS` the voice link's.
 (() => {
   "use strict";
@@ -35,7 +35,10 @@
       ["#2b1b10", "M0 0h9v7H5v1H4v1H1V7H0z"],
       ["#f3efe4", "M1 1h7v5H4v1H3v1H2V6H1z"],
       ["#5c4425", "M2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6z"]]],
-    // Ooga Chat's mark: the outlined cloud under three dots in the purple of its speakers, the middle one a pixel higher.
+    // Offbeat, Ooga Chat's five purple bars. The 16px grid includes the favicon's padding.
+    offbeat: ["offbeat-icon", "0 0 16 16", true, [
+      ["#b18aff", "M1 6h2v4H1zM4 2h2v12H4zM7 5h2v6H7zM10 3h2v10H10zM13 6h2v4H13z"]]],
+    // The cloud marks voice-only rooms and people in a call.
     cloud: ["cloud-icon", "0 0 11 11", true, [
       ["#2b1b10", "M5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6zM5 3h1v1H5zM4 5h3v1H4zM2 6h2v1H2zM7 6h2v1H7zM1 7h1v2H1zM9 7h1v2H9zM2 9h7v1H2z"],
       ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z"],
@@ -47,6 +50,14 @@
       ["#2b1b10", "M1 0h7v1H1zM0 1h1v8H0zM8 1h1v8H8zM1 9h7v1H1z"],
       ["#f3efe4", "M1 1h7v8H1z"],
       ["#151312", "M4 2h1v1H4zM3 3h3v1H3zM2 4h5v2H2zM4 6h1v1H4zM3 7h3v1H3z"]]],
+    // Open the island in Ooga Chat. The 16px favicon blocks from hub-models.js, with the background left clear.
+    obl: ["obl-icon", "0 0 16 16", true, [
+      ["#47563b", "M2 4h1v1H2zM13 4h1v1H13zM12 7h1v1H12zM6 8h1v1H6zM9 8h1v1H9zM1 9h1v1H1zM14 9h1v1H14zM2 12h1v1H2zM7 12h2v1H7zM13 12h1v1H13z"],
+      ["#657a56", "M5 2h2v1H5zM9 2h2v1H9zM3 3h1v1H3zM7 3h2v1H7zM12 3h1v1H12zM10 5h1v1H10zM3 7h1v2H3zM12 8h1v1H12zM2 10h1v2H2zM5 10h1v1H5zM10 10h1v1H10zM13 10h1v2H13zM3 12h1v1H3zM12 12h1v1H12zM6 13h1v1H6zM9 13h1v1H9z"],
+      ["#7aa872", "M7 1h2v2H7zM4 3h1v1H4zM6 3h1v1H6zM11 3h1v1H11zM3 4h1v1H3zM5 4h1v2H5zM10 4h1v1H10zM12 4h1v1H12zM4 5h1v1H4zM11 5h1v1H11zM1 7h2v2H1zM13 7h2v2H13zM2 9h2v1H2zM12 9h2v1H12zM4 10h1v1H4zM11 10h1v1H11zM5 11h1v1H5zM10 11h1v1H10zM4 12h1v1H4zM6 12h1v1H6zM9 12h1v1H9zM11 12h1v1H11zM5 13h1v1H5zM7 13h2v2H7zM10 13h1v1H10z"],
+      ["#a6c889", "M5 3h1v1H5zM9 3h2v1H9zM4 4h1v1H4zM11 4h1v1H11zM3 10h1v2H3zM12 10h1v2H12zM4 11h1v1H4zM11 11h1v1H11zM5 12h1v1H5zM10 12h1v1H10z"],
+      ["#736429", "M7 6h2v1H7zM6 7h1v1H6zM9 7h1v1H9zM7 9h2v1H7z"],
+      ["#f6d758", "M7 7h2v2H7z"]]],
     // DSB Land's destination mark.
     dsb: ["dsb-island-icon", "0 0 64 48", false, [
       ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],

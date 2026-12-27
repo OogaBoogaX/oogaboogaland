@@ -456,7 +456,7 @@
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };
     // Everyone in a room can use its text chat. The Commons keeps its own membership gate.
     shell = BL.oogaChatShell.create({ root, ctx, selected: "chat", tabs: [
-      { id: "chat", label: "Ooga Chat", icon: "cloud", visible: () => true, view: chat },
+      { id: "chat", label: "Ooga Chat", icon: "offbeat", visible: () => true, view: chat },
       { id: "commons", label: "The Commons", icon: "chat", visible: () => contributor() || !!(state.mode === "live" && state.session && state.room), view: deferred("Messages", "panels", "commons") }
     ] });
     menu = BL.oogaChatMenu.create({ root, ctx, shell, install: () => device.install() });

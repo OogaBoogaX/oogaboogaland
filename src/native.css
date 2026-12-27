@@ -631,13 +631,8 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 }
 #donation-popup[data-demo="true"] #donation-help { color: var(--ui-gold-bright); font-weight: 650; }
 
-/* Ooga Chat's mark (native-icons.js `cloud`) is drawn on 11 pixels where the other tab icons use 9, so it takes 11/9 of
-   their box, reaching evenly into the tab's side padding, and its pixels match theirs. */
-.oc-tab svg.cloud-icon {
-  flex: none;
-  width: calc(100% * 11 / 9);
-  margin: 0 calc(100% / -9);
-}
+/* Ooga Chat's waveform on the same rounded square as its favicon (scripts/ooga-chat.mjs). */
+.offbeat-icon { background: var(--bg); border-radius: 21.875%; }
 
 /* Private invitations and file choices keep their own lock, recipient and conversation tint. */
 #chat-panel #pm { gap: 10px; }

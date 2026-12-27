@@ -22,11 +22,10 @@
     globe: ["M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0", "M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20"],
     mic: ["M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z", "M6 11a6 6 0 0 0 12 0", "M12 17v3M9 20h6"],
     sound: ["M4 9.5h4L13 5v14l-5-4.5H4z", "M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"],
-    island: ["M2 20h20M4 20q1-4 8-4t8 4M10 16q3-4 2-9", "M12 7q-5-4-9 1m9-1q-6 0-6 5m6-5q3-6 9-2m-9 2q5-1 7 4M12 7Q12 3 8 2"],
     install: ["M12 4v11", "M7 10l5 5 5-5", "M5 19h14"]
   };
-  // Keep the pixel banana and the bar's shortcut to The Commons.
-  const PIXEL = { feed: "bananas", commons: "chat" };
+  // Use the island's pixel icons for its shortcuts.
+  const PIXEL = { feed: "bananas", commons: "chat", island: "obl" };
   const icon = (name) => {
     if (PIXEL[name]) return BL.nativeIcons.svg(PIXEL[name]);
     const svg = document.createElementNS(SVG, "svg");
@@ -51,7 +50,7 @@
   const create = ({ root, ctx, shell, install }) => {
     const listeners = new AbortController(), { signal } = listeners;
     const face = root.querySelector(".oc-face"), back = root.querySelector(".oc-back"), open = root.querySelector(".oc-menu-button");
-    const brand = make("span", "oc-brand", icon("wave"), "Ooga Chat");
+    const brand = make("span", "oc-brand", BL.nativeIcons.svg("offbeat"), "Ooga Chat");
     brand.setAttribute("aria-hidden", "true");
     const commons = make("button", "oc-bar-button oc-shortcut", icon("commons"), make("span", "", "The Commons"));
     const soundKey = make("button", "oc-bar-button", icon("sound"));

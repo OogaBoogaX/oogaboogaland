@@ -48,7 +48,7 @@ body {
   padding: 0 0 12px;
 }
 .oc-brand { display: flex; align-items: center; gap: 10px; font: 800 21px var(--ui-font); letter-spacing: -0.04em; }
-.oc-brand svg { width: 28px; height: 28px; stroke-width: 3; color: var(--ui-gold); overflow: visible; }
+.oc-brand svg { width: 28px; height: 28px; }
 .oc-brand, .oc-back { margin-right: auto; white-space: nowrap; }
 .oc-shortcut { white-space: nowrap; }
 .oc-bar .oc-shortcut { padding: 0 12px; }

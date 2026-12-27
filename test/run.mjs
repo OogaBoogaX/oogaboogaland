@@ -66904,6 +66904,7 @@ const oogaChatChecks = async () => {
   // The build: one same-origin script and stylesheet, only the app's and the shared modules, no fixtures unless asked,
   // and it never stages over the island's folders or a folder it did not make.
   const B = await import(pathToFileURL(join(root, "scripts/ooga-chat.mjs")).href);
+  const icons = load(["src/js/native-icons.js"], { window: {} }).nativeIcons;
   const out = mkdtempSync(join(tmpdir(), "ooga-chat-")), staged = join(out, "app");
   try {
     const manifest = B.build(staged), page = readFileSync(join(staged, "index.html"), "utf8"), headers = readFileSync(join(staged, "_headers"), "utf8");
@@ -66933,14 +66934,21 @@ const oogaChatChecks = async () => {
     record("Ooga Chat build: one hashed same-origin script and stylesheet holding only the app's and the shared modules, no fixture code unless asked, its pictures renamed by hash, its policy in _headers, and never staged over the island's folders or a folder it did not make",
       Object.values(build).every(Boolean), JSON.stringify(build));
 
-    // The installable app: a manifest the production entry alone links, the native cloud at each icon size (the
+    // The installable app: a manifest the production entry alone links, the Offbeat waveform at each icon size (the
     // maskable one inside the safe circle), and a worker that keeps only this build's public files.
     const { decode } = await import(pathToFileURL(join(root, "scripts/distribution-icons.mjs")).href);
     const appManifest = JSON.parse(readFileSync(join(staged, "manifest.webmanifest"), "utf8")), shellPage = readFileSync(join(staged, "index.html"), "utf8");
+    const rgba = (hex) => parseInt(hex.slice(1) + "ff", 16);
+    const background = rgba(appManifest.background_color), waveform = rgba(icons.ICONS.offbeat[3][0][0]);
     const iconOk = (icon) => {
       const [w, h] = icon.sizes.split("x").map(Number), { w: pw, h: ph, px } = decode(readFileSync(join(staged, icon.src.slice(1))));
       let x0 = pw, x1 = -1, y0 = ph, y1 = -1;
-      for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) if (px[(y * pw + x) * 4] > 200) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+        const pixel = px.readUInt32BE((y * pw + x) * 4);
+        if (pixel === background) continue;
+        if (pixel !== waveform) return false;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
       const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => Math.hypot(x - pw / 2, y - ph / 2));
       return pw === w && ph === h && x1 > x0 && (icon.purpose !== "maskable" || Math.max(...corners) <= pw * 0.4);
     };
@@ -66966,7 +66974,7 @@ const oogaChatChecks = async () => {
       headers: B.headersFor(headers, "/sw.js")["Cache-Control"] === "no-cache" && B.POLICY.includes("manifest-src 'self'") && B.POLICY.includes("worker-src 'self'")
         && B.headersFor(readFileSync(join(staged, "_headers"), "utf8"), "/manifest.webmanifest")["Content-Type"] === "application/manifest+json"
     };
-    record("Ooga Chat install: the manifest names the standalone app at /, its icons are the native cloud at their sizes with the maskable one inside the safe circle, only the production entry links it, the favicons are the island's set, and the worker's shell is this build's hashed public files and the page, but an opt-in chunk",
+    record("Ooga Chat install: the manifest names the standalone app at /, its icons are the Offbeat waveform at their sizes with the maskable one inside the safe circle, only the production entry links it, the favicons are the island's set, and the worker's shell is this build's hashed public files and the page, but an opt-in chunk",
       Object.values(installable).every(Boolean), JSON.stringify(installable));
 
     // The worker against stand-in caches and network: it keeps the shell, answers hashed files from the cache and the
@@ -67025,14 +67033,13 @@ const oogaChatChecks = async () => {
 
   // Ooga Chat draws DSB Land from the shared icon registry.
   const islandHtml = readFileSync(join(root, "src/index.html"), "utf8");
-  const icons = load(["src/js/native-icons.js"], { window: {} }).nativeIcons;
   const marks = { dsb: icons.ICONS.dsb[3].length === 8 && icons.ICONS.dsb[3].every(([fill, d]) => fill && /^[Mm]/.test(d)),
     voice: /BL\.nativeIcons\.voice\(\)/.test(readFileSync(join(root, "src/js/roster-panel.js"), "utf8")) && typeof icons.mic === "function" && typeof icons.drawMic === "function" };
   record("Ooga Chat marks: DSB Land has its shared paths, and the voice mark is the one the island's roster draws",
     Object.values(marks).every(Boolean), JSON.stringify(marks));
 
   const slots = [...islandHtml.matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
-  record("shared native icons: Menu has a matching icon for each panel in order", slots.join() === "bananas,roster,players,chat,cloud,poker"
+  record("shared native icons: Menu has a matching icon for each panel in order", slots.join() === "bananas,roster,players,chat,offbeat,poker"
     && slots.every((name) => icons.names.includes(name)), JSON.stringify(slots));
   // Voice (ooga-chat-media.js, #654) against a fake broker, fake WebRTC and a fake feed: a listener never asks for a
   // microphone; Join voice captures muted before anything carries it, takes the server's lease and becomes a speaker only
