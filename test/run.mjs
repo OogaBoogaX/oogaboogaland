@@ -46226,7 +46226,18 @@ const CANVAS_LEDGER = `(() => {
     return code.call(this, done, type, quality);
   };
 })()`;
-scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [{ name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
+// Regression: Ember Den put its seats and chips on the page and then hid their empty pieces one at a time, over 70 changes
+// that Safari matched against every ":has()" rule across the whole page: two seconds of the Den's load.
+const SEAT_LEDGER = `(() => {
+  const late = window.__lateHides = [], hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden");
+  Object.defineProperty(HTMLElement.prototype, "hidden", { ...hidden, set(on) {
+    if (on && !this.hidden && this.isConnected && this.closest(".poker-seat, .poker-chip-stack")) late.push(this.className || this.localName);
+    hidden.set.call(this, on);
+  } });
+})()`;
+scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER + ";" + SEAT_LEDGER }, steps: [{ name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
+  const seats = await b.evaluate(`({ late: window.__lateHides, seats: document.querySelectorAll(".poker-seat").length, chips: document.querySelectorAll(".poker-chip-stack > i[hidden]").length })`);
+  record("Ember Den's seats and chips join the page with their empty pieces already hidden", seats.seats === 9 && seats.chips > 0 && !seats.late.length, JSON.stringify(seats));
   const result = await b.evaluate(`(async () => {
     const live = window.__textures, root = BL.scenes.poker.root, R = __ooga.renderer;
     const until = async (test, turns = 900) => { for (let i = 0; i < turns && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
