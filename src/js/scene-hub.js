@@ -7731,6 +7731,9 @@
     if (!hit) return;
     const o = hit.owner;
     switch (o.kind) {
+      case "pile":
+        if (pile.core.visible) hud.selectTab("bananas");
+        break;
       case "tess":
         islandGuide.tap();
         break;

@@ -288,6 +288,38 @@ test("regression: a walk, run or jump up the real north and south stairs is neve
     }
 });
 
+test("regression: a walk, run or jump along the real HQ ramps is never sent back above the private line", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  for (const side of [-1, 1]) for (const across of [-1.2, 0, 1.2]) {
+    // Trace the centre of terrain.js passage() from the flat ground outside its mouth.
+    // The feet stay on the sill until the whole footprint is over the ramp.
+    const path = [];
+    for (let s = -1.5, y = 0; ; s += .05) {
+      const a = 142.5 * Math.PI / 180 - s / 36, u = Math.max(0, s / 36 / (17 * Math.PI / 180));
+      const r = 35.5 + 2 * u * u * (3 - 2 * u) + across, x = side * r * Math.sin(a), z = -r * Math.cos(a);
+      const floor = ground(x, z, y);
+      if (y - floor < .2) y = floor;
+      if (y < -1) break;
+      path.push({ x, y, z, yaw: 0 });
+    }
+    assert.ok(path.length > 100 && path.at(-1).y < -.95, "the ramp was not followed");
+    for (const route of [path, path.toReversed()]) for (const speed of [2.5, 7.75, 7.75 * 1.5]) for (const hop of [0, .4]) {
+      const sent = [], p = { id: 1, ws: {}, yaw: 0, body: "fixture", zone: "outside", seat: { until: Infinity } };
+      const authority = movementAuthority({ cast: castIndex([]), send: (ws, msg) => sent.push(msg) },
+        { ground, sweep, ray: rockClear });
+      authority.place(p, route[0], {});
+      assert.equal(p.outsideAnchor?.y, route[0].y, "a remembered spot on the ramp was refused");
+      for (let i = 0, n = 1; i < route.length - 1; n++) {
+        t.mock.timers.tick(100);
+        i = Math.min(route.length - 1, i + Math.round(speed * 2));
+        Object.assign(p, route[i], { y: route[i].y + (n % 3 === 1 ? hop : 0) });
+        authority.pose(p, {});
+        assert.equal(sent.length, 0, `side ${side}, ${across} m across, ${speed} m/s, hop ${hop}, stopped at height ${route[i].y}`);
+      }
+    }
+  }
+});
+
 test("rule: retracing a stair does not climb a wall or cross a cliff's face", t => {
   const { room, p, sent } = fixture(t);
   const authority = movementAuthority(room, { ground, sweep, ray: rockClear });

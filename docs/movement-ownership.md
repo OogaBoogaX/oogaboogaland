@@ -15,7 +15,9 @@ The 30 cm radius swept body checks static cover. A downward sweep finds support 
 edge of a tread. A grounded step of at most 60 cm can try a second route
 over a riser, with separate clearance for lift, traverse and settling. One pose at a walk or run
 spans several treads, so a move that still fails is retraced a quarter metre at a time, lifting over at
-most 60 cm in each stride. Anything taller stops it. Walking up a flight spends the horizontal
+most 60 cm in each stride. Anything taller stops it. The page rests a body's centre on an HQ ramp, so
+the uphill edge of its upright cylinder dips into the slope. Such a body, on a pose or in a place note, is
+checked from 12 cm higher, and only where it stands clear there. Walking up a flight spends the horizontal
 allowance only. Jumps and flight spend the climbing one.
 
 The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
