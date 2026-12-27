@@ -43,9 +43,8 @@ the checks, including a blocked connection to a test origin.
 | --- | --- | --- | --- | --- |
 | `https://mempool.space`, `wss://mempool.space` | `chain.js`, `mempool.js` | Blocks, fees and the transaction backlog (REST and the `/api/v1/ws` socket); a last-resort BTC/USD price | Whole page life | Nothing |
 | `https://blockstream.info` | `chain.js` | Esplora fallback for the same chain snapshot, used when mempool.space keeps failing or `?chain=esplora` asks for it | Only on fallback | Nothing |
-| `https://api.exchange.coinbase.com`, `wss://ws-feed.exchange.coinbase.com`, `https://api.coinbase.com` | `chain.js`, `donation-rate.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
+| `https://api.exchange.coinbase.com`, `wss://ws-feed.exchange.coinbase.com`, `https://api.coinbase.com` | `chain.js`, `dsb-data.js` | BTC/USD price: the ticker socket, then REST stats, candles and spot fallbacks | Whole page life; DSB's candles during a DSB visit | Nothing |
 | `https://api.kraken.com` | `chain.js`, `poker-market.js` | Price fallback; the Ember Den's market record (OHLC) | Fallback; every five minutes during an Ember Den visit | Nothing |
-| `wss://2140data.io` | `donation-rate.js` | Price socket fallback for donation rates | Only on fallback | Nothing |
 | `https://api.timechainindex.com` | `timechain-data.js` | The Timechain Sphere's distribution and UTXO boards | During a Timechain Sphere visit | Nothing |
 | `https://oogatron.wickedsmartbitcoin.workers.dev` | `oogatron-live.js` | The jumbotron's stats | Every minute | Nothing |
 | `https://api.github.com` | `jet-feed.js`, `totem-feed.js` | The Lightning Jet Hangar's boards read their repository once a page life. Merge Rock's older totem feed reads public pull requests only when the site's Worker can't answer (a static host or a file page) | Once; fallback only | Nothing |

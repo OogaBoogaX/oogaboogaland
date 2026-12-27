@@ -262,26 +262,24 @@ Third-party music and code keep their own licences, and some artwork is reserved
 
 ## Contributing
 
-Want to build something after making your Ooga? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
+**Build whatever you imagine in [your own fork](CONTRIBUTING.md#build-in-your-own-fork).** Try a complete idea, play-test locally with friends and share what you learned. No proposal or PR is needed for that. Label previews as unofficial and use local stand-ins for live OBL services unless you have permission.
+
+Want to improve the shared game? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
 
 **Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what needs no permission, what needs a maintainer's yes before you build it, and what is not wanted.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for personal updates, small improvements you can send directly and changes that need a maintainer's written approval on an issue before submission to OBL, including a draft PR.
 
 Start with [AGENTS.md](AGENTS.md) for engine patterns, required checks and links to the module map and contributor guides.
 
 For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). Map in ₿IFRÖST (also at `/bifrost`) lists the other lands and the independent sites, and the island's Map links each project cave's repository. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
 
-Open your PR as a **draft** as soon as the work has its first commit, and tell your
-AI assistant to keep it draft while the work is in progress, committing and pushing
-at each working checkpoint so the branch keeps up with the work. Finish and polish
-the implementation and authorized local checks, then update the description with
-the result, validation and any remaining acceptance work before selecting **Ready
-for review**. That signals a finished change for maintainers to review. If
-substantial new work is needed, return the PR to draft; small review fixes can stay
-ready. Once it is ready, batch related fixes before pushing, and let
-required CI pass before merging. Drafts can still run some CI; draft status keeps
-unfinished work out of the review queue and character intake.
+**Finish the change in your personal fork.** Coordinate on the issue, keep
+work in progress on your own branch and run the local checks there. When
+the change or agreed stage is complete, open [one draft PR](CONTRIBUTING.md#one-change-one-pr)
+from your fork to OBL's `rock`. Use the draft for final checks and coordination.
+Follow the [review checklist](docs/pull-requests.md#before-you-mark-it-ready)
+before selecting **Ready for review**.
 
 ## DSB Land
 

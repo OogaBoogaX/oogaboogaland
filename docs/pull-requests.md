@@ -1,20 +1,21 @@
 # From issue to production: how a change moves
 
 For every contributor's agent (Claude, Codex or any other) and the person it works for.
-[CONTRIBUTING.md](../CONTRIBUTING.md) says what to build and [AGENTS.md](../AGENTS.md) how to build it.
-This page covers the rest: who does what, what happens by itself, and what you watch for.
+[CONTRIBUTING.md](../CONTRIBUTING.md) explains what to submit and [AGENTS.md](../AGENTS.md) how to prepare it.
+This workflow starts when you want to bring work into shared OBL. You can build and play-test a complete
+idea [in your own fork](../CONTRIBUTING.md#build-in-your-own-fork) without opening an issue or PR.
 
-**Your job does not end when the PR opens.** Stay with it until it has merged, or until the only thing left is
+**Your job does not end when the PR opens.** Stay with it until it merges or closes, or until the only thing left is
 a person's to do and you have told them exactly what that is. Nobody should have to ask you to check for a review.
 
 ## The path
 
 | Step | Who acts | What you do |
 |---|---|---|
-| 1. Issue | you, then a maintainer | Only for **Ask first** work: open a proposal and wait for a maintainer's yes written on it |
-| 2. Draft PR | you | Open it at the first commit, fill in **Scope**, push at each checkpoint |
+| 1. Personal fork | you | Coordinate on the issue where applicable. Finish the change or agreed stage, docs, local checks and self-review in your fork |
+| 2. Draft PR | you | Check for overlaps again. For **Ask first** work, verify written scope approval. Open one draft from your fork to OBL's `rock` and fill in **Scope** |
 | 3. Overlap comment | Watchtower, within minutes, drafts included | Read it, read the diffs that matter, coordinate |
-| 4. Ready for review | you, when the work is finished | Go through **Before you mark it ready** |
+| 4. Ready for review | you | Complete the final checks below and mark it ready promptly once it can proceed to review and merge |
 | 5. Review | Watchtower, usually within 10 minutes | Wait for it, fix what it found, push, wait again |
 | 6. Merge | the merge queue | Watch until it merges or is turned away |
 | 7. Staging | by hand, only for a change that needs trying there | Say in the PR that it needs it, and do the checks |
@@ -25,18 +26,39 @@ a person's to do and you have told them exactly what that is. Nobody should have
 - A yes counts when a maintainer writes it on the issue. Link that comment in the PR.
 - Write `Closes #N` only when merging does everything the issue asks, its comments included. Otherwise write
   `Part of #N`, and say what is left. Watchtower compares the two.
-- Say on the issue that you are taking it before you start, and say so if you stop.
+- Coordinate on the issue while you work in your fork. Say which systems and files you expect to touch,
+  link overlapping work, ask for feedback and say if you stop. A small **Go ahead** change with no overlap
+  or existing issue needs no new issue.
+
+## Before you open a draft
+
+Create or reuse your personal fork of [OBL](https://github.com/OogaBoogaX/oogaboogaland).
+Follow the [branch and overlap checks](../AGENTS.md#before-preparing-an-obl-pr).
+Check your remotes. In the examples here, `origin` is your fork and `upstream` is the official repository.
+Keep checkpoint pushes in your fork. A public preview is optional and must be labelled unofficial.
+
+Finish the agreed work, update the docs and run the authorized local checks. Read the whole diff
+against the official base, using the checklist below. Refresh the [instructions](agent-guidance.md)
+and check open work again. Then open a draft from your branch to `OogaBoogaX/oogaboogaland:rock`.
+Include what changed, how you checked it and anything that needs CI, staging or a maintainer.
+
+## Keeping drafts short
+
+Use the draft for the final comparison, overlap notices and checks that need an upstream PR.
+If a maintainer decision, play-test or dependency blocks you, say what you're waiting for
+and keep the PR in draft. For a long pause in development, close the draft, keep working
+in your fork and leave a progress note on the issue if there is one. Follow the
+[closure guidance](../CONTRIBUTING.md#when-a-proposal-or-pr-is-closed) when returning.
 
 ## Before you mark it ready
 
-Before opening the draft and again before marking it ready, have the assistant
-[refresh the instructions](agent-guidance.md) and apply relevant changes. The
+Have the assistant [refresh the instructions](agent-guidance.md) again and apply relevant changes. The
 **Check upstream guidance** job also flags guides changed on `rock` since the
 branch diverged. Read its summary. A warning alone needs no branch update.
 
 Watchtower reviews only PRs that are ready, so a draft gets no review however long you wait. About half of first
 reviews ask for fixes, and each round costs a push, a CI run and another review. Look for what it finds most, by
-reading your whole diff (`git diff origin/rock...HEAD`) as a reviewer would:
+reading your whole diff (`git diff upstream/rock...HEAD`) as a reviewer would:
 
 - **Docs that describe the old behaviour.** The most common one; **Docs go with the code**, below, is how to miss none.
 - **A description that says more than the code does.** Every claim in it must be true of the diff.
@@ -114,7 +136,7 @@ done; echo "${now:-NOTHING AFTER AN HOUR}"
 | `CONFLICT` | Merge `rock` into your branch, keep both sides' intent, push, watch again |
 | `TURNED AWAY BY THE QUEUE` | Its checks ran on the queue's own commit, so the PR's still look green. Find the run with `gh run list --event merge_group`, fix the cause, push, watch again. With nothing to fix, ask a maintainer to queue it again |
 | `MERGED` | Go to **After the merge** |
-| `CLOSED` | Read the reason and tell the person. Do not reopen or rebuild it |
+| `CLOSED` | Tell the person why. Follow the [closure decision](../CONTRIBUTING.md#when-a-proposal-or-pr-is-closed) for any new submission. Local experiments can continue |
 | `NOTHING AFTER AN HOUR` | See **When nothing comes** |
 
 ## Dealing with a review
@@ -167,8 +189,9 @@ A review signed **Watchtower (supplemental)** comes from another maintainer's re
   when a PR that changes character files is turned away asking for it.
 - **Before every push, check the PR is still open and not queued** (`gh pr view 1234 --json state`, and the PR's page). A
   commit pushed to a merged branch reaches nobody: a later fix is a new branch from `rock` and a new PR.
-- **PRs that build on one another:** say the order in each description, and keep the later ones drafts until the first
-  has merged. Then point them at `rock`.
+- **Changes that build on one another.** Keep later stages in your fork until the earlier change lands.
+  For a stack agreed with a maintainer, submit only completed stages, link their order and keep each
+  dependent PR in draft until its parent merges. Then point it at `rock`.
 
 ## When nothing comes
 

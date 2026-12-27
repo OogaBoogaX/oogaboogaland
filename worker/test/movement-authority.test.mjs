@@ -50,6 +50,50 @@ test("rule: only cast tank capacity and elapsed recharge can restart a spent pac
   assert.deepEqual(flight(), { j: 5, f: 25 });
 });
 
+test("regression: standing still on mainland props never drops the player through them", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  // Browser footing samples rounded as in sendPose, including a steep leaf edge.
+  for (const [name, x, y, z] of [
+    ["tree", -24.73, 9.392, 24.093], ["leaf", -25.803, 8.91, 23.741],
+    ["palm", 15.56, 5.182, 4.14], ["gate", 0, 12.26, -43],
+    ["fire pit", 11.059, .349, 7.743], ["Oogatron", 0, 10.781, 43.5],
+    ["pile platform", .6, .34, 0]
+  ]) {
+    authority.place(p, { x, y: y + .5, z, yaw: 0 }, {});
+    Object.assign(p, { x, y, z, yaw: 0 });
+    authority.pose(p, {});
+    t.mock.timers.tick(5000);
+    assert.equal(authority.settle(p, Date.now()), false, name);
+    assert.equal(p.y, y, name);
+    assert.equal(p.outsideAnchor.airUntil, 0, name);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("regression: idle gravity lands on a crown, drops off its edge and passes under an arch", t => {
+  const { room, p } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  function fall() {
+    t.mock.timers.tick(5000);
+    assert.ok(authority.settle(p, Date.now()));
+    return p.y;
+  }
+  authority.place(p, { x: -24.73, y: 10, z: 24.093, yaw: 0 }, {});
+  authority.restore(p);
+  assert.ok(Math.abs(fall() - 9.392) < .005);
+  p.x += 2;
+  authority.pose(p, {});
+  assert.equal(fall(), 6.5);
+  // The higher ledge here is just outside the footprint.
+  authority.place(p, { x: 3.492, y: 11, z: -43.103, yaw: 0 }, {});
+  authority.restore(p);
+  assert.equal(fall(), 9.5);
+  authority.place(p, { x: 0, y: 6, z: -43, yaw: 0 }, {});
+  authority.restore(p);
+  assert.equal(fall(), 5);
+});
+
 test("rule: a silent walker on moving support falls when the piece leaves", t => {
   const { room, authority, p, move } = fixture(t);
   room.serverProps.support = () => .5;

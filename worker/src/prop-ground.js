@@ -3,6 +3,7 @@
 import { masonry, grid, exits } from "./duel-terrain.gen.js";
 import { hqPrivate, nearHqShell } from "./hq-fence.js";
 import { rockSupport, masonryClear, sweep } from "./duel-sight.js";
+import { scenerySupport } from "./scenery-support.js";
 
 const fits = (x, y, z) => Number.isFinite(y) && !hqPrivate(x, y, z) && sweep(x, y, z, x, y + .01, z, .3, 1.55);
 
@@ -87,7 +88,7 @@ export function arrival(name, previous) {
   return null;
 }
 
-export function ground(x, z, y = Infinity) {
+export function ground(x, z, y = Infinity, playerRadius = 0) {
   const limit = y + .3;
   let floor = rockSupport(x, z, limit);
   // The hub probes a five-centimetre disc for support on solid props.
@@ -102,7 +103,9 @@ export function ground(x, z, y = Infinity) {
       if (u * u + v * v <= .05 * .05) floor = top;
     }
   }
-  return floor;
+  // Only outside movement asks for a player's footprint. Keep loose pieces
+  // and landmark arrivals on their own ground queries.
+  return playerRadius && floor < y - .005 ? scenerySupport(x, z, y, playerRadius, floor) : floor;
 }
 
 export function clear(x, feet, z, toX, toY, toZ, radius, height) {

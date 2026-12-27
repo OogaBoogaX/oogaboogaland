@@ -83,7 +83,7 @@ export function movementAuthority(room, surface) {
   }
   function supported(x, y, z) {
     // A heel may still be on the higher tread after the centre steps off.
-    if (Math.abs(surface.ground(x, z, y) - y) <= .08 ||
+    if (Math.abs(surface.ground(x, z, y, RADIUS) - y) <= .08 ||
         !surface.sweep(x, y, z, x, y - .08, z, RADIUS, 1.55)) return 1;
     return Math.abs(liveFloor(x, y, z) - y) <= .08 ? 2 : 0;
   }
@@ -148,7 +148,7 @@ export function movementAuthority(room, surface) {
     }
     if (!a.airUntil || now <= a.airUntil) return false;
     const seconds = (now - a.airUntil) / 1000;
-    const floor = Math.max(surface.ground(a.x, a.z, a.y), liveFloor(a.x, a.y, a.z));
+    const floor = Math.max(surface.ground(a.x, a.z, a.y, RADIUS), liveFloor(a.x, a.y, a.z));
     const end = Math.max(floor, a.airTop - GRAVITY * seconds * seconds / 2, a.y - 9);
     if (end >= a.y - .005) {
       if (floor >= a.y - .005) {

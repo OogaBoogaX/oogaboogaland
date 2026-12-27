@@ -309,7 +309,8 @@
         open: () => donations.state.open, testNetwork: () => donations.testNetwork,
         limits: () => donations.state.limits,
         messageMinSats: () => donations.messageMinSats,
-        rate: () => BL.donationRate?.current || donations.state.tally?.rate,
+        // Ooga Chat has the tally alone. The island also compares it with the shared chain price.
+        rate: () => BL.donationRate ? BL.donationRate.current : donations.state.tally?.rate,
         watchRate: () => BL.donationRate?.watch(),
         request: value => ({ id: donations.createRequest(value).id, url: link }),
         bananasFor, price,

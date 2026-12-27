@@ -3355,7 +3355,7 @@ void main() {
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
-    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
+    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null, pictureFb: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
     const environment = { program: null, ready: false, fb: null, tex: null, depth: null, size: 0, next: 0, valid: 0, frame: 0, origin: new Float32Array(3) };
     // Reflectors: plain planar mirrors a scene may hold several of (the factory's peer shields), each with a capture
@@ -4814,7 +4814,7 @@ void main() {
       if (!rec) {
         const ibo = gl.createBuffer();
         try {
-          rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+          rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, pictureLevel: 0, pictureSpare: 1, pictureLod: NaN, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         } catch (error) {
           gl.deleteBuffer(ibo);
           if (!geometry.personalBody) throw error;
@@ -5863,6 +5863,7 @@ void main() {
       res.fbo = null;
       res.shadow = null;
       res.matrixTexture = null;
+      res.pictureFb = null;
       init();
       glStats?.reset();
       lost = false;
@@ -6225,17 +6226,60 @@ void main() {
     };
     // A picture its owner can paint again (`surface.picture`, keep-sculpt.js) is painted for its texture and let go: when a
     // mesh wearing it is drawn, or before that (`paintAhead`, one a frame, for a mesh no further off than the view's end),
-    // so that turning round never waits for several at once.
+    // so that turning round never waits for several at once. Of a painted one only the mip levels the view can ask for stay
+    // (`trimPicture`): it is painted whole again before a nearer view needs more.
     const pictureRecords = [];
+    const PICTURE_NEAR = 0.5, PICTURE_AHEAD = 0.75;
     const paintPicture = (owner, surface) => {
+      if (owner.pictureLevel) { gl.deleteTexture(owner.imageTexture); imageTextures--; owner.imageTexture = null; owner.pictureLevel = 0; owner.pictureSpare = 2; }
       const canvas = surface.picture.paint();
       uploadCanvas(owner, surface, canvas, surface.version);
       canvas.width = canvas.height = 0;
     };
     const bindPicture = (rec, surface) => {
       const owner = canvasOwner(rec, surface);
-      if (owner.imageTexture && owner.canvasVersion === surface.version) gl.bindTexture(gl.TEXTURE_2D, owner.imageTexture);
+      if (owner.imageTexture && owner.canvasVersion === surface.version && !coarse(owner, PICTURE_NEAR)) gl.bindTexture(gl.TEXTURE_2D, owner.imageTexture);
       else paintPicture(owner, surface);
+    };
+    // The finest mip level any pixel of `rec`'s picture could ask for: its texels to a world unit, against the most pixels
+    // one covers at the nearest point of its spheres, in a corner of the view, where the lens stretches most. A texel lies
+    // no closer than that whichever way the mesh turns, but a level is chosen by the longer of the two screen steps, up to
+    // half a level finer, hence PICTURE_NEAR.
+    const pictureLod = (rec, owner, camera, pixels) => {
+      if (rec.batch || !owner.canvasWidth) return 0;
+      const rect = rec.geometry.imageSurface.rect, across = Math.abs(owner.canvasWidth / rect[2]), up = Math.abs(owner.canvasHeight / rect[3]), s = rec.spheres, eye = camera.position;
+      let least = Infinity;
+      for (let i = 0; i < rec.viewCount; i++) {
+        const w = rec.nodes[i].world, o = i * 4, depth = Math.max(camera.near, Math.hypot(s[o] - eye.x, s[o + 1] - eye.y, s[o + 2] - eye.z) - s[o + 3]);
+        const texels = Math.min(across / Math.hypot(w[0], w[1], w[2]), up / Math.hypot(w[4], w[5], w[6]));
+        least = Math.min(least, texels * mat4.projectionDepth(depth, camera.fov, camera.orthoMix, camera.orthoHeight));
+      }
+      return Math.log2(least / pixels);
+    };
+    const coarse = (owner, spare) => owner.pictureLevel > 0 && owner.pictureLod < owner.pictureLevel + spare;
+    // The levels from `level` down, copied as they are to a texture of their own, and the whole one let go.
+    const trimPicture = (owner, level) => {
+      const drop = level - owner.pictureLevel, whole = owner.imageTexture;
+      let w = Math.max(1, owner.canvasWidth >> level), h = Math.max(1, owner.canvasHeight >> level);
+      const levels = 32 - Math.clz32(Math.max(w, h));
+      if (!res.pictureFb) res.pictureFb = gl.createFramebuffer();
+      const texture = owner.imageTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, res.pictureFb);
+      for (let i = 0; i < levels; i++) {
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, whole, i + drop);
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, 0, 0, w, h);
+        w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+      }
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.deleteTexture(whole);
+      owner.pictureLevel = level;
     };
     const reached = (rec, eye, far) => {
       const s = rec.spheres;
@@ -6243,11 +6287,21 @@ void main() {
       return false;
     };
     const paintAhead = (camera) => {
+      const slope = Math.tan(camera.fov / 2), aspect = width / height, pixels = ph / 2 / slope * (1 + slope * slope * (1 + aspect * aspect));
+      for (let i = 0; i < pictureRecords.length; i++) canvasOwner(pictureRecords[i], pictureRecords[i].geometry.imageSurface).pictureLod = Infinity;
       for (let i = 0; i < pictureRecords.length; i++) {
+        const rec = pictureRecords[i], owner = canvasOwner(rec, rec.geometry.imageSurface);
+        owner.pictureLod = Math.min(owner.pictureLod, pictureLod(rec, owner, camera, pixels));
+      }
+      let painted = false, trimmed = false;
+      for (let i = 0; i < pictureRecords.length && !(painted && trimmed); i++) {
         const rec = pictureRecords[i], surface = rec.geometry.imageSurface, owner = canvasOwner(rec, surface);
-        if (owner.imageTexture || !reached(rec, camera.position, camera.far)) continue;
-        gl.activeTexture(gl.TEXTURE6); paintPicture(owner, surface); gl.activeTexture(gl.TEXTURE0);
-        return;
+        const paint = owner.imageTexture ? coarse(owner, PICTURE_AHEAD) : reached(rec, camera.position, camera.far);
+        const level = paint || !owner.imageTexture || owner.canvasVersion !== surface.version ? 0 : Math.min(Math.floor(owner.pictureLod - owner.pictureSpare), 31 - Math.clz32(Math.max(owner.canvasWidth, owner.canvasHeight)));
+        if (paint ? painted : trimmed || level <= owner.pictureLevel) continue;
+        gl.activeTexture(gl.TEXTURE6);
+        if (paint) { paintPicture(owner, surface); painted = true; } else { trimPicture(owner, level); trimmed = true; }
+        gl.activeTexture(gl.TEXTURE0);
       }
     };
     const bindCanvasSurface = (rec, program) => {
@@ -8626,6 +8680,7 @@ void main() {
         rigPrograms = null; rigProgramsReady = false;
       }
       if (res.quadVao) gl.deleteVertexArray(res.quadVao);
+      if (res.pictureFb) gl.deleteFramebuffer(res.pictureFb);
       res.programs = {}; programs = res.programs; rigMode = false;
       const ext = gl.getExtension("WEBGL_lose_context");
       if (ext) ext.loseContext();

@@ -970,7 +970,7 @@
       open: () => donations.state.open,
       testNetwork: () => donations.testNetwork,
       limits: () => donations.state.limits,
-      rate: () => BL.donationRate.current || donations.state.tally?.rate,
+      rate: () => BL.donationRate.current,
       watchRate: () => BL.donationRate.watch(),
       request: (value) => donations.createRequest(value),
       bananasFor: gameMod.bananasFor,

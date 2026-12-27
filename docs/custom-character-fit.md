@@ -18,7 +18,8 @@ the shape, joints and attachments. Try the built-in `look` options first.
 and separate chair and ground poses. A custom `dress.model` can build on
 `BL.bodyFrameV2.build(k)`. New movements, camera rules, seat adjustments and
 changes to shared physics need [separate game review](make-your-ooga.md#6-what-a-character-file-cannot-do).
-Check [Ask first](../CONTRIBUTING.md#ask-first) before starting that work.
+Try them in your own fork. Follow [Ask first](../CONTRIBUTING.md#ask-first)
+before submitting those game changes to OBL.
 The apple examples below cover both the owner's model and pose work in the
 game. A bake stores geometry and measurements. It cannot install camera
 code, a new grip solver or an animation for a particular table.
