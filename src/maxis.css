@@ -26,7 +26,7 @@
 .maxis-show.mx-folded [data-view], .maxis-show.mx-wide [data-view] { display: none; }
 body:has(.maxis-show) #destination-return { top: calc(12px + var(--safe-top)); }
 body:has(.maxis-show:not(.mx-folded)) #dsb-context { bottom: 175px; }
-body:has(.maxis-show .mx-files:not([hidden])) #dsb-context { bottom: 220px; }
+body:has(.maxis-show .mx-files[data-shown="film"]) #dsb-context { bottom: 220px; }
 .maxis-show :is(input,button,select):focus-visible { outline: 2px solid #fff3ab; outline-offset: 1px; }
 .maxis-show input[type=range] { width: 0; flex: 1; min-width: 36px; accent-color: #f4c678; cursor: pointer; margin: 0; }
 .maxis-show [data-clock] { color: #f2d6aa; font-size: 12px; white-space: nowrap; }

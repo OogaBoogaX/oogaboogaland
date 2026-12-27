@@ -138,8 +138,8 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 #poker:not([data-chair-view]) .poker-decision > .poker-bots { grid-area:act;align-self:end; }
 #poker:not([data-chair-view]) .poker-decision:has(> .poker-setup[hidden]) > .poker-bots { display:none; }
 #poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup { height:44px;margin-bottom:50px; }
-#poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup .poker-buttons { display:flex;flex-wrap:nowrap; }
-#poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup .poker-buttons button { flex:1 1 0;min-width:0;padding:4px 6px; }
+#poker:not([data-chair-view]) .poker-decision:has(.poker-bots:not([hidden])) > .poker-setup .poker-buttons { display:flex;flex-wrap:nowrap; }
+#poker:not([data-chair-view]) .poker-decision:has(.poker-bots:not([hidden])) > .poker-setup .poker-buttons button { flex:1 1 0;min-width:0;padding:4px 6px; }
 /* The phone's landscape dock is a 270px column: the counter's keys narrow so its label keeps one line. */
 @media (max-height:520px) and (orientation:landscape) {
  #poker:not([data-chair-view]) .poker-bots { grid-template-columns:minmax(0,1fr) 36px 22px 36px;column-gap:4px; }
@@ -543,7 +543,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 #poker .rail-ticket[data-page=exit] > button.poker-primary {background:var(--pk-bright);color:var(--pk-ink)}
 
 /* The passenger looks at the real instrument. Keep its sight line clear. */
-body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not([hidden])) :is(#message-log,#minimap) {visibility:hidden}
+body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption[data-shown="caption"]) :is(#message-log,#minimap) {visibility:hidden}
 #poker dialog.rail-ticket {
   --foil:#ffe1a1;background:linear-gradient(125deg,#162725fa,#0c1618fc 60%,#101b1bfc);
   border:1px solid #c39a5c;box-shadow:0 12px 48px #0009,inset 0 0 0 4px #081311,inset 0 0 0 5px #cfa8694f
@@ -868,7 +868,7 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 }
 /* Leave the close button clear of the default 380px Ember Den panel and its tabs. */
 @media(min-width:1140px) {
-  #den-news:has(~ .sheet[data-dock=right][data-open=true][data-sized=false]:not([hidden])) section {
+  #den-news:has(~ .sheet[data-dock=right][data-open=true][data-sized=false][data-shown="sheet"]) section {
     left:auto;right:max(430px,50% - 280px);max-width:calc(100% - 670px)
   }
 }

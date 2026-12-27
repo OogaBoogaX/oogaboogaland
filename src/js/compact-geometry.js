@@ -293,27 +293,37 @@
     if (!count) return geometry;
     const colors = new Uint8Array(count * 3), flags = new Uint8Array(count);
     const columns = [], byKey = new Map(), colorExtras = new Map();
-    let corners = 0, maxCorners = 0, maxColor = 3;
+    let corners = 0, maxCorners = 0, maxColor = 3, color = null, bytes = true;
     for (let index = 0; index < count; index++) {
       const face = faces[index];
       if (Object.getPrototypeOf(face) !== Object.prototype) throw new TypeError("Compact geometry needs plain face records");
       corners += face.i.length; maxCorners = Math.max(maxCorners, face.i.length);
-      maxColor = Math.max(maxColor, face.color.length);
-      for (let k = 0; k < 3 && k < face.color.length; k++) colors[index * 3 + k] = face.color[k];
+      // Runs of faces share their colour's array, and their fields' values below.
+      if (face.color !== color) { color = face.color; bytes = byteColor(color); maxColor = Math.max(maxColor, color.length); }
+      for (let k = 0; k < 3 && k < color.length; k++) colors[index * 3 + k] = color[k];
       // Some authored Matrix colours have a fourth, negative marker; preserve non-byte colours exactly.
-      if (!byteColor(face.color)) colorExtras.set(index, Float64Array.from(face.color));
-      flags[index] = flagsOf(face);
-      for (const key of Reflect.ownKeys(face)) {
-        if (CORE.has(key)) continue;
-        const descriptor = Object.getOwnPropertyDescriptor(face, key);
-        if (typeof key !== "string" || !own.call(descriptor, "value")) throw new TypeError("Compact geometry needs data face fields");
+      if (!bytes) colorExtras.set(index, Float64Array.from(color));
+      const keys = Object.keys(face);
+      let plain = true;
+      for (let k = 0; k < keys.length; k++) {
+        const key = keys[k];
+        if (key === "i" || key === "color") continue;
+        if (key !== "emissive") plain = false;
         let column = byKey.get(key);
-        if (!column) { column = { key, codes: new Uint32Array(count), values: [], ids: new Map() }; byKey.set(key, column); columns.push(column); }
-        const value = descriptor.value, valueKey = Object.is(value, -0) ? NEGATIVE_ZERO : value;
-        let code = column.ids.get(valueKey);
-        if (code === undefined) { code = column.values.length + 1; column.ids.set(valueKey, code); column.values.push(value); }
-        column.codes[index] = code;
+        if (!column) {
+          if (!own.call(Object.getOwnPropertyDescriptor(face, key), "value")) throw new TypeError("Compact geometry needs data face fields");
+          column = { key, codes: new Uint32Array(count), values: [], ids: new Map(), last: undefined, code: 0 }; byKey.set(key, column); columns.push(column);
+        }
+        const value = face[key];
+        if (!column.code || !Object.is(value, column.last)) {
+          const valueKey = Object.is(value, -0) ? NEGATIVE_ZERO : value;
+          let code = column.ids.get(valueKey);
+          if (code === undefined) { code = column.values.length + 1; column.ids.set(valueKey, code); column.values.push(value); }
+          column.last = value; column.code = code;
+        }
+        column.codes[index] = column.code;
       }
+      if (!plain) flags[index] = flagsOf(face);
     }
     // Vertex IDs and offsets have independent ranges. The terminal offset is
     // the corner count itself, including when it lands exactly on a width boundary.
@@ -333,7 +343,7 @@
     for (const column of columns) {
       const Type = columnType(column.values);
       if (Type !== Uint32Array) column.codes = Type.from(column.codes);
-      delete column.ids;
+      delete column.ids; delete column.last; delete column.code;
     }
     return publish(geometry, { positions: precision === 64 ? Float64Array.from(verts) : Float32Array.from(verts), offsets, indices, colors, flags, columns, colorExtras, count, maxCorners, maxColor });
   };

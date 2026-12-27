@@ -37,7 +37,7 @@ The travel check reports the two heap audit times separately. The session's `TIM
 | `arcade-cabinets.js`, `arcade-view.js` | `arcade` (desktop/phone cabinet menus, expansion/return, interruption, seat/presence and panel controls); shared registry/seat changes also run the Worker cabinet checks |
 | `scene-carnival.js`, `carnival-audio.js` | `skee`, `hoops`, `shy`, `claw`, `hockey`, `billiards`, `darts`, `pinball`, `ride`, `invaders`, `snake`, `pong`, `stampede`, `flap`, `breaker`, `dash`, `stacker` |
 | `retro-games.js` | `invaders`, `snake`, `pong`, `stampede`, `flap`, `breaker`, `dash`, `stacker` |
-| anything shared (`director.js`, `scene.js`, the renderers, `icon-renderer.js`, `crew.js`, `pile.js`, `fx.js`, `game.js`, `hud.js`, `sheet.js`, `players.js`, `zone-map.js`, `models.js`, `terrain.js`, `deferred.js`, `scene-deferred.js`, `build-tasks.js`) | `full` |
+| anything shared (`director.js`, `scene.js`, the renderers, `icon-renderer.js`, `crew.js`, `pile.js`, `fx.js`, `game.js`, `hud.js`, `shown.js`, `sheet.js`, `players.js`, `zone-map.js`, `models.js`, `terrain.js`, `deferred.js`, `scene-deferred.js`, `build-tasks.js`) | `full` |
 
 For an explicitly scoped browser check that must not rerun the global tier, `node test/run.mjs --browser-only <scene> …` uses the same scene selection, assertions, watchdogs and failure ledger. `ONLY` can narrow those named scenes as usual. The option rejects `full`, `unit`, `perf`, dedicated checks and runs without a named scene; default commands and CI still include their normal global tier. Report browser-only results as partial coverage.
 

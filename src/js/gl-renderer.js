@@ -4347,29 +4347,63 @@ void main() {
     const buildMeshPart = (geometry, ibo, dataOnly = false, cache = false) => meshSteps(geometry, ibo, dataOnly, null, cache).next().value;
     // The face fields `meshSteps` draws by, corners and colour aside: a packed mesh's other columns stay unread.
     const MESH_FIELDS = ["water", "lake", "road", "emissive", "matrixCave", "matrixLocalGlyphSurface", "matrixWorldGlyphSurface", "matrixPermanentFallback", "glossScale"];
+    // Positions come as plain, 32-bit and 64-bit arrays. Safari looks up every read afresh on a line that meets more than
+    // one kind, so the builder reads 64-bit ones alone; its copy is kept from mesh to mesh as the staging buffer is.
+    let sparePositions = null;
+    const positionsOf = verts => {
+      if (verts instanceof Float64Array) return verts;
+      let held = sparePositions;
+      sparePositions = null;
+      if (!held || held.length < verts.length) held = new Float64Array(verts.length);
+      held.set(verts);
+      return held;
+    };
+    const length3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
+    // Faces `run(from, end)` at a time, a plain function: engines run a hot loop slowly inside a generator.
+    const faceRuns = function* (run, from, end, slice) {
+      for (; from < end; from += 256 - (from & 255)) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        run(from, Math.min(end, from + 256 - (from & 255)));
+      }
+    };
     // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
-      const { verts, faces } = geometry, faceCount = faces.length;
+      const { faces } = geometry, faceCount = faces.length;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
-      // A packed mesh gives its corners and colour straight from its arrays (`m` of `ids` from `base`); its
-      // other fields sit in columns, rewritten only where a face differs from the last one read.
+      // A packed mesh gives its corners (`readCorners`) and colour straight from its arrays; its other fields sit in
+      // columns, rewritten only where a face differs from the last one read.
       const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null;
       const readFace = index => fields ? BL.compactGeometry.readFields(index, fields) : faces[index];
-      let triCount = 0, corners = 0;
-      for (let index = 0; index < faceCount; index++) {
-        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
-        if (size > 2) { triCount += size - 2; corners += size; }
-      }
+      let triCount = 0, corners = 0, widest = 0;
+      yield* faceRuns((from, end) => {
+        for (let index = from; index < end; index++) {
+          const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
+          if (size > widest) widest = size;
+          if (size > 2) { triCount += size - 2; corners += size; }
+        }
+      }, 0, faceCount, slice);
       if (!triCount) return null;
+      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts);
+      // The face being read: its corners' vertices, `readCorners` returning how many.
+      const ids = new Uint32Array(widest);
+      const readCorners = index => {
+        if (packed) {
+          const base = packed.offsets[index], m = packed.offsets[index + 1] - base, all = packed.indices;
+          for (let k = 0; k < m; k++) ids[k] = all[base + k];
+          return m;
+        }
+        const own = faces[index].i, m = own.length;
+        for (let k = 0; k < m; k++) ids[k] = own[k];
+        return m;
+      };
       const source = geometry.mirrorSource, stride = source ? MESH_WORDS + 3 : MESH_WORDS;
       // A voxel geometry names its grid; a face whose corners all sit on it gets block detail, flagged by a doubled
       // normal. Faces moved off the grid after the build (a shift, a scale, a merged prop) simply go without.
       const voxel = geometry.voxel || null;
-      const onGrid = (ids, base, m) => {
+      const onGrid = m => {
         for (let k = 0; k < m; k++) for (let a = 0; a < 3; a++) {
-          const t = (verts[ids[base + k] * 3 + a] - voxel[1 + a]) / voxel[0];
+          const t = (verts[ids[k] * 3 + a] - voxel[1 + a]) / voxel[0];
           if (Math.abs(t - Math.round(t)) > 1e-3) return false;
         }
         return true;
@@ -4387,23 +4421,23 @@ void main() {
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
-      const smooth = geometry.smooth ? new Float32Array(verts.length) : null;
+      const smooth = geometry.smooth ? new Float32Array(vertexCount * 3) : null;
       // `normals` (one per vertex, all zeros for "not set") wins over both: foliage cards light as one soft mass by
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
-      if (smooth) for (let index = 0; index < faceCount; index++) {
-        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const ids = packed ? packed.indices : faces[index].i, base = packed ? packed.offsets[index] : 0;
-        const m = packed ? packed.offsets[index + 1] - base : ids.length;
-        let nx = 0, ny = 0, nz = 0;
-        for (let k = 0; k < m; k++) {
-          const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
-          nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
-          ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
-          nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+      if (smooth) yield* faceRuns((from, end) => {
+        for (let index = from; index < end; index++) {
+          const m = readCorners(index);
+          let nx = 0, ny = 0, nz = 0;
+          for (let k = 0; k < m; k++) {
+            const a = ids[k] * 3, b = ids[k + 1 < m ? k + 1 : 0] * 3;
+            nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
+            ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
+            nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+          }
+          for (let k = 0; k < m; k++) { const at = ids[k] * 3; smooth[at] += nx; smooth[at + 1] += ny; smooth[at + 2] += nz; }
         }
-        for (let k = 0; k < m; k++) { const idx = ids[base + k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
-      }
+      }, 0, faceCount, slice);
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
       // is kept so `refreshDynamic` can write new positions and vertex normals into the same buffer.
@@ -4415,7 +4449,7 @@ void main() {
       // A smooth vertex has one shading normal, but can meet several colours and materials.
       // Remember its last written corner (plus one). Sharing only within the same source
       // index also keeps coincident points free to separate on a later dynamic revision.
-      const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
+      const last = smooth && !glossFaces && !glassFaces && corners > vertexCount ? new Uint32Array(vertexCount) : null;
       let finish = 0, lit = false;
       const put = (idx, nx, ny, nz, c, ci, e) => {
         const b = idx * 3;
@@ -4439,10 +4473,10 @@ void main() {
           if (given && (given[b] || given[b + 1] || given[b + 2])) {
             nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
           } else if (smooth) {
-            const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
+            const l = length3(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
             nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
           }
-          const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
+          const length = length3(nx, ny, nz), unit = length ? 511 / length : 0;
           words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
           bytes[at + 3] = finish || length * 32;
         }
@@ -4453,8 +4487,7 @@ void main() {
       };
       const writeFace = (f, index) => {
         finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
-        const ids = packed ? packed.indices : f.i, base = packed ? packed.offsets[index] : 0;
-        const m = packed ? packed.offsets[index + 1] - base : ids.length;
+        const m = readCorners(index);
         const extra = packed ? packed.colorExtras.get(index) : f.color;
         const color = packed && !extra ? packed.colors : extra, ci = packed && !extra ? index * 3 : 0;
         // Newell's method, stable when leading vertices coincide.
@@ -4463,12 +4496,12 @@ void main() {
         // still run below, as gridded faces determine the part's voxel uniform.
         if (!smooth) {
           for (let k = 0; k < m; k++) {
-            const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
+            const a = ids[k] * 3, b = ids[k + 1 < m ? k + 1 : 0] * 3;
             nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
             ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
             nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
           }
-          const len = Math.hypot(nx, ny, nz) || 1;
+          const len = length3(nx, ny, nz) || 1;
           nx /= len;
           ny /= len;
           nz /= len;
@@ -4482,7 +4515,7 @@ void main() {
           nx *= surface;
           ny *= surface;
           nz *= surface;
-        } else if (voxel && onGrid(ids, base, m)) {
+        } else if (voxel && onGrid(m)) {
           nx *= 2;
           ny *= 2;
           nz *= 2;
@@ -4498,9 +4531,9 @@ void main() {
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
-          put(ids[base], nx, ny, nz, color, ci, material);
+          put(ids[0], nx, ny, nz, color, ci, material);
           for (let k = 1; k < m; k++) {
-            const b = ids[base + k] * 3;
+            const b = ids[k] * 3;
             floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
@@ -4511,12 +4544,12 @@ void main() {
             indices[n++] = first + k + 1;
           }
         } else {
-          const a = put(ids[base], nx, ny, nz, color, ci, material);
-          let b = put(ids[base + 1], nx, ny, nz, color, ci, material);
+          const a = put(ids[0], nx, ny, nz, color, ci, material);
+          let b = put(ids[1], nx, ny, nz, color, ci, material);
           for (let k = 2; k < m; k++) {
             indices[n++] = a;
             indices[n++] = b;
-            b = put(ids[base + k], nx, ny, nz, color, ci, material);
+            b = put(ids[k], nx, ny, nz, color, ci, material);
             indices[n++] = b;
           }
         }
@@ -4529,31 +4562,31 @@ void main() {
       let split = null;
       let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faceCount; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
-        }
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) { const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index); }
+        }, 0, faceCount, slice);
       } else {
         let firstSpecial = faceCount;
-        for (let index = 0; index < faceCount; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index);
-          if (f.road) road = true;
-          if (!special(f)) writeFace(f, index);
-          else {
-            if (firstSpecial === faceCount) {
-              firstSpecial = index;
-              if (remember) split = new Uint8Array(Math.ceil(faceCount / 8));
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) {
+            const f = readFace(index);
+            if (f.road) road = true;
+            if (!special(f)) writeFace(f, index);
+            else {
+              if (firstSpecial === faceCount) {
+                firstSpecial = index;
+                if (remember) split = new Uint8Array(Math.ceil(faceCount / 8));
+              }
+              if (split) split[index >> 3] |= 1 << (index & 7);
             }
-            if (split) split[index >> 3] |= 1 << (index & 7);
           }
-        }
+        }, 0, faceCount, slice);
         plainCount = n;
-        for (let index = firstSpecial; index < faceCount; index++) {
-          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-          const f = readFace(index); if (special(f)) writeFace(f, index);
-        }
+        yield* faceRuns((from, end) => {
+          for (let index = from; index < end; index++) { const f = readFace(index); if (special(f)) writeFace(f, index); }
+        }, firstSpecial, faceCount, slice);
       }
+      if (verts !== geometry.verts && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
       corners = o / stride;
       let used = o === words.length ? words : words.subarray(0, o);
       if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);

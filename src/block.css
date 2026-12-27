@@ -1319,7 +1319,7 @@ body[data-active-scene="block"] .view-hud {
   .block-trophy-head .game-intro-title, .block-trophy-banner, .block-trophy-board, .block-trophy-sparkles { animation: none; }
 }
 @media (pointer: coarse) {
-  body[data-thumbs]:has(.block-paint:not([hidden])) .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
+  body[data-thumbs]:has(.block-paint[data-shown="paint"]) .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
   body[data-thumbs] .block-paint { bottom: calc(var(--thumb-y) - 56px); }
 }
 

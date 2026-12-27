@@ -20811,7 +20811,7 @@ const cloudHopperRecordChecks = async () => {
   const page = join(dir, "fixture.html");
   writeFileSync(page, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="../../src/native.css"><link rel="stylesheet" href="../../src/style.css"><link rel="stylesheet" href="../../src/cloud-hopper.css">
-    <script src="../../src/js/cloud-hopper-levels.js"></script><script src="../../src/js/cloud-hopper-hud.js"></script>`);
+    <script src="../../src/js/cloud-hopper-levels.js"></script><script src="../../src/js/shown.js"></script><script src="../../src/js/cloud-hopper-hud.js"></script>`);
   const b = await launch();
   try {
     await b.open(pathToFileURL(page).href + "?debug=1&nosim=1&fps=0&hour=12&day=80");
@@ -23030,6 +23030,38 @@ const hubOutdoorTravel = { name: "hub outdoor travel", why: "rule: passive Hub N
       && state.migration?.before && state.migration.moved,
     JSON.stringify({ rows: state.rows, migration: state.migration, missingFixtures: state.missingFixtures }));
 } };
+// Every element a stylesheet looks for by `data-shown` (shown.js) carries that name while it is not `hidden`, and none
+// while it is. `shownTargets` reads the names from the stylesheets, each with the way to its element once every state is
+// off it, leaving out a way that is only a tag; `shownMarks` flips each one the page has and puts it back between two
+// frames, and returns those whose mark did not follow.
+const shownTargets = () => {
+  const wanted = new Map(), state = /\[(?:open|hidden|data-(?:shown|open|dock|sized|space|row|look)[^\]]*)\]/g;
+  const read = (text) => {
+    for (let at = text.indexOf(":has("); at >= 0; at = text.indexOf(":has(", at + 1)) {
+      let depth = 1, end = at + 5; while (depth) { if (text[end] === "(") depth++; else if (text[end] === ")") depth--; end++; }
+      for (const one of text.slice(at + 5, end - 1).split(/,(?![^(]*\))/)) for (const mark of one.matchAll(/\[data-shown="([\w-]+)"\]/g)) {
+        const way = one.slice(0, mark.index).replace(state, "").replace(/^\s*[>+~]/, "").replace(/>\s*$/, "> *").trim();
+        if (!/^[a-z]+$/.test(way)) wanted.set(`${mark[1]} ${way}`, [mark[1], way]);
+      }
+    }
+  };
+  for (const file of readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".css"))) {
+    const text = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    for (const [, selector] of text.matchAll(/([^{};]+)\{/g)) if (selector.includes("[data-shown=")) read(selector.replace(/:not\((\[[^\]]*\])\)/g, "$1"));
+  }
+  return [...wanted.values()];
+};
+const shownMarks = async (targets) => {
+  const wrong = [], names = new Set();
+  for (const [name, selector] of targets) for (const el of document.querySelectorAll(selector)) {
+    const was = el.hidden, right = () => el.getAttribute("data-shown") === (el.hidden ? null : name);
+    let ok = right();
+    for (const hidden of [!was, was]) { el.hidden = hidden; await Promise.resolve(); await Promise.resolve(); ok = ok && right(); }
+    names.add(name);
+    if (!ok) wrong.push(`${name}: ${el.id || el.className || el.tagName}`);
+  }
+  return { names: [...names].sort(), wrong };
+};
 // Away and back twice. The director's ?debug=1 leave contract throws inside advance on a broken leave,
 // and the second visit may hold no more GPU records, nodes, input targets or DOM than the first.
 // `settle` (see tourGo) reads both visits only once the scene has finished what it builds on a time budget; a wait
@@ -23048,6 +23080,8 @@ const trip = (id, settle = null, awayTo = null) => ({ name: `${id} round trip`, 
   // A payment can arrive in any scene: the director hands it to the active one exactly like this.
   const donated = await b.evaluate(`(() => { const B = window.__ooga, g = B.game.state, before = { donations: g.donations, sats: g.totalSats, bananas: g.bananas }; window.BL.scenes[B.scene].onDonation({ id: "trip-${id}", sats: 2100, handle: "tester", message: "ooga", at: Date.now() }, { exact: 1.25, rounded: 1 }); B.advance(1, 1 / 30); return { scene: B.scene, donations: g.donations - before.donations, sats: g.totalSats - before.sats, bananas: g.bananas - before.bananas }; })()`);
   record(`${id} round trip: leaving and entering twice keeps the leave contract and holds nothing the first visit did not, and a donation mid-visit is taken`, grew.length === 0 && laps.every(l => !l.settled || l.settled.ok) && beds.every(state => !state.failures.length) && donated.scene === id && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25, JSON.stringify({ grew, beds, donated, first: laps[0], second: laps[1] }));
+  const marks = await b.evaluate(`(${shownMarks.toString()})(${JSON.stringify(shownTargets())})`);
+  record(`${id} round trip: everything the stylesheets look for by data-shown carries its name only while it is shown`, marks.names.length > 10 && !marks.wrong.length, JSON.stringify(marks));
 } });
 // A focused local playthrough: entering, bounded resting view, standing and removal.
 const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off the path, with bed head-turn limits and complete stand-up cleanup", run: async (b) => {
@@ -63881,6 +63915,23 @@ const tileGpuChecks = async () => {
   record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
     !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
+const buildSliceChecks = async () => {
+  // Regression: Safari has no `scheduler`, and a timer after each build slice added over a second to the island's load.
+  // The next slice comes by message there: soon, but as a task of its own, so whatever else is waiting still gets its turn.
+  const slices = await (async () => {
+    const page = { performance, MessageChannel, window: { BL: { models: { withScope: (_scope, work) => work() } } }, setTimeout: fn => { timers++; setTimeout(fn, 0); } }, seen = [];
+    let timers = 0;
+    page.globalThis = page;
+    runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), page);
+    const { port1, port2 } = new MessageChannel(), waiting = new Promise(done => { port1.onmessage = () => { port1.close(); seen.push("event"); done(); }; });
+    port2.postMessage(0);
+    const value = await page.window.BL.buildTasks.run((function* () { for (let i = 0; i < 6; i++) { seen.push(i); yield; } return "built"; })(), "test");
+    await waiting;
+    return { value, timers, seen };
+  })();
+  record("build slices: without a scheduler the next slice comes by message, never a timer, and lets a waiting event in between",
+    slices.value === "built" && slices.timers === 0 && slices.seen.filter(x => x !== "event").join() === "0,1,2,3,4,5" && slices.seen.indexOf("event") < 6, JSON.stringify(slices));
+};
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
   const source = readFileSync(join(root, "src/js/gl-renderer.js"), "utf8");
@@ -63948,6 +63999,7 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
   // suspended a build, including after its last yield and before upload.
   const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
   const other = geometry(513);
+  other.verts = other.verts.map(v => v + 5);
   let pending = held.next();
   while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
   writers.buildMeshPart(other, null);
@@ -69619,7 +69671,32 @@ const keepProgressProof = async () => {
     && P.QUEST_BANANAS.redgalleon > P.QUEST_BANANAS.lanes && !P.nextUpgrade(g, "small", "hull").ok && P.nextUpgrade(g, "small", "hull", true).ok;
   return { capped, falloff, gates, mastery, once, refused, shot, gunnar };
 };
+// Safari matches some rules against the whole page each time any element's `hidden` changes: one that looks for `[hidden]`
+// with `:has()` from the page's root, one that goes on to a sibling, and one whose argument is a child or a sibling and that
+// goes on to a descendant. Together they once cost 31 ms for each thing shown or hidden in Ember Den. Such a rule looks for
+// `[data-shown="<name>"]` instead (shown.js), or for a plain descendant.
+const costlyHidden = (selector) => {
+  const split = (text, seps) => { const out = []; let depth = 0, from = 0; for (let i = 0; i < text.length; i++) { if ("([".includes(text[i])) depth++; else if (")]".includes(text[i])) depth--; else if (!depth && seps.includes(text[i])) { out.push(text.slice(from, i)); from = i + 1; } } return [...out, text.slice(from)].map((part) => part.trim()).filter(Boolean); };
+  return split(selector.replace(/\s+/g, " "), ",").filter((one) => {
+    const list = split(one.replace(/\s*([>+~])\s*/g, " $1 "), " ");
+    return list.some((part, i) => {
+      const at = part.indexOf(":has(");
+      if (at < 0 || i === list.length - 1 || !part.slice(at).includes("[hidden]")) return false;
+      const next = list[i + 1], child = next === ">" && i + 2 === list.length - 1;
+      return next === "+" || next === "~" || !child && (/^(html|body|:root|#stage)(?![\w-])/.test(part) || /:has\((?:(?:[^()]|\([^()]*\))*,)?\s*[>+~]/.test(part.slice(at)));
+    });
+  });
+};
 const sourceChecks = async () => {
+  {
+    const found = [], tried = ["body:has(#a:not([hidden])) #b", ".a:has(> .b:not([hidden])) .c", ".a:has(.b[hidden]) ~ .c", "body:is([x], :has(#a:not([hidden]))) .b"].filter((one) => costlyHidden(one).length).length;
+    const spared = ['body:has(#a[data-shown="a"]) #b', ".a:has(.b:not([hidden])) .c", ".a:has(> .b:not([hidden])) > .c", "body:has(#a:not([hidden]))"].filter((one) => !costlyHidden(one).length).length;
+    for (const file of readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".css"))) {
+      const text = readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replace(/\/\*[^]*?\*\//g, "");
+      for (const [, selector] of text.matchAll(/([^{};]+)\{/g)) if (!selector.trim().startsWith("@")) for (const one of costlyHidden(selector)) found.push(`${file}: ${one}`);
+    }
+    record("stylesheets: no rule makes Safari match the whole page each time something is shown or hidden", tried === 4 && spared === 4 && !found.length, JSON.stringify({ tried, spared, found }));
+  }
   emberDenStyles();
   const keepLevels = await keepProgressProof();
   record("Valhodl levels: the curve stops at 21, weak enemies pay less then nothing, level and mastery gate weapons, a quest pays once, fireballs and Old Gunnar's quests wait on their level, a bad save is refused", Object.values(keepLevels).every(Boolean), JSON.stringify(keepLevels));
@@ -69717,6 +69794,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const emptyPeers = await emptyPeerPreviewProof();
   record("gorilla body previews: preserve exact poses and peer rejection; limbs overlap scenery and stay attached without affecting animation", emptyPeers.cases === 291 && emptyPeers.failures === 0 && emptyPeers.samples > 0 && emptyPeers.callbacks > 0 && emptyPeers.contact.length === 4 && emptyPeers.arms.length === 4 && emptyPeers.rollback.length === 6, JSON.stringify(emptyPeers));
   await raceRigChecks();
+  await buildSliceChecks();
   meshIndexChecks();
   await qualityFramebufferChecks();
   eyeViewChecks();

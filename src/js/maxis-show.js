@@ -281,6 +281,7 @@
     const play=q("[data-play]"),seek=q("[data-seek]"),wide=q("[data-wide]"),status=q("[data-status]"),light=q("[data-light]"),
       clock=q("[data-clock]"),population=q("[data-crowd]"),sound=q("[data-sound]"),volume=q("[data-volume]"),
       files=q(".mx-files"),choose=q("select"),file=q("[type=file]"),fold=q("[data-fold]");
+    BL.shown.watch("film",files);
     let url="",point=0,host=false,open=false,disposed=false,generation=0,muted=true,roomMuted=false;
     let title="",shown=-1,loaded=false,angle=0,centering=0;
     const view=q("[data-view]"),policy={muted:false,tomatoes:true,lite:false};

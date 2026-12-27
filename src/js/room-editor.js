@@ -146,6 +146,7 @@
     sliceHeight.max = room.height;
     sliceHeight.value = initialSlice;
     const panel = dialog.querySelector("section"), items = panel.querySelector(".room-items"), details = panel.querySelector(".room-manage");
+    BL.shown.watch("room", panel, items, details);
     const note = panel.querySelector("output"), canvas = dialog.querySelector("canvas"), caption = dialog.querySelector("figcaption");
     const handles = dialog.querySelector(".room-corners");
     const hint = items.querySelector("p"), editHint = hint.textContent;

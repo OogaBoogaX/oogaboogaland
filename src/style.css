@@ -1108,7 +1108,7 @@ body[data-landfall] #stage > :not(#scene,#island-arrival,#curtain,.vignette,.sca
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #chat-panel:not([hidden])) {
     --drawer-height: calc(100dvh - 64px - var(--safe-top));
   }
-  .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
+  .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel[data-shown="panel"]) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
   #chat-panel > .panel-title { min-height: 36px; }
   #chat-panel .chat-tool:not([hidden]) { height: 36px; min-width: 36px; }
   #chat-panel .chat-form input, #chat-panel .chat-send, #chat-panel .commons-emoji { min-height: 44px; }
@@ -4490,7 +4490,7 @@ body.game-mode .weapon-hud[data-skin="ghost"] { display: flex; }
     top: calc(98px + var(--safe-top));
   }
 
-  body.tess-touring .topbar:not(:has(.presets:not([hidden])))~.greeter-menu.greeter-tour {
+  body.tess-touring .topbar:not(:has(.presets[data-shown="views"]))~.greeter-menu.greeter-tour {
     top: calc(55px + var(--safe-top));
   }
 }
@@ -7106,12 +7106,12 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
     transition: opacity 0.3s ease, transform 0.3s ease, max-height 0.3s ease, margin-top 0.3s ease;
   }
 
-  #equipment-hud:has(.weapon-hud:not([hidden]), .magazine-hud:not([hidden]), .jetpack-hud:not([hidden]), .gorilla-hud:not([hidden]))~.bottom-hud>.message-stack {
+  #equipment-hud:has(.weapon-hud[data-shown="gear"], .magazine-hud[data-shown="gear"], .jetpack-hud[data-shown="gear"], .gorilla-hud[data-shown="gear"])~.bottom-hud>.message-stack {
     --equipment-height: 56px;
     top: calc(98px + var(--equipment-height) + var(--safe-top));
   }
 
-  #equipment-hud:has(.weapon-hud:not([hidden]), .magazine-hud:not([hidden])):has(.jetpack-hud:not([hidden]))~.bottom-hud>.message-stack {
+  #equipment-hud:has(.weapon-hud[data-shown="gear"], .magazine-hud[data-shown="gear"]):has(.jetpack-hud[data-shown="gear"])~.bottom-hud>.message-stack {
     --equipment-height: 56px;
   }
 
@@ -7133,7 +7133,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
     left: calc(12px + var(--safe-left));
   }
 
-  .topbar:not(:has(.presets:not([hidden])))~.equipment-hud {
+  .topbar:not(:has(.presets[data-shown="views"]))~.equipment-hud {
     top: calc(55px + var(--safe-top));
   }
 
@@ -7241,11 +7241,11 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
     margin-right: calc(100% - 52px);
   }
 
-  #equipment-hud:has(.magazine-hud:not([hidden]))~.bottom-hud>.message-stack {
+  #equipment-hud:has(.magazine-hud[data-shown="gear"])~.bottom-hud>.message-stack {
     --equipment-height: 116px;
   }
 
-  #equipment-hud:has(.magazine-hud:not([hidden])):has(.jetpack-hud:not([hidden]))~.bottom-hud>.message-stack {
+  #equipment-hud:has(.magazine-hud[data-shown="gear"]):has(.jetpack-hud[data-shown="gear"])~.bottom-hud>.message-stack {
     --equipment-height: 116px;
   }
 }
@@ -7260,7 +7260,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
     top: calc(62px + var(--safe-top));
   }
 
-  #equipment-hud:has(.weapon-hud:not([hidden]), .magazine-hud:not([hidden])):has(.jetpack-hud:not([hidden]))~.bottom-hud>.message-stack {
+  #equipment-hud:has(.weapon-hud[data-shown="gear"], .magazine-hud[data-shown="gear"]):has(.jetpack-hud[data-shown="gear"])~.bottom-hud>.message-stack {
     --equipment-height: 116px;
   }
 
@@ -7528,7 +7528,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
   }
 
   /* Keep the persistent recovery action clickable below transient messages. */
-  .bottom-hud:has(#reload-notice:not([hidden])) + .message-feed {
+  .bottom-hud:has(#reload-notice[data-shown="reload"]) + .message-feed {
     bottom: calc(80px + var(--safe-bottom));
   }
 
@@ -8888,8 +8888,8 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 }
 
 /* While a game's title card is up its board and panels wait behind it, and come back when it closes. */
-.race:has(> [data-intro]:not([hidden])) .garage,
-.race:has(> [data-intro]:not([hidden])) .panel-edge {
+.race:has([data-intro]:not([hidden])) .garage,
+.race:has([data-intro]:not([hidden])) .panel-edge {
   visibility: hidden;
 }
 
@@ -9318,7 +9318,7 @@ body.mine-dragging #tooltip {
 
 @media (max-width: 720px) {
   /* While a card is up (an intro or a results sheet), the hint stack stays out of its way. */
-  body:has(.race-results:not([hidden])) .message-stack {
+  body:has(.race-results[data-shown="card"]) .message-stack {
     visibility: hidden;
   }
 }
@@ -9632,10 +9632,10 @@ body[data-raid-mirror] #overlay {
 /* Its face drawn as a line in the button's own colour, not the system's emoji. */
 .poker-emote-line { display: block; width: 22px; height: 22px; margin: auto; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
-body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
+body:is([data-poker-seated-3d], :has(#blackjack-panel[data-shown="blackjack"])) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
 @media (min-width: 561px) and (min-height: 521px) {
-  body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
-  body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
+  body:is([data-poker-seated-3d], :has(#blackjack-panel[data-shown="blackjack"])) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
+  body:is([data-poker-seated-3d], :has(#blackjack-panel[data-shown="blackjack"])) .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
 }
 body[data-poker-seated-table] [data-seated-act="peek"] { display: none; }
 /* A held seat's card, in place of Your seat while its Ooga walks (scene-poker.js `heldClock`): the time left inside a ring
@@ -9674,7 +9674,7 @@ body[data-poker-seated="true"] #joy-move, body[data-poker-seated="true"] #joy-lo
 body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"] #joy-look, body[data-poker-table-view="true"] #act { visibility: hidden; }
 /* At a card table (seated at poker or blackjack, or a poker table's 2D view) the view is the table's, so the face
    button, which switches between carry and combat, has nothing to do. */
-body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackjack-panel:not([hidden]))) :is(#mode-hud, #view-hud) { display: none; }
+body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackjack-panel[data-shown="blackjack"])) :is(#mode-hud, #view-hud) { display: none; }
 @media (max-width: 1080px) {
   .poker-rail { padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 22px; }
 }
@@ -9887,7 +9887,7 @@ body[data-active-scene] .topbar > .presets button { flex: 0 0 auto; }
   }
 }
 @media (max-width: 600px) {
-  body:has(.mic-note:not([hidden]):is([data-look="held"], [data-look="failed"])) .studio-side {
+  body:has(.mic-note[data-shown="mic"]:is([data-look="held"], [data-look="failed"])) .studio-side {
     margin-top: 86px;
     max-height: calc(100dvh - var(--banner-controls-bottom, 80px) - 250px);
   }
@@ -10563,7 +10563,7 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100vw - 24px));
   pointer-events: none;
 }
-body:not(.dsb-active):has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
+body:not(.dsb-active):has(#block-occasion[data-shown="occasion"]) #destination-waypoint { top: calc(11% + 58px + var(--safe-top)); }
 #destination-waypoint-stop {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 44px; max-width: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 14px;
@@ -10660,7 +10660,7 @@ body:not(.dsb-active):has(#block-occasion:not([hidden])) #destination-waypoint {
   pointer-events: none;
 }
 /* The walking directions stand clear under them. */
-body:has(.duel-stack > :not([hidden])) #destination-waypoint:not(.expedition) { top: calc(270px + var(--safe-top)); }
+body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expedition) { top: calc(270px + var(--safe-top)); }
 .duel-target, .duel-invite, .duel-hud {
   box-sizing: border-box;
   display: flex;
@@ -12202,8 +12202,8 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
   body[data-thumbs] :is(.bottom-hud > .act, .joysticks > .attack-hud, .block-paint)[data-pressed] { background: var(--thumb-fill); color: #fff; }
   body[data-thumbs] .bottom-hud > .act,
   body[data-thumbs] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) - 26px); }
-:root body[data-thumbs]:has(.attack-hud:not([hidden])) .bottom-hud > .act,
-  :root body[data-thumbs]:has(.attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
+:root body[data-thumbs]:has(.attack-hud[data-shown="attack"]) .bottom-hud > .act,
+  :root body[data-thumbs]:has(.attack-hud[data-shown="attack"]) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
   :root body[data-thumbs] .joysticks > .attack-hud { display: block; bottom: calc(var(--thumb-y) - 56px); }
 }
 /* What else stood in that corner keeps clear of the pair: a manned cannon's way off and the Without Rulers shop's tools go

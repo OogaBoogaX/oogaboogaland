@@ -300,6 +300,7 @@
       windows.push(w);
       sizes.observe(w.body);
       observe.observe(node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
+      BL.shown.watch("sheet", node);
       fit(w);
       return w;
     };

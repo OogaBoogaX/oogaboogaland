@@ -549,7 +549,7 @@ body:has(.fb-table[open]) :is(#equipment-hud,#overlay,.topbar,#position-debug,#a
 }
 body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { background: #16384a; border-color: #f2ba66; color: #fff4d7; }
 @media (pointer:coarse),(max-width:720px) {
-  body:has(#dsb-context.farmer-entry:not([hidden])) #hint.show { visibility: hidden; }
+  body:has(#dsb-context.farmer-entry[data-shown="dsb"]) #hint.show { visibility: hidden; }
   body.farmer-active #hint.show { margin-top: 26px; }
   body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { bottom: max(188px,calc(env(safe-area-inset-bottom) + 177px)); }
 }
@@ -625,8 +625,8 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 }
 #dsb-context.slide-board { white-space: pre-line; font: bold 15px/1.45 system-ui; min-height: 44px; }
 body.dsb-boarding :is(.equipment-hud,#hint,#weapon-reticle),
-body.dsb-active:has(#dsb-ticket:not([hidden])) :is(.equipment-hud,#hint,#weapon-reticle,#act),
-body.dsb-active:has(#dsb-context.slide-board:not([hidden])) :is(#act,#hint) { display: none; }
+body.dsb-active:has(#dsb-ticket[data-shown="dsb"]) :is(.equipment-hud,#hint,#weapon-reticle,#act),
+body.dsb-active:has(#dsb-context.slide-board[data-shown="dsb"]) :is(#act,#hint) { display: none; }
 body.dsb-active #dsb-context.slide-board { bottom: calc(72px + var(--safe-bottom)); }
 @media (pointer: coarse), (max-width: 720px) {
   body.dsb-active #dsb-context.slide-board {

@@ -91,6 +91,19 @@
   };
   // Exposed grid faces, greedy-meshed one slice at a time.
   const DIR_BIT = 0x100, FLOOR_DETAIL_BIT = 0x4000;
+  // The mesher's two long scans, over every cell between the solid ends of a row and over a slice's mask. On their own
+  // because Safari's compiler never optimises them inside the sweep, which is too large and runs too seldom.
+  const nextSurface = (data, at, last, step) => { while (at <= last && !data[at - step] === !data[at]) at++; return at; };
+  // Every surface a row of cells crosses, by its place along the row: `lay` null counts them in `starts` (one ahead),
+  // then writes the rows there, in order. A row's first and last solid cells always end in air.
+  const rowSurfaces = (data, r, sz, lo, hi, starts, lay) => {
+    const row = r * sz, last = row + hi;
+    for (let at = row + lo; ; at = nextSurface(data, at + 1, last, 1)) {
+      if (lay) lay[starts[at - row]++] = r; else starts[at - row + 1]++;
+      if (at > last) return;
+    }
+  };
+  const nextFace = (mask, at, last) => { while (at <= last && !mask[at]) at++; return at; };
   const gridGeometrySteps = function* (grid, { unit, palette, origin = { x: 0, y: 0, z: 0 }, matrixCaves = null, floorRooms = [], cutawayPathKeys = null, cutawayPathBottoms = null, cutawayWindowMask = null, cutawayWindowTops = null, cutawayWindowCeilings = null, into = null }, slice = null) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
     const { data, sx, sy, sz } = grid;
@@ -125,18 +138,23 @@
     };
     // rowLo/rowHi hold the first and last solid cell per z-row so a slice reads only rows that can show a face.
     const rowLo = new Int16Array(sx * sy).fill(sz), rowHi = new Int16Array(sx * sy).fill(-1);
-    const slabLo = new Int16Array(sx).fill(sz), slabHi = new Int16Array(sx).fill(-1);
     const bounds = (r) => {
-      const base = r * sz, x = Math.floor(r / sy);
+      const base = r * sz;
       let lo = 0, hi = sz - 1;
       while (lo < sz && !data[base + lo]) { lo++; }
       if (lo === sz) return;
       while (!data[base + hi]) { hi--; }
       rowLo[r] = lo; rowHi[r] = hi;
-      if (lo < slabLo[x]) slabLo[x] = lo;
-      if (hi > slabHi[x]) slabHi[x] = hi;
     };
     for (let r = 0; r < sx * sy; r++) { if (due(slice, 63)) yield* pause(slice); bounds(r); }
+    // Slices across the rows would touch the whole grid once each: `crossed[crossings[k]]` on lists slice k's rows instead.
+    const crossings = new Uint32Array(sz + 2);
+    let crossed = null;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let r = 0; r < sx * sy; r++) { if (due(slice, 63)) yield* pause(slice); if (rowHi[r] >= 0) rowSurfaces(data, r, sz, rowLo[r], rowHi[r], crossings, crossed); }
+      if (pass) crossings.copyWithin(1, 0).fill(0, 0, 1);
+      else { for (let k = 0; k <= sz; k++) crossings[k + 1] += crossings[k]; crossed = new Uint32Array(crossings[sz + 1]); }
+    }
     for (let d = 0; d < 3; d++) {
       const u = (d + 1) % 3, v = (d + 2) % 3;
       const nd = dims[d], nu = dims[u], nv = dims[v];
@@ -180,37 +198,30 @@
         };
         if (d === 2) {
           // Rows run along z: one cell per row, in memory order.
-          for (let x = 0; x < sx; x++) { if (slabLo[x] <= k && slabHi[x] >= k - 1) for (let y = 0; y < sy; y++) {
-            const r = x * sy + y;
-            if (rowLo[r] > k || rowHi[r] < k - 1) continue;
-            const base = r * sz + k;
-            const a = k ? data[base - 1] : 0, b = k < nd ? data[base] : 0;
-            if (!a !== !b) cell(x, y, base, a, b);
-          } }
+          for (let n = crossings[k]; n < crossings[k + 1]; n++) {
+            const r = crossed[n], y = r % sy, base = r * sz + k;
+            cell((r - y) / sy, y, base, k ? data[base - 1] : 0, k < nd ? data[base] : 0);
+          }
         } else {
           // The two rows either side of the slice, over their joint solid span.
           const count = d === 0 ? sy : sx;
           for (let m = 0; m < count; m++) {
             const near = d === 0 ? k * sy + m : m * sy + k, far = d === 0 ? near - sy : near - 1;
             const lo = Math.min(k < nd ? rowLo[near] : sz, k > 0 ? rowLo[far] : sz), hi = Math.max(k < nd ? rowHi[near] : -1, k > 0 ? rowHi[far] : -1);
-            let base = near * sz + lo;
-            for (let z = lo; z <= hi; z++, base++) {
+            const row = near * sz, last = row + hi, inner = k > 0 && k < nd;
+            for (let base = row + lo; base <= last; base++) {
+              if (inner && (base = nextSurface(data, base, last, sd)) > last) break;
               const a = k ? data[base - sd] : 0, b = k < nd ? data[base] : 0;
               if (!a === !b) continue;
-              if (d === 0) cell(m, z, base, a, b);
-              else cell(z, m, base, a, b);
+              if (d === 0) cell(m, base - row, base, a, b);
+              else cell(base - row, m, base, a, b);
             }
           }
         }
         for (let j = j0; j <= j1; j++) {
-          let n = j * nu + i0;
-          for (let i = i0; i <= i1;) {
-            const c = mask[n];
-            if (!c) {
-              i++;
-              n++;
-              continue;
-            }
+          const last = j * nu + i1;
+          for (let n = nextFace(mask, j * nu + i0, last); n <= last; n = nextFace(mask, n, last)) {
+            const c = mask[n], i = n - j * nu;
             // Detail only furnished room floors; common areas keep the greedy mesh or Canvas floors paint over low beds.
             const pathKey = pathMask ? pathMask[n] : 0;
             const pathBottom = pathBottomMask ? pathBottomMask[n] : 0;
@@ -236,7 +247,6 @@
               if (pathMask) pathMask.fill(0, n + y * nu, n + y * nu + w);
               if (windowMask) { windowMask.fill(0, n + y * nu, n + y * nu + w); windowColumnMask.fill(0, n + y * nu, n + y * nu + w); }
             }
-            i += w;
             n += w;
           }
         }

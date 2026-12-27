@@ -1,8 +1,8 @@
 #poker {
   --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
 }
-#poker:has(> [data-intro]:not([hidden])) .poker-seat-card,
-#poker:has(> [data-intro]:not([hidden])) .poker-focus {
+#poker:has([data-intro]:not([hidden])) .poker-seat-card,
+#poker:has([data-intro]:not([hidden])) .poker-focus {
   visibility: hidden;
 }
 
@@ -356,7 +356,7 @@ li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
 /* The voice mark to the right of the name, in the middle of the row; the name gives way to it and the note under it wraps. */
 .poker-players-who { grid-template-columns: minmax(0, 1fr) auto; }
 .poker-players-who > :is(b, small) { grid-column: 1; }
-.poker-players-who:has(> .poker-players-voice:not([hidden])) small:not([data-blind]) { white-space: normal; }
+.poker-players-who:has(.poker-players-voice:not([hidden])) small:not([data-blind]) { white-space: normal; }
 #poker .poker-seated .poker-players-voice { min-width: 0; min-height: 0; grid-area: 1 / 2 / 3 / 3; align-self: center; margin: -4px -4px -4px 0; padding: 4px; border: 0; background: none; border-radius: var(--ui-r-in); color: var(--pk-muted); }
 #poker .poker-seated .poker-players-voice[hidden] { display: none; }
 #poker .poker-seated .poker-players-voice[data-voice="speaking"] { color: #35ff7e; }
@@ -518,7 +518,7 @@ li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
 }
 @media (pointer: coarse) and (max-height: 500px) {
   #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list:not([hidden]) details[open]:not([hidden])) { height: calc(100dvh - 76px - var(--safe-top)); }
-  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list:not([hidden]) details[open]:not([hidden])) ~ :is(.joysticks,.bottom-hud) { visibility: hidden; }
+  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel[data-shown="panel"] [data-den-page="tables"][data-shown="tables"] #blackjack-list[data-shown="tables"] details[open][data-shown="tables"]) ~ :is(.joysticks,.bottom-hud) { visibility: hidden; }
 }
 /* Blackjack's seat and dialogs are poker's (`.poker-seated`, `.poker-rules`), in the waterfront's own felt whatever poker
    table was last looked at. Only what poker has no need of is here: the second and third rows of cards, and four moves. */
@@ -574,7 +574,7 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 #blackjack-panel .bj-recap { font-size: 11px; color: var(--pk-text); padding: 0 5px; }
 #blackjack-panel .bj-recap ul { margin: 6px 0 0; padding-left: 16px; line-height: 1.45; }
 #blackjack-panel .bj-signal { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visibility: hidden; }
+body:has(#blackjack-panel[data-shown="blackjack"]) :is(#act, #joy-look, #joy-move) { visibility: hidden; }
 /* A phone's keyboard lifts the panel it types in. */
 #poker #blackjack-panel > .poker-seated-actions { translate: 0 calc(-1 * var(--bj-keyboard, 0px)); }
 /* On a short screen the bet's controls stand aside while a hand plays, so the visitor's own cards stay in sight. */
@@ -585,7 +585,7 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 @media (max-height: 520px) and (min-width: 561px) {
   #poker #blackjack-panel { inset: auto auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: clamp(230px, 40vw, 330px); max-height: calc(100dvh - 16px - env(safe-area-inset-bottom)); overflow: hidden auto; pointer-events: auto; border-radius: var(--ui-r); }
   /* (The HUD's top row is at the right, so the panel may reach the top: it needs all that height for Stand up to show) */
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 61px - env(safe-area-inset-bottom)); }
+  body:has(.sheet[data-dock="bottom"][data-shown="sheet"]) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 61px - env(safe-area-inset-bottom)); }
   #blackjack-panel .poker-seated-own > *, #blackjack-panel .poker-players-row.yours { gap: 2px; }
   #blackjack-panel .poker-seated-mine { padding-top: 6px; }
   #poker #blackjack-panel > * { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; }
@@ -642,7 +642,7 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 .den-hands .poker-seated-card { box-sizing: border-box; width: 26px; }
 /* All the way down to the screen's foot, until the visitor sizes the panel themselves; seated, the rules below still keep it over the betting panel. */
 .sheet[data-dock="right"][data-sized="false"]:has(#poker-panel:not([hidden])) { height: calc(100% - 72px - var(--safe-top) - var(--safe-bottom, 0px)); }
-body:where(:has(#poker-panel:not([hidden]))) .sheet[data-dock="right"][data-sized="false"] { max-height: none; }
+body:where(:has(#poker-panel[data-shown="panel"])) .sheet[data-dock="right"][data-sized="false"] { max-height: none; }
 .poker-sheet-content > .den-page { display: grid; margin: 0; padding: 12px 0 20px; border: 0; background: none; box-shadow: none; }
 #poker[data-seated-hud] .poker-sheet :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options), .poker-tab-tools-body :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options, details.poker-rules) { display: none; }
 body[data-poker-suits] .poker-seated-card[data-suit="♦"], body[data-poker-suits] .poker-card[data-suit="♦"] { color: #1f5fae; }
@@ -709,7 +709,7 @@ body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suit
    actions in the bottom right corner, under a sheet open at the right; both kept over the sheet's tab rail where it
    docks at the foot. */
 .poker-seated-mine .poker-seated-turn, .poker-seated-mine .poker-seated-turn:empty { display: block; min-height: 1.3em; margin: 0; font-size: 14px; line-height: 1.3; }
-body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { --own-foot: calc(53px + var(--safe-bottom, 0px)); bottom: var(--own-foot); }
+body:has(.sheet[data-dock="bottom"][data-shown="sheet"]) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { --own-foot: calc(53px + var(--safe-bottom, 0px)); bottom: var(--own-foot); }
 /* Watching a table from the floor, the left panel is the players and the board alone, under the table's name; folded, that
    line over the street and pot. On a touch screen it hangs under the banner, clear of the sticks. */
 .poker-seated:not([data-watch]) :is(.poker-watch-head, .poker-watch-sit) { display: none; }
@@ -734,16 +734,16 @@ body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.p
   #poker .poker-seated > .poker-seated-actions { left: max(12px, var(--safe-left)); right: auto; width: var(--poker-left-w); }
   #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   /* The width grip runs down both, its pill at the middle of the two. */
-  .poker-seated:has(> .poker-seated-actions:not([hidden])) .poker-players-wgrip { bottom: calc(-1 * var(--poker-actions-h, 212px)); z-index: 1; width: 10px; }
+  .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-players-wgrip { bottom: calc(-1 * var(--poker-actions-h, 212px)); z-index: 1; width: 10px; }
   body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
+  body:has(.sheet[data-dock="bottom"][data-shown="sheet"]) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
   .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(450px, calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); }
 }
 /* A phone held upright stacks them across the width, joined the same way: no gap, square corners where they meet. */
 @media (max-width: 560px) {
   #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
+  body:has(.sheet[data-dock="bottom"][data-shown="sheet"]) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
 }
 /* The top corners are free now, so on a phone or a short screen the between-hands card starts just under the banner and
    scrolls past the room it has: over the visitor's hand on a phone held upright (220px for it and the tab rail), and

@@ -1516,7 +1516,7 @@ body[data-active-scene="raid"] #act {
   }
 
   /* Two columns reach down over the act button, idle while the counter is up, so it steps aside for Ooga done. */
-  body:has(#prize-panel:not([hidden])) #act {
+  body:has(#prize-panel[data-shown="card"]) #act {
     visibility: hidden;
   }
 }

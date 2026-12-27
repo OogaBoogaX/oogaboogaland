@@ -507,7 +507,7 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
 /* Leave room above the voice footer for our row and the first other player, even under a second zone heading.
    A drawer the player resized keeps its height. On short screens the controls step aside as they do for The Commons. */
 @media (pointer: coarse) and (max-height: 540px) {
-  #stage:has(#sheet[data-dock="bottom"][data-sized="false"][data-open="true"]:not([hidden]) #players-panel:not([hidden])) :is(.joysticks, .bottom-hud > .act) { display: none; }
+  #stage:has(#sheet[data-dock="bottom"][data-sized="false"][data-open="true"][data-shown="sheet"] #players-panel[data-shown="panel"]) :is(.joysticks, .bottom-hud > .act) { display: none; }
 }
 /* On the shortest landscape screens keep both zone headings without shrinking the touch targets. */
 @media (pointer: coarse) and (max-height: 360px) {
@@ -778,7 +778,7 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
     top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
   }
   /* The enlarged bottom sheet covers the touch controls' normal positions. */
-  body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
+  body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"][data-shown="sheet"] #cloud-panel[data-shown="panel"][data-space="on"] .hc-gameplay[data-shown="gameplay"])
     :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
   .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
 }

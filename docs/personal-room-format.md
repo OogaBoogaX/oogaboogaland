@@ -111,6 +111,9 @@ above. Confirm another visitor sees each accepted revision without reloading,
 a rejected push leaves the last good view intact and quarantine hides the
 art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
+Compare the actual floor with the intended artwork. Check the owner's
+SLEEP and wake with the bed available; verify that visitors follow the
+shared bed rules (in reserved HQ 4, only the owner's Ooga may sleep).
 Have two admitted players try SIT on the same low seat. Only one should
 sit. Check the pose from both pages, delete an earlier saved layout and
 confirm the sitter stays. Stand, switch places and check that replacing
@@ -188,6 +191,13 @@ node scripts/interior-preview.mjs HQ-13 /path/to/room-data.json untracked/study
 The tool reads the door from the built island and checks it against the
 Worker's eligible bedrooms. It uses the plain shell and default bed. It
 does not look up who owns the room or load anyone's live furnishings.
+
+The editor shows a wooden floor for previewing the room. This is not
+inherited by the published custom interior: the standard in-game shell
+has a dark rock floor unless the artwork includes its own floor decoration.
+For a different look, use the flat, visual-only floor art described below;
+the shared floor level, collision and walking area must stay unchanged.
+Check the actual in-game appearance separately from the editor.
 
 - `scripts/room-geometry.mjs` checks all transformed vertices, even those
   hidden or unused, against the room. It limits the sum of vertex and
@@ -440,10 +450,13 @@ builder and the published room alone until the owner approves the result.
   Keep the level floor and shared entrance. Review the side walls, pool,
   wildlife and every moving extremity with the owner.
 - [HQ 4](https://github.com/OogaBoogaX/oogaboogaland/pull/1822).
-  Four proposed seats, a picture on a pivot and a bed decoration exercise
-  the same format. The reference remains on hold. A painted picture
-  supplies no media capability. HQ 4 is excluded from ordinary claims.
-  Its assignment requires separate review before activation.
+  The owner offered the [lake cabin revision](https://github.com/MrHodlX/ooga/tree/74aac6fc69a36ab5b8fa614aee25d1d5802ff0a0/drafts/hq4-room/small)
+  for the personal-room pilot. It exercises seating, grouped turns,
+  decorative motion and flat floor art. Keep it offline until the hosted
+  acceptance checks pass, including the owner's bed, two-player seating
+  and physical phone. A painted picture supplies no media capability.
+  HQ 4 remains excluded from ordinary claims; its assignment requires
+  separate review before activation.
 
 Before any publication, follow the [bedroom rules](personal-bedroom-rules.md).
 Validate every transformed vertex, swept motion, occupancy and collision
