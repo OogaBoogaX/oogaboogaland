@@ -40726,11 +40726,15 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
     const notEnraged = !e.rage.active && !e.rage.count && e.gorilla.form !== "code" && !C.debugRage(e, true);
     const noCapture = !H.rageGrab(e, v) && !v.grabbedBy && !c.grabbedBy && !e.capture.cave
       && B.pilot.player === v && B.crew.player === v;
+    // The jump preview used an unbound damp. Exercise the rig directly without enabling NPC captures.
+    const pose = { ...e, motion: { ...e.motion, supportOffset: 0.25 } };
+    const preview = H.rageJumpPoseClear(pose, 1 / 60, -8, 1, 8, 2, true) && pose.motion.supportOffset === 0.25;
     B.crew.configureWeapon(v, 2, "unlimited"); v.weapon.cooldown = 0;
     const restored = B.crew.fireWeapon(v, { x: v.root.position.x, y: v.root.position.y + 2, z: v.root.position.z + 5 }, 1);
     B.crew.clearProjectiles(); B.pilot.release(true);
-    return { checks: { fired, untouched, notEnraged, noCapture, restored } };
+    return { checks: { fired, untouched, notEnraged, noCapture, restored }, preview };
   })()`);
+  record("gorilla jump preview: the airborne pose is checked without changing the support offset", state.preview, JSON.stringify(state));
   record("passive gorilla contacts: a visitor's real banana round neither damages nor counts against a passive NPC gorilla, synthetic hits and debug rage never enrage it, it captures no visitor, and the visitor keeps firing",
     Object.values(state.checks).every(Boolean), JSON.stringify(state));
 } }, { name: "gorilla camera modes", why: "regression: controlled gorillas lacked shared camera/cursor controls and Escape, and selecting an unavailable Ooga dropped the current gorilla", run: async (b) => {
@@ -44931,6 +44935,10 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       const large = cave.parts.head.scale.y > cave.template.parts.head.scale.y;
       const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
       const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      // The camera is seated but the server has not handed over the chair yet.
+      for (const type of ["pointerdown", "pointerup"]) document.getElementById("scene").dispatchEvent(new PointerEvent(type, {
+        bubbles: true, isPrimary: true, pointerType: "mouse", pointerId: 1, button: 0, buttons: type === "pointerdown" ? 1 : 0, clientX: innerWidth / 2, clientY: innerHeight / 2
+      }));
       const restored = !cave.powered && cave.parts.head.scale.y === cave.template.parts.head.scale.y;
       cave.traits = traits;
       const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
@@ -44978,9 +44986,30 @@ const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a li
       tick(true); const away = top.hidden; B.advance(0.2, 1 / 30); const byItself = refills() - pressed; B.advance(2, 1 / 30); const once = refills() - pressed;
       const during = refills(); const heldToo = hand(); const none = refills(); shown(); B.advance(0.3, 1 / 30); const next = refills() - none;
       full = 10000; state(); const told = document.body.textContent.includes("top up to 10,000 for free"); tick(false); const back = !top.hidden;
-      return { away, back, held, open, title, pressed, byItself, once, heldToo, quiet: none === during, next, told, row: [...top.parentNode.children].filter(b => !b.hidden).map(b => b.dataset.seatedAct) };
+      // A tap across this live table used to throw before reaching the seat menu.
+      P.seated.setView("first"); B.advance(0.2, 1 / 30);
+      const canvas = document.getElementById("scene"), box = canvas.getBoundingClientRect(), sheet = document.querySelector(".poker-sheet");
+      const table = BL.pokerModels.TABLES[i], chair = BL.pokerModels.SEATS[5];
+      const tap = (drag = 0, pointerType = "touch") => {
+        const p = B.project(table.x + chair.x, 1.25, table.z + chair.z, {});
+        const send = (type, dx, buttons) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, pointerId: 95, isPrimary: true,
+          button: 0, buttons, clientX: box.left + p.x + dx, clientY: box.top + p.y }));
+        send("pointerdown", 0, 1);
+        if (drag) { send("pointermove", drag, 1); send("pointermove", 0, 1); }
+        send("pointerup", 0, 0);
+        if (!sheet.open) return "";
+        const move = sheet.querySelector('[data-move-seat="5"]')?.textContent;
+        sheet.querySelector('[data-poker="close-sheet"]').click();
+        return move;
+      };
+      const drag = tap(30), empty = tap();
+      t.join("bot", "Bot", true, 5); state();
+      const swap = tap(0, "mouse");
+      return { drag, empty, swap, away, back, held, open, title, pressed, byItself, once, heldToo, quiet: none === during, next, told, row: [...top.parentNode.children].filter(b => !b.hidden).map(b => b.dataset.seatedAct) };
     } finally { tick(false); N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
+  record("poker live table: a 3D chair tap offers to move or swap with an NPC, a drag does neither",
+    r.drag === "" && r.empty === "Move to this seat" && r.swap === "Swap seats with Bot", JSON.stringify(r));
   record("poker live top up: between hands the button tops the seat up, Auto top up puts the button away and does it once a hand by itself, neither during a hand, and the 10,000 unlock is announced",
     r.held && r.open && r.title === "Top up to 1,000" && r.pressed === 1 && r.byItself === 1 && r.once === 1 && r.heldToo && r.quiet && r.next === 1 && r.told && r.away && r.back, JSON.stringify(r));
 } };

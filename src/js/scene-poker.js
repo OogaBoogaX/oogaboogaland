@@ -2514,12 +2514,20 @@
   // In the seated 3D view at a live table, a tap on another chair (its head height within CHAIR_TAP px of the tap, a drag
   // or a hold not counted) opens its seat menu, to change seats (poker-hud.js `seatMenu`).
   const CHAIR_TAP = 70, TAP_MOVE = 8, TAP_MS = 450, CHAIR_HEAD = 1.25;
-  let tapX = 0, tapY = 0, tapAt = -1;
-  const onChairDown = e => { tapAt = e.button === 0 && seated && in3d() && atOwnTable() && session.live?.serverDeals ? performance.now() : -1; tapX = e.clientX; tapY = e.clientY; };
+  // A pending claim already has a 3D view, but no confirmed chair to move from.
+  const canTapChair = () => claim < 0 && atOwnTable() && in3d() && session.live?.serverDeals;
+  let tapX = 0, tapY = 0, tapAt = -1, tapChair = -1, tapPointer = -1;
+  const cancelChairTap = () => { tapAt = -1; };
+  const onChairDown = e => {
+    tapAt = e.button === 0 && e.isPrimary && canTapChair() ? performance.now() : -1;
+    tapChair = heroChair; tapPointer = e.pointerId; tapX = e.clientX; tapY = e.clientY;
+  };
   const onChairUp = e => {
-    if (tapAt < 0 || performance.now() - tapAt > TAP_MS || Math.hypot(e.clientX - tapX, e.clientY - tapY) > TAP_MOVE || !seated || !in3d()) { tapAt = -1; return; }
-    tapAt = -1;
-    const box = ctx.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = pokerPlaces[seatTable];
+    const start = tapAt;
+    cancelChairTap();
+    if (start < 0 || e.pointerId !== tapPointer || performance.now() - start > TAP_MS || Math.hypot(e.clientX - tapX, e.clientY - tapY) > TAP_MOVE
+        || tapChair !== heroChair || !canTapChair()) return;
+    const box = roomCanvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, models = BL.pokerModels, T = pokerPlaces[seatTable];
     let best = -1, bestD = CHAIR_TAP;
     for (let j = 0; j < 9; j++) {
       if (j === heroChair % 9) continue;
@@ -4835,7 +4843,7 @@
         if (blackjack?.active) { blackjack.orbit(dx,dy); return; }
         // Seated in 3D a drag looks round from the chair (never an action). In first person the view goes the way of
         // the drag (left looks left, up looks up); in third person the drag turns the camera round the chair, as an orbit does.
-        if(in3d()){const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
+        if(in3d()){cancelChairTap();const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
         if (tableView && pilot.looking && !panel.focused) { pilot.turnLook(dx,dy,TABLE_TILT[0],TABLE_TILT[1]); hud.fadeDetachedName(); return; }
         pilot.hooks.onOrbit(dx,dy);
       },
@@ -4942,6 +4950,7 @@
     chips = BL.pokerChips.create(gameTables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     shuffle = BL.pokerChipShuffle.create({ chips: chips.tables, places: pokerPlaces, sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
     shuffleMine = shuffleOn = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress); ctx.canvas.addEventListener("pointerdown", onChairDown); ctx.canvas.addEventListener("pointerup", onChairUp);
+    ctx.canvas.addEventListener("pointercancel", cancelChairTap);
     for (const t of gameTables) t.deal.register();
     rollerBeam = BL.sleepBeam ? BL.sleepBeam.create({ root, capacity: 4 }) : null;
     const shard = BL.pokerGlazing.parts(ctx.renderer.kind === "canvas2d").shard;
@@ -6548,6 +6557,7 @@
     suiteAt=-1; suitePlace=null;
     chips.dispose(); chips = sortPosed = null;
     shuffle = shuffleBy = null; shuffleMine = shuffleOn = false; roomCanvas.removeEventListener("pointerdown", onShufflePress); roomCanvas.removeEventListener("pointerdown", onChairDown); roomCanvas.removeEventListener("pointerup", onChairUp);
+    roomCanvas.removeEventListener("pointercancel", cancelChairTap); cancelChairTap();
     room.games.dispose(); for (const cashier of room.cashiers) cashier.dispose();
     cashAsked = 0; pendingCashier = null; settleAsked = 0; settleFailed = false; gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
