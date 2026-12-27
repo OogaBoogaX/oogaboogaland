@@ -11,6 +11,9 @@
   const mask = (name, svg) => window.document?.documentElement?.style?.setProperty?.(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
   mask("--dropdown-caret", `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`);
   const action = (name, d) => mask(`--voice-${name}`, `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+  // Sliders open the device picker. The microphone stays on actions that start or mute speech.
+  const SLIDERS = "M3 5h3M10 5h11M6 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 12h11M18 12h3M14 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 19h3M10 19h11M6 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0z";
+  action("picker", SLIDERS);
   action("input", "M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6");
   action("join", "M13 3h7v18h-7M3 12h12m-5-5 5 5-5 5");
   action("listen", "M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z");
@@ -105,8 +108,9 @@
     ctx.restore();
   };
   const part = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
-  // Browse chats and both Start a chat dialogs use the same line icons.
+  // Line icons shared by the island and Ooga Chat.
   const LINES = {
+    sliders: [SLIDERS],
     wave: ["M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"],
     stream: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM10 8l5 3-5 3zM8 21h8"]
   };

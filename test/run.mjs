@@ -67191,7 +67191,7 @@ const oogaChatChecks = async () => {
     Object.values(marks).every(Boolean), JSON.stringify(marks));
 
   const slots = [...islandHtml.matchAll(/data-native-icon="([a-z]+)"/g)].map((m) => m[1]);
-  record("shared native icons: Menu has a matching icon for each panel in order", slots.join() === "bananas,roster,players,chat,offbeat,poker"
+  record("shared native icons: Menu has sliders for the microphone picker and a matching icon for each panel in order", slots.join() === "sliders,bananas,roster,players,chat,offbeat,poker"
     && slots.every((name) => icons.names.includes(name)), JSON.stringify(slots));
   // Voice (ooga-chat-media.js, #654) against a fake broker, fake WebRTC and a fake feed: a listener never asks for a
   // microphone; Join voice captures muted before anything carries it, takes the server's lease and becomes a speaker only

@@ -603,7 +603,7 @@ dialog .hc-start-go .foot-button:focus-visible { outline: 2px solid var(--ui-gol
 #account:not([data-chat="true"]) :is(.microphone-picker, #account-voice)::before {
   content: ""; width: 19px; height: 19px; background: currentColor; mask: var(--voice-icon) center / contain no-repeat;
 }
-#account .microphone-picker { --voice-icon: var(--voice-input); }
+#account .microphone-picker { --voice-icon: var(--voice-picker); }
 #account-voice { --voice-icon: var(--voice-join); }
 @container panel-foot (max-width: 339px) {
   #account .cloud-foot { gap: 4px; }
