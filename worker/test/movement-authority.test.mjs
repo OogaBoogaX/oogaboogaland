@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { movementAuthority } from "../src/movement-authority.js";
 import { propHome } from "../src/prop-world.js";
+import { ground } from "../src/prop-ground.js";
+import { sweep, rockClear } from "../src/duel-sight.js";
 import { castIndex, parseClientMessage, BLEND } from "../src/protocol.js";
 
 function fixture(t) {
@@ -256,4 +258,48 @@ test("contract: only the approved weapon segment reaches physics, ignoring arbit
   assert.deepEqual(updates[0].actions[0].a, msg.a);
   p.seat.until = Date.now();
   assert.equal(authority.weapon(p, msg), false);
+});
+
+test("regression: a walk, run or jump up the real north and south stairs is never sent back", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  // Where a body's footprint rests on the baked island, stepping up at most 0.6 m.
+  const feet = (x, z, y) => {
+    let floor = NaN;
+    for (let h = Math.floor((y + .6) * 4) / 4; h >= y - 4 && sweep(x, h, z, x, h + .01, z, .3, 1.55); h -= .25) floor = h;
+    return floor;
+  };
+  for (const [from, to, start] of [[-28, -42, 0], [-42, -28, 5], [28, 40, 0], [40, 28, 5]])
+    for (const speed of [2.5, 7.75, 7.75 * 1.5]) for (const hop of [0, .4]) {
+      const sent = [], p = { id: 1, ws: {}, yaw: 0, body: "fixture", zone: "outside", seat: { until: Infinity } };
+      const authority = movementAuthority({ cast: castIndex([]), send: (ws, msg) => sent.push(msg) },
+        { ground, sweep, ray: rockClear });
+      let y = feet(0, from, start);
+      authority.place(p, { x: 0, y, z: from, yaw: 0 }, {});
+      const steps = Math.ceil(Math.abs(to - from) / speed * 10);
+      for (let i = 1; i <= steps; i++) {
+        t.mock.timers.tick(100);
+        const z = from + (to - from) * i / steps;
+        y = feet(0, z, y + (speed > 6 ? 1 : 0));
+        Object.assign(p, { x: 0, y: y + (i % 3 === 1 ? hop : 0), z, yaw: 0 });
+        authority.pose(p, {});
+        assert.equal(sent.length, 0, `${from} to ${to} at ${speed} m/s, hop ${hop}, stopped at ${z}`);
+      }
+      assert.equal(p.z, to);
+    }
+});
+
+test("rule: retracing a stair does not climb a wall or cross a cliff's face", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  for (const [x, z, toX, toZ, y] of [[0, -40, 5, -40, 6.5], [0, -40, 5, -40, 5]]) {
+    authority.place(p, { x, y: 5, z, yaw: 0 }, {});
+    let at = p.outsideAnchor.x;
+    for (let i = 0; i < 20; i++) {
+      t.mock.timers.tick(100);
+      Object.assign(p, { x: at + .8, y, z: toZ, yaw: 0 });
+      authority.pose(p, {});
+      at = p.outsideAnchor.x;
+    }
+    assert.ok(at < toX - 1 && sent.length, `stopped at ${at}`);
+  }
 });

@@ -12,8 +12,11 @@ or from the player's signed note of their last spot (below), and keeps a private
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
 The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
-edge of a tread. Only a grounded step of at most 60 cm can try a second route
-over a riser, with separate clearance for lift, traverse and settling.
+edge of a tread. A grounded step of at most 60 cm can try a second route
+over a riser, with separate clearance for lift, traverse and settling. One pose at a walk or run
+spans several treads, so a move that still fails is retraced a quarter metre at a time, lifting over at
+most 60 cm in each stride. Anything taller stops it. Walking up a flight spends the horizontal
+allowance only. Jumps and flight spend the climbing one.
 
 The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,

@@ -186,7 +186,8 @@
 }
 .hc-zone-card[aria-checked="true"] { color: var(--ui-on-text); background: var(--ui-on-face); }
 .hc-zone-card:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
-.hc-zone-art svg { display: block; width: 28px; height: 28px; }
+.hc-zone-art svg { display: block; width: 24px; height: 24px; color: var(--ui-muted); }
+.hc-zone-card[aria-checked="true"] .hc-zone-art svg { color: var(--ui-on); }
 .hc-start-why { margin: 0; color: #ffb4a6; font-size: 11px; }
 .hc-start-why:empty { display: none; }
 /* Shared by both apps, including previews opened directly from Online Oogas. */
