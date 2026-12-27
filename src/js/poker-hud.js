@@ -348,20 +348,24 @@
     const dealer = el.querySelector(".poker-dealer"), endDeal = () => { dealTimer = 0; dealer.removeAttribute("data-dealing"); };
     let dealTimer = 0;
     const make = (tag, className, parent) => { const n = document.createElement(tag); if (className) n.className = className; if (parent) parent.appendChild(n); return n; };
+    // Built off the page, with what starts empty already hidden, and joined to it whole: in Safari each change of `hidden`
+    // on the page is matched against every `:has()` rule over the whole document, 25 ms or more in the Den.
     for (let i = 0; i < R.SEATS; i++) {
-      const wrapper = make("div", "poker-seat", seatRoot), b = make("button", "poker-seat-button", wrapper);
+      const wrapper = make("div", "poker-seat"), b = make("button", "poker-seat-button", wrapper);
       b.type = "button"; b.dataset.seat = i; b.dataset.seatNumber = i + 1;
       // The seated character's face, painted only when the character at the seat changes.
       // (in a box of its own with the decision clock round it: a thin ring draining while the seat acts, the seconds over it)
       const faceBox = make("span", "poker-face", b); faceBox.hidden = true; faceBox.setAttribute("aria-hidden", "true");
       const face = make("canvas", "poker-face-img", faceBox); face.width = face.height = 96;
       const badge = make("span", "poker-position", b), name = make("strong", "poker-player", b), stack = make("span", "poker-stack", b), last = make("small", "poker-last-action", b);
+      badge.hidden = true;
       // On a computer opponent's seat the card asks it to move: this line says so.
       const ask = make("small", "poker-ask", b); ask.hidden = true;
       // The seat's decision clock keeps a fixed corner of the plaque, empty (and unseen) until a clock is written there.
       const clockSlot = make("span", "poker-seat-clock", b); clockSlot.setAttribute("aria-hidden", "true");
       const plus = make("span", "poker-seat-plus", b); plus.setAttribute("aria-hidden", "true"); plus.textContent = "+";
       const cards = make("div", "poker-seat-cards", wrapper), bet = make("span", "poker-bet", wrapper);
+      bet.hidden = true;
       const handName = make("small", "poker-seat-hand-name", wrapper);
       // An emote the seat's player sent, over the face; the scene times it and clears it.
       const emoteNode = make("span", "poker-seat-emote", wrapper); emoteNode.setAttribute("aria-hidden", "true"); emoteNode.hidden = true;
@@ -371,6 +375,7 @@
       clock.innerHTML = '<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg><b></b>';
       const clockBar = clock.querySelector("circle"), clockNum = clock.lastChild;
       clock.hidden = true;
+      seatRoot.appendChild(wrapper);
       seats.push({ wrapper, b, face, faceBox, faceKey: "", badge, name, stack, last, ask, npc: 0, cards, bet, handName, emote: emoteNode, emoji: "", clock, clockBar, clockNum });
     }
     // The emote menu is static markup, so its ten buttons are built on the page's first visit and kept.
@@ -418,8 +423,9 @@
     if (hud) { window.addEventListener("pointerdown", notePress, true); hud.dismissOutside(emoteMenu, () => { if (!pressOnEmote) closeEmoteMenu(); pressOnEmote = false; }); }
     const potRoot = by("pot-chips"), chipStacks = [], chipHeights = [0, 0, 0], chipScratch = [0, 0, 0];
     for (let i = 0; i < 3; i++) {
-      const stack = make("span", "poker-chip-stack", potRoot);
+      const stack = make("span", "poker-chip-stack");
       for (let j = 0; j < 8; j++) make("i", "", stack).hidden = true;
+      potRoot.appendChild(stack);
       chipStacks.push(stack);
     }
     const cards = (target, list, placeholders = false, reset = false) => {
