@@ -12,7 +12,17 @@ const marker = "// OBL helper ";
 // keep each property's trailing comma and leave the owner's skull in place.
 const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
   block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
-    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(suitParts);
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(geometryParts);
+
+// Only the blank shell is shared. The face, markings and glow are
+// applied afterwards by each builder, in its original order.
+const geometryParts = block => {
+  const start = "  const skullVox = (v, C) => {\n", last = "    v.set(5, 2, 6, C.shell);\n";
+  if (!block.startsWith(start)) return suitParts(block);
+  const end = block.indexOf(last);
+  if (end < 0) return block;
+  return [start, block.slice(start.length, end + last.length), block.slice(end + last.length)];
+};
 
 // The suit colours and upper sleeve belong to the owner. Only the cuff
 // through the shoes can be a reference. Never index a partial gear method.
@@ -24,6 +34,7 @@ const suitParts = block => {
   return end > cuff ? [block.slice(0, cuff), block.slice(cuff, end), block.slice(end)] : block;
 };
 const keyOf = block => {
+  if (block.startsWith("    v.fill(0, 6, 0, 6, 0, 5, C.shell);")) return "headShell " + sourceOf(block);
   if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
   if (helpers.has(name)) return name + " " + sourceOf(block);

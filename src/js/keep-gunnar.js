@@ -19,7 +19,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
-  const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish } = BL.keepSculpt;
+  const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish, pack } = BL.keepSculpt;
   const { frame } = BL.keepSpiked, DATA = BL.keepGunnarData, BODY = BL.keepFreyData;
   // Metres to one of his units; he stands two high.
   const U = 1.4, smooth = (t) => t * t * (3 - 2 * t);
@@ -789,6 +789,7 @@
       }
       yield* pause(slice);
     }
+    yield* pack(out, slice, "cloth");
     out.cloth.stir = Float32Array.from(stir);
     return out;
   };

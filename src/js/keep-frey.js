@@ -24,7 +24,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
-  const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish } = BL.keepSculpt;
+  const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish, pack } = BL.keepSculpt;
   const { limb, frame, place, legs, J: BONES, DIMS: GIANT, STRIDE } = BL.keepSpiked, { CH, CUTS } = BL.keepDraugr, DATA = BL.keepFreyData;
   // `BIG` her size against the great one's, `U` the metres to one of her units.
   const S = GIANT.height / 2, BIG = 0.5, U = S * BIG, smooth = (t) => t * t * (3 - 2 * t);
@@ -433,7 +433,7 @@
     }
     const out = finish({ ...trunk, ...crown, ...leg, ...arm, ...axe, ...shield, ...hair }, JOINTS, { axe: 0.14, shield: 0.1, pelvis: 0.06 }, 0.07);
     for (const part of Object.values(out)) for (const g of Object.values(part)) for (let i = 0; i < g.verts.length; i++) g.verts[i] *= S;
-    return out;
+    return yield* pack(out, slice);
   };
   const mesh = [0, 1, 2].map((level) => cachedSteps(buildSteps(level)));
 

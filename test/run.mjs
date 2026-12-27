@@ -41929,6 +41929,12 @@ const keepSpeech = { name: "keep speech", why: "regression: a chat line of two l
     try { return ["look https://github.com/OogaBoogaX/oogaboogaland", "well met, friend, and welcome to the citadel"].map((line) => { fx.say(who, line); const s = fx.speech(who); return [line, s.beats.flat().join(" "), s.beats.length, s.rows.length]; }); } finally { fx.dispose(); } })()`);
   record("keep speech: a line of two long words is shown whole, a row each, and a short one keeps its rows", r.every(([line, said]) => said === line) && r[0][2] === 1 && r[0][3] === 2 && r[1][3] === 2, JSON.stringify(r));
 } };
+const keepFigures = { name: "keep figures", why: "regression: the near levels of Gunnar, Frey and the ogre never stood in the scene to be packed, and a million faces stayed as objects for the page's life", run: async (b) => {
+  const r = await b.evaluate(`(() => { const C = BL.compactGeometry; return ["keepGunnar", "keepFrey", "keepOgre"].map((who) => { let faces = 0, plain = 0, colours = 0;
+    for (const level of BL[who].mesh) for (const [name, part] of Object.entries(level())) if (name !== "cloth") for (const kind of ["plate", "soft"]) if (part[kind]) { const g = part[kind], d = C.storageOf(g); faces += g.faces.length; if (d) colours += d.colorExtras.size; else plain += g.faces.length; }
+    return { who, faces, plain, colours }; }); })()`);
+  record("keep figures: every level of the sculpted figures is packed as it is built, its colours in whole bytes", r.every((f) => f.faces > 1e5 && !f.plain && !f.colours), JSON.stringify(r));
+} };
 // Leave through Valhodl's actual exit (scene-keep.js leaveKeep) on the link check and both round trips.
 const deepLessonControls = { name: "deep lesson controls", why: "regression: releasing one swim control lost the other, the first silent caption skipped its bar, and a full Printer never reset", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -41991,7 +41997,7 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
-scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink] });
+scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepFigures] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {

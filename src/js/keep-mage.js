@@ -14,7 +14,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps, variants } = BL.models;
-  const { sin, cos, exp, abs, min, max, hypot, floor, asin, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, mold, sheet, rod, ball, tools, shade, finish } = BL.keepSculpt;
+  const { sin, cos, exp, abs, min, max, hypot, floor, asin, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, burn, forged, cloth, HORN, COPPER, FIRE, LEATHER, LINK, mold, sheet, rod, ball, tools, shade, finish, pack } = BL.keepSculpt;
   // `S` his size against a man's, 2 m to his hood's point.
   const S = 1.6, JOINTS = { base: [0, 0, 0], torso: [0, 1.2, 0], head: [0, 1.66, -0.01], ring: [-0.462, 1.915, 0.165] };
   const NIGHT = cloth(40, 38, 42), GLOVE = cloth(30, 28, 30), IRON = forged(0, 0), EDGE = forged(0.012, 0);
@@ -238,7 +238,7 @@
     hoop(O, o, 0.036, 0.0055, FIRE); hoop(O, o, 0.022, 0.0034, FIRE, 20); hoop(O, o, 0.0295, 0.003, COPPER, 28);
     for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = i % 4 ? 0.046 : 0.056; rod(O, [[o[0] + sin(a) * 0.036, o[1] + cos(a) * 0.036, o[2]], [o[0] + sin(a) * r, o[1] + cos(a) * r, o[2]]], (t) => 0.0032 * (1 - 0.7 * t), 4, 2, FIRE); }
     yield* shade(parts, slice);
-    return finish(parts, JOINTS, { base: 0.08, torso: 0.1, ring: 0 });
+    return yield* pack(finish(parts, JOINTS, { base: 0.08, torso: 0.1, ring: 0 }), slice);
   };
   // The blue one's colours: whatever is warm turned as far to the pale blue of the ice (keep-models.js `DIE_ICE`), so his
   // copper is blued steel and his leather slate.
@@ -257,7 +257,7 @@
   const mesh = variants((i) => cachedSteps(i < 2 ? buildSteps(!!i) : function* (slice = null) {
     const first = yield* mesh(i % 2).steps(slice), out = {}, blue = i < 4;
     for (const name of Object.keys(first)) { out[name] = {}; for (const kind of Object.keys(first[name])) out[name][kind] = blue ? tinted(first[name][kind], chill) : kind === "soft" && name !== "head" ? tinted(first[name][kind], bleach) : first[name][kind]; }
-    return out;
+    return yield* pack(out, slice);
   }));
 
   // ---------- his life ----------

@@ -16,7 +16,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild, removeChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
-  const { sin, cos, abs, min, max, hypot, floor, sqrt, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, forged, cloth, mold, sheet, rod, ball, shade, finish } = BL.keepSculpt;
+  const { sin, cos, abs, min, max, hypot, floor, sqrt, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, forged, cloth, mold, sheet, rod, ball, shade, finish, pack } = BL.keepSculpt;
   const { limb, frame, place, legs, bound, runArm, RUN, BOUND, J: BONES, DIMS: GIANT, STRIDE } = BL.keepSpiked, S = GIANT.height / 2, smooth = (t) => t * t * (3 - 2 * t);
   // His joints, as the Spiked Skeleton's (keep-spiked.js `J`) but narrower: he is a man's bones, not a brute's.
   const J = { ...BONES, hipX: 0.125, shoulderX: 0.285, shoulderY: 0.47, neck: 0.585, neckZ: 0.02 };
@@ -380,7 +380,7 @@
     for (const s of [-1, 1]) ball(trunk.head.soft, s * SOCKET.x, SOCKET.y, 0.083, 0.0125, near ? 12 : 6, (x, y, z, e, out) => { const k = bell(hypot(x - s * SOCKET.x, y - SOCKET.y), 0.0085) * (z > 0.083 ? 1 : 0); put(out, lerp(34, 206, k), lerp(128, 240, k), 255, 1); out[3] = 1; });
     const out = finish({ ...trunk, ...leg, ...arm, ...axe, ...shield }, JOINTS, { axe: 0.14, shield: 0.08, pelvis: 0.1, upperArm: 0.1 }, 0.1);
     for (const part of Object.values(out)) for (const g of Object.values(part)) for (let i = 0; i < g.verts.length; i++) g.verts[i] *= S;
-    return out;
+    return yield* pack(out, slice);
   };
   // His three levels.
   const mesh = [0, 1, 2].map((level) => cachedSteps(buildSteps(level)));

@@ -11,7 +11,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
-  const { sin, cos, abs, min, max, hypot, floor, sqrt, PI, TAU, clamp, lerp, ramp, bell, pause, hash, noise, put, forged, mold, sheet, rod, ball, shade, finish, LINK } = BL.keepSculpt;
+  const { sin, cos, abs, min, max, hypot, floor, sqrt, PI, TAU, clamp, lerp, ramp, bell, pause, hash, noise, put, forged, mold, sheet, rod, ball, shade, finish, pack, LINK } = BL.keepSculpt;
   const { limb, frame, place, legs, J: BONES, DIMS: GIANT, STRIDE } = BL.keepSpiked, S = GIANT.height / 2, smooth = (t) => t * t * (3 - 2 * t);
   // His joints: the Spiked Skeleton's legs under far wider shoulders and longer arms, his head low and forward.
   const J = { ...BONES, hipX: 0.215, shoulderX: 0.45, shoulderY: 0.53, neck: 0.64, neckZ: 0.13, upper: 0.45, fore: 0.45 };
@@ -342,7 +342,7 @@
     for (const part of Object.values(out)) for (const kind of Object.keys(part)) { const g = part[kind]; if (!g.verts.length) { delete part[kind]; continue; } for (let i = 0; i < g.verts.length; i++) g.verts[i] *= S; }
     // The fur's own light; the rest takes its faces' (nothing given).
     for (const [name, part] of Object.entries(all)) if (part.soft && part.soft.given && out[name].soft) { const G = part.soft.given, n = out[name].soft.normals = new Float32Array(out[name].soft.verts.length); for (let i = 0; i < n.length; i++) n[i] = G[i] || 0; }
-    return out;
+    return yield* pack(out, slice);
   };
   // The mace along its haft from its grip: its foot, the middle of its head, and that head's half width.
   const MACE = { foot: -0.4, head: 1.55, r: 0.215 };

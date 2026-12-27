@@ -11,7 +11,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { cachedSteps } = BL.models, C = BL.keepHallsLayout.COUCH, SIZE = BL.keepHallsLayout.THRONE.size;
-  const { sin, cos, abs, min, max, hypot, PI, TAU, clamp, lerp, ramp, bell, pause, hash, noise, mold, rod } = BL.keepSculpt;
+  const { sin, cos, abs, min, max, hypot, PI, TAU, clamp, lerp, ramp, bell, pause, hash, noise, mold, rod, packed } = BL.keepSculpt;
   // Tufts to a pelt's square metre, how finely knotwork is cut, how many cells a plank has to the metre, and small work.
   const LEVELS = [{ fur: 680, knot: 0.8, cell: 8, fine: true }, { fur: 190, knot: 0.5, cell: 3, fine: false }, { fur: 40, knot: 0.3, cell: 0, fine: false }];
   // Past these many metres from the eye it is drawn plainer, and finer again `KEEP` of the way back.
@@ -395,8 +395,8 @@
     return lit(dim);
   };
 
-  const mesh = LEVELS.map((_, level) => cachedSteps((slice) => build(level, slice)));
-  const throne = LEVELS.map((_, level) => cachedSteps((slice) => build(level, slice, true)));
+  const mesh = LEVELS.map((_, level) => cachedSteps(function* (slice) { return packed(yield* build(level, slice)); }));
+  const throne = LEVELS.map((_, level) => cachedSteps(function* (slice) { return packed(yield* build(level, slice, true)); }));
   const steps = function* (slice = null) { for (const m of [...mesh, ...throne]) yield* m.steps(slice); };
   /** Which of its levels to draw from `d` metres off, drawn at `now`; a throne's go by `THRONE_FAR`. */
   const level = (d, now, far = FAR) => d > far[1] * (now === 2 ? KEEP : 1) ? 2 : d > far[0] * (now >= 1 ? KEEP : 1) ? 1 : 0;

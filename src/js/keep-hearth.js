@@ -10,7 +10,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { cachedSteps, cached, noShadow } = BL.models, LS = BL.keepLongship;
-  const { kit, paint: { ink, char, IRON, WORN, ORANGE, GLOW } } = BL.keepCouch, { sin, cos, abs, min, max, hypot, PI, TAU, lerp, ramp, pause, hash, noise, rod } = BL.keepSculpt;
+  const { kit, paint: { ink, char, IRON, WORN, ORANGE, GLOW } } = BL.keepCouch, { sin, cos, abs, min, max, hypot, PI, TAU, lerp, ramp, pause, hash, noise, rod, packed } = BL.keepSculpt;
   const FAR = [9, 20], KEEP = 0.88;
   // Its measures: the mouth's half breadth and height, the beam's foot, top and half length, where the posts stand and how tall.
   const MOUTH = { half: 1.5, top: 2.7 }, BEAM = { y: 2.72, h: 0.78, half: 3.28 }, POST = { x: 3.6, w: 0.62, d: 0.6, tall: 9.5 };
@@ -155,7 +155,7 @@
   // The bar a banner hangs from, its middle at 0.
   const bar = cached(() => { const { set, to, block, lit } = kit(1); set(() => block(1.95, 0.1, 0.1, char(true, 5), { cut: [4, 1] }), to(0, -0.05, 0)); for (const s of [-1, 1]) { set(() => block(0.14, 0.17, 0.17, IRON), to(s * 0.98, -0.085, 0)); set(() => block(0.07, 0.07, 0.3, IRON), to(s * 0.8, -0.035, -0.16)); } return noShadow(lit(() => 1)); });
 
-  const mesh = [0, 1, 2].map((level) => cachedSteps((slice) => build(level, slice))), pillar = [post(1), post(2)];
+  const mesh = [0, 1, 2].map((level) => cachedSteps(function* (slice) { return packed(yield* build(level, slice)); })), pillar = [post(1), post(2)];
   const steps = function* (slice = null) { for (const m of mesh) yield* m.steps(slice); for (const p of pillar) { p(); yield* pause(slice); } bar(); };
   /** Which of its levels to draw from `d` metres off, drawn at `now`. */
   const level = (d, now) => d > FAR[1] * (now === 2 ? KEEP : 1) ? 2 : d > FAR[0] * (now >= 1 ? KEEP : 1) ? 1 : 0;

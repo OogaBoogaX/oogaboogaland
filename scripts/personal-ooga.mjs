@@ -11,7 +11,7 @@ import { expandCast, expandHelpers, HelperReferenceError, helperKeys, personalSo
 import { digest, outside, read, stageMirror } from "./character-archive.mjs";
 import { archiveTile, checkArchiveOrigin } from "./character-fallbacks.mjs";
 import { compareCast } from "./character-migration.mjs";
-import { auditCast } from "./character-audit.mjs";
+import { auditCast, ownerGuide } from "./character-audit.mjs";
 import fallbackPins from "../src/character-fallbacks.json" with { type: "json" };
 import offlineSources from "../src/characters-baked/sources.json" with { type: "json" };
 import { checkCharacter, digestOf } from "../worker/src/character-repos.js";
@@ -103,12 +103,12 @@ const legacyFiles = (handle, builder, archived) => {
   return files;
 };
 
-// Previously exported suit archives kept the cuffs and legs inline. Accept
+// Older archives kept suit limbs or the blank head shell inline. Accept
 // only that exact earlier spelling, reconstructed from the reviewed builder.
 const matchesFile = (path, actual, expected) => {
   if (actual.equals(Buffer.from(expected))) return true;
   if (path !== "legacy/voxel.js") return false;
-  const keys = helperKeys(expected), prior = keys.filter(key => !key.startsWith("suitLimbs "));
+  const keys = helperKeys(expected), prior = keys.filter(key => !key.startsWith("suitLimbs ") && !key.startsWith("headShell "));
   return prior.length !== keys.length && actual.equals(Buffer.from(rebuildCast(expected, prior)));
 };
 
@@ -434,6 +434,47 @@ export const auditCheckout = (root, row, archived, portrait) => {
   const review = checks.filter(c => c.status === "review").map(c => c.path);
   const status = owner.standard === 1 ? "upgrade layout" : review.length ? "review files" : missing.length ? "optional files" : "files match";
   return { status, standard: owner.standard, named: owner.named, missing, review };
+};
+
+// Keep each handoff self-contained. Never copy a checkout, offer an
+// editable builder or substitute an island portrait for a published one.
+export const ownerPackage = (root, out, { row, record, archived, portrait, candidate, published }) => {
+  const { handle, checkout } = record, login = row.github_login || handle;
+  const repo = join(root, login), dest = join(out, handle);
+  outside(root, dest);
+  if (!checkout?.standard || !isDeepStrictEqual(checkout, auditCheckout(root, row, archived, portrait)))
+    throw new Error("Recheck the current publication and checkout for " + handle);
+  const notes = ["## Private review", ""];
+  mkdirSync(dest, { mode: 0o700 });
+  const write = (path, data) => writeFileSync(join(dest, path), data, { flag: "wx", mode: 0o600 });
+  write(handle + "-" + record.kind + ".png", png(candidate));
+  write(handle + "-published.png", png(published));
+  if (checkout.review.length || row.offline) {
+    notes.push("Review only. No additions or layout changes prepared. Preserve the existing files.");
+    if (checkout.review.includes("portrait.png"))
+      notes.push("", "Compare the portrait in your checkout with the published sheet above. Keep your drawing unless you choose to update it.");
+    if (checkout.standard === 1) notes.push("", "Resolve the differences before planning a move to standard 2.");
+  } else {
+    if (checkout.standard === 1) {
+      const move = upgrade(login, repo, join(dest, "move"));
+      notes.push("Start with the plan in `move/`. " + move, "",
+        "Check external build paths and verify the move before considering additions.", "",
+        "```sh", 'node scripts/personal-ooga.mjs verify-upgrade ' + login + ' "$checkout" "$package/move"', "```", "");
+    }
+    const files = migrationFiles(row, builderFor(castSource(handle)), archived, portrait);
+    const parent = dirname(characterPath(2, checkout.named));
+    for (const [name, bytes] of files) {
+      if (!checkout.missing.includes(name)) continue;
+      const path = join("additions", parent, name);
+      mkdirSync(join(dest, dirname(path)), { recursive: true });
+      write(path, bytes);
+      notes.push("- Proposed `" + path + "`");
+    }
+    if (checkout.missing.some(name => files.has(name)))
+      notes.push("", "Check alternate locations first. Copy only approved missing files from `additions/` to the same paths under your checkout.",
+        "Never overwrite a file. Rebuild the package if anything changed.");
+  }
+  write("README.md", ownerGuide(row, record, notes));
 };
 
 // The live body, historical backup and editable files have different
@@ -792,10 +833,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if (command === "recover-source" && (args.length === 5 || args.length === 6) && args.every(Boolean)) console.log(await recoverSource(...args));
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
   else if (command === "verify-migration" && args.length >= 3 && args.length <= 5 && args.every(Boolean)) await verifyMigration(...args);
-  else if (command === "audit" && args.length >= 1 && args.length <= 3) {
+  else if (command === "audit") {
+    const packages = args.at(-1) === "--packages";
+    if (packages) args.pop();
+    if (args.length < 1 || args.length > 3 || packages && args.length !== 3 || args.some(a => !a || a === "--packages"))
+      throw new Error("Expected audit <new-dir> [snapshot-dir [checkouts-dir [--packages]]]");
     const [out, snapshot, root] = args;
     if (root) outside(root, out);
-    await auditCast(await auditRows(snapshot), out, !!snapshot, root && auditCheckout.bind(null, root));
+    await auditCast(await auditRows(snapshot), out, !!snapshot, root && auditCheckout.bind(null, root),
+      packages && ownerPackage.bind(null, root));
   }
   else if (command === "check" && args.length) {
     const all = args.length === 1 && args[0] === "--all";
@@ -825,5 +871,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, recover-source <login> <checkout> <published.json> <source.js> <new-dir> [fresh.json], verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected archive <login> <checkout> <new-dir> <origin.json>, upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir [--packages]]], migrate <login> <--new | checkout> <new-dir>, recover-source <login> <checkout> <published.json> <source.js> <new-dir> [fresh.json], verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json> [new-dir [previous-report.json]], room <checkout> [<layout.json> <new-dir>], room-interior <checkout> <name> <room-data.json> <new-dir> or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

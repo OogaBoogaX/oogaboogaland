@@ -3,9 +3,12 @@
 (function (scope) {
   "use strict";
   const {sin,cos,sqrt,PI,abs,max,min,hypot} = Math, TAU = 2*PI;
-  const sum = (a,b) => a.map((x,i)=>x+b[i]), sub = (a,b) => a.map((x,i)=>x-b[i]);
-  const mul = (a,k) => a.map(x=>x*k), unit = a => mul(a,1/(hypot(...a)||1));
-  const cross = ([a,b,c],[x,y,z]) => [b*z-c*y,c*x-a*z,a*y-b*x];
+  // Written out, for vectors of three: a sculpt runs these hundreds of thousands of times, and a closure, an iterator or
+  // a spread in each is that much more for a phone to clear away.
+  const sum = (a,b) => [a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const mul = (a,k) => [a[0]*k,a[1]*k,a[2]*k], unit = a => mul(a,1/(hypot(a[0],a[1],a[2])||1));
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const add = (n,x,y,z) => { n[0]+=x; n[1]+=y; n[2]+=z; };
   const mix = (a,b,t) => a+(b-a)*t;
   function curve(path,n) {
     const points=[];
@@ -13,7 +16,12 @@
       const a=path[max(i-1,0)], b=path[i], c=path[i+1], d=path[min(i+2,path.length-1)];
       for(let j=0;j<n;j++){
         const t=j/n;
-        points.push(b.map((v,k)=>v+.5*t*(c[k]-a[k]+t*(2*a[k]-5*v+4*c[k]-d[k]+t*(3*(v-c[k])+d[k]-a[k])))));
+        const point=[];
+        for(let k=0;k<b.length;k++){
+          const v=b[k];
+          point.push(v+.5*t*(c[k]-a[k]+t*(2*a[k]-5*v+4*c[k]-d[k]+t*(3*(v-c[k])+d[k]-a[k]))));
+        }
+        points.push(point);
       }
     }
     return [...points,path.at(-1)];
@@ -180,13 +188,13 @@
         }
       }
       ids[i]=v.length;
-      v.push([x,y,z].map((p,j)=>start+step*(p+mid[j]/hits)));
+      v.push([start+step*(x+mid[0]/hits),start+step*(y+mid[1]/hits),start+step*(z+mid[2]/hits)]);
     }
     // Fair the grid ripples once per cached mesh, keeping the shaft clear.
     const sum=v.map(()=>[0,0,0,0]);
     for(let pass=0;pass<(n<40?2:4);pass++){
       for(const a of sum)a.fill(0);
-      for(const tri of faces)for(let j=0;j<3;j++){
+      for(let i=0;i<faces.length;i++)for(let j=0,tri=faces[i];j<3;j++){
         const a=sum[tri[j]],p=v[tri[(j+1)%3]];
         a[0]+=p[0];a[1]+=p[1];a[2]+=p[2];a[3]++;
       }
@@ -289,9 +297,11 @@
         part.v.push(fn(i/w,j/h,i,j)); part.n.push([0,0,0]);
       }
       function tri(a,b,c){
-        const v=part.v,N=cross(sub(v[b],v[a]),sub(v[c],v[a]));
-        if(hypot(...N)<1e-9)return;
-        for(const k of [a,b,c])part.n[k]=sum(part.n[k],N);
+        const p=part.v[a],q=part.v[b],r=part.v[c];
+        const x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2],X=r[0]-p[0],Y=r[1]-p[1],Z=r[2]-p[2];
+        const nx=y*Z-z*Y,ny=z*X-x*Z,nz=x*Y-y*X;
+        if(hypot(nx,ny,nz)<1e-9)return;
+        add(part.n[a],nx,ny,nz);add(part.n[b],nx,ny,nz);add(part.n[c],nx,ny,nz);
         part.faces.push([a,b,c,mat]);
       }
       for(let j=0;j<h;j++)for(let i=0;i<w;i++){
@@ -320,7 +330,7 @@
       const rows=curve(path.map(([y,a,b,x=0,z=0])=>[y,a,b,x,z]),detail<.65?1:steps);
       const first=part.v.length,cols=res(n);
       grid(mat,cols,rows.length-1,(u,v,i,j)=>{
-        const [y,a,b,x,z]=rows[j],t=u*TAU;
+        const row=rows[j],y=row[0],a=row[1],b=row[2],x=row[3],z=row[4],t=u*TAU;
         const p=[x+sin(t)*max(0,a),y,z+cos(t)*max(0,b)];
         return warp?warp(p,t,v):p;
       });
@@ -344,16 +354,16 @@
       const rows=curve(path,detail<.65?max(1,steps-2):steps), sections=[];
       let b=axis;
       rows.forEach((p,i)=>{
-        const t=unit(sub(rows[min(i+1,rows.length-1)],rows[max(0,i-1)]).slice(0,3));
+        const t=unit(sub(rows[min(i+1,rows.length-1)],rows[max(0,i-1)]));
         let a=cross(t,b);
-        if(hypot(...a)<.001)a=cross(t,[0,1,0]);
+        if(hypot(a[0],a[1],a[2])<.001)a=cross(t,[0,1,0]);
         a=unit(a);b=unit(cross(a,t));
         sections.push([p.slice(0,3),mul(a,max(0,p[3])),mul(b,max(0,p[3])*flat)]);
       });
       const start=part.v.length;
       grid(mat,res(n),rows.length-1,(u,v,i,j)=>{
-        const [p,a,b]=sections[j];
-        return sum(p,sum(mul(a,sin(TAU*u)),mul(b,cos(TAU*u))));
+        const at=sections[j],p=at[0],a=at[1],b=at[2],s=sin(TAU*u),c=cos(TAU*u);
+        return [p[0]+(a[0]*s+b[0]*c),p[1]+(a[1]*s+b[1]*c),p[2]+(a[2]*s+b[2]*c)];
       });
       // Seal the broad roots of locks, brows and lashes. A tapered tip
       // already converges to a single point and needs no extra triangles.
@@ -959,8 +969,8 @@
     });
     function chestZ(x,y){
       let depth=0;
-      for(const [i,j,k] of surface){
-        const a=torso.v[i],b=torso.v[j],c=torso.v[k];
+      for(let n=0;n<surface.length;n++){
+        const f=surface[n],a=torso.v[f[0]],b=torso.v[f[1]],c=torso.v[f[2]];
         const bx=b[0]-a[0],by=b[1]-a[1],cx=c[0]-a[0],cy=c[1]-a[1];
         const det=bx*cy-cx*by;
         if(abs(det)<1e-9)continue;
