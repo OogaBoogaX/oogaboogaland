@@ -61,9 +61,9 @@
         ["free-wallets", "free-wallets", "dsb-free-wallets", "Free Hardware Wallets", "Free Hardware Wallets in DSB Land: a crammed, slightly dubious giveaway store round one vending machine."]
       ].map(([path, place, zone, name, description]) => ({ path: `dsb-${path}`, scene: "dsb", place, zone, title: `DSB Land · ${name}`, description })),
       { path: "valhodl", scene: "keep", zone: "byzantine-keep", title: "Valhodl",
-        description: "Islands in a dark sea through ₿IFRÖST's window: row to Citadel Island, sail the longships and take Leif's quests." },
+        description: "Islands in a dark sea through ₿IFRÖST's window: row to Citadel Island, sail the longships and take Old Gunnar's quests." },
       { path: "valhodl-keep", scene: "keephalls", zone: "byzantine-keep.halls", title: "Valhodl · The Keep",
-        description: "Inside Valhodl's keep: a dungeon under a great lounge, the armory, the alchemy room and Founders Hall on the roof, one stair up the wall." },
+        description: "Inside Valhodl's keep: a great lounge, the Shield Hall, the alchemy room and Founders Hall on the roof, one stair up the wall." },
       { path: "emberden", scene: "poker", zone: "emberden", title: "Ember Den",
         description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
       { path: "emberden-aquarium", scene: "poker", place: "galleries", zone: "emberden-aquarium", title: "Ember Den Aquarium",

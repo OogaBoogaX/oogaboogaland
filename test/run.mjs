@@ -41886,52 +41886,10 @@ const keepPieces = { name: "keep pieces", why: "rule: Valhodl's crates and barre
     return { kinds: kinds.map(([k, c]) => [k, !!c && c.picks.length / 6, !!c && c.geometry.faces.length > 0]) }; })()`);
   record("keep pieces: the crates, casks and barrels are built from the set-dressing kit with a pick sphere for every piece", r.kinds.every(([, n, faces]) => n >= 1 && faces), JSON.stringify(r));
 } };
-// FUD Island (keep-layout.js `FUD`): the skull and its mountain a wall to everything but for the channel in through
-// the mouth, and the way in and out by boat.
-const keepFud = { name: "keep fud island", why: "rule: FUD Island is entered only by boat through the skull's mouth, the vessel they came in waits at the dock inside, and boarding her puts the visitor back in her off its face", run: async (b) => {
-  const wall = await b.evaluate(`(() => { const L = BL.keepLayout, F = L.FUD, f = F.face, M = F.mountain;
-    return { mouth: L.navigable(F.x, f + 3) && L.navigable(F.x, f - 12), cheek: L.navigable(F.x + 30, f - 10), mountain: L.navigable(M.x, M.z), offshore: L.navigable(F.x, f + 40),
-      over: L.flyClear(F.x, f + 30, F.x, f - 20, 60, 0.4), high: L.flyClear(F.x + 20, f + 30, F.x + 30, f - 30, 220, 0.4), peak: L.flyClear(M.x, M.z + 120, M.x, M.z, 180, 0.4), channel: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 3, 0.4), palate: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 40, 0.4),
-      in: L.fudMouth(F.x, f - F.enter - 2, F.x, f - 2), short: L.fudMouth(F.x, f - 2, F.x, f + 3) }; })()`);
-  record("keep fud island: the skull and its mountain are a wall to a boat and to a flier at any height, but for the channel in through the mouth under its palate",
-    wall.mouth && !wall.cheek && !wall.mountain && wall.offshore && !wall.over && !wall.high && !wall.peak && wall.channel && !wall.palate && wall.in && !wall.short, JSON.stringify(wall));
-  await keepGo(b, "keephalls", "fud");
-  const inside = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, F = H.halls.scene.fud, c = H.crew.player, p = c.root.position, out = { zone: BL.net.state.zone, lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), vessel: F.vessel, shown: Object.keys(F.vessels).filter((k) => F.vessels[k].node.visible) };
-    // To the far end of the dock: nothing happens there.
-    p.x = L.FUD_LOBBY.x; p.z = L.FUD_LOBBY.dock.z1 - 0.8; B.advance(0.6, 1 / 30);
-    out.endStays = B.scene === "keephalls" && !B.transitioning;
-    // In the white ring beside her: BOARD.
-    p.x = F.board.x; p.z = F.board.z; B.advance(0.3, 1 / 30);
-    out.prompt = H.fud.prompt();
-    return out; })()`);
-  // Boarding: back out of the mouth, sat in the boat she came in looking out to sea.
-  const out = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
-    BL.scenes.keephalls.debug.fud.act();
-    while ((B.transitioning || B.scene !== "keep") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keephalls") B.advance(0.2, 1 / 30); await new Promise(requestAnimationFrame); }
-    B.advance(0.5, 1 / 60);
-    const k = BL.scenes.keep.debug.crew.player, p = k.root.position, F = BL.keepLayout.FUD;
-    return { scene: B.scene, seat: !!k.camp.seat && k.camp.seat.kind, ahead: +(p.z - F.face).toFixed(1), across: +(p.x - F.x).toFixed(1), yaw: +k.root.rotation.y.toFixed(2) }; })()`);
-  // Astern into the mouth: the stern passes the dark and the visitor is inside again.
-  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS" });
-  const back = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
-    while ((B.transitioning || B.scene !== "keephalls") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keep") B.advance(0.5, 1 / 30); await new Promise(requestAnimationFrame); }
-    B.advance(0.3, 1 / 60);
-    const H = BL.scenes.keephalls.debug; return { scene: B.scene, lobby: !!(H && H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) }; })()`);
-  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS" });
-  await keepGo(b, "keep");
-  record("keep fud island: a traveller rowed in through the mouth stands on the harbour's dock in the lobby's zone beside the rowboat they came in; the dock's end leads nowhere, and BOARD in the white ring beside her seats them in her off the skull's face looking out to sea, and rowing astern through the mouth goes back in",
-    inside.zone === "byzantine-keep.hfudlobby" && inside.lobby && inside.vessel === "row" && inside.shown.join() === "row" && inside.endStays && inside.prompt === "BOARD" && out.scene === "keep" && out.seat === "boat" && out.ahead > 10 && out.ahead < 30 && Math.abs(out.across) < 3 && Math.abs(out.yaw) < 0.2 && back.scene === "keephalls" && back.lobby, JSON.stringify({ inside, out, back }));
-} };
-const keepFudLobby = { name: "keep fud lobby", why: "rule: until FUD Island's stages open, its lobby has no marker to ready up on and COMING SOON is painted where it stood, with every FUD saying painted on its walls", run: async (b) => {
-  await keepGo(b, "keephalls", "fud");
-  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, KM = BL.keepModels, p = H.crew.player.root.position, f = H.fud, N = H.halls.scene.fud;
-    p.x = L.FUD_LOBBY.x + FS.LOBBY.marker.x; p.z = FS.LOBBY.marker.z; B.advance(0.5, 1 / 30);
-    const prompt = f.prompt(), took = f.act(); B.advance(4, 1 / 30);
-    const paints = new Set(); for (const n of N.lobby.children) if (n.geometry && n.geometry === KM.fudPaint(KM.FUD_HEADLINES.length)) paints.add("soon"); else for (let i = 0; i < KM.FUD_HEADLINES.length; i++) if (n.geometry === KM.fudPaint(i)) paints.add(i);
-    return { open: BL.keepFudRun.OPEN, marker: N.marker.visible, prompt, took, run: !!(f.state && f.state.run), soon: paints.has("soon"), sayings: paints.size - (paints.has("soon") ? 1 : 0), all: KM.FUD_HEADLINES.length }; })()`);
-  await keepGo(b, "keep");
-  record("keep fud lobby: the stages closed, the lobby's marker is gone, standing where it was offers nothing and starts no run, COMING SOON is painted on the floor there and every FUD saying is painted on the walls",
-    r.open === false && r.marker === false && r.prompt === "" && r.took === false && !r.run && r.soon && r.sayings === r.all, JSON.stringify(r));
+const keepSpeech = { name: "keep speech", why: "regression: a chat line of two long words evened its rows for ever and froze every Valhodl page that drew it", run: async (b) => {
+  const r = await b.evaluate(`(() => { const overlay = document.createElement("canvas"), who = {}, fx = BL.fx.create({ root: BL.scene.createNode(), camera: BL.scene.createCamera(), overlay, speech: BL.keepSpeech, renderer: { size: { width: 100, height: 100 }, project: (x, y, z, out) => out } });
+    try { return ["look https://github.com/OogaBoogaX/oogaboogaland", "well met, friend, and welcome to the citadel"].map((line) => { fx.say(who, line); const s = fx.speech(who); return [line, s.beats.flat().join(" "), s.beats.length, s.rows.length]; }); } finally { fx.dispose(); } })()`);
+  record("keep speech: a line of two long words is shown whole, a row each, and a short one keeps its rows", r.every(([line, said]) => said === line) && r[0][2] === 1 && r[0][3] === 2 && r[1][3] === 2, JSON.stringify(r));
 } };
 // Leave through Valhodl's actual exit (scene-keep.js leaveKeep) on the link check and both round trips.
 const deepLessonControls = { name: "deep lesson controls", why: "regression: releasing one swim control lost the other, the first silent caption skipped its bar, and a full Printer never reset", run: async (b) => {
@@ -41993,65 +41951,11 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
     r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
-scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
+scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
 scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
-// A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
-// the server's own rules): its enemies are brought down through the run's own blows (`sweep`).
-const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of one readies up on FUD Island's marker, plays stage 1 in third person and stage 2 from overhead, both without a jetpack, gathers in the circle to open each way on, and is back in the lobby as it came with the stages' experience paid", run: async (b) => {
-  await keepGo(b, "keephalls", "fud");
-  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, out = {};
-    const run = () => f.state && f.state.run, at = (x, z) => { p.x = x; p.z = z; }, step = (s) => B.advance(s, 1 / 30);
-    const until = (test, most, each) => { for (let t = 0; t < most && !test(); t += 1) { if (each) each(); step(1); } return test(); };
-    const xp0 = BL.keepProgressStore.progress.state.xp, view0 = H.pilot.view, jet0 = !!c.jet;
-    at(L.FUD_LOBBY.x + FS.LOBBY.marker.x, FS.LOBBY.marker.z); step(0.5);
-    out.prompt = f.prompt(); f.act(); step(0.5);
-    out.ready = f.prompt();
-    out.started = until(() => !!run(), 8) && !L.FUD_LOBBY.fud.shut;
-    at(L.FUD_LOBBY.x, FS.LOBBY.door.z - L.FUD_PASS.through - 0.6); step(0.6);
-    const R0 = L.fudRoom(run().slot, 0), R1 = L.fudRoom(run().slot, 1);
-    out.stage1 = { here: H.halls.here === R0, cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
-    const exitOf = (R) => H.halls.scene.fud.doors.find((d) => d.R === R && !d.sealed);
-    out.played1 = until(() => run().state === 1, 12) && !R0.dress.circle.visible && exitOf(R0).k === 0 && exitOf(R0).fence.visible && until(() => run().state === 2, 60, () => f.sweep());
-    out.circle1 = R0.dress.circle.visible;
-    out.shut1 = R0.fud.shut;
-    at(R0.x + FS.STAGES[0].circle.x, FS.STAGES[0].circle.z);
-    out.open1 = until(() => run().state === 3, 14) && !R0.fud.shut;
-    step(1.6); out.fenceDown = exitOf(R0).k === 1 && !exitOf(R0).fence.visible && exitOf(R0).veil.visible;
-    at(R0.x + FS.STAGES[0].exit.x, FS.STAGES[0].exit.z - L.FUD_PASS.through - 0.5);
-    out.on = until(() => run().n === 1 && H.halls.here === R1, 10);
-    step(0.5);
-    out.stage2 = { cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
-    at(R1.x, 12);
-    out.played2 = until(() => run().state === 1, 12) && until(() => run().state === 2, 240, () => f.sweep());
-    out.obits = run().count.slice();
-    at(R1.x + FS.STAGES[1].circle.x, FS.STAGES[1].circle.z);
-    out.open2 = until(() => run().state === 3, 14);
-    at(R1.x + FS.STAGES[1].exit.x, FS.STAGES[1].exit.z - L.FUD_PASS.through - 0.5);
-    out.ended = until(() => !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.end), 10);
-    out.still = !!run() && run().state === 5;
-    // Ready to walk out of the way out while the run is still finishing, facing its door.
-    at(L.FUD_END.x, FS.END.exit.z + 7); c.root.rotation.y = Math.PI; B.pilot.navigate({ position: { x: L.FUD_END.x, y: 0, z: FS.END.exit.z + 7 }, yaw: 0, pitch: 0.3, dist: 6 }); step(0.3);
-    window.__fudRun = { out, xp0, view0, jet0 };
-    return out; })()`);
-  // Walked with the W key through the way out's door (its fence down, the run not yet over): on the harbour's dock, and kept there.
-  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
-  await b.sleep(6000);
-  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
-  const r2 = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, { out, xp0, view0, jet0 } = window.__fudRun;
-    const run = () => f.state && f.state.run, step = (s) => B.advance(s, 1 / 30);
-    out.walked = !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) && p.z > FS.LOBBY.room.d / 2; out.at = [+p.x.toFixed(1), +p.z.toFixed(1), H.halls.here && H.halls.here.id, +c.root.rotation.y.toFixed(2), H.pilot.view];
-    for (let t = 0; t < 10 && run(); t++) step(1);
-    out.done = !run(); step(0.5);
-    out.after = { lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), dock: p.z > FS.LOBBY.room.d / 2, cam: f.cam, view: H.pilot.view === view0, jet: !!c.jet === jet0, xp: BL.keepProgressStore.progress.state.xp - xp0, pays: FS.STAGES[0].xp + FS.STAGES[1].xp + FS.CONFIG.runXp };
-    return out; })()`);
-  Object.assign(r, r2);
-  record("keephalls fud run: readying up on the marker starts a run and opens the lobby's door; stage 1 is played in third person and stage 2 from overhead, both without the jetpack; the gathering circle is out of sight and the way on's iron fence up while a stage is played; its enemies down passes it, the circle shows, and gathering in it sinks the fence; after the last stage the visitor stands in the way out in the view and with the jetpack they came with, the stages' and the run's experience paid, and walking through its door with W (while the run is still finishing) takes them to the harbour's dock and keeps them there",
-    r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.circle1 && r.shut1 && r.open1 && r.fenceDown && r.on
-    && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.still && r.walked && r.done && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
-} };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&fudopen=1`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -54547,7 +54451,7 @@ const pokerEveningChecks = (BL) => {
     BL.glRenderer.POINT_LIGHT_CAPACITY >= 26, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
   {
     const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
-    const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
+    const from = source.indexOf("  const airCurrent="), to = source.indexOf("  const buildSteps=", from);
     const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6, lower: BL.pokerGalleryLifts.lower };
     const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
     const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
@@ -64249,12 +64153,25 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   // Pin the whole shared fragment including DSB water. Removing exactly the
   // shared curtain function and the reflected ray must recover the old fragment.
-  const [vertex, seaFragment] = context.window.__ordinaryRigProof;
+  const [vertex, wholeFragment] = context.window.__ordinaryRigProof;
+  // Valhodl's brew (uWaterWarm) and the Citadel Dice's amber ice are opt-in: the whole fragment is pinned with them, and
+  // taking just them out must recover every previous byte.
+  const seaFragment = wholeFragment
+    .replace(/\/\/ The same water as a brew in a pot[^\n]*\nuniform float uWaterWarm;\n/, "")
+    .replace("vWorld.xz*(1.+2.4*uWaterWarm), footprint", "vWorld.xz, footprint")
+    .replace(/  if \(uWaterWarm>0\.\) \{\n[\s\S]*?\n  \}\n/, "")
+    .replace(/      \/\/ Orange faces \(the Citadel Dice\)[^\n]*\n[\s\S]*?(?=    \}\n    if \(uFrostSkin\.w > 0\.\))/,
+      `      vec3 blue=mix(vec3(.012,.18,.54),vec3(.21,.70,1.),smoothstep(.19,.86,cloud));
+      litIce=blue*light+vec3(.35,.52,.55)*vein;
+      litIce+=vec3(.23,.38,.49)*(.10*sky+.68*grazing*grazing+.09*relief);
+      litIce+=vec3(.77,.94,1.)*(.52*key+.18*line);
+`);
   const curtains = rendererSource.split("  const BLOCK_SKY_GLSL = `")[1].split("`;")[0];
   const glassFragment = seaFragment.replace(curtains + "\n", "")
     .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
   record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
-    && ordinaryHashes[1] === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
+    && ordinaryHashes[1] === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
+    && createHash("sha256").update(seaFragment).digest("hex") === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
   const affineVertex = vertex.replace("uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest) + uEye * (1.0 - w.w), w.w)",

@@ -8,14 +8,14 @@
 // each mast's sails are parts of their own for that (`papers`, `sails`: a geometry and the yaw it stands at).
 //
 // `ship()` is all of it, built once in slices: `hull`, `papers`, `sails`, `rig`, `detail` (what only a near view shows),
-// and her guns as the galleon's (`guns`, `gunNear`, `gunAt`, `gunLids`). `plain()` is her papers and sails in flat
+// and her guns as the galleon's (`gunAt`, `gunLids`). `plain()` is her papers and sails in flat
 // colours for the canvas renderer. `MASTS`, `LIGHTS` and `FIRES` are where her flags fly, her lanterns light and her
 // canvas burns.
 (() => {
   "use strict";
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, G = L.CURSED;
-  const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, shaded, turn, beam } = BL.models;
-  const { cord, ribbon, shipGun, tone, faceN, quadN } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
+  const { geometry, pushVert, box, bevelBox, lathe, merge, moved, turnedX, turnedY, turnedZ, torus, noShadow, cached, cachedSteps, shaded, turn, beam } = BL.models;
+  const { cord, ribbon, tone, faceN, quadN } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
   const { sin, cos, abs, min, max, hypot, sqrt, atan2, floor, PI, TAU, clamp, lerp, ramp, pause } = BL.keepSculpt, { round, pow } = Math;
 
   // Her masts, from the bow aft: where each stands along her, its head, its fighting top, and its sails (head and foot,
@@ -396,13 +396,12 @@
       yield* pause(slice);
     }
 
-    // ---- Her guns, as the galleon's: a plain barrel each from off, and near the view one turned in full.
-    const S = G.gun, GUN = shipGun(-0.8), put = (part, sx) => { const b = turnedY(merge(part), sx * PI / 2), v = b.verts; for (let i = 0; i < v.length; i++) v[i] *= S; for (const f of b.faces) if (f.color[0] > 200) f.color = brass; return b; }, brass = hexToRgb(BRASS);
-    const gunAt = [1, -1].flatMap((sx) => G.ports.map((p) => [sx * (L.shipHalf(CLASS, p) - 1.5), G.portY, p, sx, S]));
-    const far = gunAt.flatMap(([x, y, z, sx]) => GUN.far.map((part) => moved(put(part, sx), x, y, z)));
+    // ---- Her guns, the black cannon every ship carries (scene-keep.js `shipGunNodes`), each its carriage's foot inside her
+    // port, and the lids over them.
+    const S = G.gun, gunAt = [1, -1].flatMap((sx) => G.ports.map((p) => [sx * (L.shipHalf(CLASS, p) - 1.5 - 0.25 * S), G.portY - KM.CANNON.y * S, p, sx, S]));
     const lids = [1, -1].flatMap((s) => G.ports.map((a) => onSide(turnedX(bevelBox({ w: 1.16, h: 0.09, d: 0.95, color: IVORY_D, bevel: 0.02 }), -0.3), s, a, G.portY + 0.78, 0.5)));
     for (let k = 0; k < 90; k++) { const s = k & 1 ? 1 : -1, a = lerp(-22, 21, k / 90); fineF.push(onSide(box({ w: 0.09, h: 0.09, d: 0.06, color: BRASS }), s, a, 3.85 + 0.22 * pow(a / 12, 2) * 0.8, 0.14)); }
-    return { hull, papers, sails, rig, detail: noShadow(shaded(fine, fineF)), guns: noShadow(shaded(far)), gunNear: noShadow(shaded(GUN.near.slice(0, 1).map((p) => put(p, 1)))), gunAt, gunLids: noShadow(merge(...lids)), pictures: [paper, ...pictures] };
+    return { hull, papers, sails, rig, detail: noShadow(shaded(fine, fineF)), gunAt, gunLids: noShadow(merge(...lids)), pictures: [paper, ...pictures] };
   });
   // The deck she has at `a`, off the stairs.
   const deckAt = (a) => a >= G.fore.z0 ? G.fore.top : a <= G.poop.z1 ? G.poop.top : a <= G.quarter.z1 ? G.quarter.top : G.deck;
@@ -420,5 +419,7 @@
     };
     return { papers: S.papers.map(of), sails: S.sails.map(of) };
   });
-  BL.keepCursed = { ship, plain, MASTS, LIGHTS, FIRES };
+  // Where the wind plays on her sails (scene-keep.js `windUpdate`), as the longship's `sails` has it.
+  const sails = () => RIG.flatMap((m) => m.sails.map((S) => ({ yaw: 0, z: m.z + 0.74, half: S.half, at: (f, v, out) => hang(S, f, v, out) })));
+  BL.keepCursed = { ship, plain, sails, MASTS, LIGHTS, FIRES };
 })();

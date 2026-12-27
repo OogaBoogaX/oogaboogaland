@@ -1,208 +1,520 @@
 /* The hunt's spectator bar, bottom centre while the visitor is down (above the thumb sticks on a touch screen): the
    hunter followed, with a step on to the next. */
-/* The Byzantine Keep's merchant: weapons, the damage each does and its price in bananas. */
-.keep-shop {
-  width: min(560px, calc(100vw - 24px));
-  padding: 12px;
-}
-
-.keep-shop-purse {
-  margin: 8px 0;
-  font-size: 11px;
-  color: var(--accent-text);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.keep-shop-list {
-  list-style: none;
-  margin: 0;
-  padding: 2px 10px;
-}
-
-.keep-shop-list li {
-  display: grid;
-  grid-template-columns: 56px 1fr auto 116px;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  font-size: 12px;
-  color: rgba(243, 239, 228, 0.88);
-}
-
-.keep-shop-list li + li {
-  border-top: 1px solid rgba(243, 239, 228, 0.07);
-}
-
-.keep-shop-name {
-  font-weight: 700;
-}
-
-.keep-shop-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px 0;
-}
-
-.keep-shop-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.keep-shop-next {
-  font-size: 10px;
-  line-height: 1.35;
-  color: var(--accent-text);
-}
-
-.keep-shop-next:empty {
-  display: none;
-}
-
-/* The test flag's Downgrade (`keeptest=1`): small and plain stone beside the row's own action. */
-.keep-shop-list .keep-shop-down {
-  justify-self: start;
-  min-height: 22px;
-  margin-top: 2px;
-  padding: 0 6px;
-  background: var(--stone);
-  box-shadow: none;
-  color: var(--paper);
-  font-size: 10px;
-}
-
-.keep-shop-list .keep-shop-down[hidden] {
-  display: none;
-}
-
-/* Old Gunnar's Shipwright's Hall: a tab a station, a row a ship, upgrade, shot or quest, its price and its button,
-   the level it waits on in amber under what it does. */
+/* Old Gunnar's window, looking as his hall over the water does (keep-stall.js `menu`, which gives it the hall's
+   baked timber as `--wright-post`, `--wright-beam` and `--wright-floor`): a black awning over two carved posts and a
+   carved beam, planks between them, a hanging cloth a station, and a board a ship, upgrade, shot or quest with what it
+   is in light on its left. Aras-Son's Armory is the same, a board a weapon, and every other window of Valhodl's hangs in the
+   same frame: its conversations, the quest log, the boat menu, the player's and the map. */
 .keep-yard {
-  width: min(620px, calc(100vw - 24px));
+  width: min(760px, calc(100vw - 16px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  color: #f6e8c6;
+  font: 400 14px/1.4 "Metamorphous", Georgia, serif;
+  --wright-side: 34px;
+  --wright-foot: 26px;
 }
 
-.keep-yard-list {
-  max-height: min(56vh, 460px);
-  overflow-y: auto;
-}
-
-.keep-yard-list li {
-  grid-template-columns: 1fr auto 116px;
-}
-
-/* The boat menu at a dock's rowboat ring: a row a boat, those not yet the visitor's to take greyed out. */
-.keep-boats {
-  width: min(520px, calc(100vw - 24px));
-}
-
-.keep-boats-list li {
-  grid-template-columns: 1fr 96px;
-}
-
-.keep-boats-list li.keep-boat-locked .keep-shop-info {
-  opacity: 0.5;
-}
-
-.keep-wright-about {
-  font-size: 11px;
-  line-height: 1.35;
-  color: rgba(243, 239, 228, 0.78);
-}
-
-.keep-shop-list li.keep-wright-caption {
-  display: block;
-  min-height: 0;
-  padding: 10px 0 4px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(243, 239, 228, 0.5);
-}
-
-@media (max-width: 380px) {
-  .keep-yard-list li {
-    grid-template-columns: 1fr auto;
-  }
-
-  .keep-yard-list li > button {
-    grid-column: 1 / -1;
-  }
-}
-
-.keep-yard-ups .keep-shop-down {
-  margin-top: 0;
-}
-
-/* A levelled weapon's Levels, opened under its row: a line a level owned, its pips, name, cost and damage, and a button
-   to use it at that level, the one in use lit. */
-.keep-shop-list .keep-shop-fold[hidden] {
-  display: none;
-}
-
-.keep-shop-list .keep-shop-levels {
-  grid-column: 2 / -1;
+.keep-wright-hall {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 0 0 8px;
-  padding: 4px 8px;
-  list-style: none;
-  background: var(--slab-dark);
-  border: 2px solid var(--stone-dk);
-  border-radius: 9px 7px 10px 8px;
-  box-shadow: var(--tablet-shadow);
+  max-height: min(780px, calc(100dvh - 20px));
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.7));
 }
 
-.keep-shop-list .keep-shop-levels[hidden] {
+.keep-wright-head {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 108px;
+  margin-bottom: -20px;
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.6));
+}
+
+.keep-wright-awning {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.keep-wright-head h3 {
+  position: relative;
+  margin: 0 96px 24px;
+  font: 400 27px/1.1 "Uncial Antiqua", Georgia, serif;
+  text-align: center;
+  text-wrap: balance;
+  color: #f6e8c6;
+  text-shadow: 0 2px 3px #000, 0 0 12px rgba(228, 92, 20, 0.5);
+}
+
+/* The panels' own ×, at the awning's corner. */
+.keep-yard .modal-close {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+}
+
+.keep-wright-room {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 30px calc(var(--wright-side) + 10px) calc(var(--wright-foot) + 8px);
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.1)) 0 0 / var(--wright-side) 100% no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.1)) 100% 0 / var(--wright-side) 100% no-repeat,
+    var(--wright-post) 0 100% / var(--wright-side) auto repeat-y,
+    var(--wright-post) 100% 100% / var(--wright-side) auto repeat-y,
+    linear-gradient(rgba(10, 6, 4, 0.82), rgba(10, 6, 4, 0.66)),
+    var(--wright-floor) 0 0 / 560px auto,
+    #1a110b;
+}
+
+/* The beam across its foot, strapped to the posts. */
+.keep-wright-room::after {
+  content: "";
+  position: absolute;
+  inset: auto -5px 0;
+  height: var(--wright-foot);
+  background:
+    linear-gradient(90deg, #17171a, #3c3b41 40%, #17171a) calc(var(--wright-side) - 8px) 0 / 13px 100% no-repeat,
+    linear-gradient(90deg, #17171a, #3c3b41 40%, #17171a) calc(100% - var(--wright-side) + 8px) 0 / 13px 100% no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.42)),
+    var(--wright-beam) 50% 50% / auto 100% repeat-x;
+  box-shadow: 0 -3px 6px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+
+.keep-wright-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.keep-wright-tabs[hidden] {
   display: none;
 }
 
-.keep-shop-list .keep-shop-levels li {
-  display: grid;
-  grid-template-columns: 1fr auto auto 64px;
-  gap: 10px;
-  min-height: 30px;
-  font-size: 11px;
-  border-top: none;
+/* A cloth hung for each station, its foot cut to a point, the open one's afire. */
+.keep-wright-tabs button {
+  min-height: 50px;
+  padding: 4px 8px 14px;
+  border: 0;
+  border-top: 5px solid #6b4326;
+  background:
+    linear-gradient(#e45c14, #e45c14) 7px 0 / 2px 100% no-repeat,
+    linear-gradient(#e45c14, #e45c14) calc(100% - 7px) 0 / 2px 100% no-repeat,
+    linear-gradient(90deg, rgba(0, 0, 0, 0.5), transparent 25% 75%, rgba(0, 0, 0, 0.5)),
+    #262122;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), 50% 100%, 0 calc(100% - 12px));
+  color: #f6e8c6;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
 }
 
-.keep-shop-list .keep-shop-levels li + li {
-  border-top: 1px solid rgba(243, 239, 228, 0.07);
+.keep-wright-tabs button:hover {
+  background-color: #3b2a22;
 }
 
-.keep-shop-level-head {
+.keep-wright-tabs button[aria-selected="true"] {
+  background:
+    linear-gradient(#5c1e0a, #5c1e0a) 7px 0 / 2px 100% no-repeat,
+    linear-gradient(#5c1e0a, #5c1e0a) calc(100% - 7px) 0 / 2px 100% no-repeat,
+    linear-gradient(#ff9a3c, #e0661a);
+  color: #1c0d05;
+}
+
+.keep-wright-tabs button:focus-visible {
+  outline: 2px solid #fff3d6;
+  outline-offset: -5px;
+}
+
+.keep-wright-purse,
+.keep-wright-note {
+  flex: none;
+  margin: 10px 0;
+  font-size: 13px;
+  text-align: center;
+  text-wrap: balance;
+  color: #ffb066;
+  text-shadow: 0 1px 2px #000;
+}
+
+.keep-wright-note {
+  margin-bottom: 6px;
+  color: #d9c7a2;
+}
+
+.keep-wright-note:empty {
+  display: none;
+}
+
+.keep-wright-list {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 6px 4px 2px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b5561f rgba(0, 0, 0, 0.35);
+}
+
+/* A board of dark timber, a rivet at each corner. */
+.keep-wright-list li {
+  flex: none;
+  display: grid;
+  grid-template-columns: 76px 1fr 132px;
   align-items: center;
+  gap: 14px;
+  padding: 9px 14px 9px 10px;
+  border: 1px solid #0b0705;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 50% 40%, #8d8c92, #3a393e 55%, transparent 62%) 4px 4px / 7px 7px no-repeat,
+    radial-gradient(circle at 50% 40%, #8d8c92, #3a393e 55%, transparent 62%) calc(100% - 4px) 4px / 7px 7px no-repeat,
+    radial-gradient(circle at 50% 40%, #8d8c92, #3a393e 55%, transparent 62%) 4px calc(100% - 4px) / 7px 7px no-repeat,
+    radial-gradient(circle at 50% 40%, #8d8c92, #3a393e 55%, transparent 62%) calc(100% - 4px) calc(100% - 4px) / 7px 7px no-repeat,
+    linear-gradient(90deg, rgba(18, 11, 7, 0.42), rgba(18, 11, 7, 0.7)),
+    var(--wright-floor) 0 -140px / 900px auto;
+  box-shadow: inset 0 1px 0 rgba(255, 196, 140, 0.16), inset 0 -2px 4px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.keep-wright-list li:nth-child(3n + 2) { background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0, -190px -412px; }
+.keep-wright-list li:nth-child(3n) { background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), 0 0, -90px -620px; }
+
+.keep-yard .keep-wright-list li.keep-wright-caption {
+  display: block;
+  padding: 8px 2px 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 15px;
+  text-align: center;
+  color: #ff9433;
+  text-shadow: 0 1px 2px #000;
+}
+
+.keep-wright-pic {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border: 2px solid #17171a;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 46%, rgba(70, 140, 190, 0.42), rgba(9, 16, 24, 0.94) 72%);
+  box-shadow: 0 0 0 1px #4b4a50, inset 0 0 12px rgba(120, 200, 255, 0.28);
+}
+
+.keep-wright-pic canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 4px rgba(140, 214, 255, 0.75));
+}
+
+.keep-wright-pic-rune {
+  background: radial-gradient(circle at 50% 46%, #2c211a, #120c09 78%);
+  box-shadow: 0 0 0 1px #4b4a50, inset 0 0 10px rgba(228, 92, 20, 0.2);
+}
+
+.keep-wright-pic-rune canvas {
+  filter: none;
+}
+
+.keep-wright-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.keep-wright-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #ff9f4a;
+  text-shadow: 0 1px 2px #000;
+}
+
+.keep-yard .keep-wright-about {
+  font-size: 13px;
+  line-height: 1.42;
+  color: #f0e2c2;
+}
+
+.keep-wright-needs {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #ffc48a;
+}
+
+.keep-wright-info :is(.keep-wright-about, .keep-wright-needs):empty,
+.keep-wright-price:empty {
+  display: none;
+}
+
+/* An upgrade's ranks: three round shields, those won alight. */
+.keep-wright-ranks {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.keep-wright-ranks i {
+  width: 17px;
+  height: 17px;
+  border: 2px solid #56545b;
+  border-radius: 50%;
+  background: radial-gradient(circle, #77757a 0 2px, #1b1716 3px);
+}
+
+.keep-wright-ranks i[data-lit] {
+  border-color: #ffb066;
+  background: radial-gradient(circle, #fff0d0 0 2px, #e45c14 3px);
+  box-shadow: 0 0 6px rgba(255, 130, 40, 0.8);
+}
+
+.keep-wright-act {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   gap: 6px;
+  text-align: center;
 }
 
-.keep-shop-levels li[data-current="true"] .keep-shop-level-name {
-  color: var(--accent-text);
+.keep-wright-price {
+  font-size: 13px;
+  color: #ffb066;
+}
+
+.keep-wright-act button {
+  min-height: 38px;
+  padding: 4px 8px;
+  border: 2px solid #3d1505;
+  border-radius: 3px;
+  background: linear-gradient(#ffa24a, #dd6116);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.6), 0 3px 0 #2a0f04;
+  color: #1c0d05;
+  font: inherit;
+  font-size: 14px;
   font-weight: 700;
+  cursor: pointer;
 }
 
-.keep-shop-level-cost {
-  font: 10px var(--mono);
-  color: var(--accent-text);
+.keep-wright-act button:hover:not(:disabled) {
+  background: linear-gradient(#ffb869, #ee7222);
 }
 
-.keep-shop-level-damage {
-  font-size: 10px;
-  color: rgba(243, 239, 228, 0.78);
+.keep-wright-act button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.6), 0 1px 0 #2a0f04;
 }
 
-.keep-shop-list .keep-shop-levels button {
-  min-height: 26px;
-  padding: 0 6px;
-  font-size: 10px;
+.keep-wright-act button:disabled {
+  border-color: #0f0f11;
+  background: linear-gradient(#3a393e, #232226);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #d5cdbd;
+  font-weight: 400;
+  cursor: default;
 }
 
-@media (max-width: 380px) {
-  .keep-shop-list .keep-shop-levels { grid-column: 1 / -1; }
-  .keep-shop-list .keep-shop-levels li { grid-template-columns: 1fr 64px; row-gap: 0; }
+.keep-wright-act button:focus-visible {
+  outline: 2px solid #fff3d6;
+  outline-offset: 2px;
 }
+
+/* A weapon's own: under its lines a small button to open its levels (and the test flag's Downgrade), and the levels owned, a
+   line each across its board with a button to use the weapon at that level, the one in use alight. */
+.keep-wright-smalls {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.keep-wright-small {
+  min-height: 30px;
+  padding: 2px 12px;
+  border: 1px solid #6b4326;
+  border-radius: 3px;
+  background: linear-gradient(#3a2a20, #1f1510);
+  color: #f6e8c6;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.keep-wright-small:hover:not(:disabled) {
+  border-color: #ff9f4a;
+}
+
+.keep-wright-small:disabled {
+  border-color: transparent;
+  background: none;
+  color: #ffb066;
+  cursor: default;
+}
+
+.keep-wright-small:focus-visible {
+  outline: 2px solid #fff3d6;
+  outline-offset: 2px;
+}
+
+.keep-wright-levels {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  text-align: left;
+  margin: 0;
+  padding: 0 2px;
+  list-style: none;
+}
+
+.keep-wright-list .keep-wright-levels li {
+  grid-template-columns: 1fr auto 84px;
+  gap: 4px 14px;
+  padding: 5px 4px;
+  border: 0;
+  border-top: 1px solid rgba(255, 176, 102, 0.22);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.keep-wright-levels .keep-wright-name {
+  font-size: 14px;
+  color: #f0e2c2;
+}
+
+.keep-wright-levels li[data-current="true"] .keep-wright-name {
+  color: #ff9f4a;
+}
+
+.keep-wright-level-about {
+  font-size: 12.5px;
+  color: #ffc48a;
+}
+
+/* One thing alone, at its own hologram: its picture large beside it. */
+.keep-wright-list li:has(> .keep-wright-pic-big) {
+  grid-template-columns: 210px 1fr;
+  gap: 8px 20px;
+  padding: 14px;
+}
+
+.keep-wright-pic-big {
+  grid-row: span 2;
+  width: 210px;
+  height: 210px;
+}
+
+/* An upgrade's, over a board for each ship. */
+.keep-wright-list li:has(> .keep-wright-pic-big):not(:only-child) { grid-template-columns: 130px 1fr; padding: 10px; }
+li:not(:only-child) > .keep-wright-pic-big { width: 130px; height: 130px; }
+
+.keep-wright-pic-big ~ .keep-wright-info { align-self: end; gap: 8px; }
+.keep-wright-pic-big ~ .keep-wright-info:last-child { grid-row: span 2; align-self: center; }
+.keep-wright-pic-big ~ .keep-wright-info .keep-wright-name { font-size: 23px; }
+.keep-wright-pic-big ~ .keep-wright-info .keep-wright-about { font-size: 14px; }
+.keep-wright-pic-big ~ .keep-wright-act { align-self: start; width: 180px; margin-top: 6px; }
+
+@media (max-width: 599px) {
+  .keep-yard { --wright-side: 15px; --wright-foot: 18px; }
+  .keep-wright-head { height: 84px; margin-bottom: -16px; }
+  .keep-wright-head h3 { margin: 0 62px 20px; font-size: 19px; }
+  .keep-wright-room { padding-inline: calc(var(--wright-side) + 5px); }
+  .keep-wright-tabs { gap: 5px; }
+  .keep-wright-tabs button { padding-inline: 2px; font-size: 13px; }
+  .keep-wright-list li { grid-template-columns: 58px 1fr; gap: 8px 10px; padding: 10px; }
+  .keep-wright-pic { width: 58px; height: 58px; align-self: start; }
+  .keep-wright-list .keep-wright-levels li { grid-template-columns: 1fr 84px; }
+  .keep-wright-levels .keep-wright-level-about { grid-row: 2; }
+  .keep-wright-levels .keep-wright-small { grid-area: 1 / 2 / span 2; }
+  .keep-wright-act { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-end; gap: 12px; }
+  .keep-wright-act button { min-width: 116px; }
+  .keep-wright-list li:has(> .keep-wright-pic-big):only-child { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .keep-wright-list li:has(> .keep-wright-pic-big):not(:only-child) { grid-template-columns: 90px 1fr; }
+  li:only-child > .keep-wright-pic-big { grid-row: auto; width: 160px; height: 160px; }
+  li:not(:only-child) > .keep-wright-pic-big { width: 90px; height: 90px; }
+  .keep-wright-pic-big ~ .keep-wright-info .keep-wright-name { font-size: 19px; }
+  li:only-child > .keep-wright-pic-big ~ .keep-wright-info .keep-wright-name { justify-content: center; }
+  .keep-wright-pic-big ~ .keep-wright-act { width: auto; margin: 0; justify-self: center; }
+}
+
+/* A view with little height, a phone on its side: less cloth, more of what he sells. */
+@media (max-height: 480px) {
+  .keep-yard { --wright-foot: 14px; }
+  .keep-wright-head { height: 62px; margin-bottom: -14px; }
+  .keep-wright-head h3 { margin-bottom: 22px; font-size: 19px; }
+  .keep-wright-room { padding-top: 20px; }
+  .keep-wright-tabs button { min-height: 40px; padding-bottom: 10px; }
+  .keep-wright-purse { margin: 5px 0; }
+  .keep-wright-note { display: none; }
+}
+
+/* The boat menu at a dock's rowboat ring: a board a boat, those not yet the visitor's to take dimmed. */
+.keep-boats { width: min(660px, calc(100vw - 16px)); }
+.keep-boats .keep-wright-list li { grid-template-columns: 1fr 116px; padding-left: 18px; }
+@media (max-width: 599px) {
+  .keep-boats .keep-wright-list li { grid-template-columns: 1fr 88px; }
+  .keep-boats .keep-wright-act { grid-column: auto; display: block; }
+  .keep-boats .keep-wright-act button { width: 100%; min-width: 0; }
+}
+.keep-boats .keep-wright-list li.keep-boats-none {
+  display: block;
+  padding: 14px 18px;
+  font-size: 14px;
+  text-align: center;
+  color: #f0e2c2;
+}
+.keep-boats .keep-wright-name { overflow-wrap: anywhere; }
+
+/* ShipWars' window: its two sides, each edged in its colour, and what to do about the match under them. */
+.keep-sw-story {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  color: #f0e2c2;
+}
+.keep-sw .keep-sw-fiat { border-left: 5px solid #5f9a6c; }
+.keep-sw .keep-sw-bitcoin { border-left: 5px solid #f7931a; }
+.keep-sw .keep-wright-needs { overflow-wrap: anywhere; }
+.keep-sw .keep-wright-note { display: block; }
+.keep-sw .keep-sw-foot {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.keep-sw .keep-sw-foot button { width: auto; min-width: 130px; }
+.keep-sw .keep-sw-foot button[hidden] { display: none; }
+/* The leaderboard's window: each side's half of the board, one over the other where there is no room beside. */
+.keep-swb { width: min(980px, calc(100vw - 16px)); }
+.keep-swb .keep-wright-room { overflow-y: auto; }
+.keep-swb-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  margin-bottom: 12px;
+}
+.keep-swb-sides canvas { display: block; width: 100%; height: auto; }
+.keep-boats .keep-boat-locked :is(.keep-wright-name, .keep-wright-about) { opacity: 0.6; }
 
 /* A weapon's level: four pips, filled to it. */
 .keep-level {
@@ -232,164 +544,72 @@
   margin-top: 1px;
 }
 
-.keep-shop-damage {
-  font-size: 11px;
-  color: rgba(243, 239, 228, 0.78);
-}
+/* The Keep's conversations: what is said, a page at a time, over its answers. */
+.keep-talk { width: min(620px, calc(100vw - 16px)); }
 
-.keep-shop-price {
-  font: 11px var(--mono);
-  color: var(--accent-text);
-  text-align: right;
-}
-
-.keep-shop-list button {
-  min-height: 30px;
-  padding: 0 8px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: linear-gradient(#e2a04a, var(--accent));
-  box-shadow: 0 3px 0 var(--nail);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.keep-shop-list button:disabled {
-  background: var(--stone);
-  color: rgba(243, 239, 228, 0.62);
-  cursor: default;
-}
-
-.keep-shop-list button:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
-@media (max-width: 380px) {
-  .keep-shop-list li {
-    grid-template-columns: 56px 1fr;
-    padding: 6px 0;
-  }
-  .keep-shop-price { text-align: left; }
-}
-
-.keep-shop-list .keep-arm-picture {
-  display: block;
-  box-sizing: border-box;
-  width: 56px;
-  height: 56px;
-  margin: 4px 0;
-  border: 2px solid var(--stone-dk);
-  border-radius: 6px;
-  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
-}
-
-/* The Keep's conversations (Eryk's quest) and its quest log, on the shop's frame. */
-.keep-talk,
-.keep-quests {
-  width: min(460px, calc(100vw - 24px));
-  padding: 12px;
-}
+/* What a quest is for, over its telling (keep-alchemy.js). */
+.keep-talk-lead { display: grid; gap: 4px; margin: 12px 4px 0; padding: 10px 14px; border: 1px solid #b5561f; border-radius: 6px; background: rgba(255, 138, 30, 0.12); font-size: 17px; line-height: 1.4; color: #ffe2b8; text-shadow: 0 1px 2px #000; }
+.keep-talk-lead[hidden] { display: none; }
+.keep-talk-lead strong { font-size: clamp(20px, 5vw, 26px); line-height: 1.2; color: #ff9433; }
 
 .keep-talk-line {
-  margin: 10px 0;
-  padding: 12px 14px;
-  min-height: 3.6em;
-  font-size: 13px;
-  line-height: 1.45;
-  color: rgba(243, 239, 228, 0.88);
+  min-height: 4.2em;
+  margin: 12px 4px 14px;
+  overflow-y: auto;
+  font-size: 17px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  text-shadow: 0 1px 2px #000;
+  scrollbar-width: thin;
+  scrollbar-color: #b5561f rgba(0, 0, 0, 0.35);
 }
 
-.keep-talk-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
+.keep-talk-line::first-letter { color: #ff9433; font-size: 1.35em; line-height: 1; }
 
-.keep-talk-actions button {
-  min-width: 96px;
-  min-height: 34px;
-  padding: 0 14px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: var(--stone);
-  color: var(--paper);
+.keep-talk-actions { flex: none; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding: 2px 4px 6px; }
+.keep-talk-actions button { min-width: 124px; }
+.keep-talk-actions button:not([data-main]) { border-color: #6b4326; background: linear-gradient(#3a2a20, #1f1510); box-shadow: 0 3px 0 #0b0705; color: #f6e8c6; font-weight: 400; }
+.keep-talk-actions button:not([data-main]):hover { border-color: #ff9f4a; background: linear-gradient(#4a3527, #2a1c14); }
+
+/* A station's window in the Alchemy Room: the word for it, those that fit what is typed, and the warning under them. */
+.keep-word { width: min(480px, calc(100vw - 16px)); }
+.keep-word-say { margin: 10px 4px 8px; font-size: 17px; text-align: center; color: #ffb066; text-shadow: 0 1px 2px #000; }
+.keep-word-text { min-height: 48px; padding: 6px 12px; border: 2px solid #6b4326; border-radius: 3px; background: rgba(10, 6, 4, 0.82); color: #f6e8c6; font: 400 21px/1.2 "Metamorphous", Georgia, serif; text-align: center; }
+.keep-word-text:focus-visible { outline: 2px solid #fff3d6; outline-offset: 2px; }
+.keep-word-list { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 8px; min-height: 76px; margin: 12px 0 4px; }
+.keep-word-list button { min-height: 34px; font-size: 14px; }
+.keep-word-tell { min-height: 1.4em; margin: 0 4px 6px; text-align: center; color: #ffb066; }
+.keep-word-safe { margin: 0 4px 12px; font-size: 13px; text-align: center; text-wrap: balance; color: #d9c7a2; }
+
+/* The quest log: a board a quest, whether it is done on a chip beside its name. */
+.keep-quests { width: min(640px, calc(100vw - 16px)); }
+.keep-quests .keep-wright-list { margin-top: 10px; }
+.keep-quests .keep-wright-list li { display: block; padding: 12px 18px; }
+
+.keep-quest-head { display: flex; align-items: center; gap: 10px; }
+.keep-quest-head .keep-wright-name { flex: 1; }
+.keep-quests .keep-wright-about { margin: 6px 0 0; }
+
+.keep-quest-chip {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid #3d1505;
+  border-radius: 3px;
+  background: linear-gradient(#ffa24a, #dd6116);
+  color: #1c0d05;
   font-size: 12px;
   font-weight: 700;
-  cursor: pointer;
 }
 
-.keep-talk-actions button:hover {
-  background: var(--stone-lt);
-}
+.keep-quest-chip[data-done="true"] { border-color: #17270f; background: #35542a; color: #e9f3d6; }
 
-.keep-talk-actions button[data-main] {
-  background: linear-gradient(#e2a04a, var(--accent));
-  box-shadow: 0 3px 0 var(--nail);
-  color: var(--accent-ink);
-}
+.keep-quests-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.keep-quests-foot .keep-wright-note { flex: 1; text-align: left; }
+.keep-quests-foot button:not([hidden]) { margin: 8px 0 4px; }
 
-.keep-talk-actions button:focus-visible,
 .keep-quests-open:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
-}
-
-.keep-quests-list {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 2px 12px;
-}
-
-.keep-quests-list li {
-  padding: 10px 0;
-}
-
-.keep-quests-list li + li {
-  border-top: 1px solid rgba(243, 239, 228, 0.07);
-}
-
-.keep-quest-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.keep-quest-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: rgba(243, 239, 228, 0.88);
-}
-
-.keep-quest-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.keep-quest-chip[data-done="true"] {
-  background: #4f8a3a;
-  color: var(--paper);
-}
-
-.keep-quest-text {
-  margin: 6px 0 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: rgba(243, 239, 228, 0.78);
-}
-
-.keep-quest-none {
-  font-size: 11px;
-  color: rgba(243, 239, 228, 0.62);
 }
 
 /* The Quests button beside the Keep's health and bananas, a dot on it while a quest is under way. */
@@ -415,6 +635,7 @@
   height: 16px;
   flex: none;
 }
+
 
 /* The dot while a quest is under way, on `::before` since the menu's arrow takes `::after`. */
 .keep-quests-open[data-active="true"]::before {
@@ -445,25 +666,25 @@
   right: calc(16px + var(--safe-right, 0px));
   bottom: calc(96px + var(--safe-bottom, 0px));
   min-height: 44px;
-  padding: 0 16px;
-  background: var(--stone);
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  box-shadow: 0 3px 0 var(--nail);
-  color: var(--paper);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  padding: 0 18px;
+  background: linear-gradient(#3a2a20, #1f1510);
+  border: 2px solid #8a6431;
+  border-radius: 3px;
+  box-shadow: 0 3px 0 #0b0705, 0 6px 14px rgba(0, 0, 0, 0.5);
+  color: #f6e8c6;
+  font: 400 15px "Metamorphous", Georgia, serif;
   cursor: pointer;
   z-index: 6;
 }
+
+.keep-cannon-leave { --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom)); }
 
 .keep-cannon-leave[hidden] {
   display: none;
 }
 
 .keep-cannon-leave:hover {
-  background: var(--stone-lt);
+  border-color: #ff9f4a;
 }
 
 .keep-cannon-leave:focus-visible {
@@ -490,10 +711,10 @@
 /* In Valhodl the menu runs along the foot of the view, so the page's messages stand over it. */
 body[data-active-scene="keep"] .toast,
 body[data-active-scene="keephalls"] .toast {
-  bottom: calc(132px + var(--safe-bottom));
+  bottom: calc(132px + var(--over-cue, 0px) + var(--safe-bottom));
 }
 
-/* Every icon of the menu that opens something (the weapon arc, the quest log, the map) carries a white arrow over
+/* Every icon of the menu that opens something (the weapon row, the quest log, the map) carries a white arrow over
    it pointing up, turned over while what it opens is open, and the pointer's hand. */
 .keep-side .keep-arms-open::after,
 .keep-side .keep-quests-open::after,
@@ -536,8 +757,8 @@ body[data-active-scene="keephalls"] .toast {
   pointer-events: auto;
 }
 
-/* The weapon selector: the weapon in hand, which a press opens into the weapons owned on an arc beside it (the
-   position of each from script, `--fx`, `--fy`, its delay `--fd`); a press on one takes it and folds the arc. */
+/* The weapon selector: the weapon in hand, which a press opens into the weapons owned in a row over it (the
+   rules at this file's end); a press on one takes it and closes the row. */
 .keep-arms {
   position: relative;
   display: flex;
@@ -607,6 +828,7 @@ body[data-active-scene="keephalls"] .toast {
   pointer-events: none;
 }
 
+
 .keep-ship-act[data-state="on"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-text), 0 0 16px rgba(247, 147, 26, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
@@ -642,13 +864,6 @@ body[data-active-scene="keephalls"] .toast {
 
 .keep-sail-side :is(.keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after {
   transform: translateY(-50%) scaleX(-1);
-}
-
-/* A sailing weapon's icon beside its name at the shipwright's gun bench. */
-.keep-yard-gear-pic.keep-arm-icon {
-  width: 40px;
-  height: 40px;
-  flex: none;
 }
 
 .keep-arms-open {
@@ -705,7 +920,7 @@ body[data-active-scene="keephalls"] .toast {
   transform: translate(calc(-50% + var(--fx, 0px)), calc(-50% + var(--fy, 0px))) scale(1);
 }
 
-/* The arc's icons are the column's size, the health's. */
+/* The row's icons before its own size (this file's end). */
 .keep-arm.keep-arm-choice .keep-arm-picture {
   width: 70px;
   height: 70px;
@@ -756,7 +971,7 @@ body[data-active-scene="keephalls"] .toast {
 }
 
 @media (pointer: coarse) {
-  .keep-side { left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(150px + var(--safe-top, 0px)); transform: none; flex-direction: column; align-items: center; width: 56px; gap: 6px; }
+  .keep-side { left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(150px + var(--safe-top, 0px)); transform: none; flex-flow: column wrap; align-content: flex-start; align-items: center; width: 56px; max-height: calc(100dvh - 162px - var(--safe-top, 0px) - var(--safe-bottom, 0px)); gap: 6px; }
   .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)::after { left: auto; right: -9px; top: 50%; border-width: 7px 0 7px 8px; border-color: transparent transparent transparent #fff; transform: translateY(-50%); }
   .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after { transform: translateY(-50%) scaleX(-1); }
   .keep-side .keep-map-open { width: 56px; }
@@ -767,6 +982,20 @@ body[data-active-scene="keephalls"] .toast {
   .keep-arm.keep-arm-choice { width: 56px; }
   .keep-arm.keep-arm-choice .keep-arm-picture { width: 40px; height: 40px; }
   .keep-level i { width: 7px; height: 7px; }
+}
+
+/* A hit point back: the heart swells once, softly. */
+.keep-life .keep-side-face[data-pulse] {
+  animation: keep-life-gain 0.7s ease-in-out;
+}
+
+@keyframes keep-life-gain {
+  0%, 100% { transform: scale(1); filter: none; }
+  40% { transform: scale(1.13); filter: brightness(1.3) drop-shadow(0 0 8px rgba(255, 120, 96, 0.8)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-life .keep-side-face[data-pulse] { animation: none; }
 }
 
 .keep-side .keep-quests-open,
@@ -787,7 +1016,6 @@ body[data-active-scene="keephalls"] .toast {
   overflow: visible;
 }
 
-/* The picture itself is laid in its box by scene-keep.js `fitIcon`, its frame the heart's size. */
 .keep-arm-icon img {
   display: block;
   pointer-events: none;
@@ -863,54 +1091,34 @@ button.keep-level-card:focus-visible {
   filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
+/* The player window: the face and name over a board a row, each with a bar where it has one. */
+.keep-player { width: min(660px, calc(100vw - 16px)); }
+.keep-player .keep-wright-list li { grid-template-columns: 1fr minmax(92px, auto); padding: 10px 18px; }
+.keep-player .keep-wright-price { text-align: right; }
+
+.keep-player-top { flex: none; display: flex; align-items: center; gap: 14px; margin: 10px 4px 12px; }
+
 .keep-player-face {
-  width: 72px;
-  height: 72px;
-  border: 2px solid var(--stone-dk);
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border: 3px solid #17171a;
   border-radius: 50%;
-  background: var(--slab-dark);
+  background: radial-gradient(circle at 50% 46%, #2c211a, #120c09 78%);
+  box-shadow: 0 0 0 2px #d9782a, 0 0 12px rgba(228, 92, 20, 0.45);
+}
+.keep-player-name { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; }
+.keep-player-saved { font-size: 13px; color: #ffc48a; }
+
+.keep-player-bar { display: block; width: 100%; height: 8px; margin: 3px 0 2px; border: 1px solid #0b0705; border-radius: 3px; background: rgba(0, 0, 0, 0.6); overflow: hidden; }
+.keep-player-bar i { display: block; width: calc(var(--part, 0) * 100%); height: 100%; background: linear-gradient(#ffb869, #dd6116); }
+.keep-player .keep-wright-list li:nth-child(2) .keep-player-bar i { background: linear-gradient(#a8dcff, #3c8fd0); }
+
+@media (max-height: 480px) {
+  .keep-player-top { margin: 0 4px 8px; }
+  .keep-player-face { width: 44px; height: 44px; }
 }
 
-.keep-player-name {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--paper);
-  overflow-wrap: anywhere;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.keep-player-saved {
-  font-size: 11px;
-  color: var(--accent-text);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.keep-player-list li {
-  grid-template-columns: 1fr auto;
-}
-
-.keep-player-bar {
-  display: block;
-  width: 100%;
-  height: 6px;
-  margin: 3px 0 2px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.55);
-  overflow: hidden;
-}
-
-.keep-player-bar i {
-  display: block;
-  width: calc(var(--part, 0) * 100%);
-  height: 100%;
-  background: linear-gradient(90deg, #e0a030, #ffe08a);
-}
-
-.keep-player-list li:nth-child(2) .keep-player-bar i {
-  background: linear-gradient(90deg, #3c8fd0, #a8dcff);
-}
-
-/* The player's own face over the stone disc, and the level hanging over the disc's top edge. */
 .keep-level-head {
   position: absolute;
   inset: 8%;
@@ -960,7 +1168,7 @@ button.keep-level-card:focus-visible {
 }
 
 /* The left column with no wood behind it: the icons stand on the view, their names shadowed to read over it. */
-#keep-arms .keep-arm,
+:is(#keep-arms, #keep-dice) .keep-arm,
 #keep-ship .keep-arm,
 .keep-side .keep-life,
 .keep-side .keep-quests-open,
@@ -972,31 +1180,155 @@ button.keep-level-card:focus-visible {
   text-shadow: 0 1px 0 #000, 0 0 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
 }
 
-#keep-arms .keep-arm[data-active="true"],
-#keep-arms .keep-arm.keep-arm-choice:hover {
+:is(#keep-arms, #keep-dice) .keep-arm[data-active="true"],
+:is(#keep-arms, #keep-dice) .keep-arm.keep-arm-choice:hover {
   border-color: transparent;
   box-shadow: none;
   filter: none;
 }
 
-#keep-arms .keep-arm:focus-visible {
+:is(#keep-arms, #keep-dice) .keep-arm:focus-visible {
   outline: none;
 }
 
 /* The weapon in hand, and the one picked out while cycling through the wheel (focus) or under the pointer: an orange
    glow under its icon's circle. */
-#keep-arms .keep-arm .keep-arm-picture.keep-arm-icon {
+:is(#keep-arms, #keep-dice) .keep-arm .keep-arm-picture.keep-arm-icon {
   border-radius: 50%;
   transition: background 0.12s ease, filter 0.12s ease;
 }
 
-#keep-arms .keep-arm:is([data-active="true"], :focus-visible, .keep-arm-choice:hover) .keep-arm-picture {
+:is(#keep-arms, #keep-dice) .keep-arm:is([data-active="true"], :focus-visible, .keep-arm-choice:hover) .keep-arm-picture {
   background: radial-gradient(circle, rgba(255, 140, 40, 0.95) 0 38%, rgba(255, 110, 20, 0.55) 52%, rgba(255, 90, 10, 0) 70%);
   filter: drop-shadow(0 0 6px rgba(255, 130, 30, 0.95)) drop-shadow(0 0 14px rgba(255, 100, 20, 0.7));
 }
 
-#keep-arms .keep-arm:is([data-active="true"], :focus-visible) {
+:is(#keep-arms, #keep-dice) .keep-arm:is([data-active="true"], :focus-visible) {
   color: var(--accent-text);
+}
+
+/* The dice's button: round as the weapons' art is, and with no arrow while there is only one to choose. Until it has first
+   been used, a ring pulses round it and a label with an arrow points it out, beside it on a touch screen. */
+.keep-arm-die {
+  display: block;
+  box-sizing: border-box;
+}
+
+.keep-wright-pic .keep-arm-die {
+  height: 100%;
+  padding: 9%;
+}
+
+.keep-arm-die img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#keep-dice .keep-arm .keep-arm-picture {
+  padding: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #4a4440, #1d1916 72%);
+}
+
+/* The die in hand, on its button: a bright ring round it and its frame lit. */
+#keep-dice .keep-arm[data-active="true"] .keep-arm-picture {
+  border-color: #fff3d6;
+  background: radial-gradient(circle at 50% 45%, #fff3d6, #ffc46a 45%, #8a3d06 100%);
+  box-shadow: 0 0 0 3px #ff9f3a, 0 0 18px 5px rgba(255, 140, 40, 0.95);
+  filter: none;
+}
+
+#keep-dice .keep-arms-open[data-one="true"]::after {
+  display: none;
+}
+
+#keep-dice[data-cue] .keep-arms-open::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  box-sizing: border-box;
+  width: 84px;
+  height: 84px;
+  margin-left: -42px;
+  border: 3px solid #ff9f3a;
+  border-radius: 50%;
+  box-shadow: 0 0 14px rgba(255, 140, 40, 0.95), inset 0 0 10px rgba(255, 140, 40, 0.7);
+  pointer-events: none;
+  animation: keep-dice-ring 1.2s ease-out infinite;
+}
+
+.keep-dice-cue {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 24px);
+  width: max-content;
+  padding: 8px 14px;
+  background: rgba(14, 9, 6, 0.92);
+  border: 2px solid #ff9f3a;
+  border-radius: 4px;
+  color: #f6e8c6;
+  font: 400 15px/1.3 "Metamorphous", Georgia, serif;
+  text-align: center;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: keep-dice-cue 0.9s ease-in-out infinite alternate;
+}
+
+.keep-dice-cue[hidden] {
+  display: none;
+}
+
+/* It makes way for the weapons' row, which opens over it. */
+#keep-arms:has(#keep-arms-fan[data-open="true"]) ~ #keep-dice .keep-dice-cue {
+  visibility: hidden;
+}
+
+.keep-dice-cue b {
+  display: block;
+  color: #ffb45e;
+}
+
+.keep-dice-cue::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  border-style: solid;
+  border-width: 14px 11px 0 11px;
+  border-color: #ff9f3a transparent transparent transparent;
+  transform: translateX(-50%);
+}
+
+@keyframes keep-dice-ring {
+  0% { transform: scale(0.86); opacity: 1; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+@keyframes keep-dice-cue {
+  from { translate: 0 0; }
+  to { translate: 0 9px; }
+}
+
+/* On a touch screen the menu is a column: the label stands at its right, its arrow pointing left. */
+@media (pointer: coarse) {
+  #keep-dice .keep-arm .keep-arm-picture { padding: 4px; }
+  #keep-dice[data-cue] .keep-arms-open::before { width: 54px; height: 54px; margin-left: -27px; }
+  .keep-dice-cue { left: calc(100% + 18px); bottom: auto; top: 50%; transform: translateY(-50%); animation-name: keep-dice-cue-side; }
+  .keep-dice-cue::after { left: auto; right: 100%; top: 50%; border-width: 11px 14px 11px 0; border-color: transparent #ff9f3a transparent transparent; transform: translateY(-50%); }
+  @keyframes keep-dice-cue-side { from { translate: 0 0; } to { translate: 9px 0; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #keep-dice[data-cue] .keep-arms-open::before,
+  .keep-dice-cue { animation: none; }
+}
+
+/* The page's messages stand clear over that label. */
+@media not all and (pointer: coarse) {
+  body:has(#keep-dice:not([data-helm]) #keep-dice-cue:not([hidden])) { --over-cue: 70px; }
 }
 
 .keep-side > .keep-life[hidden],
@@ -1047,7 +1379,7 @@ button.keep-level-card:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #keep-arms .keep-arm .keep-arm-picture.keep-arm-icon { transition: none; }
+  :is(#keep-arms, #keep-dice) .keep-arm .keep-arm-picture.keep-arm-icon { transition: none; }
 }
 
 @media (pointer: coarse) {
@@ -1136,28 +1468,82 @@ button.keep-level-card:focus-visible {
   display: none;
 }
 
-/* ShipWars' line: the lobby on its dock, then the match's score and clock, top centre under the header. */
+/* ShipWars' bar (keep-shipwars-hud.js): the seconds to the start for whoever has joined, then the match's score and clock,
+   top centre under the header. */
 .keep-shipwars {
   position: fixed;
   top: calc(76px + var(--safe-top, 0px));
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(92vw, 760px);
-  padding: 6px 14px;
-  border-radius: 8px;
-  background: rgba(8, 8, 12, 0.82);
-  color: #fff;
-  font-family: "Uncial Antiqua", Georgia, serif;
-  font-size: clamp(13px, 1.7vw, 17px);
-  letter-spacing: 0.03em;
+  width: max-content;
+  max-width: min(94vw, 760px);
   text-align: center;
-  overflow-wrap: anywhere;
   pointer-events: none;
   z-index: 55;
 }
 
 .keep-shipwars[hidden] {
   display: none;
+}
+
+.keep-shipwars button {
+  position: relative;
+  padding: 1px 9px;
+  border: 1px solid rgba(214, 158, 74, 0.6);
+  border-radius: 3px;
+  background: rgba(214, 158, 74, 0.14);
+  color: inherit;
+  font: inherit;
+  font-size: 0.86em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.keep-shipwars button:hover {
+  background: rgba(255, 140, 40, 0.36);
+}
+
+.keep-shipwars button:focus-visible {
+  outline: 2px solid #fff3d6;
+  outline-offset: 2px;
+}
+
+/* The match's score in one line: each side's blocks in its own colour, the clock and the next Halving between them. */
+.keep-sw-score { display: flex; align-items: center; gap: 16px; white-space: nowrap; }
+.keep-sw-score[hidden], #keep-shipwars-line:empty { display: none; }
+.keep-sw-score b { font-weight: 400; font-size: 1.15em; }
+.keep-sw-side-0 { color: #9fd9a8; }
+.keep-sw-side-1 { color: #ffa63d; }
+
+/* The round map of a match (keep-shipwars-hud.js `drawMap`), bottom left, or under the header's right on a touch screen; the
+   visitor's own minimap, if they keep one, makes way for it. */
+.keep-sw-map {
+  position: fixed;
+  left: calc(16px + var(--safe-left, 0px));
+  bottom: calc(16px + var(--safe-bottom, 0px));
+  width: 200px;
+  height: 200px;
+  border: 3px solid #4a3018;
+  border-radius: 50%;
+  background: #0b1420;
+  box-shadow: 0 0 0 1px #c98a3c, 0 8px 22px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 4;
+}
+.keep-sw-map[hidden] { display: none; }
+body:has(#keep-shipwars-map:not([hidden])) .minimap { display: none; }
+@media (pointer: coarse) {
+  .keep-sw-map { left: auto; bottom: auto; right: calc(12px + var(--safe-right, 0px)); top: calc(76px + var(--safe-top, 0px)); width: 116px; height: 116px; }
+}
+@media (pointer: coarse) and (max-width: 720px) {
+  .keep-sw-map { top: calc(264px + var(--safe-top, 0px)); }
+}
+@media (max-width: 720px) {
+  .keep-sw-score { gap: 9px; }
+}
+@media (pointer: coarse) {
+  /* A finger's reach round each, though the line stays slim. */
+  .keep-shipwars button::after { content: ""; position: absolute; inset: -12px -6px; }
 }
 
 @media (max-width: 720px) {
@@ -1195,45 +1581,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   }
 }
 
-.keep-quests-note {
-  margin: 0;
-  font-size: 11px;
-  color: var(--accent-text);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.keep-quests-reset {
-  min-height: 30px;
-  padding: 0 12px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: var(--stone);
-  color: var(--paper);
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.keep-quests-reset:hover {
-  background: var(--stone-lt);
-}
-
-/* On a debug page each quest in the log has a Reset of its own, beside its chip. */
-.keep-quest-reset {
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 10px;
-}
-
-.keep-quest-head:has(.keep-quest-reset) .keep-quest-chip {
-  margin-left: auto;
-}
-
-.keep-quests-reset:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
 /* A weapon newly gained: "New weapon", its picture, name, damage and line in the middle of the view over a soft dark
    glow, swelling in, holding and fading away. */
 .keep-weapon-reveal {
@@ -1263,9 +1610,9 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 }
 
 .keep-weapon-reveal-kicker {
-  font-size: clamp(13px, 2vw, 17px);
-  font-weight: 700;
-  letter-spacing: 0.32em;
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(14px, 2.2vw, 20px);
+  letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--accent-text);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7);
@@ -1276,33 +1623,32 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   box-sizing: border-box;
   width: 120px;
   height: 120px;
-  border: 3px solid var(--wood-edge);
-  border-radius: 10px;
-  background: radial-gradient(circle at 50% 45%, var(--stone-lt), var(--stone) 70%);
-  box-shadow: 0 0 30px rgba(255, 140, 30, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35);
+  border: 3px solid #17171a;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 46%, #2c211a, #120c09 78%);
+  box-shadow: 0 0 0 1px #8a6431, 0 0 30px rgba(255, 140, 30, 0.55);
 }
 
 .keep-weapon-reveal-name {
+  font-family: "Uncial Antiqua", Georgia, serif;
   font-size: clamp(30px, 6vw, 56px);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: 0.04em;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
   color: #ffb347;
   text-shadow: 0 4px 0 #6a3410, 0 0 24px rgba(255, 140, 30, 0.7);
 }
 
 .keep-weapon-reveal-damage {
-  font: 700 12px var(--mono);
-  color: var(--paper);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+  font: 400 15px "Metamorphous", Georgia, serif;
+  color: #ffc48a;
+  text-shadow: 0 1px 2px #000;
 }
 
 .keep-weapon-reveal-about {
   margin: 2px 0 0;
-  max-width: 420px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: rgba(243, 239, 228, 0.9);
+  max-width: 440px;
+  font: 400 15px/1.45 "Metamorphous", Georgia, serif;
+  color: #f6e8c6;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 0, 0, 0.8);
 }
 
@@ -1320,6 +1666,161 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
     0%, 100% { opacity: 0; transform: translate(-50%, -50%); }
     8%, 85% { opacity: 1; transform: translate(-50%, -50%); }
   }
+}
+
+/* The ice die taken: what it does and how it is used, on a panel of its own ice, until it is closed. */
+.keep-die-told {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 22px 26px 24px;
+  overflow-y: auto;
+  border: 1px solid rgba(150, 224, 255, 0.75);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 18%, rgba(56, 152, 232, 0.42), transparent 62%), linear-gradient(rgba(8, 24, 48, 0.94), rgba(3, 9, 22, 0.96));
+  box-shadow: 0 0 0 4px rgba(47, 156, 240, 0.16), 0 0 54px rgba(56, 170, 255, 0.5), inset 0 0 34px rgba(86, 198, 249, 0.2);
+  color: #e6f7ff;
+  font: 400 14px/1.45 "Metamorphous", Georgia, serif;
+  text-align: center;
+}
+
+.keep-die-told[open] {
+  animation: keep-die-told 0.45s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+
+.keep-die-told::backdrop {
+  background: radial-gradient(ellipse at center, rgba(2, 10, 24, 0.2), rgba(2, 8, 20, 0.62));
+}
+
+.keep-die-told-kicker {
+  font: 400 15px "Uncial Antiqua", Georgia, serif;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #8fdcff;
+}
+
+.keep-die-told-picture .keep-arm-die {
+  display: block;
+  width: 116px;
+  height: 116px;
+  margin: 6px auto 2px;
+  filter: drop-shadow(0 0 18px rgba(86, 198, 249, 0.85));
+}
+
+.keep-die-told-name {
+  margin: 0;
+  font: 400 clamp(28px, 7vw, 34px)/1.15 "Uncial Antiqua", Georgia, serif;
+  text-shadow: 0 0 22px rgba(86, 198, 249, 0.9), 0 2px 0 #0a3a66;
+}
+
+.keep-die-told-hail {
+  margin: 10px 0 2px;
+  font-size: 19px;
+  color: #bfeaff;
+  overflow-wrap: anywhere;
+}
+
+.keep-die-told-won {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #a9dcf7;
+  overflow-wrap: anywhere;
+}
+
+.keep-die-told-about {
+  margin: 8px 0 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.keep-die-told-steps {
+  counter-reset: die-step;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.keep-die-told-steps li {
+  counter-increment: die-step;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(120, 208, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(86, 198, 249, 0.09);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.keep-die-told-steps li::before {
+  content: counter(die-step);
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: linear-gradient(#a6e4ff, #2f9cf0);
+  color: #04203c;
+  font-weight: 800;
+  line-height: 26px;
+  text-align: center;
+}
+
+.keep-die-told-keep {
+  margin: 14px 0;
+  font-size: 13px;
+  color: #b9e6ff;
+}
+
+.keep-die-told-close {
+  min-width: 140px;
+  min-height: 42px;
+  padding: 0 20px;
+  border: 1px solid #d6f3ff;
+  border-radius: 8px;
+  background: linear-gradient(#a6e4ff, #3fa9f2);
+  color: #04203c;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.keep-die-told-close:hover {
+  filter: brightness(1.1);
+}
+
+.keep-die-told-close:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* The Citadel Dice's, in its own orange. */
+.keep-die-told[data-die="cdie"] {
+  border-color: rgba(255, 190, 110, 0.75);
+  background: radial-gradient(ellipse at 50% 18%, rgba(232, 120, 40, 0.4), transparent 62%), linear-gradient(rgba(44, 20, 8, 0.95), rgba(20, 9, 4, 0.97));
+  box-shadow: 0 0 0 4px rgba(247, 147, 26, 0.16), 0 0 54px rgba(255, 140, 40, 0.5), inset 0 0 34px rgba(255, 170, 80, 0.2);
+  color: #fff3df;
+}
+.keep-die-told[data-die="cdie"] .keep-die-told-kicker { color: #ffc27a; }
+.keep-die-told[data-die="cdie"] .keep-die-told-picture .keep-arm-die { filter: drop-shadow(0 0 18px rgba(255, 160, 60, 0.85)); }
+.keep-die-told[data-die="cdie"] .keep-die-told-name { text-shadow: 0 0 22px rgba(255, 160, 60, 0.9), 0 2px 0 #5c2606; }
+.keep-die-told[data-die="cdie"] :is(.keep-die-told-hail, .keep-die-told-won, .keep-die-told-keep) { color: #ffdcae; }
+.keep-die-told[data-die="cdie"] .keep-die-told-steps li { border-color: rgba(255, 180, 100, 0.25); background: rgba(255, 160, 60, 0.1); }
+.keep-die-told[data-die="cdie"] .keep-die-told-steps li::before, .keep-die-told[data-die="cdie"] .keep-die-told-close { background: linear-gradient(#ffc46a, #f7931a); color: #2a1206; }
+.keep-die-told[data-die="cdie"] .keep-die-told-close { border-color: #ffe6bf; }
+
+@keyframes keep-die-told {
+  from { opacity: 0; transform: scale(0.82); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-die-told[open] { animation: none; }
 }
 
 /* A quest taken on: its name large across the middle of the view, swelling in, holding and rising away. */
@@ -1393,11 +1894,12 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   }
 }
 
-/* A blow taken there: the view's edges flash red. */
+/* A blow taken there: red closes in round the view's edges, its middle left clear, and drains away. */
 .keep-hurt {
   position: fixed;
   inset: 0;
-  background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.12) 35%, rgba(200, 20, 10, 0.62) 100%);
+  background: radial-gradient(ellipse at center, rgba(190, 14, 8, 0) 48%, rgba(190, 14, 8, 0.38) 74%, rgba(140, 4, 2, 0.88) 100%);
+  box-shadow: inset 0 0 70px 14px rgba(255, 48, 28, 0.6);
   opacity: 0;
   pointer-events: none;
   z-index: 4;
@@ -1408,11 +1910,11 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
 }
 
 .keep-hurt[data-hit] {
-  animation: keep-hurt 0.45s ease-out;
+  animation: keep-hurt 0.7s ease-out;
 }
 
 @keyframes keep-hurt {
-  0% { opacity: 1; }
+  0%, 22% { opacity: 1; }
   100% { opacity: 0; }
 }
 
@@ -1438,16 +1940,33 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   height: 14px;
 }
 
-/* At a ship's helm the hull is an arc (scene-keep.js `hullShow`): red at its left end to green at its right, filled
-   from the left as far as her hull, her hull's count under its crown; no plank. */
-.keep-boat .keep-hull-arc { display: none; }
-.keep-boat[data-arc] { padding: 0; background: none; border: 0; box-shadow: none; }
-.keep-boat[data-arc] > svg:first-child, .keep-boat[data-arc] i { display: none; }
-.keep-boat[data-arc] .keep-hull-arc { display: block; width: 120px; height: 69px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
-.keep-hull-fill { fill: none; stroke-width: 7; stroke-linecap: round; }
-.keep-hull-fill { stroke: url(#keep-hull-grad); transition: stroke-dasharray 0.35s ease; }
-.keep-hull-text { fill: #fff; font: 700 13px var(--font, sans-serif); paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 2.5px; }
-@media (prefers-reduced-motion: reduce) { .keep-hull-fill { transition: none; } }
+/* At a ship's helm the hull is a dragon longship (scene-keep.js `hullShow`): her planks glow like embers from her stern as
+   far as her hull is whole and are charred past that, all red once little is left (`data-helm="low"`), and her count is
+   on her sail, in the land's own colours and face (keep-speech.js); no plank. */
+.keep-boat .keep-hull-ship { display: none; }
+.keep-boat[data-helm] { padding: 0; background: none; border: 0; box-shadow: none; }
+.keep-boat[data-helm] > svg:first-child, .keep-boat[data-helm] i { display: none; }
+.keep-boat[data-helm] .keep-hull-ship { display: block; width: 172px; height: 86px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75)); }
+.keep-hull-wood, .keep-hull-dark { fill: #17110e; }
+.keep-hull-wood { stroke: #d9782a; stroke-width: 1.1; stroke-linejoin: round; }
+.keep-hull-eye { fill: #ff9433; }
+.keep-hull-fill { fill: url(#keep-hull-ember); transform-origin: 24px 0; transition: transform 0.35s ease; }
+.keep-hull-plank { fill: none; stroke: rgba(20, 10, 5, 0.75); stroke-width: 1.3; }
+.keep-hull-rim { fill: none; stroke: #d69e4a; stroke-width: 1.4; stroke-linejoin: round; }
+.keep-hull-mast { fill: none; stroke: #6b4a2c; stroke-width: 3; stroke-linecap: round; }
+.keep-hull-sail { fill: #1d1613; stroke: #0b0705; stroke-width: 1; }
+.keep-hull-knot { fill: none; stroke: rgba(214, 158, 74, 0.85); stroke-width: 1; }
+.keep-hull-gem { fill: #d69e4a; }
+.keep-hull-shield { fill: #221814; stroke: #d9782a; stroke-width: 1.4; }
+.keep-hull-text { fill: #f6e8c6; font: 400 19px "Metamorphous", Georgia, serif; }
+.keep-boat[data-helm="low"] .keep-hull-fill { fill: url(#keep-hull-blood); }
+.keep-boat[data-helm="low"] .keep-hull-text { fill: #ff8a6a; }
+.keep-boat[data-helm="low"] .keep-hull-ship { animation: keep-hull-low 1.3s ease-in-out infinite; }
+@keyframes keep-hull-low { 50% { filter: drop-shadow(0 0 8px rgba(255, 60, 30, 0.85)); } }
+@media (prefers-reduced-motion: reduce) {
+  .keep-hull-fill { transition: none; }
+  .keep-boat[data-helm="low"] .keep-hull-ship { animation: none; }
+}
 
 .keep-boat i {
   background: #c98a3c;
@@ -1471,9 +1990,6 @@ body:has(#keep-now[data-row="below"]:not([hidden])) .keep-shipwars { top: max(76
   body:has(#keep-now[data-row="below"]:not([hidden])) .keep-status { top: max(96px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }
   .keep-health i { width: 12px; height: 11px; }
 }
-.keep-cannon-leave {
-  --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
-}
 
 /* In Valhodl the hover labels and the hints and messages at the foot of the screen are black with white words. */
 body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .tooltip,
@@ -1484,6 +2000,77 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.6), 0 8px 20px rgba(0, 0, 0, 0.4);
   color: #f3efe4;
 }
+
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .tooltip:not(.tooltip--name) {
+  background: rgba(29, 22, 19, 0.95);
+  border-color: #8a6431;
+  border-radius: 3px;
+  color: #f6e8c6;
+  font: 400 14px/1.35 "Metamorphous", Georgia, serif;
+  letter-spacing: normal;
+}
+
+/* The messages and timed hints over that menu (`.message-log`), and ShipWars' bar (`.keep-sw-scroll`), are scrolls, as the speech over heads there is
+   (keep-speech.js, whose colours and measures these are): a dark sheet between two rollers, pale gold in its
+   own face, its first letter in orange, a ruled line and a diamond down either side. The clear border keeps one from
+   the next inside the feed's budget and the rollers' knobs inside its clip. */
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .message-log > li { overflow: visible; }
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll) {
+  position: relative;
+  inset: auto;
+  box-sizing: border-box;
+  padding: 14px 22px 13px;
+  border: solid transparent;
+  border-width: 2px 7px 5px;
+  border-radius: 0;
+  background:
+    conic-gradient(from 135deg at 50% 0, rgba(214, 158, 74, 0.8) 90deg, transparent 0) 6px calc(50% - 1.5px) / 6px 3px no-repeat,
+    conic-gradient(from -45deg at 50% 100%, rgba(214, 158, 74, 0.8) 90deg, transparent 0) 6px calc(50% + 1.5px) / 6px 3px no-repeat,
+    conic-gradient(from 135deg at 50% 0, rgba(214, 158, 74, 0.8) 90deg, transparent 0) calc(100% - 6px) calc(50% - 1.5px) / 6px 3px no-repeat,
+    conic-gradient(from -45deg at 50% 100%, rgba(214, 158, 74, 0.8) 90deg, transparent 0) calc(100% - 6px) calc(50% + 1.5px) / 6px 3px no-repeat,
+    linear-gradient(rgba(214, 158, 74, 0.8) calc(50% - 6px), transparent 0 calc(50% + 6px), rgba(214, 158, 74, 0.8) 0) 9px 50% / 1px calc(100% - 20px) no-repeat,
+    linear-gradient(rgba(214, 158, 74, 0.8) calc(50% - 6px), transparent 0 calc(50% + 6px), rgba(214, 158, 74, 0.8) 0) calc(100% - 9px) 50% / 1px calc(100% - 20px) no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.65), transparent 14px calc(100% - 14px), rgba(0, 0, 0, 0.5)),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.1) 12%, rgba(120, 78, 46, 0.2) 50%, rgba(0, 0, 0, 0.1) 88%, rgba(0, 0, 0, 0.55)),
+    #1d1613;
+  background-clip: padding-box;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+  color: #f6e8c6;
+  font: 400 15px/1.36 "Metamorphous", Georgia, serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-wrap: balance;
+}
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint)::first-letter { color: #ff9433; font-size: 1.25em; line-height: 1; }
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll)::before,
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll)::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 6px;
+  border-radius: 2px;
+  background:
+    linear-gradient(#c89a3c, #c89a3c) 0 0 / 6px 100% no-repeat,
+    linear-gradient(#c89a3c, #c89a3c) 100% 0 / 6px 100% no-repeat,
+    linear-gradient(#4a3220, #7a5635 35%, #20140b);
+}
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll)::before { top: -1px; }
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll)::after { bottom: -1px; }
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .message-line i { color: #ff9433; }
+@media (max-width: 599px) {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) :is(.message-line, .message-hint .hint, .keep-sw-scroll) { font-size: 13px; }
+}
+/* ShipWars' bar is a slimmer one, its words and buttons in a row. */
+body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .keep-shipwars .keep-sw-scroll { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 16px; padding: 7px 20px 6px; }
+
+/* Aboard a ship near a dock: how to leave her for it, under the passing messages for as long as it can be done. */
+.keep-dock-note[hidden] { display: none; }
+.message-feed:has(.keep-dock-note:not([hidden])) { flex-direction: column; align-items: center; justify-content: flex-end; }
+.message-feed:has(.keep-dock-note:not([hidden])) .message-log { flex: none; }
+.keep-dock-note { flex: none; cursor: pointer; pointer-events: auto; }
+.keep-dock-note:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
 /* A land's name across the view (Valhodl on arriving, an island come to by sea): the white of the islands' names in
    the sky, glowing black, half again as large as a quest's title. */
@@ -1530,9 +2117,9 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   justify-items: center;
   gap: 6px 6px;
   padding: 14px 18px;
-  background: rgba(8, 8, 10, 0.78);
-  border: 2px solid #2b2b30;
-  border-radius: var(--radius);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(120, 78, 46, 0.18) 50%, rgba(0, 0, 0, 0.5)), rgba(29, 22, 19, 0.92);
+  border: 2px solid #8a6431;
+  border-radius: 3px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -1554,12 +2141,19 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   box-sizing: border-box;
   width: 48px;
   height: 48px;
-  background: linear-gradient(#f3efe4, #cfc6b4);
-  border: 2px solid #6b6253;
-  border-radius: 8px;
-  box-shadow: 0 4px 0 #4a4337;
-  font: 700 22px var(--mono);
-  color: #1a1714;
+  background: linear-gradient(#ffa24a, #dd6116);
+  border: 2px solid #3d1505;
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.6), 0 4px 0 #2a0f04;
+  font: 700 22px "Metamorphous", Georgia, serif;
+  color: #1c0d05;
+}
+
+.keep-keys-say {
+  font: 400 15px "Metamorphous", Georgia, serif;
+  color: #f6e8c6;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
 }
 
 @keyframes keep-keys {
@@ -1579,15 +2173,22 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
 
 /* The map of Valhodl: a top-down picture of its islands and their names, the visitor's place marked, panned by a drag
    and zoomed by the wheel, a pinch or its buttons (scene-keep.js `BL.keepMap`). */
-.keep-map {
-  width: min(900px, calc(100vw - 24px));
-  padding: 12px;
+.keep-map { width: min(900px, calc(100vw - 16px)); }
+
+.keep-map-view {
+  position: relative;
+  margin-top: 6px;
+  border: 2px solid #17171a;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #8a6431, 0 3px 8px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  background: #0b1420;
 }
 
 .keep-map-canvas {
   display: block;
   width: 100%;
-  height: min(560px, calc(100vh - 170px));
+  height: min(500px, calc(100dvh - 300px));
   touch-action: none;
   cursor: grab;
 }
@@ -1596,11 +2197,44 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   cursor: grabbing;
 }
 
+.keep-map-tools {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.keep-map-tools button {
+  min-height: 44px;
+  padding: 4px 8px;
+  background: linear-gradient(#3a2a20, #1f1510);
+  border: 2px solid #6b4326;
+  border-radius: 3px;
+  color: #f6e8c6;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.keep-map-tools button:hover {
+  border-color: #ff9f4a;
+}
+
+.keep-map-tools button:focus-visible {
+  outline: 2px solid #fff3d6;
+  outline-offset: 2px;
+}
+
+@media (max-height: 480px) {
+  .keep-map-canvas { height: calc(100dvh - 176px); }
+}
+
 .keep-side .keep-map-open[aria-expanded="true"] .keep-side-icon {
   filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
-/* The weapon in hand on the menu shows no level; its level stands on each weapon in the arc it opens. */
+/* The weapon in hand on the menu shows no level; its level stands on each weapon in the row it opens. */
 .keep-side .keep-arms-open .keep-level {
   display: none;
 }
@@ -1610,8 +2244,22 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
    helm (the sailing column at the right, the other `.keep-side`, is always hidden while it shows, so it is no test). */
 @media (min-width: 721px) {
   body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(.keep-side:not(.keep-sail-side):not([hidden])) .bottom-hud {
-    bottom: calc(132px + var(--safe-bottom));
+    bottom: calc(132px + var(--over-cue, 0px) + var(--safe-bottom));
   }
+}
+
+/* The page's messages and timed instructions (`.message-feed`) stand over that menu too, and over the boat's hull and
+   the reload line where those show in the bottom stack. On a touch screen the menu is a column at the left, clear of
+   them. */
+@media not all and (pointer: coarse) {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(#keep-side:not([hidden])) .message-feed {
+    bottom: calc(132px + var(--over-cue, 0px) + var(--over-hull, 0px) + var(--over-reload, 0px) + var(--safe-bottom));
+  }
+}
+@media (min-width: 721px) {
+  .bottom-hud:has(#keep-boat:not([hidden])) + .message-feed { --over-hull: 44px; }
+  .bottom-hud:has(#keep-boat[data-helm]:not([hidden])) + .message-feed { --over-hull: 98px; }
+  .bottom-hud:has(#reload-notice:not([hidden])) + .message-feed { --over-reload: 69px; }
 }
 
 /* At a helm the menu is the ship's: her four in a row first, then the quest log, the level and the map. */
@@ -1628,81 +2276,25 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   .keep-side .keep-ship { flex-direction: column; }
 }
 
-/* Valhodl windows use the same surface for stock, status and navigation. */
-dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) {
-  box-sizing: border-box; padding: clamp(12px,3vw,18px); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
-  background: var(--ui-glass); color: var(--ui-text); font: 14px/1.4 var(--ui-font); text-shadow: none;
-}
-dialog .keep-shop-head h3 { font: 700 17px/1.2 var(--ui-font); letter-spacing: normal; text-shadow: none; }
-dialog .keep-shop-head .modal-close { position: static; flex: none; width: 44px; height: 44px; border: 0; background: none; box-shadow: none; }
-dialog :is(.keep-shop-note,.keep-shop-purse) { font: 13px var(--ui-font); text-shadow: none; }
-dialog :is(.keep-shop-list,.keep-quests-list,.keep-talk-line) {
-  padding-inline: 0; border: 0; background: none; box-shadow: none; border-radius: 0; text-shadow: none;
-}
-dialog .keep-shop-list > li { padding-block: 8px; font-size: 14px; gap: 8px; }
-dialog .keep-shop-list > li :is(.keep-shop-info,.keep-shop-price) { min-width: 0; overflow-wrap: anywhere; }
-dialog :is(.keep-quest-text,.keep-shop-next,.keep-wright-about,.keep-shop-damage) { font-size: 12px; line-height: 1.4; }
-dialog .keep-shop-price { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
-#keep-player-list > li { grid-template-columns: minmax(0,1fr) minmax(0,40%); }
-#keep-boats-list > li { grid-template-columns: minmax(0,1fr) 96px; }
-#keep-yard-list > li { grid-template-columns: minmax(0,1fr) 100px 112px; }
-#keep-shop-list > li { grid-template-columns: 50px minmax(0,1fr) 96px 108px; }
-#keep-shop-list .keep-arm-picture { width: 100%; height: auto; aspect-ratio: 1; border: 0; background: none; }
-#keep-shop-list .keep-shop-title { flex-wrap: wrap; gap: 5px; }
-#keep-shop-list .keep-equipped { font: 650 12px var(--ui-font); color: #b6f1eb; }
-#keep-shop-list .keep-shop-levels { grid-column: 1 / -1; padding-inline: 0; background: none; border: 0; box-shadow: none; }
-dialog .keep-wright-tabs, #keep-map .keep-map-tools { position: static; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; margin-top: 8px; }
-#keep-map .keep-map-view { border: 0; border-radius: var(--ui-r-in); }
-#keep-map .keep-map-canvas { height: clamp(110px,calc(100dvh - 210px),560px); }
-dialog .keep-talk-line { margin: 0; font-size: 15px; }
-dialog .keep-talk-actions { flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--ui-edge); }
-dialog .keep-talk-actions button { flex: 1 1 110px; }
-dialog .keep-quest-title { font-size: 14px; }
-dialog .keep-quest-chip { flex: none; padding: 0; font: 650 12px var(--ui-font); letter-spacing: normal; text-transform: none; background: none; color: var(--ui-gold-bright); }
-dialog .keep-quest-chip[data-done=true] { background: none; color: #b6f1eb; }
-dialog :is(.keep-wright-tabs,.keep-talk-actions,.keep-shop-list,.keep-quests) button,
-#keep-quests .keep-quests-reset, #keep-map .keep-map-tools button, #keep-shop-list .keep-shop-levels button {
-  box-sizing: border-box; height: auto; width: auto; min-width: 0; min-height: 44px; padding: 5px; white-space: normal;
-  font: 650 13px/1.25 var(--ui-font); letter-spacing: normal; overflow-wrap: anywhere; border: 0; border-radius: var(--ui-r-in);
-  color: var(--ui-text); background: var(--ui-face); box-shadow: none; text-shadow: none;
-}
-dialog .keep-shop-list button:disabled { color: var(--ui-muted); background: none; }
-dialog .keep-shop-list button:enabled, dialog .keep-wright-tabs button[aria-selected=true],
-dialog .keep-talk-actions button[data-main], #keep-shop-list .keep-shop-levels button:enabled { color: #b6f1eb; background: #24423e; }
-#keep-quests .keep-quests-reset { color: #ffb4a6; }
-dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:enabled:hover { filter: brightness(1.2); }
-dialog:is(.keep-shop,.keep-map,.keep-talk,.keep-quests) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
-@media (max-width: 520px) {
-  #keep-shop-list > li { grid-template-columns: 38px minmax(0,1fr) minmax(78px,30%); }
-  #keep-yard-list > li { grid-template-columns: minmax(0,1fr) minmax(78px,30%); }
-  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-info { grid-row: 1 / 3; }
-  #keep-shop-list > li > .keep-arm-picture { grid-area: 1 / 1 / 3; }
-  #keep-yard-list > li > .keep-shop-info { grid-column: 1; }
-  #keep-shop-list > li > .keep-shop-info { grid-column: 2; }
-  :is(#keep-shop-list,#keep-yard-list) > li > :is(.keep-shop-price,button) { grid-column: -2; text-align: center; }
-  :is(#keep-shop-list,#keep-yard-list) > li > .keep-shop-price { align-self: end; }
-  :is(#keep-shop-list,#keep-yard-list) > li > button { align-self: start; }
-}
-
-/* Keep the opener available beside the weapon row, including when a touch screen uses the side rail. */
-#keep-arms-fan { display: none; }
-#keep-arms-fan[data-open=true] {
+/* The weapons and the dice each open as one row over their own button. */
+:is(#keep-arms-fan, #keep-dice-fan) { display: none; }
+:is(#keep-arms-fan, #keep-dice-fan)[data-open=true] {
   display: flex; flex-wrap: wrap; gap: 4px; width: min(296px,90vw); height: auto; box-sizing: border-box;
   inset: auto auto calc(100% + 14px) 0; padding: 10px; background: var(--ui-glass); border-radius: var(--ui-r);
   border: 1px solid var(--ui-edge); pointer-events: auto;
 }
-#keep-arms-fan::before { content: attr(aria-label); flex-basis: 100%; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
-#keep-arms-fan .keep-arm.keep-arm-choice {
+:is(#keep-arms-fan, #keep-dice-fan)::before { content: attr(aria-label); flex-basis: 100%; font: 650 14px var(--ui-font); color: var(--ui-gold-bright); }
+:is(#keep-arms-fan, #keep-dice-fan) .keep-arm.keep-arm-choice {
   flex: 1; min-width: 0; width: auto; position: relative; transform: none; transition: none;
   padding: 8px 0; border: 0; font: 650 12px var(--ui-font); border-radius: var(--ui-r-in); text-shadow: none;
 }
-#keep-arms-fan .keep-arm.keep-arm-choice .keep-arm-picture { width: 44px; height: 44px; }
-#keep-arms #keep-arms-fan button:hover { background: var(--ui-face-hover); }
-#keep-arms #keep-arms-fan [aria-pressed=true] { background: #24423e; color: #b6f1eb; }
-#keep-arms #keep-arms-fan button .keep-arm-picture { background: none; filter: none; }
-#keep-arms #keep-arms-fan button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
+:is(#keep-arms-fan, #keep-dice-fan) .keep-arm.keep-arm-choice .keep-arm-picture { width: 44px; height: 44px; }
+:is(#keep-arms, #keep-dice) :is(#keep-arms-fan, #keep-dice-fan) button:hover { background: var(--ui-face-hover); }
+:is(#keep-arms, #keep-dice) :is(#keep-arms-fan, #keep-dice-fan) [aria-pressed=true] { background: #24423e; color: #b6f1eb; }
+:is(#keep-arms, #keep-dice) :is(#keep-arms-fan, #keep-dice-fan) button .keep-arm-picture { background: none; filter: none; }
+:is(#keep-arms, #keep-dice) :is(#keep-arms-fan, #keep-dice-fan) button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: -2px; }
 @media (pointer: coarse) {
-  #keep-arms-fan[data-open=true] {
+  :is(#keep-arms-fan, #keep-dice-fan)[data-open=true] {
     position: fixed; inset: min(calc(150px + var(--safe-top)),100dvh - 144px - var(--safe-bottom)) auto auto calc(84px + var(--safe-left));
     width: min(296px,calc(100vw - 96px - var(--safe-left) - var(--safe-right)));
   }

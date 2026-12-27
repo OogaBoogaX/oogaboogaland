@@ -3238,70 +3238,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   height: 44px;
   border-color: #b07a45;
 }
-
-.keep-shop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.keep-shop-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--paper);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-.keep-shop-note {
-  margin: 8px 0;
-  font-size: 11px;
-  color: var(--accent-text);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.keep-shop-note {
-  margin-bottom: 0;
-}
-
-.keep-wright-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.keep-wright-tabs button {
-  min-height: 32px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: var(--stone);
-  color: var(--paper);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.keep-wright-tabs button:hover {
-  background: var(--stone-lt);
-}
-
-.keep-wright-tabs button[aria-selected="true"] {
-  background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--accent-ink);
-}
-
-.keep-yard-ups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.keep-yard-ups:empty {
-  display: none;
-}
 @media (pointer: coarse) {
   .keep-level-face { width: 40px; height: 40px; }
   .keep-level-bar { width: 44px; }
@@ -3400,14 +3336,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   height: 70px;
 }
 
-/* The player window: the face and name over a slab of rows, each with a bar where it has one. */
-.keep-player-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 10px 0 8px;
-}
-
 .keep-player-who {
   display: flex;
   flex-direction: column;
@@ -3438,17 +3366,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 @media (prefers-reduced-motion: reduce) {
   .keep-life[data-low="true"] .keep-side-icon { animation: none; }
 }
-
-.keep-quests-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
-}
-.keep-hull-track { fill: none; stroke-width: 7; stroke-linecap: round; }
-.keep-hull-track { stroke: rgba(0, 0, 0, 0.45); }
-
 @keyframes keep-health-hit {
   0% { transform: scale(1.18); filter: brightness(1.8); }
   100% { transform: scale(1); filter: none; }
@@ -9603,9 +9520,11 @@ body[data-raid-mirror] #overlay {
   @media (hover: hover) { .poker-track:hover [data-repeat] { animation-play-state: paused; } }
 }
 @keyframes poker-scroll { to { transform: translateX(-50%); } }
-#keep-now .poker-mute { border-radius: var(--ui-r-btn); box-shadow: none; }
+#keep-now.poker-now { width: min(370px, calc(100vw - 32px)); }
+#keep-now :is(.poker-mute, .keep-now-next) { border-radius: var(--ui-r-btn); box-shadow: none; }
 #keep-now :is(button, input):focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 3px; }
-:is(#poker .poker-now, #keep-now) .poker-mute { flex: 0 0 34px; display: grid; place-items: center; }
+:is(#poker .poker-now, #keep-now) :is(.poker-mute, .keep-now-next) { flex: 0 0 34px; display: grid; place-items: center; }
+#keep-now .keep-now-next:disabled { opacity: .35; cursor: default; }
 .poker-mute[data-silent="true"] .poker-waves, .poker-mute:not([data-silent="true"]) .poker-silent { display: none; }
 :is(#poker .poker-now, #keep-now) input { width: 30%; min-width: 72px; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
@@ -10848,14 +10767,6 @@ body:has(.duel-stack > :not([hidden])) #destination-waypoint:not(.expedition) { 
   white-space: normal;
 }
 .duel-flash[hidden], .duel-count[hidden], .duel-result[hidden] { display: none; }
-
-.keep-keys-say {
-  font: 700 13px var(--mono);
-  letter-spacing: 0.06em;
-  color: #f3efe4;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
-  white-space: nowrap;
-}
 
 .keep-keys-w { grid-area: w; }
 .keep-keys-a { grid-area: a; }
@@ -12456,44 +12367,6 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 @media (pointer: coarse) {
   .game-menu-list > button { min-height: 56px; }
   .game-menu-close { width: 44px; height: 44px; }
-}
-
-.keep-map-view {
-  position: relative;
-  margin-top: 8px;
-  border: 2px solid var(--stone-dk);
-  border-radius: 9px 7px 10px 8px;
-  overflow: hidden;
-  background: #0b1420;
-}
-
-.keep-map-tools {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.keep-map-tools button {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  background: var(--stone);
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  color: var(--paper);
-  font: 700 18px/1 var(--mono);
-}
-
-.keep-map-tools button:hover {
-  background: var(--stone-lt);
-}
-
-.keep-map-tools button:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
 }
 
 /* Timechain Sphere · Bitcoin Observatory */

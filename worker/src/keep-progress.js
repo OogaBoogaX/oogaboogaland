@@ -21,7 +21,9 @@ import "../../src/js/keep-progress.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 
 const P = globalThis.BL.keepProgress;
-const WARES = ["sword", "wand", "axe"], LEVELLED = ["sword", "axe", "wand"], RETIRED = ["staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
+const WARES = ["sword", "wand", "axe", "die", "cdie"], LEVELLED = ["sword", "axe", "wand"], RETIRED = ["staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
+// The dice, won and never sold.
+const DICE = ["die", "cdie"];
 const IMPORT = { xp: P.TOTAL[5], shipXp: P.SHIP_TOTAL[3], bananas: 500, mastery: 100 };
 const QUEST_IDS = /^[a-z]{1,16}$/, STEP = /^[a-z]{1,16}$/;
 
@@ -139,6 +141,8 @@ export const bound = (prev, next, seconds, credit = null) => {
     const kept = base.p.done || [], lost = kept.filter((id) => !next.p.done.includes(id));
     if (lost.length) { next.p.done = [...next.p.done, ...lost]; cut = true; }
   }
+  // Nor are the dice ever given up: a page from before the land had them leaves them out of the purse it saves.
+  if (prev) for (const id of DICE) if (base.purse.owned.includes(id) && !next.purse.owned.includes(id)) { next.purse.owned.push(id); cut = true; }
   const quest = questReward(prev ? base.p.done || [] : null, next.p.done);
   const cap = (now, was, most) => { if (now - was > most) { cut = true; return was + most; } return now; };
   next.p.xp = cap(next.p.xp, base.p.xp, A.xp + quest.xp);
@@ -159,6 +163,9 @@ const read = async (db, id) => {
   try { data = dataOf(JSON.parse(row.data)); } catch { data = null; }
   return { data, revision: row.revision, updated: row.updated_at, credit: creditOf(row.credit), ...writesOf(row.credit) };
 };
+
+/** Account `id`'s progress state as saved (keep-progress.js `load`'s), or a fresh one: what the Keep's object goes by. */
+export const savedProgress = async (db, id) => { const rec = await read(db, id); return rec && rec.data ? rec.data.p : P.fresh(); };
 
 export const createKeepProgressHandler = (session = getSessionFromRequest, now = () => Date.now()) => async (request, env) => {
   if (request.method !== "GET" && request.method !== "PUT") return json({ error: "method not allowed" }, 405, { allow: "GET, PUT" });

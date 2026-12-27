@@ -102,14 +102,13 @@
       arrival: ["Explore", "The arch on the islet leads back to ₿IFRÖST."],
       ferry: ["Explore", "Take the rowboat between the islet and the castle quay."],
       stairs: ["Explore", "Climb from the quay to the castle court."],
-      court: ["Explore", "Two stone knights guard the approach to the drawbridge."],
+      court: ["Explore", "Speak with Frey, who has the first quest, before the drawbridge."],
       castle: ["Explore", "Cross the drawbridge and the yard to enter the Keep."]
     },
     keephalls: {
-      dungeon: ["Explore", "Take the stairs below the Great Lounge.", null, "Below ground"],
       lounge: ["Explore", "The entrance hall at the foot of the upper stairs.", null, "Ground floor"],
-      armory: ["Explore", "See the knights’ armor one floor above the lounge.", null, "First floor"],
-      alchemy: ["Explore", "The brewing room above the armory.", null, "Second floor"],
+      armory: ["Explore", "An open hall hung with shields, one floor above the lounge, where the Orange Mage stands.", null, "First floor"],
+      alchemy: ["Explore", "The brewing room above the Shield Hall.", null, "Second floor"],
       roof: ["Explore", "Climb to the top of the Keep to reach Founders Hall.", null, "Roof"]
     }
   };

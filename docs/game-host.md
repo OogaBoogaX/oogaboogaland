@@ -198,13 +198,12 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 ## Valhodl (the Byzantine Keep)
 
 `worker/src/games/keep.js` hosts a land rather than a match: kind `keep` at the venue `keep`, one object
-(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies, ShipWars and FUD Island's runs.
+(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies and ShipWars.
 
 - **Messages.** `here` says a page is still in the land, every four minutes.
 - **When it ticks.** Only while something in the land is live (`running`): somebody at a helm or an oar, or the raiders
   still awake after (20 s, or one going down); a gun manned; a player within 160 m of a shared enemy, or one fallen
-  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; anybody in FUD Island's lobby or a run
-  of it; or a ship's row not yet saved, which its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
+  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; or a ship's row not yet saved, which its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
   ships and the raiders (where each lies, its hull and how long sunk, `sea` in the record) come back from the record,
   the sea's, land's and ShipWars' events number on from the clock so a page never passes one over, and a page whose
   level the state lacks says its level and weapon again (a joiner's arrival sends that state to everyone).
@@ -236,7 +235,7 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
   f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
   `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).
-  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second within 180 m of an enemy's post, near the ShipWars dock or in a
+  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second within 180 m of an enemy's post, near the ShipWars dock, near its arena while a battle runs, or in a
   match, else one `{ off: 1 }`; forgotten 3 s
   after the last). Each page works out what lands on its own visitor from what it shows (a swing coming down, a leap's
   landing, a shot's flight); a page's blow is `fhit { f, n, push, dx, dz, hold, ash, mine }`, at most 64 a blow,
@@ -245,50 +244,35 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   record. `here` also sends the state round again, which puts a page right after the object restarted under it. With
   the ships, the record names their owners' accounts and display names, for an hour from each ship's last use.
 - **ShipWars.** On the same tick it runs the faction sea battle of the ShipWars dock (`src/js/keep-shipwars.js`,
-  pure and seeded, imported unchanged). Its lobby is whoever's `pos` stands in a zone on the dock; a page sends
-  `swready { on }`, and in a match `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n }` (a ball that met
-  an enemy ship, checked and taken off her hull here), `swmend { s, n }` and `swgun { s, g }` / `{ off }`. The state
-  carries the match as `sw` (phase, clock, lobby, players, ship rows with hull and effects, score, storm, shards,
-  events, result) and the leaderboard as `swb`. A match's result is written once to D1 through
-  `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migration 0021), which also answers the public
-  `GET /api/shipwars` (kept in the edge cache, `caches.default`, for 15 s). A hit counts from the ship whose gun the
-  shooter mans (or let go of within a ball's flight, 8 s; else their own), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a
-  player gone in the countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still
-  hides it, and the raiders do not fire on it meanwhile. While a match runs the raiders keep out of its arena. Nothing of a match is saved with the
-  record: a restart mid-match ends it.
-- **FUD Island's runs.** On the same tick it runs FUD Island (`src/js/keep-fud.js` over the stages and numbers of
-  `src/js/keep-fud-stages.js`, both pure and imported unchanged): parties of 1 to 4 playing its stages in order, each
-  party in a row of rooms of its own in the keep's halls (a slot, six at once), so parties never meet.
-  - **Where players stand.** A page in the lobby or a run sends `fudpos { x, z }` in the halls' coordinates about five
-    times a second, and one `{ off: 1 }` once it is in neither; a stand is forgotten 3 s after the last, and a member
-    not heard from for 20 s has left their run.
-  - **The lobby.** Whoever stands on the marker is listed in the order they came, the first four the party and any
-    more told it is full; `fudready { on }`. With the whole party ready a 3 s count runs and the run starts in the
-    lowest free slot, or waits for one. It fixes the run's enemy level from its members' levels as the object has
-    them (`lv`): 0.6 of their average and 0.4 of their highest, the nearest of levels 1 to 7; and its size, which
-    multiplies enemy counts and rates (1, 1.5, 2, 2.5) whoever leaves later.
-  - **A stage.** `enter` until every member stands in its room and 3 s more; `play` while its script runs (waves of
-    bankers; obituaries of gravediggers with tombstones named 1.5 s before they land) and its enemies hunt the members
-    still standing; `pass` once the script is done, when the enemies go, the stage's experience is said and the
-    gathering circle fills over 3 s while every member stands in it; `open` once it is full, when each page sends
-    `fudthrough` as its player walks into the exit, and all through begins the next stage or, after the last, ends the
-    run (`done`, with the run's experience; the reward chamber and the Galleon's unlock are to hang there).
-  - **Frozen and revived.** A page whose player's health runs out in `play` sends `fuddown`; a teammate still standing
-    sends `fudrevive { id, on }` while they hold it, which counts only within 2.2 m of where the frozen one fell and
-    frees them after 3 s at half their health. Everyone frozen at once fails the stage: each answers `fudretry` or
-    `fudleave`, and the stage starts again whole once all who remain have asked to, or after 15 s.
-  - **Its enemies.** One `keep-foes-sim.js` sim a stage of a run, made with that stage's own enemies and room
-    (`create({ posts, world })`), in the halls' coordinates; a blow is `fudhit { f, n, push, dx, dz, hold, ash, mine }`,
-    bounded as `fhit` is, and reaches only the sender's own run. What lands on a player, a tombstone and a
-    gravedigger's dirt among it, is each page's to work out, as for the land's enemies.
-  - **What each page gets.** The state is each page's own (`stateFor`): the land's, and `fud: { lobby, run }`, the
-    lobby for everyone (`on`, `over`, `count`, `free`, `wait`) and `run` only for a member of it (its slot, stage,
-    state and clock, its members with their frozen, circle, doorway, retry and revive marks, the gathering circle,
-    the wave or obituary count, the stage's enemies and their rows, and the latest events of the run and of its
-    enemies), never another party's. The pages of one broadcast share the land's part, built once.
-  - **What is kept.** Nothing: a run lives in the object's memory, which a run under way keeps awake, and a restart
-    drops it, its party starting again from the lobby. Limits: `fudpos` 6 a second, `fudhit` 20, `fudrevive` 4,
-    `fudready` 2, the rest 1.
+  pure and seeded, imported unchanged). A page joins with `swjoin { f }` (0 FIAT, 1 BITCOIN, -1 either side) from
+  anywhere in the land, before a match or into the one under way, gives its place up with `swleave`, and sends
+  `swready { on }` to start sooner. In a match it sends `swhere` while its player is aboard (one never aboard, or not
+  heard from, loses their place to a computer), `swship { s, x, z, yaw, v }` (a captain's ship, while they have her
+  helm), `swhit { s, n, f }` (a ball from ship `f` that met an enemy ship, checked and taken off her hull here;
+  `{ i, n, f }` one that met the fort of island `i`),
+  `swmend { s, n }` and `swgun { s, g }` / `{ off }`. A ship with no captain at her helm is sailed and fought here, her
+  balls flown and scored here (each a `shot` event for the pages to show). The state carries the match as `sw` (phase,
+  clock, lobby, players, ship rows with hull and effects, score, islands with their holder, fort and seconds in Cold Storage, the Halvings so far and how
+  long a block takes now, each side's Hash Boost, shards, ink clouds, mines,
+  each player's sinkings, islands taken and, once it ends, the share of it they were in (what it pays them, `shipwarsPay`),
+  events, result) and the leaderboard as `swb`. In a battle a page whose player is neither in it nor near its dock or
+  its arena gets `sw` without the players, ships, shards, clouds, mines and events (`brief`). Islands, forts and blocks are all decided here. The result of a ranked match (both sides had a person for at least half of it) is written once to D1 through
+  `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migrations 0021 and 0056), a win for everyone on
+  the winning side; it also answers the public `GET /api/shipwars` (kept in the edge cache, `caches.default`, for
+  15 s). A hit counts from a ship the shooter captains or whose gun they man (or let go of within a ball's flight,
+  8 s), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a player gone in the
+  countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still hides it, and the
+  raiders do not fire on it meanwhile. From the countdown until the battle is over the raiders
+  keep out of its arena: any in it are off the water, unsunk, and back at home after (`keep-sea-sim.js` `step`'s `shun`).
+  A player's ship or boat left in it with nobody using it is moved out as the battle starts (`clearArena`); one in use
+  is its own page's to move. Nothing of a match is
+  saved with the record: a restart mid-match ends it.
+  A captain's page also says their ranks (`swfit`), once a captaincy, and asks for the helm's abilities (`swact`, and
+  `swram` as her bow meets an enemy). Both are held to the player's saved progress (D1 `keep_progress`, read as they join
+  and again when it falls short of what they ask): no rank above their best, no ability before its ship level or, for
+  Thor's Light, its purchase. The waits, reaches and harm are the match's.
+  What a match owes each player still in it as it ends goes to their page alone as `swdue` until the page answers
+  `swpaid { n }`, or the next match ends, so a dropped link or a sleeping tab at the end costs nobody their pay.
 - **One link for the whole land.** The yard and the keep's halls share the page's link to the object
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.

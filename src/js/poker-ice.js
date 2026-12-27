@@ -983,8 +983,48 @@
     }
     return ice(M.merge(...parts),lite);
   };
+  // A speck of the air over the glass (poker-basement.js `airCurrent`, keep-beneath.js `coldDust`): a crystal of ice, or an ember.
+  const fleck=(ice,lite)=>{
+    if(lite){
+      // Canvas sorts the faces of each instance, but paints picture transforms later.
+      const g=M.geometry(),ink=BL.math.hexToRgb(ice?"#9be8ff":"#ffc457");
+      for(let j=0;j<(ice?3:1);j++){
+        const a=j*TAU/3,c=Math.cos(a),s=Math.sin(a);
+        const point=(x,y)=>M.pushVert(g,x*c-y*s,x*s+y*c,0);
+        M.face(g,[point(-.12,-.10),point(.12,-.10),point(0,ice?.34:.26)],ink,{emissive:1});
+      }
+      g.castShadow=false;
+      return g;
+    }
+    const map=document.createElement("canvas"),c=map.getContext("2d");
+    map.width=map.height=128;
+    c.translate(64,64);
+    const glow=c.createRadialGradient(0,0,0,0,0,63);
+    glow.addColorStop(0,ice?"#faffff":"#fff7a7");
+    glow.addColorStop(.09,ice?"#83efffe6":"#ff9d2bef");
+    glow.addColorStop(.22,ice?"#50bff946":"#ff500253");
+    glow.addColorStop(.55,ice?"#378eff14":"#f432021b");
+    glow.addColorStop(1,ice?"#086cff00":"#d20e0000");
+    c.fillStyle=glow;c.fillRect(-64,-64,128,128);
+    if(ice){
+      for(let j=0;j<6;j++){
+        c.rotate(TAU/6);
+        c.fillStyle=["#ffffff","#96f4ff","#42c6ff"][j%3];
+        c.beginPath();c.moveTo(0,0);c.lineTo(0,-12);c.lineTo(10.4,-6);c.fill();
+        c.fillStyle="#e2fcffbb";
+        c.beginPath();c.moveTo(-2,-8);c.lineTo(0,j%3===0?-42:-23);c.lineTo(2,-8);c.fill();
+      }
+    }else{
+      c.fillStyle="#fff4a7";c.beginPath();c.moveTo(-5,1);c.lineTo(1,-17);
+      c.lineTo(5,2);c.lineTo(-1,9);c.fill();
+    }
+    const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
+    g.castShadow=false;
+    g.imageSurface={rect:[-.5,-.5,1,1],fallback:()=>map,soft:true,cutout:true,blend:"add",bright:.68};
+    return g;
+  };
   // SHA-256 of the word stamped to the left of Block 0 in the vault.
   const HASH = "901131d838b17aac0f7885b81e03cbdc9f5157a00343d30ab22083685ed1416a";
   const HTLC = Object.freeze({ hash: HASH, shown: HASH.slice(0, 8) + "…" });
-  BL.pokerIce = Object.freeze({ material:ice, frosted, framework, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, liftRime, sign, inscription, chiseled, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, HTLC });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, framework, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, liftRime, sign, inscription, chiseled, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, fleck, HTLC });
 })();

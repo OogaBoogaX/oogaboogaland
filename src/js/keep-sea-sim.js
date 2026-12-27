@@ -17,7 +17,8 @@
 // neither sailing nor hunting, and one sunk waits to come back, until someone takes a helm or an oar.
 //
 // `create({ seed, seq })` (`seq`, the number its events count on from), then `step(dt, targets, shun)` (targets: `{ id, x, z, yaw, v, y }` for every player afloat;
-// `shun`, a circle `{ x, z, r }` of water they keep out of, ShipWars' arena while a match runs),
+// `shun`, a circle `{ x, z, r }` of water they keep out of, ShipWars' arena while it is closed: any in it as it closes,
+// asleep or not, are off the water, unsunk, until it opens, and then back at home),
 // `hit(r, n, by)`, `rows()` (a row a raider: x, z, yaw, v, hp, sink, hunting), `events` (each `[seq, kind, ...]`) and
 // `since(seq)` for the events after one a page last had.
 (() => {
@@ -57,7 +58,7 @@
     const say = (e) => { e.unshift(++seq); events.push(e); if (events.length > EVENTS) events.shift(); };
     const ships = SHARED().map((at, r) => {
       const g = { ...at, home: { ...at.home }, x: at.home.x, z: at.home.z, yaw: at.home.yaw };
-      return { r, g, C: RAID[classOf(at)], v: 0, hp: at.hull, sink: -1, hunting: false, target: 0, avenge: 0, leg: 1, goal: null, goalFor: 0, rip: -1, ripSide: 0, ripT: 0, mine: new Set(),
+      return { r, g, C: RAID[classOf(at)], v: 0, hp: at.hull, sink: -1, hunting: false, target: 0, avenge: 0, leg: 1, goal: null, goalFor: 0, rip: -1, ripSide: 0, ripT: 0, held: false, mine: new Set(),
         guns: at.guns.map(([a, c, y, size]) => ({ a, c, y, size, side: c > 0 ? 1 : -1, wait: rand() * 3 })) };
     });
     const roveOpen = (ax, az, bx, bz) => {
@@ -99,6 +100,7 @@
       for (let i = 0; i < CIRCLES.length; i++) {
         const a = CIRCLES[i] * g.bow, px = x + sn * a, pz = z + cs * a, ground = L.heightAt(px, pz);
         if (ground > low) out += 1 + ground - low;
+        if (avoid) out += Math.max(0, avoid.r - Math.hypot(px - avoid.x, pz - avoid.z));
         for (const t of targets) { if (Math.abs(t.x - px) > 40 || Math.abs(t.z - pz) > 40) continue; const d = Math.hypot(px - t.x, pz - t.z) - r - (t.r || 2.5); if (d < 0) out -= d; }
         for (const o of ships) {
           if (o === w || o.g.z > 4000 || Math.abs(o.g.x - x) > g.bow + o.g.bow + r + 8 || Math.abs(o.g.z - z) > g.bow + o.g.bow + r + 8) continue;
@@ -125,14 +127,28 @@
       const f = (n) => Math.round(n * 100) / 100;
       say(["fire", w.r, f(gx + dx * ce * out), f(gy + se * out), f(gz + dz * ce * out), f(dx * ce * SHOT), f(se * SHOT), f(dz * ce * SHOT), P.enemyFires(classOf(g)) ? 1 : 0]);
     };
+    // Back at home, whole: a sunk one's return, or one's that was kept off the water.
+    const home = (w, targets) => {
+      const g = w.g, H = g.home;
+      if (g.rove) roveSpot(w, targets);
+      w.goal = null; g.x = H.x; g.z = H.z; g.yaw = H.yaw; w.sink = -1; w.hp = g.hull; w.v = 0; w.hunting = false; w.avenge = 0; w.leg = 1; w.mine.clear();
+    };
+    // The shunned water cleared as it closes, and what was in it put back as it opens.
+    const hold = (targets) => {
+      for (const w of ships) {
+        if (avoid) { if (!w.held && w.sink < 0 && shunned(w.g.x, w.g.z)) { w.held = true; w.v = 0; w.rip = -1; w.hunting = false; w.avenge = 0; w.g.x = w.g.home.x; w.g.z = 5000; } }
+        else if (w.held) { w.held = false; home(w, targets); }
+      }
+    };
     const raid = (w, dt, targets) => {
+      if (w.held) return;
       const g = w.g, C = w.C, H = g.home;
       if (w.sink >= 0) {
         w.sink += dt;
         if (w.sink > RAID.sink && g.z < 4000) { g.x = H.x; g.z = 5000; }
-        if (w.sink > RAID.sink + RAID.respawn) {
-          if (g.rove) roveSpot(w, targets);
-          w.goal = null; g.x = H.x; g.z = H.z; g.yaw = H.yaw; w.sink = -1; w.hp = g.hull; w.v = 0; w.hunting = false; w.avenge = 0; w.leg = 1; w.mine.clear();
+        // Not into the shunned water: she waits until it opens.
+        if (w.sink > RAID.sink + RAID.respawn && (g.rove || !shunned(H.x, H.z))) {
+          home(w, targets);
           say(["back", w.r]);
         }
         return;
@@ -223,6 +239,7 @@
       /** Runs the raiders `dt` s on, in fixed steps, every player afloat in `targets`, out of the circle `shun`. */
       step(dt, targets, shun = null) {
         avoid = shun;
+        hold(targets);
         carry = Math.min(carry + dt, 1);
         while (carry >= STEP) {
           carry -= STEP;
@@ -240,7 +257,7 @@
       get asleep() { return calm >= CALM && !sinking; },
       /** Where each lies and how it is (`[x, z, yaw, hp, sink]`), for a restart to pick up; null while none has ever
        *  woken or been hit. */
-      save: () => calm === Infinity && !touched ? null : ships.map((w) => [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink]),
+      save: () => calm === Infinity && !touched ? null : ships.map((w) => w.held ? [w.g.home.x, w.g.home.z, w.g.home.yaw, w.g.hull, -1] : [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink]),
       load(rows) {
         if (!Array.isArray(rows) || rows.length !== ships.length || !rows.every((r) => Array.isArray(r) && r.length === 5 && r.every(Number.isFinite))) return false;
         rows.forEach((r, i) => { const w = ships[i]; [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink] = r; });
@@ -254,7 +271,7 @@
        *  sinking; with none left she goes down, naming the player whose shot it was if theirs. */
       hit(r, n, by) {
         const w = ships[r];
-        if (!w || w.sink >= 0 || !(n > 0)) return false;
+        if (!w || w.held || w.sink >= 0 || !(n > 0)) return false;
         if (by) { w.mine.add(by); w.avenge = by; }
         touched = true;
         w.hp = Math.max(0, w.hp - n);

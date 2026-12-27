@@ -17,13 +17,16 @@
 // Alexander Nakarada (CC BY 4.0, via BreakingCopyright), raised to the courtyard's level under a limiter and faded in over a
 // second and a half and out over its last five, one of the courtyard's songs; and `pulse`, 0:00 to 1:05 of YhuWzhmVuVQ,
 // "Sovereign Pulse", soundkhans (free to use with credit), lowered to the courtyard's level and faded in over a second and a
-// half and out over its last five, one of the courtyard's songs. Each is
+// half and out over its last five, one of the courtyard's songs; and `beneath`, the whole of
+// NZURK0VqUT4, "Corridor of Hands - Ritual Horror Music [No Copyright Dark Ambient Loop]", PixelForge Audio, raised to the
+// courtyard's level, its last five seconds blended into its first five so it loops without a seam, played in the caves beneath
+// Cold Storj. Each is
 // decoded the first time it is wanted. `BL.keepMusicCredits` is each one's title and maker for the bar at the top
 // (keep-now.js); a track without one plays with its title left blank.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  BL.keepMusicData = { row: "row-0ee8bbde74a15c57.mp3", shipyard: "shipyard-ad3c6db082cf8e7a.mp3", armory: "armory-b79be3be45e76a80.mp3", northern: "northern-b8c07587616f4bcd.mp3", daudir: "daudir-643462625fe738f8.mp3", dark: "dark-81b90cf856f46491.mp3", gates: "gates-8394a0056c191452.mp3", pulse: "pulse-0528fdf6a0dfc717.mp3" };
+  BL.keepMusicData = { row: "row-0ee8bbde74a15c57.mp3", shipyard: "shipyard-ad3c6db082cf8e7a.mp3", armory: "armory-b79be3be45e76a80.mp3", northern: "northern-b8c07587616f4bcd.mp3", daudir: "daudir-643462625fe738f8.mp3", dark: "dark-81b90cf856f46491.mp3", gates: "gates-8394a0056c191452.mp3", pulse: "pulse-0528fdf6a0dfc717.mp3", beneath: "beneath-f6eafcd2988a6def.mp3" };
   BL.keepMusicCredits = {
     row: { title: "Viking's Journey", by: "Mists Of Serenity" },
     armory: { title: "A Warrior's Rest", by: "Ivan Duch" },
@@ -32,6 +35,7 @@
     dark: { title: "Free Dark Viking Music", by: "milky94" },
     gates: { title: "Enemy at the Gates", by: "Alexander Nakarada" },
     pulse: { title: "Sovereign Pulse", by: "soundkhans" },
-    shipyard: { title: "A Warrior's Sorrow", by: "Ivan Duch" }
+    shipyard: { title: "A Warrior's Sorrow", by: "Ivan Duch" },
+    beneath: { title: "Corridor of Hands", by: "PixelForge Audio" }
   };
 })();

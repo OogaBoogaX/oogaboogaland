@@ -1254,6 +1254,7 @@
                 red=lerp(13+18*swell,skyInts[0],haze);
                 green=lerp(45+53*swell,skyInts[1],haze);
                 blue=lerp(71+48*swell,skyInts[2],haze);
+                if (node.geometry.waterWarm) { red=214+41*swell; green=92+48*swell; blue=16+18*swell; }
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
