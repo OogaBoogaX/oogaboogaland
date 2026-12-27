@@ -31,7 +31,7 @@ is unchanged and never stages the app.
 |---|---|
 | `src/ooga-chat/index.html` | the production entry: its policy, the title, the frame, and the script list |
 | `src/ooga-chat/fixture.html` | the review entry: the same files plus `ooga-chat-fixtures.js`, its root marked `data-adapter="fixture"` |
-| `src/ooga-chat/ooga-chat.css` | the app's layout; the look comes from `src/native.css` |
+| `src/ooga-chat/ooga-chat.css` | the app's layout and purple accents over the shared glass in `src/native.css` |
 | `src/ooga-chat/ooga-chat-config.js` | `BL.oogaChatConfig`: the bootstrap and session contracts and their parsers, the sign-in return, zones, storage keys and their sweep, the build identity |
 | `src/ooga-chat/ooga-chat-auth.js` | `BL.oogaChatAuth`: the account lifecycle (`create`) and what an account may do (`gates`) |
 | `src/ooga-chat/ooga-chat-roster.js` | `BL.oogaChatRoster`: one zone's audience from snapshots and deltas, and the space's order |
@@ -187,12 +187,14 @@ Every visit opens on the chats. Outside a room, The Commons opens alongside them
 never signs in, signs out, changes the zone or touches voice. Each view uses the island's panel. Sign-in and the
 directory use the name in the bar in place of a second title. Both views stay the same height. In a single column the frame
 takes the page's height (up to 900px), the panel the frame's, and the panel's slab whatever its fixed parts leave,
-scrolling its own overflow. The account name and Sign out live in the menu at every width. The page shares the island’s
-menu tokens in `native.css`.
+scrolling its own overflow. The account name and Sign out live in the menu at every width. The standalone page
+uses the waveform's purple for actions, selections, sliders and keyboard focus. It keeps the near-black background,
+the island's glass, message author colours and microphone states.
 
 **Active chats.** The directory offers **All chats**, **OBL Live Stream** and **Voice Only**. Radio waves,
 a screen and a waveform identify the three filters. In narrow columns the labels stand alone. The same mode
-names appear on the rows, in the preview and in Start a chat. The preview explains how to watch after
+names appear on the rows, in the preview and in Start a chat. The dot beside each row's speaking and listening
+counts is purple for **Voice Only** and green for **OBL Live Stream**. The preview explains how to watch after
 joining. If the stream is paused, reconnecting or full, it says that voice is still available.
 Video starts only on **Watch gameplay**. On narrow screens the rows put the mode below the counts to leave
 room for the title. When the list is empty, the island illustration replaces the search field and phone filters.

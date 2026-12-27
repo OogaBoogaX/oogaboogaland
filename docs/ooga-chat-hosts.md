@@ -150,8 +150,9 @@ Only Leave chat, End chat or choosing another chat leaves one.
 A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
 Both pages hide Listen only. The island's own Join voice, which otherwise
 leaves a chat for the island's voice, only says so in a toast. Leave chat opens **Choose who hosts
-the chat after you leave**: one button a co-host, "Make <name> host and leave", connected co-hosts first, the
-longest-serving of them amber, and Cancel; the chat is handed over (`handover`) and only then left. A co-host whose
+the chat after you leave** with a "Make <name> host and leave" button for each co-host and a Cancel button.
+Connected co-hosts come first. The longest-serving connected co-host's button is purple in the standalone app
+and amber on the island. The host hands over the chat (`handover`) before leaving. A co-host whose
 connection dropped stays listed but dimmed, "Reconnecting…" under it, since handed the chat they would leave it with no
 host there; the picker follows them as they drop or come back, and with every co-host reconnecting it says to wait for
 them or end the chat. With no co-host, both pages hide Leave chat. End chat remains available. A host's dropped connection
@@ -294,7 +295,8 @@ toast and the region.
   Every other speaker's menu has a personal volume slider, even when throws are off. Its arrow keys change
   the same level as the slider in their profile. When no actions are available, a press opens the profile
   directly. The Commons always opens profiles directly.
-- Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
+- Each pop-up uses the [shared glass](hud-layout.md#the-look) and joins `pad-focus.js`. Primary actions are
+  purple in the standalone app and amber on the island. Destructive actions stay red.
 
 ## Server
 

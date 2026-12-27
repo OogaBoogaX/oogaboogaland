@@ -1,8 +1,6 @@
-/* Ooga Chat's own layout. The look (tokens, sign lettering, slabs, chips, the amber button) comes from ../native.css,
-   which the island shares, and every panel wears the island's own rules (src/style.css, taken by scripts/ooga-chat.mjs
-   ISLAND_RULES); this file lays out the directory and the island rail's shortcuts over one glass
-   frame, the island's drawer, with navigation and The Commons beside it on desktop. The page wears the island's current
-   look (native.css). */
+/* Standalone Ooga Chat's colours and layout. It shares the island's glass (../native.css) and panel rules
+   (src/style.css, taken by scripts/ooga-chat.mjs ISLAND_RULES). The directory sits between navigation and
+   The Commons on desktop. */
 html,
 body {
   margin: 0;
@@ -15,12 +13,21 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-/* The mainland's colours (style.css, docs/hud-layout.md): teal for what is selected or on, orange for the main action and
-   focus, green only for someone live or present. */
+/* The waveform's purple for actions, focus and selections. Set the shared tokens on body so dialogs and the
+   reaction picker outside .oc get them too. Keep the page and glass as they are on the island. */
 :root body {
-  --ui-highlight: var(--accent);
-  --ui-on: #5cbab6; --ui-on-text: #c5f1ee; --ui-on-face: #287c7a33; --ui-on-ring: inset 0 0 0 1px #5cbab655; --ui-on-solid: #132526;
+  --accent: #b18aff; --accent-text: #dac6ff; --accent-ink: #1b102e;
+  --oc-light: #c2a2ff; --action-top: var(--oc-light); --action-bottom: var(--accent);
+  --ui-highlight: var(--accent); --ui-on: var(--accent); --ui-on-text: #e2d4ff;
+  --ui-on-face: #b18aff30; --ui-on-ring: inset 0 0 0 1px var(--oc-edge);
+  --ui-gold: var(--accent); --ui-gold-bright: var(--accent-text); --ui-gold-ink: var(--accent-ink);
+  --oc-tint: #b18aff1a; --oc-edge: #b18aff55;
 }
+.profile-dialog { --pf-gold: var(--accent); --pf-gold-bright: var(--accent-text); --pf-gold-ink: var(--accent-ink); }
+.profile-open:is(:hover, :focus-visible) { color: var(--accent-text); }
+.oc-author-role, .oc-profile-role:is([data-role="host"], [data-role="cohost"]) { background: var(--oc-tint); }
+/* Keep the five author colours distinct and consistent with the island. */
+.oc-commons .chat-row { --author-color: #dfbe77; }
 .oc [hidden] { display: none !important; }
 
 .oc {
@@ -90,7 +97,7 @@ body {
 }
 .oc-bar-button:hover { background: #1a1f1d; border-color: #ffffff4d; }
 .oc-bar-button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
-.oc-bar-button[aria-expanded="true"] { color: var(--ui-on-text); background: var(--ui-on-solid); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+.oc-bar-button[aria-expanded="true"] { color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
 .oc-bar-button svg { width: 22px; height: 22px; }
 .oc-back { padding: 0 14px 0 10px; }
 .oc-back span { font-size: 20px; line-height: 1; }
@@ -146,7 +153,6 @@ body {
 .microphone-dialog .foot-button {
   min-height: 44px; border-radius: var(--ui-r-btn); font: 700 13px var(--ui-font); text-transform: none; letter-spacing: normal;
 }
-.oc-sound { --accent: var(--ui-on); }
 .oc-sound .oc-sound-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; }
 .oc-sound-value { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
 .oc-sound input[type="range"], .oc-volume .players-volume-range { height: 44px; border-radius: var(--ui-r-btn); }
@@ -284,7 +290,7 @@ body {
   height: 7px;
   margin-right: 6px;
   border-radius: 50%;
-  background: #b18aff;
+  background: var(--accent);
   box-shadow: 0 0 5px rgba(177, 138, 255, 0.6);
   vertical-align: 1px;
 }
@@ -299,9 +305,9 @@ body {
   gap: 4px 10px;
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid rgba(216, 137, 43, 0.42);
+  border: 1px solid var(--oc-edge);
   border-radius: var(--ui-r-btn);
-  background: rgba(216, 137, 43, 0.08);
+  background: var(--ui-face);
   color: var(--paper);
 }
 
@@ -448,11 +454,12 @@ body {
 .oc-error {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--ui-r-btn);
-  background: #241810;
+  background: var(--ui-glass);
   color: var(--paper);
 }
+.oc-error .link { color: var(--accent-text); }
 
 .oc-fixture-note { margin: 12px 4px 0; color: var(--faint); font-size: 11px; }
 
@@ -550,6 +557,8 @@ body {
   padding: 0; background: none; border: 0; box-shadow: none; text-transform: none; letter-spacing: normal; font-size: 12px;
 }
 .oc .hc-chat-row[data-zone="none"] > .panel-chip { color: var(--ui-muted); }
+/* OBL Live Stream keeps the shared green dot. Voice Only gets the app's purple. */
+.oc .hc-chat-row[data-zone="none"] .hc-chat-row-count::before { background: var(--accent); }
 .oc .oc-chat[data-space="list"] > .panel-foot { border-top: 1px solid var(--ui-edge); padding: 6px 14px; }
 .oc .cloud-foot-who { font: 13px var(--ui-font); }
 .oc .cloud-foot-who > :is(.cloud-foot-name, .link) { font: 600 13px var(--ui-font); text-transform: none; letter-spacing: normal; min-height: 32px; }
@@ -567,6 +576,18 @@ body {
 .oc .cloud-role { font-size: 11px; }
 .oc .cloud-foot .hc-leave { color: #ffb4a6; background: #ef6a5514; }
 .oc .cloud-foot .hc-leave:hover { background: #ef6a552b; }
+/* The deferred host sheet also styles the island's #account and #cloud-panel. Only the app uses these colours. */
+#ooga-chat .oc-chat-foot.hc-stage-actions .cloud-foot-actions > .cloud-voice { color: var(--ui-on-text); }
+#ooga-chat .hc-gameplay .hc-live-controls .foot-primary:enabled { background: var(--oc-tint); border-color: var(--oc-edge); }
+#ooga-chat .hc-gameplay .hc-live-controls .foot-primary:enabled:hover { background: var(--ui-on-face); }
+.hc-badge { --ink: var(--accent-ink); }
+/* An outstanding microphone request stays amber, distinct from the purple co-host offer. */
+.cloud-tile[data-request="asked"] .cloud-badge { --accent: #e2a04a; --ink: #2a1a0c; }
+.hc-lob .hc-lob-button:enabled { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.hc-lob .hc-lob-button:enabled:hover { background: var(--accent-text); }
+.hc-lob .hc-lob-button:disabled { background: var(--ui-face); color: var(--ui-muted); border-color: var(--ui-edge); }
+.hc-lob .hc-lob-bar { background: var(--accent); }
+body .hc-throw-banner { color: var(--accent-text); }
 .oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 40px; height: 40px; }
 .oc:not(.oc-wide) .hc-room-bar .hc-room-back { min-width: 40px; }
 @media (max-width: 479px) {
@@ -650,7 +671,7 @@ body {
 .oc-wide .hc-room-titles { font-size: 18px; }
 .oc .oc-chat > .cloud-roster {
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); padding: 16px 8px; gap: 14px 4px;
-  background: linear-gradient(160deg, #dfbe7709, transparent 50%), #ffffff04;
+  background: #ffffff04;
 }
 .oc .oc-chat > .cloud-roster .cloud-tile { --face: 48px; }
 .oc-wide .oc-chat > .cloud-roster {
@@ -692,7 +713,7 @@ body {
 .oc .oc-commons .oc-chat-foot { flex: none; padding: 0; }
 .oc .oc-chat-foot .reaction-bar {
   position: absolute; z-index: 3; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
-  width: min(100%, 537px); padding: 8px; border: 1px solid #dfbe774d; --slab-dark: #161816;
+  width: min(100%, 537px); padding: 8px; border: 1px solid var(--oc-edge); --slab-dark: #161816;
   border-radius: var(--ui-r); background: #161816f5; backdrop-filter: blur(16px); box-shadow: 0 8px 28px #0009;
 }
 @container panel-foot (max-width: 550px) {
@@ -740,10 +761,10 @@ body {
   padding-bottom: 10px; border-bottom: 1px solid var(--ui-edge); color: var(--ui-muted); font-size: 13px;
 }
 .oc-latest {
-  flex: none; min-height: 30px; border: 0; border-radius: var(--ui-r-in); background: #dfbe771a;
+  flex: none; min-height: 30px; border: 0; border-radius: var(--ui-r-in); background: var(--oc-tint);
   color: var(--ui-gold); font: 600 12px var(--ui-font); cursor: pointer;
 }
-.oc-latest:hover { background: #dfbe772b; }
+.oc-latest:hover { background: var(--ui-on-face); }
 .oc .chat-send {
   border-radius: var(--ui-r-in); font: 650 13px var(--ui-font); letter-spacing: 0; text-transform: none; min-height: 34px;
 }
@@ -773,15 +794,20 @@ body {
   .oc:not(.oc-docked) .oc-commons .chat-form .chat-send { min-width: 44px; padding-inline: 5px; }
 }
 .oc .chat-send:disabled { background: none; color: var(--ui-muted); opacity: 1; box-shadow: none; }
-/* One amber for every main action, as Start a chat has it. */
-.oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled, .microphone-dialog .foot-primary {
-  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b)); border-color: transparent;
-  color: var(--accent-ink, #23180b); text-shadow: none; box-shadow: none;
+.foot-button:where(:enabled:not(.foot-primary, .hc-danger)):is(:hover, :focus-visible) { background: var(--ui-face-hover); }
+/* Start a chat and the hosted dialogs read the same gradient in chat-hosts.css. */
+.oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled, .microphone-dialog .foot-primary, .voice-handoff-actions .foot-primary {
+  background: linear-gradient(var(--action-top), var(--action-bottom)); border-color: transparent;
+  color: var(--accent-ink); text-shadow: none; box-shadow: none;
 }
-.oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled:hover, .microphone-dialog .foot-primary:hover { --action-top: #f0b05a; --action-bottom: #e2a04a; }
+:is(.chat-send, .oc-provider[data-provider="github"], .foot-primary):enabled:hover {
+  --action-top: var(--accent-text); --action-bottom: var(--oc-light);
+}
 .oc .chat-send:focus-visible, .oc-latest:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 
 /* The shared picker lives under body, outside the app's hidden rule. Reset belongs to slot editing only. */
+.reaction[data-picking="true"], .reaction-hand[aria-pressed="true"], .reaction-colour[aria-checked="true"],
+.reaction-picker-jump[data-active] { background: var(--ui-on-face); }
 .reaction-picker [hidden] { display: none !important; }
 .reaction-picker { background: #111513; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
 .reaction-picker-title { color: var(--ui-text); font: 700 15px var(--ui-font); letter-spacing: normal; text-transform: none; }
