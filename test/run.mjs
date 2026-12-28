@@ -4611,7 +4611,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", "raid", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^hq-hearth$|^hq-stone$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^hq-hearth$|^hq-stone$|^chats-fixture$|^new-year$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -25501,18 +25501,27 @@ const orbitHosted = { name: "orbit hosted", why: "regression: Ooga Orbit read Oo
 } };
 // Refused from the first request: entering the arcade prefetches its stage games, Drop included, before Space.
 const arcadeHostedDrop = { name: "arcade hosted drop cabinet", refuse: "/js/drop-", why: "regression: a refused Ooga Drop download left the arcade's departure flags set, so no cabinet opened again and its Leave did nothing until a reload, including recovery from the cabinet approach", run: async (b, site) => {
-  await b.evaluate(`(() => { const B = window.__ooga, a = B.cavemen.get("portlandhodl"), s = window.BL.arcadeModels.CABINETS[1].play; if (B.crew.player !== a) B.pilot.possess(a); a.root.position.x = s.x; a.root.position.z = s.z; B.advance(0.2, 1 / 60); })()`);
+  // The cabinet is on the raised stage. Space jumps unless the player is grounded and facing it.
+  await b.evaluate(`(() => {
+    const B = __ooga, a = B.cavemen.get("portlandhodl"), cabinet = BL.arcadeModels.CABINETS[1], s = cabinet.play;
+    if (B.crew.player !== a) B.pilot.possess(a);
+    B.pilot.navigate({ position: { x: s.x, y: cabinet.y, z: s.z }, yaw: s.facing - Math.PI, pitch: 0.2, dist: 4 });
+    a.root.rotation.y = s.facing; a.hop = a.hopV = 0; B.advance(0.3, 1 / 60);
+  })()`);
+  const ready = await untilPage(b, 'B.arcade.nearStation(B.pilot.player.root.position.x, B.pilot.player.root.position.z, 1.1, true)?.game === 1');
+  if (!ready) throw new Error("Drop cabinet did not offer Space on the stage");
   const drops = () => site.fetched.filter(chunkOf("drop")).length, before = drops();
   await b.key(" ");
   for (let t = 0; t < 15000 && drops() === before; t += 50) await b.sleep(50);
-  const refused = await untilPage(b, 'B.scene === "arcade" && !B.transitioning', 15000);
+  const refused = await untilPage(b, 'B.scene === "arcade" && !B.transitioning && B.cabinet.phase === "idle"', 15000);
+  const first = drops() - before;
   const recovered = await b.evaluate(`__ooga.cabinet.phase === 'idle' && __ooga.fade === 0 && !document.getElementById('stage').classList.contains('cabinet-display')`);
   site.refused.length = 0;
   dropRefusals(b);
   await b.key(" ");
   const opened = await untilPage(b, 'B.scene === "drop" && !B.transitioning', 15000);
   const asked = drops() - before;
-  record("arcade hosted: a refused Ooga Drop download returns from the cabinet without a fade or held controls, and Space at the same cabinet asks again and opens the game", recovered && refused && opened && asked === 2, JSON.stringify({ recovered, refused, opened, asked, fetched: site.fetched }));
+  record("arcade hosted: a refused Ooga Drop download returns from the cabinet without a fade or held controls, and Space at the same cabinet asks again and opens the game", first === 1 && recovered && refused && opened && asked === 2, JSON.stringify({ first, recovered, refused, opened, asked, fetched: site.fetched }));
 } };
 // The factory's code refused while the Ooga walks into the 2 o'clock shield, as offline or after a redeploy.
 const hostedShield = id => ({ name: id + " hosted shield", refuse: "/js/" + id + "-scene-", why: "regression: a failed download left the Ooga in the shield, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
@@ -32173,8 +32182,8 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     if (!await untilPage(b, '!document.querySelector("dialog[open]")')) throw Error("Wallet picker did not close");
   }
   const reference = await phoneReference(b, id);
-  // The Wallets picker makes the background inert. Check Menu in the room before reopening it.
-  if (id === "wallets") seen.room = await b.evaluate(PHONE(["#rail-menu"]));
+  // Both native dialogs make the room inert. Check Menu while the visitor can use it.
+  if (id === "wallets" || id === "rescue") seen.room = await b.evaluate(PHONE(["#rail-menu"]));
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
@@ -32189,7 +32198,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   await b.sleep(250);
   const menuItems = required.filter(sel => sel === PHONE_LEAVE || sel === "#environment-sound");
   const controls = required.filter(sel => !menuItems.includes(sel));
-  if (id !== "wallets" && !controls.includes("#rail-menu")) controls.push("#rail-menu");
+  if (!seen.room && !controls.includes("#rail-menu")) controls.push("#rail-menu");
   seen.play = (seen.room || []).concat(await b.evaluate(PHONE(controls)));
   if (menuItems.length || id === "arcade" || id === "bifrost") {
     await b.evaluate('document.getElementById("rail-menu").click()');
@@ -35050,7 +35059,35 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
 // This exercises the browser host's npcSync and the crew's sleep override. The island world owns both otherwise.
-scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects] });
+// NEW YEAR 2027 (new-year.js), over the island's own Sphere with the visitor's clock moved by hand.
+const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
+    const night=(matches)=>{
+      const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
+      const show=N.create({root,site,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+        fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
+      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length};};
+      return {seen,at};
+    };
+    try {
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const a=night(false), hang=a.at(-3600), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
+      Date.now=()=>N.MIDNIGHT+3600000;
+      const late=night(false), missed=late.at(3601);
+      return {hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+    } finally { Date.now=clock; }
+  })()`);
+  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line, until 2 January clears it",
+    !r.hang.board && r.half.board && r.again <= 1 && r.hang.y > r.half.y && r.half.y > r.last.y && r.last.y >= r.day.y && r.day.on && !r.day.board && r.toasts === 1
+      && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
+  record("hub new year: only a page that saw midnight throws confetti, capped, and reduced motion neither moves nor throws",
+    r.last.thrown === 0 && r.shower.thrown === 60 && r.missed.on && r.missed.thrown === 0 && r.missed.y === r.day.y
+      && r.still.every(y => y === r.still[0]) && r.stood.y === r.day.y && r.calm === 0, JSON.stringify(r));
+} };
+scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects, hubNewYear] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
 // GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
 scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
@@ -38836,7 +38873,8 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
     // the group) stands whole between the bar at the top and the strip.
     const midPhone = await b.evaluate(`(() => { const K = __shows; K.middle(); const R = K.B.renderer, N = K.N();
       return ["showPlayPaper", "showPlaySatoshi"].map((k) => { const n = N[k], m = n.world, s = n.scale.x, c = Math.cos(n.rotation.y), z = Math.sin(n.rotation.y);
-        return { ...K.sign(k), corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => R.project(m[12] + u * 0.22 * s * c, m[13] + v * 0.1 * s, m[14] - u * 0.22 * s * z)) }; }); })()`);
+        const sign = K.sign(k), hit = document.elementFromPoint(sign.x, sign.y);
+        return { ...sign, hit: hit?.id, corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => R.project(m[12] + u * 0.22 * s * c, m[13] + v * 0.1 * s, m[14] - u * 0.22 * s * z)) }; }); })()`);
     await b.click(midPhone[1].x, midPhone[1].y);
     const midHolo = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); if (!s) return { key: "" };
       const st = s.stats, R = K.B.renderer, hw = st.wide / 2 * st.scale, y0 = st.foot - 0.65 * st.scale, y1 = y0 + 5.4 * st.scale, pts = [];
@@ -38844,7 +38882,7 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
       const out = { key: s.key, pts, strip: document.getElementById("genesis-show").getBoundingClientRect().top }; s.end(); K.play(1); return out; })()`);
     const onPhone = (p, top = 0, foot = 812) => !!p && p.x >= 0 && p.x <= 375 && p.y >= top && p.y <= foot;
     record("timechain shows: on a phone held upright, at the middle both PLAY signs stand whole on the screen and a press on Satoshi's plays its show, the hologram whole on the screen between the bar at the top and the strip",
-      midPhone.every((m) => m.shown && m.corners.every((p) => onPhone(p))) && midHolo.key === "satoshi" && midHolo.pts.every((p) => onPhone(p, 40, midHolo.strip)),
+      midPhone.every((m) => m.shown && m.hit === "scene" && m.corners.every((p) => onPhone(p))) && midHolo.key === "satoshi" && midHolo.pts.every((p) => onPhone(p, 40, midHolo.strip)),
       JSON.stringify({ midPhone, midHolo }));
     // A phone on its side under its browser's bars (812 by 200), too short for the window and the strip both, with
     // Satoshi's long caption at the middle and Hashcash's at its plinth: the hologram stands upright (its scale over
@@ -43574,6 +43612,7 @@ const arcadeRaidDoor = { name: "arcade raid door", why: "rule: the back door ope
     const a = B.pilot.player; a.root.rotation.y = st.play.facing; a.hop = a.hopV = 0; B.advance(0.2, 1 / 60); })()`);
   await b.key(" ");
   const opened = await untilPage(b, 'B.scene === "raid" && !B.transitioning', 15000);
+  if (!opened) throw new Error("Space at the Arcade back door did not open Ooga Raid");
   await b.evaluate(RAID_PAID);
   await b.key("Enter");
   const played = await b.evaluate(`(() => { const R = __ooga.raid; R.newRun({ seed: 4 }); R.autopilot = true; let t = 0; for (; t < 120 && R.sim.state.pScore[0] === 0; t++) { R.sim.state.pBarrier.fill(1e6); R.simulate(1); } R.autopilot = false; R.sim.award(4000); return { score: R.sim.state.pScore[0], t }; })()`);
@@ -43624,7 +43663,7 @@ scene("arcade", { label: "cabinet public route", opts: { motion: true }, steps: 
   const cancelled = await wait(`document.body.dataset.cabinetPhase === 'idle' && document.body.dataset.activeScene === 'arcade'`);
   record("cabinet public route: direct arrival and a link from the hall both visit the cabinet, play and cancel cleanly", menu && full && returned && linked && cancelled, JSON.stringify({menu,full,returned,linked,cancelled}));
 } }] });
-scene("arcade", { query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
+scene("arcade", { label: "arcade floor visit", query: "character=portlandhodl", steps: [arcadeWalking, arcadeMachine, arcadeRaidDoor, arcadeHall, arcadeCarry, arcadeMaintenance, arcadeStage, arcadeBlockHall, arcadeHandrail, arcadePlay, trip("arcade")] });
 scene("arcade", { query: "character=portlandhodl", opts: { motion: true }, steps: [arcadeSpectatorAmmo, arcadeDoorHandoff] });
 scene("arcade", { label: "doors on a phone", query: "character=portlandhodl&hubcache=release", opts: PHONE_SIZE, steps: [{ name: "Doors on a phone", why: "regression: standing by the hall's doors, where a visitor arrives, a phone built the whole island beside the hall and held both at once", run: async b => {
   const result = await b.evaluate(`(async () => {

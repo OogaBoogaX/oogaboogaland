@@ -23,6 +23,8 @@
   const daylenParam = DEBUG ? parseFloat(params.get("daylen")) : NaN;
   const dayParam = DEBUG ? parseFloat(params.get("day")) : NaN;
   const latitudeParam = DEBUG ? parseFloat(params.get("latitude")) : NaN;
+  // NEW YEAR 2027 (new-year.js): seconds to a rehearsed midnight.
+  const newYearParam = DEBUG && params.has("newyear") ? Number(params.get("newyear")) : NaN;
   const requestedView = DEBUG ? params.get("view") : null;
   const preloadedView = requestedView === "hq" ? "underground" : requestedView === "bsmt" ? "basement" : requestedView === "hq-balcony" || requestedView === "b1-balcony" || requestedView === "disc" || requestedView === "pile" || requestedView === "lab" || requestedView === "mirror" || requestedView === "timechain" || requestedView === "bifrost" || requestedView === "mempool" || requestedView === "bca" ? requestedView : null;
   const preloadedPose = DEBUG ? readPositionPose(params.get("pose")) : null;
@@ -3935,6 +3937,21 @@
     };
     const deepPool = highDive ? buildDeepPool(site, p, worldX, worldZ) : null;
     return { site, place: p, cos, sin, worldX, worldZ, claimGround, show: T.show(site), gate: null, deepPool };
+  };
+  // NEW YEAR 2027: asked as the island opens and every minute after, and fetched only from 31 December to the end of
+  // 1 January by the visitor's own clock (or rehearsed). A failed fetch is asked again a minute later.
+  const NEW_YEAR_FROM = new Date(2026, 11, 31).getTime(), NEW_YEAR_UNTIL = new Date(2027, 0, 2).getTime();
+  let newYear = null;
+  const readyNewYear = () => {
+    const at = Date.now(), here = root;
+    if (newYear || !(Number.isFinite(newYearParam) || at >= NEW_YEAR_FROM && at < NEW_YEAR_UNTIL)) return;
+    const start = () => {
+      if (newYear || root !== here || !timechainIsland || !jumbotron) return;
+      newYear = BL.newYear.create({ root, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
+        pieces: () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches ? 150 : 60, preview: newYearParam });
+    };
+    const fetched = BL.deferred.load("new-year");
+    if (fetched) fetched.then(start, () => {}); else start();
   };
   // ₿IFRÖST's arch dressed where its stone stands as the gate, off the outlines: its gold, vines and banners' rods and
   // marks, the banners' cloth, its lit name, runes and crystals, and its lanterns' glass, which comes back with the
@@ -9521,6 +9538,7 @@
     if (timechainIsland) {
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
       timechainIsland.show(dt);
+      if (newYear && !newYear.update()) newYear = null;
       // The doorway's walks steer the Ooga before the crew moves it.
       if (!cloudPlaying()) timechainIsland.gate.update(dt);
     }
@@ -12682,7 +12700,8 @@
     clankers.sync(); syncClankerMeshes();
     for (let i = 0; i < crew.list.length; i++) crew.refreshRosterRow(crew.list[i]);
     hud.setStats(game.state); pile.syncPile(true);
-    stateTimer = window.setInterval(() => { crew.refreshStates(); fx.trimPool(); }, 6e4);
+    readyNewYear();
+    stateTimer = window.setInterval(() => { crew.refreshStates(); fx.trimPool(); readyNewYear(); }, 6e4);
     lampSelValid = false; sampledDay = 0;
     cameraPreviousValid = false; cameraTrailPlayer = caveEntryPlayer = null;
     cameraTrailCount = cameraTrailNext = 0;
@@ -13858,9 +13877,11 @@
     }
     clankers.sync();
     syncClankerMeshes();
+    readyNewYear();
     stateTimer = window.setInterval(() => {
       crew.refreshStates();
       fx.trimPool();
+      readyNewYear();
     }, 6e4);
     for (let i = 0; i < crew.list.length; i++) crew.refreshRosterRow(crew.list[i]);
     hud.setStats(game.state);
@@ -13894,7 +13915,7 @@
         setGameMode, delayGameRing, animationInterval,
         get gameMode() { return gameMode; },
         selectDebugGorilla,
-        get timechainIsland() { return timechainIsland; },
+        get timechainIsland() { return timechainIsland; }, get newYear() { return newYear; },
         get arcadeEntrance() { return arcadeMouth && arcadeMouth.entrance; },
         get labDoor() { return labDoor && labDoor.entrance; },
         levelOf,
@@ -14296,6 +14317,8 @@
     }
     if (repoIsland) repoIsland.dispose();
     repoIsland = null;
+    if (newYear) newYear.dispose();
+    newYear = null;
     if (jumbotron) {
       jumbotron.dispose(renderer);
       jumbotron = null;
@@ -14463,6 +14486,7 @@
       if (architectCave?.active || deepCrossing) return true;
       if (cloudHopper?.active) return true;
       if (timechainIsland && timechainIsland.gate.busy) return true;
+      if (newYear?.active) return true;
       if (factoryWalk.phase || factoryWalk.still > 0) return true;
       if (pile.inMotion || fx.inMotion || poolEffectsActive && (weather.active || mempoolIsland.water.active) || (mirrorCave.ripples.active || mirrorCave.body.active)) return true;
       if (!entropyLab.phase.paused && (entropyLab.phase.ripples.active || entropyLab.phase.body.contacts || entropyLab.phase.body.active)) return true;

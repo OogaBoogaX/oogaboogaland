@@ -2219,6 +2219,9 @@
       }
       people.parkWeapons(avatar);
       pilot.refreshCombat();
+      // Closing a social panel at a machine leaves Menu focused. Give Space back
+      // to the hall on return so the next station can take it.
+      if (machineFrom && document.activeElement === document.getElementById("rail-menu")) document.getElementById("scene").focus({ preventScroll: true });
     } else if (from >= 0) pilot.goPreset(GAMES[from].id);
     lastPlayer = playerName;
     // Past the doors, a true copy of the island's cave (arcade-entrance.js), its floor and rock, the same four cabinets.

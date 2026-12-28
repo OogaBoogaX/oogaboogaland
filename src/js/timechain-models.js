@@ -719,5 +719,5 @@
     };
     return step;
   };
-  BL.timechainModels = { SITE, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
+  BL.timechainModels = { SITE, BITCOIN, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
 })();

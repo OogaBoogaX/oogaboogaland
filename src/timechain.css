@@ -54,6 +54,17 @@ body[data-active-scene="timechain"] .weapon-reticle > span {
 .genesis-portal .gp-btn:hover { filter: brightness(1.08); }
 .genesis-portal .gp-btn.gp-quiet { background: var(--gn-wash); color: inherit; }
 
+/* A desktop narrowed to portrait keeps its radar. Put it below the banner so
+   neither the map nor its hover controls catch clicks on the Genesis PLAY signs. */
+@media (pointer: fine) and (orientation: portrait) and (max-width: 600px) {
+  body[data-active-scene="timechain"] .minimap {
+    top: max(var(--banner-controls-bottom, calc(64px + var(--safe-top))), var(--middle-bottom, 0px));
+    bottom: auto;
+    width: 132px;
+  }
+  body[data-active-scene="timechain"] .minimap-canvas { width: 100%; height: auto; aspect-ratio: 1; }
+}
+
 /* The Genesis room's show (timechain-genesis-shows.js): its name and its caption in a strip at the foot of the screen,
    just under the hologram (the show sets `--gs-bottom`), on the room's dark panel, and beside them a read-aloud
    toggle, the voice's button while it reads, and a STOP button, none smaller than a fingertip (44 px);

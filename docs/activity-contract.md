@@ -83,8 +83,11 @@ request's branch, a comment or a merge wakes an Ooga.
 With [fork activity](https://github.com/OogaBoogaX/oogaboogaland/issues/1997)
 enabled on Oogatron, a contributor can also wake their Ooga before opening a PR.
 Push a commit GitHub attributes to you to any branch of your own public OBL fork.
-The hour starts at the commit time. Creating a fork, syncing upstream or pushing
-the same commit twice never restarts it. Local work is invisible until pushed.
+The [hour starts when GitHub first receives the push](https://github.com/OogaBoogaX/oogaboogaland/issues/2000).
+If you commit locally at 09:00 and push at 14:00, your Ooga clanks until 15:00
+unless newer activity arrives. A later poll keeps the original push time.
+Creating a fork, syncing upstream or copying the same commit to another
+branch does not start another hour.
 
 Schema 3 can carry `obl_fork_activity`, an array of `{ login, last_seen_at }`
 rows. The page and the hosted island take the newest time for each existing

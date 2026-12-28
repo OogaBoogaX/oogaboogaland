@@ -253,10 +253,14 @@ While an allowlisted operator watches, the private Inspector also marks a player
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
 
 When fork activity is enabled, Oogatron checks public personal forks of OBL
-for commits GitHub links to their owners. It keeps the latest qualifying
-commit time and scan position per known account. Its public stats, the game's
-baked snapshot and Ooga Chat carry only the existing login and that time for
-the last 30 days. A baked copy can remain in the build and its history.
+for new commits pushed and authored by their owners. It keeps the latest
+qualifying push time and scan position per known account. To recognize
+repeat pushes it also keeps up to 1,000 private commit fingerprints per
+account. It drops fingerprints older than 30 days on the next scan and
+removes accounts from this scan table after 30 days of inactivity.
+Oogatron's public stats, the game's baked snapshot and Ooga Chat carry only
+the existing login and the latest time within the last 30 days.
+A baked copy can remain in the build and its history.
 The island keeps the latest activity time with the crew as usual. Browsers
 send no additional requests. Fork names, branches, commit text and email
 addresses are absent from this activity list.

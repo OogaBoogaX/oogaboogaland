@@ -30,6 +30,8 @@
   // page's head (terrain-start.js), so its group answers by the snapshot reader.
   const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainSnapshot, "character-preview": () => !!BL.characterPreview, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, "hq-bedroom": () => !!BL.headquartersBedroom, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
     "hq-hearth": () => !!BL.hq21Pass, "hq-stone": () => !!BL.headquarters33,
+    // NEW YEAR 2027: the block over the Timechain Sphere.
+    "new-year": () => !!BL.newYear,
     block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, "game-kits": () => !!BL.mineModels, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
