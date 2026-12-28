@@ -12,6 +12,42 @@
     // Some builders spread a template then replace its faces or vertices. A borrowed marker is not that mesh.
     return data && geometry.verts === data.positions && geometry.faces === data.faces ? data : null;
   };
+  // Colours that are not three whole bytes, kept exactly in one list for the mesh: an entry is its length, then its
+  // numbers, and faces in a row of one colour share theirs. `at` holds where each face's entry starts, 0 for a face
+  // whose bytes say it all; it is null in a mesh without any. (An array of its own for each cost far more than it held.)
+  const NO_EXTRAS = Object.freeze({ size: 0, at: null, values: new Float64Array(0) });
+  const extrasWriter = () => {
+    let at = null, values = null, used = 1, last = 0, size = 0;
+    const grown = (data, length) => {
+      if (length <= data.length) return data;
+      const next = new data.constructor(Math.max(length, data.length * 2));
+      next.set(data);
+      return next;
+    };
+    const same = (data, start, length) => {
+      if (!last || values[last] !== length) return false;
+      for (let k = 0; k < length; k++) if (!Object.is(values[last + 1 + k], data[start + k])) return false;
+      return true;
+    };
+    return {
+      set(index, data, start = 0, length = data.length) {
+        at = grown(at || new Uint32Array(1024), index + 1);
+        if (!same(data, start, length)) {
+          values = grown(values || new Float64Array(1024), used + 1 + length);
+          last = used; values[used++] = length;
+          for (let k = 0; k < length; k++) values[used++] = data[start + k];
+        }
+        at[index] = last; size++;
+      },
+      done(count) {
+        if (!size) return NO_EXTRAS;
+        const starts = new (indexType(used))(count);
+        starts.set(at.subarray(0, count));
+        return { size, at: starts, values: values.slice(0, used) };
+      }
+    };
+  };
+  const extraAt = (data, index) => { const { at } = data.colorExtras; return at ? at[index] : 0; };
   // Numeric getters share one high-water prototype. A cursor moves two windows into the typed storage;
   // it never creates an index/color subarray, resizes an array or copies a face's graph on a read.
   let windowSlots = 0;
@@ -32,8 +68,8 @@
     if (index < 0 || index >= data.count) return undefined;
     const start = data.offsets[index], end = data.offsets[index + 1], ids = out.i, color = out.color;
     ids.data = data.indices; ids.start = start; ids.length = end - start;
-    const extra = data.colorExtras.get(index);
-    color.data = extra || data.colors; color.start = extra ? 0 : index * 3; color.length = extra ? extra.length : 3;
+    const extra = extraAt(data, index), { values } = data.colorExtras;
+    color.data = extra ? values : data.colors; color.start = extra ? extra + 1 : index * 3; color.length = extra ? values[extra] : 3;
     for (let k = 0; k < data.columns.length; k++) {
       const column = data.columns[k], code = column.codes[index];
       out[column.key] = code ? column.values[code - 1] : undefined;
@@ -82,9 +118,9 @@
     return face;
   };
   const plainFace = (data, index) => {
-    const extra = data.colorExtras.get(index);
+    const extra = extraAt(data, index), { values } = data.colorExtras;
     const face = { i: Array.from(data.indices.subarray(data.offsets[index], data.offsets[index + 1])),
-      color: extra ? Array.from(extra) : Array.from(data.colors.subarray(index * 3, index * 3 + 3)) };
+      color: extra ? Array.from(values.subarray(extra + 1, extra + 1 + values[extra])) : Array.from(data.colors.subarray(index * 3, index * 3 + 3)) };
     for (const column of data.columns) {
       const code = column.codes[index];
       if (code) face[column.key] = column.values[code - 1];
@@ -144,7 +180,7 @@
   const publish = (geometry, { positions, offsets, indices, colors, flags, columns, colorExtras, count, maxCorners, maxColor }) => {
     let byteLength = positions.byteLength + offsets.byteLength + indices.byteLength + colors.byteLength + flags.byteLength;
     for (const column of columns) byteLength += column.codes.byteLength;
-    for (const color of colorExtras.values()) byteLength += color.byteLength;
+    if (colorExtras.at) byteLength += colorExtras.at.byteLength + colorExtras.values.byteLength;
     const data = { version: 1, positions, offsets, indices, colors, flags, columns, colorExtras, count, maxCorners, maxColor, byteLength, legacy: new Map() };
     data.faces = legacyFaces(data);
     // Reassigning either throws (every module is strict); the typed positions themselves cannot refuse a write.
@@ -159,7 +195,7 @@
   const packQuads = (geometry, { positions, kinds, kind, flip }) => {
     const count = kind.length, corners = count * 4;
     const offsets = new (indexType(corners))(count + 1), indices = new (indexType(corners - 1))(corners);
-    const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), colorExtras = new Map(), columns = [], byKey = new Map();
+    const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), extras = extrasWriter(), columns = [], byKey = new Map();
     const plain = kinds.map(({ color }) => byteColor(color)), flagged = kinds.map(flagsOf);
     kinds.forEach((face, at) => {
       for (const key of Object.keys(face)) {
@@ -177,11 +213,11 @@
       offsets[n] = b;
       indices[b] = b; indices[b + 1] = flip[n] ? b + 3 : b + 1; indices[b + 2] = b + 2; indices[b + 3] = flip[n] ? b + 1 : b + 3;
       colors[c] = color[0]; colors[c + 1] = color[1]; colors[c + 2] = color[2];
-      if (!plain[at]) colorExtras.set(n, Float64Array.from(color));
+      if (!plain[at]) extras.set(n, color);
       flags[n] = flagged[at];
     }
     offsets[count] = corners;
-    return publish(geometry, { positions, offsets, indices, colors, flags, colorExtras, count, maxCorners: 4, maxColor: kinds.reduce((most, { color }) => Math.max(most, color.length), 3),
+    return publish(geometry, { positions, offsets, indices, colors, flags, colorExtras: extras.done(count), count, maxCorners: 4, maxColor: kinds.reduce((most, { color }) => Math.max(most, color.length), 3),
       columns: columns.map(({ key, of, values }) => {
         const codes = new (columnType(values))(count);
         for (let n = 0; n < count; n++) codes[n] = of[kind[n]];
@@ -198,22 +234,22 @@
       total += size; maxCorners = Math.max(maxCorners, size);
     }
     const offsets = new (indexType(total))(count + 1), indices = new from.indices.constructor(total);
-    const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), colorExtras = new Map();
+    const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), extras = extrasWriter();
     for (let n = 0, at = 0; n < count; n++) {
       const face = picks[n], cut = corners.get(n), start = from.offsets[face], size = cut ? cut.length : from.offsets[face + 1] - start;
       for (let k = 0; k < size; k++) indices[at++] = cut ? cut[k] : from.indices[start + k];
       offsets[n + 1] = at;
       for (let k = 0; k < 3; k++) colors[n * 3 + k] = from.colors[face * 3 + k];
       flags[n] = from.flags[face];
-      const extra = from.colorExtras.get(face);
-      if (extra) colorExtras.set(n, extra);
+      const extra = extraAt(from, face), { values } = from.colorExtras;
+      if (extra) extras.set(n, values, extra + 1, values[extra]);
     }
     const columns = from.columns.map(({ key, codes, values }) => {
       const out = new codes.constructor(count);
       for (let n = 0; n < count; n++) out[n] = codes[picks[n]];
       return { key, codes: out, values };
     });
-    return publish(geometry, { positions: from.positions, offsets, indices, colors, flags, columns, colorExtras, count, maxCorners, maxColor: from.maxColor });
+    return publish(geometry, { positions: from.positions, offsets, indices, colors, flags, columns, colorExtras: extras.done(count), count, maxCorners, maxColor: from.maxColor });
   };
   // A mesh too large to stand as objects while it is built. `verts.push` and `faces.push` copy what they are given into
   // growing typed columns, so a face record lives only until it is written; `publish` leaves what `pack` would.
@@ -224,7 +260,7 @@
       next.set(data);
       return next;
     };
-    const colorExtras = new Map(), columns = [], byKey = new Map();
+    const extras = extrasWriter(), columns = [], byKey = new Map();
     let indices = new Uint32Array(4096), offsets = new Uint32Array(1024), colors = new Uint8Array(3072), flags = new Uint8Array(1024);
     let count = 0, corners = 0, maxCorners = 0, maxColor = 3;
     const verts = { data: new Float64Array(12288), length: 0, push(x, y, z) {
@@ -247,7 +283,7 @@
       for (let k = 0; k < i.length; k++) indices[corners++] = i[k];
       offsets[count] = corners; maxCorners = Math.max(maxCorners, i.length); maxColor = Math.max(maxColor, color.length);
       for (let k = 0; k < 3; k++) colors[index * 3 + k] = color[k];
-      if (!byteColor(color)) colorExtras.set(index, Float64Array.from(color));
+      if (!byteColor(color)) extras.set(index, color);
       flags[index] = flagsOf(face);
       let n = 0;
       for (const key in face) {
@@ -270,7 +306,7 @@
       const Indices = indexType(positions.length / 3 - 1), packed = new Indices(corners);
       for (let k = 0; k < corners; k++) packed[k] = remap[indices[k]];
       return publish(geometry, { positions, offsets: indexType(corners).from(offsets.subarray(0, count + 1)), indices: packed,
-        colors: colors.slice(0, count * 3), flags: flags.slice(0, count), colorExtras, count, maxCorners, maxColor,
+        colors: colors.slice(0, count * 3), flags: flags.slice(0, count), colorExtras: extras.done(count), count, maxCorners, maxColor,
         columns: columns.map(({ key, codes, values }) => ({ key, codes: columnType(values).from(codes.subarray(0, count)), values })) });
     };
     return { verts, faces, finish };
@@ -292,7 +328,7 @@
     const faces = geometry.faces, verts = geometry.verts, count = faces.length;
     if (!count) return geometry;
     const colors = new Uint8Array(count * 3), flags = new Uint8Array(count);
-    const columns = [], byKey = new Map(), colorExtras = new Map();
+    const columns = [], byKey = new Map(), extras = extrasWriter();
     let corners = 0, maxCorners = 0, maxColor = 3, color = null, bytes = true;
     for (let index = 0; index < count; index++) {
       const face = faces[index];
@@ -302,11 +338,10 @@
       if (face.color !== color) { color = face.color; bytes = byteColor(color); maxColor = Math.max(maxColor, color.length); }
       for (let k = 0; k < 3 && k < color.length; k++) colors[index * 3 + k] = color[k];
       // Some authored Matrix colours have a fourth, negative marker; preserve non-byte colours exactly.
-      if (!bytes) colorExtras.set(index, Float64Array.from(color));
-      const keys = Object.keys(face);
+      if (!bytes) extras.set(index, color);
       let plain = true;
-      for (let k = 0; k < keys.length; k++) {
-        const key = keys[k];
+      // Its own fields alone: a face's prototype, checked above, has none to list.
+      for (const key in face) {
         if (key === "i" || key === "color") continue;
         if (key !== "emissive") plain = false;
         let column = byKey.get(key);
@@ -345,7 +380,7 @@
       if (Type !== Uint32Array) column.codes = Type.from(column.codes);
       delete column.ids; delete column.last; delete column.code;
     }
-    return publish(geometry, { positions: precision === 64 ? Float64Array.from(verts) : Float32Array.from(verts), offsets, indices, colors, flags, columns, colorExtras, count, maxCorners, maxColor });
+    return publish(geometry, { positions: precision === 64 ? Float64Array.from(verts) : Float32Array.from(verts), offsets, indices, colors, flags, columns, colorExtras: extras.done(count), count, maxCorners, maxColor });
   };
   const NEGATIVE_ZERO = Object.freeze({});
   BL.compactGeometry = { enabled, pack, packQuads, unpack, select, createWriter, storageOf, createCursor, readFace, reader, createFields, readFields, copyFace };

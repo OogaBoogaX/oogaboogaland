@@ -2,7 +2,9 @@
 // the built land holds for as long as the page lives. What keep-snapshot.js restores arrives packed. `start(root)`,
 // once a scene has entered, takes every other still mesh in its graph of more than `LEAST` faces and packs it in place
 // (compact-geometry.js: typed columns, read by the renderers, the pickers and `merge` alike), one an idle moment (a
-// short timeout in Safari, which has no idle callback), after keep-snapshot.js has read what it stores.
+// short timeout in Safari, which has no idle callback), after keep-snapshot.js has read what it stores. The halls pack
+// sooner, so a phone never holds their faces and their GPU uploads at once: each piece as it is made (`built`), and the
+// rest of the graph before the director uploads it (`steps`); both leave it to `start` while the snapshot is storing.
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
@@ -12,17 +14,41 @@
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 30));
   let run = 0;
   const stop = () => { run++; };
+  // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
+  const heavy = (g) => g.faces.length > LEAST && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
+  const gather = (node, seen) => {
+    const g = node.geometry;
+    if (g && g.faces && heavy(g)) seen.add(g);
+    for (const c of node.children) gather(c, seen);
+    return seen;
+  };
+  const steps = function* (root, slice) {
+    const C = BL.compactGeometry;
+    if (!C || !C.enabled || BL.keepSnapshot.busy) return;
+    for (const g of gather(root, new Set())) {
+      yield* BL.buildTasks.pause(slice);
+      C.pack(g, { immutable: true, renderOnly: true });
+    }
+  };
+  // A builder's finished pieces, `value` a mesh or any nest of lists and records of them, packed as they are made: their
+  // faces are let go before the next piece's come, so the build never holds them all. Answers `value`.
+  const built = function* (value, slice) {
+    const C = BL.compactGeometry;
+    if (!C || !C.enabled || BL.keepSnapshot.busy) return value;
+    const found = new Set(), seen = new Set(), look = (v) => {
+      if (!v || typeof v !== "object" || ArrayBuffer.isView(v) || seen.has(v)) return;
+      seen.add(v);
+      if (v.faces && v.verts) { if (heavy(v)) found.add(v); }
+      else if (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype) for (const key of Object.keys(v)) look(v[key]);
+    };
+    look(value);
+    for (const g of found) { C.pack(g, { immutable: true, renderOnly: true }); yield* BL.buildTasks.pause(slice); }
+    return value;
+  };
   const start = (root) => {
     const C = BL.compactGeometry, mine = ++run;
     if (!C || !C.enabled) return;
     let todo = null;
-    const gather = (node, seen) => {
-      const g = node.geometry;
-      // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
-      if (g && g.faces && g.faces.length > LEAST && !g.dynamic && !g.characterPart && !C.storageOf(g)) seen.add(g);
-      for (const c of node.children) gather(c, seen);
-      return seen;
-    };
     const next = () => {
       if (mine !== run) return;
       if (BL.keepSnapshot.busy) { setTimeout(next, 1000); return; }
@@ -34,5 +60,5 @@
     };
     idle(next);
   };
-  BL.keepPack = { start, stop };
+  BL.keepPack = { built, steps, start, stop };
 })();

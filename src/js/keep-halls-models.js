@@ -897,29 +897,29 @@
   });
   const buildSteps = function* () {
     yield* BL.keepModels.buildSteps();
-    const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
-    yield* halls.steps(slice);
-    yield* pause(slice); liner();
-    yield* pause(slice); floors();
-    yield* pause(slice); towerLiner(0); towerLiner(1);
-    yield* towerInside(0).steps(slice);
-    yield* towerInside(1).steps(slice);
-    yield* cave.steps(slice);
-    yield* shardsCave.steps(slice);
-    if (BL.repoIslandModels) { yield* pause(slice); shardsCaveCrystals(); }
+    const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }, pack = (value) => BL.keepPack.built(value, slice);
+    yield* pack(yield* halls.steps(slice));
+    yield* pause(slice); yield* pack(liner());
+    yield* pause(slice); yield* pack(floors());
+    yield* pause(slice); yield* pack([towerLiner(0), towerLiner(1)]);
+    yield* pack(yield* towerInside(0).steps(slice));
+    yield* pack(yield* towerInside(1).steps(slice));
+    yield* pack(yield* cave.steps(slice));
+    yield* pack(yield* shardsCave.steps(slice));
+    if (BL.repoIslandModels) { yield* pause(slice); yield* pack(shardsCaveCrystals()); }
     // The lounge's fireplace.
     yield* BL.keepHearth.steps(slice);
     // The lounge's couch and the top level's high seats.
     yield* BL.keepCouch.steps(slice);
     for (const make of [...lectern, ...cauldron, brewWater, brewStand, shelfFrame]) { make(); yield* pause(slice); }
     // Cold Storj's hall as WebGL draws it (the painter's, lighter, is built on the way in).
-    yield* pause(slice); BL.keepStorjCave.hall(false); BL.keepStorjCave.tunnel(false);
+    yield* pause(slice); yield* pack([BL.keepStorjCave.hall(false), BL.keepStorjCave.tunnel(false)]);
     // The sharks outside its windows.
     yield* pause(slice); yield* BL.keepShark.steps(slice);
     // The caves beneath it.
     yield* BL.keepBeneath.steps(false, slice);
-    for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
-    for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
+    for (const p of HL.PROPS) { yield* pause(slice); yield* pack(prop(p)); }
+    for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); yield* pack(prop({ k, x, z, turn: turnBy })); }
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 

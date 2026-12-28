@@ -42203,7 +42203,13 @@ scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&ch
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
 scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures, keepFog] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
+const hallsMemory = { name: "keephalls memory", why: "regression: a phone arriving in the halls built every raider's ship, which the halls never show, and held half a million faces as objects through the upload", run: async (b) => {
+  const r = await b.evaluate(`(() => { const C = BL.compactGeometry, seen = new Set(); let plain = 0, faces = 0;
+    (function walk(n) { const g = n.geometry; if (g && g.faces && !seen.has(g)) { seen.add(g); const d = C.storageOf(g); if (d) faces += d.count; else if (!g.dynamic && !g.characterPart) plain = Math.max(plain, g.faces.length); } for (const c of n.children) walk(c); })(BL.scenes.keephalls.root);
+    return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
+  record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
+} };
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];

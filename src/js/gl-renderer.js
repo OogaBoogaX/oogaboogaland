@@ -4432,7 +4432,7 @@ void main() {
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
       // A packed mesh gives its corners (`readCorners`) and colour straight from its arrays; its other fields sit in
       // columns, rewritten only where a face differs from the last one read.
-      const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null;
+      const fields = packed ? BL.compactGeometry.createFields(packed, MESH_FIELDS) : null, extraAt = packed ? packed.colorExtras.at : null;
       const readFace = index => fields ? BL.compactGeometry.readFields(index, fields) : faces[index];
       let triCount = 0, corners = 0, widest = 0;
       yield* faceRuns((from, end) => {
@@ -4548,8 +4548,8 @@ void main() {
       const writeFace = (f, index) => {
         finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
         const m = readCorners(index);
-        const extra = packed ? packed.colorExtras.get(index) : f.color;
-        const color = packed && !extra ? packed.colors : extra, ci = packed && !extra ? index * 3 : 0;
+        const extra = extraAt ? extraAt[index] : 0;
+        const color = !packed ? f.color : extra ? packed.colorExtras.values : packed.colors, ci = !packed ? 0 : extra ? extra + 1 : index * 3;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
         // Smooth normals above already include this face. Surface and voxel flags

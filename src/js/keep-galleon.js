@@ -322,7 +322,7 @@
     const S = base(), ships = LS.kit.base().looks, { tint } = SIDES[which];
     return listed(S.looks, `${which} ${near}`, () => { const sheet = { ...LS.kit.sheetOf(ships, tint), hull: S.looks.sheets[tint] ||= remap(S.looks.sheets.own, TINTS[tint].paint) }; return S[near ? "near" : "far"].map((p) => LS.kit.dress(ships, p, which, sheet, clothOf(S.looks))); });
   };
-  const steps = function* (slice = null) { yield* base.steps(slice); lids(); for (const which of ["own", "raider", "red", "bitcoin"]) { parts(which, true); yield* pause(slice); parts(which, false); yield* pause(slice); } };
+  const steps = function* (slice = null, sides = ["own", "raider", "red", "bitcoin"]) { yield* base.steps(slice); lids(); for (const which of sides) { parts(which, true); yield* pause(slice); parts(which, false); yield* pause(slice); } };
   const flat = (which = "own") => { const { looks } = base(); return listed(looks, `${which} flat`, () => LS.kit.flatly(looks, parts(which, false), parts(which, true), which)); };
   /** Where her guns stand (scene-keep.js `shipGunNodes`), each its carriage's foot on the gun deck [x, y, z], side, size. */
   const gunsAt = (armed = G.ports) => [1, -1].flatMap((s) => armed.map((p) => [s * (half(p) - 1.5 - 0.25 * G.gun), G.gunDeck.floor, p, s, G.gun]));

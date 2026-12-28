@@ -486,19 +486,20 @@
     s.ferry = s.ferries[0];
     restoreRow(s);
     // Who is talked to: Frey, and the shipyard's shipwright (keep-gunnar.js) and armorer: Aras-Son, a white
-    // mage who keeps his place (keep-mage.js), in a node of his own that turns him to the quay.
+    // mage who keeps his place (keep-mage.js), in a node of his own that turns him to the quay. Each is clicked by
+    // the chest, as a click needs a mesh, and no weapon aims at them.
     s.guards = []; s.gunnar = BL.keepGunnar.create(renderer.kind === "canvas2d");
     s.arasSon = BL.keepMage.create(renderer.kind === "canvas2d", "white", { still: true, size: ARMORER.size }); s.arasSon.place(0, 0, 0);
     s.guards.push({ node: s.frey.node, at: L.FREY, line: 0, marks: null });
-    input.add(s.frey.node, { kind: "keep-guard", who: "frey" }, { radius: 1.9 });
-    targets.push(s.frey.node);
+    input.add(s.frey.joints.chest, { kind: "keep-guard", who: "frey", weaponType: "none" }, { radius: 3 });
+    targets.push(s.frey.joints.chest);
     for (const at of L.GUARDS) {
-      const node = at.kind === "shipwright" ? s.gunnar.node : createNode();
+      const node = at.kind === "shipwright" ? s.gunnar.node : createNode(), hit = at.kind === "shipwright" ? s.gunnar.joints.chest : s.arasSon.joints.torso.children.find((n) => n.geometry);
       if (at.kind === "armorer") addChild(node, s.arasSon.node);
       node.position.x = at.x; node.position.y = at.y || 0; node.position.z = at.z; node.rotation.y = at.yaw;
       addChild(root, node);
-      input.add(node, { kind: "keep-guard", who: at.kind }, { radius: 1.5 });
-      targets.push(node);
+      input.add(hit, { kind: "keep-guard", who: at.kind, weaponType: "none" }, { radius: 1.2 });
+      targets.push(hit);
       s.guards.push({ node, at, line: 0, marks: null });
     }
     // And the blue mage on Cold Storj's dock, who drifts: his own chest is what is clicked (a click needs a mesh, and

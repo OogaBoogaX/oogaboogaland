@@ -835,7 +835,7 @@
     place(one, from); place(two, C); frame(one.quaternion, from[0] - C[0], from[1] - C[1], from[2] - C[2], px, 0.2, pz); frame(two.quaternion, C[0] - to[0], C[1] - to[1], C[2] - to[2], px, 0.2, pz);
   };
 
-  /** Him, standing at the counter: `{ node, see, update, greeting }`. `lite` is the canvas renderer's, far and still. */
+  /** Him, standing at the counter: `{ node, see, update, joints, greeting }`. `lite` is the canvas renderer's, far and still. */
   const create = (lite) => {
     const node = createNode({}), M = mesh.map((m, i) => lite && i < 2 ? null : m()), wears = [];
     const part = (name, under = node) => {
@@ -943,7 +943,7 @@
     tailOf.hangs(TAIL_AT[0], TAIL_AT[1], -0.2); for (let i = 0; i < 2; i++) lockOf[i].hangs(i ? -LOCK_AT[0] : LOCK_AT[0], LOCK_AT[1], 0.12);
     for (let i = 0; i < 60; i++) pose(1 / 60);
     if (!lite) for (level = 0; level < 2; level++) swayed(0, 0, 0);
-    return { node, see, update, get greeting() { return began >= 0; } };
+    return { node, see, update, joints: R, get greeting() { return began >= 0; } };
   };
   BL.keepGunnar = { create, steps, mesh, HEIGHT: 2 * U };
 })();

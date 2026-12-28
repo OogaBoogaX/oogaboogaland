@@ -609,8 +609,8 @@
   const clothOf = (looks) => (n, side) => { const i = n === 2 && side !== "own" ? 0 : n, key = `${i} ${side}`; if (!looks.cloths.has(key)) looks.cloths.set(key, sailPicture(SAILS[i], PX[i] * (side === "own" ? 1 : 0.7), 61 + i * 17, side)); return looks.cloths.get(key); };
   const listed = (looks, key, make) => { if (!looks.lists.has(key)) looks.lists.set(key, make()); return looks.lists.get(key); };
   const parts = (kind, side = "own", near = true) => { const { made, looks } = base(); return listed(looks, `${kind} ${side} ${near}`, () => made[kind][near ? "near" : "far"].map((p) => dress(looks, p, side, sheetOf(looks, SIDES[side].tint), clothOf(looks)))); };
-  // All the ships the land sets out (keep-layout.js `SHIPS`), a slice at a time.
-  const steps = function* (slice = null) { yield* base.steps(slice); for (const side of Object.keys(SIDES)) if (side !== "bitcoin") for (const kind of Object.keys(PLANS)) { parts(kind, side, true); parts(kind, side, false); yield* pause(slice); } };
+  // All the ships the land sets out (keep-layout.js `SHIPS`), a slice at a time, or `kinds` of `sides` alone.
+  const steps = function* (slice = null, sides = ["own", "raider", "quest", "red"], kinds = Object.keys(PLANS)) { yield* base.steps(slice); for (const side of sides) for (const kind of kinds) { parts(kind, side, true); parts(kind, side, false); yield* pause(slice); } };
   // Parts without pictures: each face in its picture's own colour at its middle.
   const plainly = (looks, list) => {
     // The pictures' pixels are held only while these are made.
