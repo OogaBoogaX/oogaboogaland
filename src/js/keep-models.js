@@ -3152,14 +3152,15 @@
   // A power-up's name, in its kind's own colour (`SHARD_HEX`).
   const shardInk = (kind) => { const c = hexToRgb(SHARD_HEX[kind]), pale = c.map((v) => Math.round(v + (255 - v) * 0.45)); return ["rgba(4,10,24,0.92)", rgba(c, 0.95), rgba(pale, 1), "#ffffff"]; };
   // Broken between words into as many lines as keep it within `wide` px.
+  const wordProbe = cached(() => document.createElement("canvas").getContext("2d"));
   const wordPicture = (word, [edge, glow, fill, core], wide = Infinity) => {
-    const text = word.toUpperCase(), px = 96, pad = 26, probe = document.createElement("canvas").getContext("2d");
-    probe.font = `400 ${px}px "${BL.keepTextFont.family}", Georgia, serif`; probe.letterSpacing = "6px";
+    const text = word.toUpperCase(), px = 96, pad = 26, probe = wordProbe(), font = `400 ${px}px "${BL.keepTextFont.family}", Georgia, serif`;
+    probe.font = font; probe.letterSpacing = "6px";
     const lines = [];
     for (const part of wide < Infinity ? text.split(" ") : [text]) { const last = lines[lines.length - 1]; if (last && probe.measureText(`${last} ${part}`).width <= wide) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); }
     const w = Math.ceil(Math.max(...lines.map((line) => probe.measureText(line).width))) + pad * 2, h = px * lines.length + pad * 2;
     const geo = lightPicture(w, h, h / 2, (g) => {
-      g.font = probe.font; g.letterSpacing = "6px"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+      g.font = font; g.letterSpacing = "6px"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
       const each = (draw) => lines.forEach((line, i) => draw.call(g, line, w / 2 + 3, pad + px * (i + 0.5) + 4));
       g.strokeStyle = edge; g.lineWidth = 12; each(g.strokeText);
       g.shadowColor = glow; g.shadowBlur = 20; g.fillStyle = fill; each(g.fillText);
@@ -3202,13 +3203,22 @@
   // or laid on the ground by the scene.
   const BEAM_GLOW = [255, 140, 30], BEAM_CORE = [255, 236, 190];
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  // A canvas `w` by `h` painted by `paint` when it is first drawn, let go once its texture is up (gl-renderer.js
+  // `drawImageSurface`) and painted again for another; Canvas 2D, which draws from it every frame, keeps it.
+  const painted = (w, h, paint) => {
+    let canvas = null;
+    return {
+      fallback: () => {
+        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; paint(canvas.getContext("2d"), w, h); }
+        return canvas;
+      },
+      dropPicture: () => { if (canvas) canvas.width = canvas.height = 0; canvas = null; }
+    };
+  };
   const lightPicture = (w, h, foot, paint) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = w; canvas.height = h;
-    paint(canvas.getContext("2d"), w, h);
     const unit = 1 / h, W = w * unit, x0 = -W / 2, y0 = -foot * unit;
     const geo = { verts: [x0, y0, 0, x0 + W, y0, 0, x0 + W, y0 + 1, 0, x0, y0 + 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [x0, y0, W, 1], cutout: true, soft: true, blend: "add", bright: 0.9 };
+    geo.imageSurface = { ...painted(w, h, paint), rect: [x0, y0, W, 1], cutout: true, soft: true, blend: "add", bright: 0.9 };
     return geo;
   };
   const glowBeam = cached(() => lightPicture(64, 256, 0, (g, w, h) => {
@@ -3312,26 +3322,26 @@
     return geo;
   });
   const ashPuff = cached(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(58,50,48,0.9)"); grad.addColorStop(0.55, "rgba(44,40,40,0.55)"); grad.addColorStop(1, "rgba(30,28,30,0)");
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    const picture = painted(128, 128, (g) => {
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(58,50,48,0.9)"); grad.addColorStop(0.55, "rgba(44,40,40,0.55)"); grad.addColorStop(1, "rgba(30,28,30,0)");
+      g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    });
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.5 };
-    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    geo.imageSurface = { ...picture, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
     return geo;
   });
   // The alchemy cauldron's bubbles, glowing orange domes, and its mist: a soft pale green puff, its middle at the
   // origin, a metre across, blended over what is behind it.
   const brewBubble = cached(() => noShadow(lathe({ profile: [[0, 0], [0.7, 0.15], [1, 0.55], [0.7, 0.9], [0, 1]], segments: 10, color: "#ffb45a", emissive: 0.85 })));
   const brewMist = cached(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(170,255,200,0.85)"); grad.addColorStop(0.5, "rgba(110,230,160,0.45)"); grad.addColorStop(1, "rgba(80,200,140,0)");
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    const picture = painted(128, 128, (g) => {
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(170,255,200,0.85)"); grad.addColorStop(0.5, "rgba(110,230,160,0.45)"); grad.addColorStop(1, "rgba(80,200,140,0)");
+      g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    });
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.25 };
+    geo.imageSurface = { ...picture, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.25 };
     return geo;
   });
   // Foam on the water behind and before a boat under way: a soft pale puff, its middle at the origin, a metre across,
@@ -3367,18 +3377,18 @@
     return noShadow(out);
   });
   const foam = cached(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, "rgba(235,246,255,0.75)"); grad.addColorStop(0.45, "rgba(205,228,245,0.4)"); grad.addColorStop(1, "rgba(180,210,235,0)");
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 90; i++) {
-      const a = (i * 2.399) % (Math.PI * 2), r = 54 * Math.sqrt(((i * 0.618) % 1)), x = 64 + Math.cos(a) * r, y = 64 + Math.sin(a) * r;
-      g.fillStyle = `rgba(255,255,255,${(0.35 * (1 - r / 60)).toFixed(3)})`;
-      g.beginPath(); g.arc(x, y, 2 + (i % 4), 0, Math.PI * 2); g.fill();
-    }
+    const picture = painted(128, 128, (g) => {
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(235,246,255,0.75)"); grad.addColorStop(0.45, "rgba(205,228,245,0.4)"); grad.addColorStop(1, "rgba(180,210,235,0)");
+      g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 90; i++) {
+        const a = (i * 2.399) % (Math.PI * 2), r = 54 * Math.sqrt(((i * 0.618) % 1)), x = 64 + Math.cos(a) * r, y = 64 + Math.sin(a) * r;
+        g.fillStyle = `rgba(255,255,255,${(0.35 * (1 - r / 60)).toFixed(3)})`;
+        g.beginPath(); g.arc(x, y, 2 + (i % 4), 0, Math.PI * 2); g.fill();
+      }
+    });
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.45 };
+    geo.imageSurface = { ...picture, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.45 };
     return geo;
   });
   // The wand's fourth step's fire, burning low over the ground like lava: a squat, wide flame of short tongues licking
@@ -3407,24 +3417,24 @@
   // The molten ground under it: a pool of lava a unit across lying flat, glowing yellow-orange at its heart through
   // orange cracks between dark crusted plates, its edge cooling to black crust and then nothing.
   const lavaPool = cached(() => {
-    const W = 128, canvas = document.createElement("canvas");
-    canvas.width = canvas.height = W;
-    const g = canvas.getContext("2d"), rand = mulberry32(31), heart = g.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W / 2);
-    heart.addColorStop(0, "rgba(255,214,110,1)"); heart.addColorStop(0.35, "rgba(255,128,24,0.95)"); heart.addColorStop(0.7, "rgba(170,34,8,0.8)"); heart.addColorStop(1, "rgba(30,8,4,0)");
-    g.fillStyle = heart; g.fillRect(0, 0, W, W);
-    // Crust plates over it, darker toward the edge, the lava showing through the cracks between them.
-    for (let i = 0; i < 26; i++) {
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * W * 0.42, x = W / 2 + Math.cos(a) * r, y = W / 2 + Math.sin(a) * r, size = W * (0.05 + rand() * 0.07), dark = 0.35 + 0.6 * r / (W * 0.42);
-      g.fillStyle = `rgba(${28 + rand() * 20 | 0},${10 + rand() * 8 | 0},6,${dark})`;
-      g.beginPath();
-      for (let k = 0; k < 6; k++) { const b = k / 6 * Math.PI * 2 + rand() * 0.5, q = size * (0.7 + rand() * 0.5); g.lineTo(x + Math.cos(b) * q, y + Math.sin(b) * q); }
-      g.closePath(); g.fill();
-    }
-    const fade = g.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W / 2);
-    fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
-    g.globalCompositeOperation = "destination-in"; g.fillStyle = fade; g.fillRect(0, 0, W, W);
+    const picture = painted(128, 128, (g, W) => {
+      const rand = mulberry32(31), heart = g.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W / 2);
+      heart.addColorStop(0, "rgba(255,214,110,1)"); heart.addColorStop(0.35, "rgba(255,128,24,0.95)"); heart.addColorStop(0.7, "rgba(170,34,8,0.8)"); heart.addColorStop(1, "rgba(30,8,4,0)");
+      g.fillStyle = heart; g.fillRect(0, 0, W, W);
+      // Crust plates over it, darker toward the edge, the lava showing through the cracks between them.
+      for (let i = 0; i < 26; i++) {
+        const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * W * 0.42, x = W / 2 + Math.cos(a) * r, y = W / 2 + Math.sin(a) * r, size = W * (0.05 + rand() * 0.07), dark = 0.35 + 0.6 * r / (W * 0.42);
+        g.fillStyle = `rgba(${28 + rand() * 20 | 0},${10 + rand() * 8 | 0},6,${dark})`;
+        g.beginPath();
+        for (let k = 0; k < 6; k++) { const b = k / 6 * Math.PI * 2 + rand() * 0.5, q = size * (0.7 + rand() * 0.5); g.lineTo(x + Math.cos(b) * q, y + Math.sin(b) * q); }
+        g.closePath(); g.fill();
+      }
+      const fade = g.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W / 2);
+      fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
+      g.globalCompositeOperation = "destination-in"; g.fillStyle = fade; g.fillRect(0, 0, W, W);
+    });
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.7 };
+    geo.imageSurface = { ...picture, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.7 };
     return geo;
   });
   // The wand's fourth step raised: a white column of light standing up off its gem into the sky.

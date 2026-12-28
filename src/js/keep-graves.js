@@ -98,7 +98,7 @@
   // ---------- the lettering ----------
   // Every great stone's face, a cell each of one sheet: weathered stone, its words cut in it with pale silt in the cuts.
   const CELL = { w: 384, h: 624, cols: 5, rows: 3 }, FACE = { x: -W, y: 0, w: 2 * W, h: 2 * W * CELL.h / CELL.w };
-  const sheet = M.cached(() => {
+  const sheet = M.cached(() => BL.keepSculpt.picture(null, () => {
     const c = document.createElement("canvas"), g = c.getContext("2d"), rand = BL.math.mulberry32(1971); c.width = CELL.w * CELL.cols; c.height = CELL.h * CELL.rows;
     g.fillStyle = "#2f343c"; g.fillRect(0, 0, c.width, c.height);
     for (let i = 0; i < 2600; i++) { const x = rand() * c.width, y = rand() * c.height, r = 3 + rand() * 34, q = g.createRadialGradient(x, y, 0, x, y, r), t = rand() < 0.55 ? "28,32,40" : "84,94,104"; q.addColorStop(0, `rgba(${t},${0.05 + 0.15 * rand()})`); q.addColorStop(1, `rgba(${t},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
@@ -118,11 +118,11 @@
       lines(line, 31, plain, wide).forEach((t, k) => line && cut(t, x, y + 108 + k * 37, 31, plain, "#d3dfe4"));
     });
     return c;
-  });
+  }));
   const front = (i, shape) => {
     const g = M.geometry(), F = inset(SHAPES[shape]), mid = M.pushVert(g, 0, TALL * 0.45, D), ids = F.map(([x, y]) => M.pushVert(g, x, y, D)), col = i % CELL.cols, row = Math.floor(i / CELL.cols);
     for (let k = 0; k < ids.length; k++) M.face(g, [mid, ids[k], ids[(k + 1) % ids.length]], [255, 255, 255], { emissive: 0.8 });
-    g.imageSurface = { canvas: sheet(), rect: [FACE.x - col * FACE.w, FACE.y - (CELL.rows - 1 - row) * FACE.h, FACE.w * CELL.cols, FACE.h * CELL.rows], smooth: true, mips: true, sharedAtlas: true, version: 1, background: [38, 43, 51] };
+    g.imageSurface = BL.keepSculpt.pictured(sheet(), [FACE.x - col * FACE.w, FACE.y - (CELL.rows - 1 - row) * FACE.h, FACE.w * CELL.cols, FACE.h * CELL.rows], [38, 43, 51]);
     g.castShadow = false; g.fogPierce = 0.96;
     return g;
   };

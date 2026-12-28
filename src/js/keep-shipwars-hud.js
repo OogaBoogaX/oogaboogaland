@@ -99,7 +99,7 @@
     const d = el("keep-swb");
     if (!env || d.open) return false;
     env.menu(true);
-    B.halves.forEach((h, f) => { const c = el("keep-swb-" + f); c.width = h.width; c.height = h.height; c.getContext("2d").drawImage(h, 0, 0); c.setAttribute("aria-label", B.says[f]); });
+    B.says.forEach((words, f) => { const c = el("keep-swb-" + f), h = B.half(f); c.width = h.width; c.height = h.height; c.getContext("2d").drawImage(h, 0, 0); h.width = h.height = 0; c.setAttribute("aria-label", words); });
     d.showModal(); BL.keepStall.menu.dress(d);
     return true;
   };

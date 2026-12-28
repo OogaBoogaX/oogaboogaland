@@ -208,7 +208,7 @@
   // for the shark's right side, `1`; its left for its left), and a close cut of the banker, darker at both.
   const KINDS = [[1, 1], [1, -1], [0, 1], [0, -1], [2, 0]];
   const sheets = M.cached(() => {
-    const canvases = [0, 1].map((face) => { const c = document.createElement("canvas"); c.width = BILL.W; c.height = BILL.H; paint(c.getContext("2d"), face); return c; });
+    const pictures = [0, 1].map((face) => BL.keepSculpt.picture(null, () => { const c = document.createElement("canvas"); c.width = BILL.W; c.height = BILL.H; paint(c.getContext("2d"), face); return c; }));
     return KINDS.map(([kind, side]) => {
       const { w, h } = BILL, g = M.geometry(), N = 4, pigment = [], rows = [-0.5, 0.5];
       for (let i = 0; i <= N; i++) for (const r of rows) {
@@ -219,7 +219,7 @@
       g.vertexPigment = Uint8Array.from(pigment, (v) => min(255, v)); g.smooth = true;
       // The close cut is a third of a bill's width of it, drawn as large as a whole one.
       const cut = kind === 2;
-      g.imageSurface = { canvas: canvases[kind ? 1 : 0], version: 1, rect: cut ? [-w * 0.98, -h * 0.98, w * 1.96, h * 1.96] : [-w / 2, -h / 2, w, h], smooth: true, mips: true };
+      g.imageSurface = BL.keepSculpt.pictured(pictures[kind ? 1 : 0], cut ? [-w * 0.98, -h * 0.98, w * 1.96, h * 1.96] : [-w / 2, -h / 2, w, h]);
       g.castShadow = false; g.fogPierce = 0.96;
       return g;
     });

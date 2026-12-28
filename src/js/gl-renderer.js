@@ -6208,7 +6208,7 @@ void main() {
     const prepareScene = (geometries) => {
       for (const geometry of geometries) {
         const surface = geometry.imageSurface;
-        if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
+        if (surface?.atlas && surface.source && !surface.canvas) BL.models.paintFoliageAtlas(surface);
       }
     };
     // The chapel's windows show one painting on several meshes (the vault's is on the nave's ceiling and on every roof

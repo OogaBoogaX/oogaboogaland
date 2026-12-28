@@ -14,19 +14,24 @@
   const BL = window.BL, L = BL.keepLayout, DATA = BL.keepStallData, S = L.STALL, ARMS = L.ARMS, SHIP = BL.keepLongship, KIT = SHIP.kit;
   const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedZ, noShadow, cached, cachedSteps, beam } = BL.models;
   const { canvasOf, rgba, line, plait, star, runes, weather, specks, stamp, OOGA, beaker, paintShield, ORANGE, SHIELD } = KIT, { mulberry32 } = BL.math;
-  const { sin, cos, abs, min, max, floor, PI, TAU, clamp, lerp, pause } = BL.keepSculpt, { round, hypot, atan2 } = Math;
+  const { sin, cos, abs, min, max, floor, PI, TAU, clamp, lerp, pause, picture, pictured } = BL.keepSculpt, { round, hypot, atan2 } = Math;
   const WHITE = [255, 255, 255], OAK = "#3a281b", OAK_D = "#241811", IRON = "#26262a", INK = rgba(ORANGE), GAP = "rgb(20,16,15)", CLOTH = [30, 27, 28];
 
   // ---------- the pictures ----------
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out; };
-  const shown = (P, rect, back) => { const v = { canvas: P.canvas, rect, smooth: true, mips: true, sharedAtlas: true, version: 1, background: back || [44, 30, 21] }; if (P.users) P.users.push(v); return v; };
+  // Each is painted when it is first needed and let go once its texture is up (keep-sculpt.js `picture`): `paint` returns its canvas.
+  const shown = (P, rect, back = [44, 30, 21]) => pictured(P, rect, back);
   // A baked face, plain until its picture is read (at once, but not in the same breath), `dark` of it taken off.
   const panel = (() => {
     const made = {};
     return (name, dark = 0.33) => made[name] ||= (() => {
-      const D = DATA.panel[name], c = canvasOf(D.px[0], D.px[1]), g = c.getContext("2d"), P = { canvas: c, size: D.size, users: [] };
-      g.fillStyle = "#2c1e15"; g.fillRect(0, 0, c.width, c.height);
-      const image = new Image(); image.onload = () => { g.drawImage(image, 0, 0, c.width, c.height); g.fillStyle = `rgba(16,9,5,${dark})`; g.fillRect(0, 0, c.width, c.height); for (const v of P.users) v.version++; }; image.src = D.src;
+      const D = DATA.panel[name], image = new Image(), P = picture(null, () => {
+        const c = canvasOf(D.px[0], D.px[1]), g = c.getContext("2d");
+        g.fillStyle = "#2c1e15"; g.fillRect(0, 0, c.width, c.height);
+        if (image.complete && image.naturalWidth) { g.drawImage(image, 0, 0, c.width, c.height); g.fillStyle = `rgba(16,9,5,${dark})`; g.fillRect(0, 0, c.width, c.height); }
+        return c;
+      });
+      P.size = D.size; image.onload = () => { P.version++; }; image.src = D.src;
       return P;
     })();
   })();
@@ -59,7 +64,7 @@
     out[0] = (f - 0.5) * BAY; out[1] = lerp(HI, LO, v) - v * v * 0.42 * s * s; out[2] = -0.45 + 1.55 * v ** 0.85 - 0.13 * sin(PI * v) * (0.4 + s) + fold; return out;
   };
   const AW = { x: -BAY / 2, y: LO - 0.52, w: BAY, h: HI - LO + 0.62, px: 132 };
-  const paintAwning = cached(() => {
+  const paintAwning = cached(() => picture(null, () => {
     const A = AW, c = canvasOf(A.w * A.px, A.h * A.px), g = c.getContext("2d"), rand = mulberry32(713), q = [0, 0, 0];
     const at = (f, v) => { awn(f, v, q); return [(q[0] - A.x) * A.px, c.height - (q[1] - A.y) * A.px]; };
     cloth(g, c.width, c.height, rand);
@@ -73,8 +78,8 @@
     band(0, 1, { v: 0.892 }, 0.07, 32, 6.4);
     { const [x, y] = at(0.5, 0.4); emblem(g, x, y, c.width * 0.36); }
     wear(g, c.width, c.height, rand);
-    return { canvas: c };
-  });
+    return c;
+  }));
   const awning = (P, flip) => {
     const g = geometry(), nu = 26, nv = 7, q = [0, 0, 0], A = AW;
     for (const b of [1, -1]) {
@@ -84,13 +89,13 @@
     g.smooth = true; g.imageSurface = shown(P, flip ? [-A.x, A.y, -A.w, A.h] : [A.x, A.y, A.w, A.h], CLOTH); return g;
   };
   // The roof behind it, a bay of either slope `long` up it, in its own plane, sagging between its rafters.
-  const roofing = () => {
+  const roofing = () => picture(null, () => {
     const w = 7.6, h = 9.9, c = canvasOf(w * 62, h * 62), g = c.getContext("2d"), rand = mulberry32(911), W = c.width, H = c.height;
     cloth(g, W, H, rand);
     for (const x of [0.055, 0.945]) { plait(g, (t, e) => [W * x + e * W * 0.034, H * t], 34, 4, INK, GAP); for (const e of [-1, 1]) line(g, [[W * x + e * W * 0.044, 0], [W * x + e * W * 0.044, H]], 2.4, INK); }
     for (let y = 60; y < H; y += 92) { line(g, [[0, y], [W, y]], 1.6, "rgba(6,4,4,.8)"); line(g, [[0, y + 2], [W, y + 2]], 1, "rgba(120,104,96,.2)"); }
-    wear(g, W, H, rand); return { canvas: c, size: [w, h] };
-  };
+    wear(g, W, H, rand); return c;
+  });
   const slope = (P, long) => {
     const g = geometry(), nu = 10, nv = 8;
     for (const b of [1, -1]) {
@@ -104,38 +109,44 @@
   // (keep-models.js `keepFont`) burning on it.
   const NAME = { ship: "SHIPWRIGHT", arms: "ARMORY", war: "SHIPWARS", w: 9.9, h: 1.72, px: 150 };
   const nameboard = (id) => {
-    const { [id]: text, w, h, px } = NAME, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(419), face = (n) => `400 ${n}px "${BL.keepFont.family}", serif`;
-    cloth(g, W, H, rand); for (const y of [0.34, 0.67]) { line(g, [[0, H * y], [W, H * y]], 3, "rgba(6,4,4,.85)"); line(g, [[0, H * y + 3], [W, H * y + 3]], 1.4, "rgba(120,104,96,.22)"); }
-    for (const x of [0.034, 0.966]) { plait(g, (t, e) => [W * x + e * W * 0.019, H * lerp(0.05, 0.95, t)], 6, 7, INK, GAP); for (const e of [-1, 1]) line(g, [[W * x + e * W * 0.024, 0], [W * x + e * W * 0.024, H]], 4, INK); }
-    for (const y of [0.035, 0.965]) line(g, [[W * 0.058, H * y], [W * 0.942, H * y]], 5, INK);
-    wear(g, W, H, rand);
-    // As large as the board takes, about its middle.
-    g.font = face(100); const m = g.measureText(text), size = 100 * min(W * 0.835 / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight), H * 0.79 / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)), k = size / 100;
-    const x = W / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2 * k, y = H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 * k, ink = g.createLinearGradient(0, H * 0.12, 0, H * 0.88);
-    g.font = face(size); g.lineJoin = "round"; g.shadowColor = "rgba(228,80,16,.75)"; g.shadowBlur = 34; g.fillStyle = "rgb(70,22,8)"; g.fillText(text, x, y); g.shadowBlur = 0; g.shadowColor = "transparent";
-    // Cut proud of the board: its shade below, its lit edge above, its face between.
-    g.lineWidth = 9; g.strokeStyle = "rgba(10,6,5,.95)"; g.strokeText(text, x + 3, y + 5); g.fillStyle = "#7a2a0c"; g.fillText(text, x + 3, y + 5); g.fillStyle = "#ffe0a8"; g.fillText(text, x - 1.5, y - 2.5);
-    ink.addColorStop(0, "#ffb457"); ink.addColorStop(0.5, "#f98324"); ink.addColorStop(1, "#dc5512"); g.fillStyle = ink; g.fillText(text, x, y);
-    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], { canvas: c }, [-w / 2, -h / 2, w, h], 0.5);
+    const { w, h } = NAME, P = picture(null, () => {
+      const { [id]: text, w, h, px } = NAME, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(419), face = (n) => `400 ${n}px "${BL.keepFont.family}", serif`;
+      cloth(g, W, H, rand); for (const y of [0.34, 0.67]) { line(g, [[0, H * y], [W, H * y]], 3, "rgba(6,4,4,.85)"); line(g, [[0, H * y + 3], [W, H * y + 3]], 1.4, "rgba(120,104,96,.22)"); }
+      for (const x of [0.034, 0.966]) { plait(g, (t, e) => [W * x + e * W * 0.019, H * lerp(0.05, 0.95, t)], 6, 7, INK, GAP); for (const e of [-1, 1]) line(g, [[W * x + e * W * 0.024, 0], [W * x + e * W * 0.024, H]], 4, INK); }
+      for (const y of [0.035, 0.965]) line(g, [[W * 0.058, H * y], [W * 0.942, H * y]], 5, INK);
+      wear(g, W, H, rand);
+      // As large as the board takes, about its middle.
+      g.font = face(100); const m = g.measureText(text), size = 100 * min(W * 0.835 / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight), H * 0.79 / (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent)), k = size / 100;
+      const x = W / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2 * k, y = H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 * k, ink = g.createLinearGradient(0, H * 0.12, 0, H * 0.88);
+      g.font = face(size); g.lineJoin = "round"; g.shadowColor = "rgba(228,80,16,.75)"; g.shadowBlur = 34; g.fillStyle = "rgb(70,22,8)"; g.fillText(text, x, y); g.shadowBlur = 0; g.shadowColor = "transparent";
+      // Cut proud of the board: its shade below, its lit edge above, its face between.
+      g.lineWidth = 9; g.strokeStyle = "rgba(10,6,5,.95)"; g.strokeText(text, x + 3, y + 5); g.fillStyle = "#7a2a0c"; g.fillText(text, x + 3, y + 5); g.fillStyle = "#ffe0a8"; g.fillText(text, x - 1.5, y - 2.5);
+      ink.addColorStop(0, "#ffb457"); ink.addColorStop(0.5, "#f98324"); ink.addColorStop(1, "#dc5512"); g.fillStyle = ink; g.fillText(text, x, y);
+      return c;
+    });
+    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], P, [-w / 2, -h / 2, w, h], 0.5);
   };
 
   // The runner on the floor inside the middle of its front, `w` across and `h` in: its keeper's name to whoever comes in, its letters
   // drawn out `tall` for an eye that sees them aslant, and an arrow past it to his counter.
   const MAT = { ship: "OLD GUNNAR", arms: "ARAS-SON", w: 5.4, h: 6.1, px: 130, tall: 2.35 };
   const mat = (id) => {
-    const { [id]: text, w, h, px, tall } = MAT, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(523), face = (n) => `400 ${n}px "${BL.keepFont.family}", serif`;
-    cloth(g, W, H, rand);
-    for (const s of [0, 1]) { plait(g, (t, e) => [abs(s * W - W * 0.055) + e * W * 0.03, H * lerp(0.012, 0.988, t)], 26, 6, INK, GAP); for (const x of [0.012, 0.098]) line(g, [[abs(s * W - W * x), 0], [abs(s * W - W * x), H]], 4, INK); }
-    for (const y of [0.012, 0.988]) line(g, [[W * 0.098, H * y], [W * 0.902, H * y]], 6, INK);
-    wear(g, W, H, rand);
-    const glow = (draw) => { g.shadowColor = "rgba(228,80,16,.7)"; g.shadowBlur = 26; draw("#7a2a0c"); g.shadowBlur = 0; g.shadowColor = "transparent"; g.lineWidth = 7; draw("#f0701c"); };
-    g.font = face(100); const m = g.measureText(text), k = W * 0.74 / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
-    g.save(); g.translate(W / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2 * k, H * 0.93); g.scale(1, tall); g.font = face(100 * k); glow((ink) => { g.fillStyle = ink; g.fillText(text, 0, 0); }); g.restore();
-    const arrow = [[-0.075, 0.64], [-0.075, 0.33], [-0.25, 0.33], [0, 0.055], [0.25, 0.33], [0.075, 0.33], [0.075, 0.64], [0, 0.6]].map(([x, y]) => [W * (0.5 + x), H * y]);
-    glow((ink) => { g.fillStyle = ink; g.beginPath(); for (const p of arrow) g.lineTo(...p); g.closePath(); g.fill(); });
-    // The fleet's knotwork cut down its shaft.
-    plait(g, (t, e) => [W * (0.5 + e * 0.045), H * lerp(0.58, 0.2, t)], 7, 6, "rgb(46,18,8)", "#f0701c");
-    return flat([[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]], { canvas: c }, [-w / 2, 0, w, h], 0.36);
+    const { w, h } = MAT, P = picture(null, () => {
+      const { [id]: text, w, h, px, tall } = MAT, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(523), face = (n) => `400 ${n}px "${BL.keepFont.family}", serif`;
+      cloth(g, W, H, rand);
+      for (const s of [0, 1]) { plait(g, (t, e) => [abs(s * W - W * 0.055) + e * W * 0.03, H * lerp(0.012, 0.988, t)], 26, 6, INK, GAP); for (const x of [0.012, 0.098]) line(g, [[abs(s * W - W * x), 0], [abs(s * W - W * x), H]], 4, INK); }
+      for (const y of [0.012, 0.988]) line(g, [[W * 0.098, H * y], [W * 0.902, H * y]], 6, INK);
+      wear(g, W, H, rand);
+      const glow = (draw) => { g.shadowColor = "rgba(228,80,16,.7)"; g.shadowBlur = 26; draw("#7a2a0c"); g.shadowBlur = 0; g.shadowColor = "transparent"; g.lineWidth = 7; draw("#f0701c"); };
+      g.font = face(100); const m = g.measureText(text), k = W * 0.74 / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+      g.save(); g.translate(W / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2 * k, H * 0.93); g.scale(1, tall); g.font = face(100 * k); glow((ink) => { g.fillStyle = ink; g.fillText(text, 0, 0); }); g.restore();
+      const arrow = [[-0.075, 0.64], [-0.075, 0.33], [-0.25, 0.33], [0, 0.055], [0.25, 0.33], [0.075, 0.33], [0.075, 0.64], [0, 0.6]].map(([x, y]) => [W * (0.5 + x), H * y]);
+      glow((ink) => { g.fillStyle = ink; g.beginPath(); for (const p of arrow) g.lineTo(...p); g.closePath(); g.fill(); });
+      // The fleet's knotwork cut down its shaft.
+      plait(g, (t, e) => [W * (0.5 + e * 0.045), H * lerp(0.58, 0.2, t)], 7, 6, "rgb(46,18,8)", "#f0701c");
+      return c;
+    });
+    return flat([[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]], P, [-w / 2, 0, w, h], 0.36);
   };
 
   // ---------- its cloths and its chart ----------
@@ -143,15 +154,15 @@
   // EntropyLab's beaker, one under another. Drawn at `px` to the metre, kept `fine` times that. The standing ones hang at `top`,
   // `out` before their poles; those on the walls are `wall` of the size, no longer than clears the floor.
   const BANNER = { w: 1.5, h: 4.8, px: 150, fine: 1.6, top: 6.02, out: 0.12, strips: 8, wall: 0.77 };
-  const paintBanner = cached(() => {
+  const paintBanner = cached(() => picture(null, () => {
     const { w, h, px, fine } = BANNER, c = canvasOf(w * px * fine, h * px * fine), g = c.getContext("2d"), W = w * px, H = h * px, rand = mulberry32(37), head = 47; g.scale(fine, fine);
     cloth(g, W, H, rand); g.fillStyle = "rgba(92,30,12,.6)"; g.fillRect(0, 0, W, head);
     for (const s of [0, 1]) plait(g, (t, e) => [abs(s * W - W * 0.09) + e * W * 0.052, lerp(head + 8, H * 0.945, t)], 31, 4.4, INK, GAP);
     plait(g, (t, e) => [W * t, head * (0.52 + e * 0.3)], 10, 5, INK, GAP);
     for (const x of [0.018, 0.165, 0.835, 0.982]) line(g, [[W * x, 0], [W * x, H]], 3, INK); line(g, [[0, head + 2], [W, head + 2]], 4, INK);
     emblem(g, W / 2, 172, W * 0.7); stamp(g, OOGA, W / 2, 372, W * 0.56, ORANGE); beaker(g, W / 2, 549, 152, INK); wear(g, W, H, rand);
-    return { canvas: c };
-  });
+    return c;
+  }));
   const cutAt = (f) => BANNER.h - 0.42 * abs(((f * 3) % 1) - 0.5) * 2;
   const banner = cached(() => {
     const { w, h } = BANNER;
@@ -180,49 +191,58 @@
   });
   // The cloth that hangs over the counter's front, from its back edge at 0 forward and down.
   const runner = () => {
-    const w = 0.8, h = 2.2, px = 170, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(53);
-    cloth(g, W, H, rand); for (const x of [0.06, 0.94]) line(g, [[W * x, 0], [W * x, H]], 6, INK); for (const x of [0.13, 0.87]) line(g, [[W * x, 0], [W * x, H]], 2.4, INK);
-    plait(g, (t, e) => [W * (0.5 + e * 0.25), H * lerp(0.0, 0.93, t)], 13, 9, INK, GAP); line(g, [[0, H * 0.965], [W, H * 0.965]], 7, INK); wear(g, W, H, rand);
+    const w = 0.8, h = 2.2, down = 1.12, P = picture(null, () => {
+      const px = 170, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(53);
+      cloth(g, W, H, rand); for (const x of [0.06, 0.94]) line(g, [[W * x, 0], [W * x, H]], 6, INK); for (const x of [0.13, 0.87]) line(g, [[W * x, 0], [W * x, H]], 2.4, INK);
+      plait(g, (t, e) => [W * (0.5 + e * 0.25), H * lerp(0.0, 0.93, t)], 13, 9, INK, GAP); line(g, [[0, H * 0.965], [W, H * 0.965]], 7, INK); wear(g, W, H, rand);
+      return c;
+    });
     // Flat on the top, then down the front: the picture runs on along both, so each is a face of its own.
-    const P = { canvas: c }, down = 1.12; return [flat([[-w / 2, -down], [w / 2, -down], [w / 2, 0], [-w / 2, 0]], P, [-w / 2, -down, w, h], 0.1, true), flat([[-w / 2, 0], [w / 2, 0], [w / 2, h - down], [-w / 2, h - down]], P, [-w / 2, -down, w, h], 0.1)];
+    return [flat([[-w / 2, -down], [w / 2, -down], [w / 2, 0], [-w / 2, 0]], P, [-w / 2, -down, w, h], 0.1, true), flat([[-w / 2, 0], [w / 2, 0], [w / 2, h - down], [-w / 2, h - down]], P, [-w / 2, -down, w, h], 0.1)];
   };
   // The sea chart behind Gunnar: Valhodl's islands on a hide, a compass and a ship.
   const CHART = { w: 4.7, h: 2.7 };
   const chart = () => {
-    const { w, h } = CHART, px = 150, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(88), ink = "rgba(52,28,14,.9)";
-    const q = g.createRadialGradient(W * 0.45, H * 0.5, H * 0.1, W / 2, H / 2, W * 0.62); q.addColorStop(0, "#c39c62"); q.addColorStop(0.7, "#a57c49"); q.addColorStop(1, "#5c3d22"); g.fillStyle = q; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(${rand() < 0.5 ? "62,36,18" : "222,190,136"},${0.12 * rand()})`; g.beginPath(); g.ellipse(rand() * W, rand() * H, 4 + rand() * 38, 3 + rand() * 22, rand() * 3, 0, TAU); g.fill(); }
-    for (let i = 0; i < 16; i++) line(g, [[W * 0.76, H * 0.68], [W * 0.76 + cos(i / 16 * TAU) * W, H * 0.68 + sin(i / 16 * TAU) * W]], 1, "rgba(70,38,18,.3)");
-    // Each island: its middle, its size, how rough its shore.
-    for (const [x, y, r, k] of [[0.34, 0.45, 0.13, 7], [0.36, 0.86, 0.045, 5], [0.11, 0.3, 0.085, 6], [0.13, 0.74, 0.07, 9], [0.57, 0.17, 0.065, 6], [0.62, 0.46, 0.055, 8], [0.87, 0.24, 0.085, 5]]) {
-      const P = Array.from({ length: 48 }, (_, i) => { const a = i / 48 * TAU, d = r * W * (0.8 + 0.16 * sin(a * k + x * 40) + 0.1 * sin(a * 3 + y * 30) + 0.05 * rand()); return [x * W + cos(a) * d, y * H + sin(a) * d * 0.8]; });
-      for (const [grow, a] of [[1.24, 0.3], [1.12, 0.5]]) line(g, P.map(([u, v]) => [x * W + (u - x * W) * grow, y * H + (v - y * H) * grow]), 1.4, `rgba(52,28,14,${a})`, true);
-      g.fillStyle = "rgba(112,70,34,.62)"; g.beginPath(); for (const p of P) g.lineTo(...p); g.fill(); line(g, P, 3.4, ink, true);
-      for (let i = 0; i < r * 60; i++) { const a = rand() * TAU, d = rand() * r * W * 0.5, u = x * W + cos(a) * d, v = y * H + sin(a) * d * 0.7; line(g, [[u - 9, v + 7], [u, v - 7], [u + 9, v + 7]], 2, ink); }
-    }
-    line(g, Array.from({ length: 30 }, (_, i) => { const t = i / 29; return [W * lerp(0.2, 0.82, t), H * (0.66 + 0.12 * sin(t * 6))]; }).filter((_, i) => i % 1 === 0), 2.4, "rgba(168,48,16,.85)");
-    star(g, W * 0.76, H * 0.68, W * 0.085, 3, "rgba(150,44,16,.95)", 2); g.lineWidth = 3; g.strokeStyle = ink; g.beginPath(); g.arc(W * 0.76, H * 0.68, W * 0.1, 0, TAU); g.stroke();
-    emblem(g, W * 0.6, H * 0.8, W * 0.11);
-    line(g, [[14, 14], [W - 14, 14], [W - 14, H - 14], [14, H - 14]], 5, ink, true); line(g, [[26, 26], [W - 26, 26], [W - 26, H - 26], [26, H - 26]], 1.6, ink, true);
-    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], { canvas: c }, [-w / 2, -h / 2, w, h], 0.12);
+    const { w, h } = CHART, P = picture(null, () => {
+      const { w, h } = CHART, px = 150, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(88), ink = "rgba(52,28,14,.9)";
+      const q = g.createRadialGradient(W * 0.45, H * 0.5, H * 0.1, W / 2, H / 2, W * 0.62); q.addColorStop(0, "#c39c62"); q.addColorStop(0.7, "#a57c49"); q.addColorStop(1, "#5c3d22"); g.fillStyle = q; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(${rand() < 0.5 ? "62,36,18" : "222,190,136"},${0.12 * rand()})`; g.beginPath(); g.ellipse(rand() * W, rand() * H, 4 + rand() * 38, 3 + rand() * 22, rand() * 3, 0, TAU); g.fill(); }
+      for (let i = 0; i < 16; i++) line(g, [[W * 0.76, H * 0.68], [W * 0.76 + cos(i / 16 * TAU) * W, H * 0.68 + sin(i / 16 * TAU) * W]], 1, "rgba(70,38,18,.3)");
+      // Each island: its middle, its size, how rough its shore.
+      for (const [x, y, r, k] of [[0.34, 0.45, 0.13, 7], [0.36, 0.86, 0.045, 5], [0.11, 0.3, 0.085, 6], [0.13, 0.74, 0.07, 9], [0.57, 0.17, 0.065, 6], [0.62, 0.46, 0.055, 8], [0.87, 0.24, 0.085, 5]]) {
+        const P = Array.from({ length: 48 }, (_, i) => { const a = i / 48 * TAU, d = r * W * (0.8 + 0.16 * sin(a * k + x * 40) + 0.1 * sin(a * 3 + y * 30) + 0.05 * rand()); return [x * W + cos(a) * d, y * H + sin(a) * d * 0.8]; });
+        for (const [grow, a] of [[1.24, 0.3], [1.12, 0.5]]) line(g, P.map(([u, v]) => [x * W + (u - x * W) * grow, y * H + (v - y * H) * grow]), 1.4, `rgba(52,28,14,${a})`, true);
+        g.fillStyle = "rgba(112,70,34,.62)"; g.beginPath(); for (const p of P) g.lineTo(...p); g.fill(); line(g, P, 3.4, ink, true);
+        for (let i = 0; i < r * 60; i++) { const a = rand() * TAU, d = rand() * r * W * 0.5, u = x * W + cos(a) * d, v = y * H + sin(a) * d * 0.7; line(g, [[u - 9, v + 7], [u, v - 7], [u + 9, v + 7]], 2, ink); }
+      }
+      line(g, Array.from({ length: 30 }, (_, i) => { const t = i / 29; return [W * lerp(0.2, 0.82, t), H * (0.66 + 0.12 * sin(t * 6))]; }).filter((_, i) => i % 1 === 0), 2.4, "rgba(168,48,16,.85)");
+      star(g, W * 0.76, H * 0.68, W * 0.085, 3, "rgba(150,44,16,.95)", 2); g.lineWidth = 3; g.strokeStyle = ink; g.beginPath(); g.arc(W * 0.76, H * 0.68, W * 0.1, 0, TAU); g.stroke();
+      emblem(g, W * 0.6, H * 0.8, W * 0.11);
+      line(g, [[14, 14], [W - 14, 14], [W - 14, H - 14], [14, H - 14]], 5, ink, true); line(g, [[26, 26], [W - 26, 26], [W - 26, H - 26], [26, H - 26]], 1.6, ink, true);
+      return c;
+    });
+    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], P, [-w / 2, -h / 2, w, h], 0.12);
   };
 
   // The Armory's in its place: an armourer's drawings of a sword, a maul and a wand on a hide, measured off, runes under each.
   const drawings = () => {
-    const { w, h } = CHART, px = 150, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(131), ink = "rgba(46,24,12,.92)", red = "rgba(160,46,16,.9)", M = H * 0.45;
-    const q = g.createRadialGradient(W * 0.5, H * 0.5, H * 0.1, W / 2, H / 2, W * 0.62); q.addColorStop(0, "#c39c62"); q.addColorStop(0.7, "#a57c49"); q.addColorStop(1, "#5c3d22"); g.fillStyle = q; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(${rand() < 0.5 ? "62,36,18" : "222,190,136"},${0.12 * rand()})`; g.beginPath(); g.ellipse(rand() * W, rand() * H, 4 + rand() * 38, 3 + rand() * 22, rand() * 3, 0, TAU); g.fill(); }
-    // A closed outline about (x, y), filled and inked.
-    const shape = (x, y, pts, fill = "rgba(112,70,34,.5)", wide = 4) => { const P = pts.map(([u, v]) => [x + u, y + v]); g.fillStyle = fill; g.beginPath(); for (const p of P) g.lineTo(...p); g.closePath(); g.fill(); line(g, P, wide, ink, true); };
-    const both = (pts) => [...pts, ...pts.map(([u, v]) => [-u, v]).reverse()], ring = (x, y, r, fill, wide = 4) => shape(x, y, Array.from({ length: 28 }, (_, i) => [cos(i / 28 * TAU) * r, sin(i / 28 * TAU) * r]), fill, wide);
-    { const x = W * 0.19; shape(x, M, both([[0, -150], [17, -112], [19, 66]])); line(g, [[x, M - 118], [x, M + 58]], 3, red); shape(x, M, both([[0, 64], [62, 60], [68, 72], [58, 86], [0, 84]]), "rgba(60,34,18,.75)"); shape(x, M, both([[9, 86], [9, 134]]), "rgba(150,52,18,.6)"); ring(x, M + 145, 12, "rgba(60,34,18,.75)"); }
-    { const x = W * 0.5; shape(x, M, both([[7, -30], [7, 146]]), "rgba(150,52,18,.6)"); for (let i = 0; i < 9; i++) line(g, [[x - 7, M - 8 + i * 17], [x + 7, M + i * 17]], 2.4, ink);
-      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) shape(x, M, [[s * 66, -132 + i * 27], [s * 92, -120 + i * 27], [s * 66, -108 + i * 27]], red, 2.6); shape(x, M, both([[66, -146], [66, -34]]), "rgba(60,34,18,.7)"); for (const y of [-128, -52]) line(g, [[x - 66, M + y], [x + 66, M + y]], 5, red); ring(x, M + 152, 13, "rgba(150,52,18,.6)"); }
-    { const x = W * 0.81; shape(x, M, both([[4, -82], [8, 60], [6, 148]]), "rgba(60,34,18,.75)"); for (const s of [-1, 1]) line(g, Array.from({ length: 14 }, (_, i) => { const t = i / 13; return [x + s * 34 * sin(t * PI * 0.86), M - 78 - t * 62]; }), 6, ink); shape(x, M - 112, [[0, -26], [18, 0], [0, 26], [-18, 0]], "rgba(228,92,20,.85)"); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; line(g, [[x + cos(a) * 46, M - 112 + sin(a) * 46], [x + cos(a) * 58, M - 112 + sin(a) * 58]], 2.4, red); } }
-    // Measured off beside each, and its runes.
-    for (const [x, off] of [[0.19, 92], [0.5, 112], [0.81, 84]]) { const u = W * x + off; line(g, [[u, M - 146], [u, M + 146]], 1.8, red); for (let i = 0; i <= 8; i++) line(g, [[u - (i % 4 ? 5 : 10), M - 146 + i * 36.5], [u + (i % 4 ? 5 : 10), M - 146 + i * 36.5]], 1.8, red); runes(g, (t, e) => [W * x + (t - 0.5) * 150, H * 0.915 + e * 13], 6, 3, ink, rand); }
-    line(g, [[14, 14], [W - 14, 14], [W - 14, H - 14], [14, H - 14]], 5, ink, true); line(g, [[26, 26], [W - 26, 26], [W - 26, H - 26], [26, H - 26]], 1.6, ink, true);
-    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], { canvas: c }, [-w / 2, -h / 2, w, h], 0.12);
+    const { w, h } = CHART, P = picture(null, () => {
+      const { w, h } = CHART, px = 150, c = canvasOf(w * px, h * px), g = c.getContext("2d"), W = c.width, H = c.height, rand = mulberry32(131), ink = "rgba(46,24,12,.92)", red = "rgba(160,46,16,.9)", M = H * 0.45;
+      const q = g.createRadialGradient(W * 0.5, H * 0.5, H * 0.1, W / 2, H / 2, W * 0.62); q.addColorStop(0, "#c39c62"); q.addColorStop(0.7, "#a57c49"); q.addColorStop(1, "#5c3d22"); g.fillStyle = q; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(${rand() < 0.5 ? "62,36,18" : "222,190,136"},${0.12 * rand()})`; g.beginPath(); g.ellipse(rand() * W, rand() * H, 4 + rand() * 38, 3 + rand() * 22, rand() * 3, 0, TAU); g.fill(); }
+      // A closed outline about (x, y), filled and inked.
+      const shape = (x, y, pts, fill = "rgba(112,70,34,.5)", wide = 4) => { const P = pts.map(([u, v]) => [x + u, y + v]); g.fillStyle = fill; g.beginPath(); for (const p of P) g.lineTo(...p); g.closePath(); g.fill(); line(g, P, wide, ink, true); };
+      const both = (pts) => [...pts, ...pts.map(([u, v]) => [-u, v]).reverse()], ring = (x, y, r, fill, wide = 4) => shape(x, y, Array.from({ length: 28 }, (_, i) => [cos(i / 28 * TAU) * r, sin(i / 28 * TAU) * r]), fill, wide);
+      { const x = W * 0.19; shape(x, M, both([[0, -150], [17, -112], [19, 66]])); line(g, [[x, M - 118], [x, M + 58]], 3, red); shape(x, M, both([[0, 64], [62, 60], [68, 72], [58, 86], [0, 84]]), "rgba(60,34,18,.75)"); shape(x, M, both([[9, 86], [9, 134]]), "rgba(150,52,18,.6)"); ring(x, M + 145, 12, "rgba(60,34,18,.75)"); }
+      { const x = W * 0.5; shape(x, M, both([[7, -30], [7, 146]]), "rgba(150,52,18,.6)"); for (let i = 0; i < 9; i++) line(g, [[x - 7, M - 8 + i * 17], [x + 7, M + i * 17]], 2.4, ink);
+        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) shape(x, M, [[s * 66, -132 + i * 27], [s * 92, -120 + i * 27], [s * 66, -108 + i * 27]], red, 2.6); shape(x, M, both([[66, -146], [66, -34]]), "rgba(60,34,18,.7)"); for (const y of [-128, -52]) line(g, [[x - 66, M + y], [x + 66, M + y]], 5, red); ring(x, M + 152, 13, "rgba(150,52,18,.6)"); }
+      { const x = W * 0.81; shape(x, M, both([[4, -82], [8, 60], [6, 148]]), "rgba(60,34,18,.75)"); for (const s of [-1, 1]) line(g, Array.from({ length: 14 }, (_, i) => { const t = i / 13; return [x + s * 34 * sin(t * PI * 0.86), M - 78 - t * 62]; }), 6, ink); shape(x, M - 112, [[0, -26], [18, 0], [0, 26], [-18, 0]], "rgba(228,92,20,.85)"); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; line(g, [[x + cos(a) * 46, M - 112 + sin(a) * 46], [x + cos(a) * 58, M - 112 + sin(a) * 58]], 2.4, red); } }
+      // Measured off beside each, and its runes.
+      for (const [x, off] of [[0.19, 92], [0.5, 112], [0.81, 84]]) { const u = W * x + off; line(g, [[u, M - 146], [u, M + 146]], 1.8, red); for (let i = 0; i <= 8; i++) line(g, [[u - (i % 4 ? 5 : 10), M - 146 + i * 36.5], [u + (i % 4 ? 5 : 10), M - 146 + i * 36.5]], 1.8, red); runes(g, (t, e) => [W * x + (t - 0.5) * 150, H * 0.915 + e * 13], 6, 3, ink, rand); }
+      line(g, [[14, 14], [W - 14, 14], [W - 14, H - 14], [14, H - 14]], 5, ink, true); line(g, [[26, 26], [W - 26, 26], [W - 26, H - 26], [26, H - 26]], 1.6, ink, true);
+      return c;
+    });
+    return flat([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], P, [-w / 2, -h / 2, w, h], 0.12);
   };
 
   // ---------- its solid pieces ----------
@@ -238,7 +258,7 @@
   const GLOW_Y = -1.7;
   const glass = () => noShadow(merge(moved(lathe({ profile: [[0, -0.27], [0.2, -0.27], [0.215, 0], [0.2, 0.27], [0, 0.27]], segments: 6, color: "#ff9a33", emissive: 1 }), 0, GLOW_Y, 0))), pane = cached(glass);
   // The ships' round shield, the caveman on it in place of the rune star.
-  const shield = cached(() => { const sheet = paintShield((g, m) => stamp(g, OOGA, m, m, m * 0.84, ORANGE)); return noShadow({ ...SHIELD(), imageSurface: shown(sheet, sheet.rect) }); });
+  const shield = cached(() => noShadow({ ...SHIELD(), imageSurface: shown(picture(null, () => paintShield((g, m) => stamp(g, OOGA, m, m, m * 0.84, ORANGE)).canvas), [-2.3, -2.3, 4.6, 4.6]) }));
 
   // Where its lanterns hang ([u, y, d], by their chains' tops), and the light its lamps and fire bowls give.
   const HUNG = [[-17.2, 5.35, -0.3], [17.2, 5.35, -0.3], [-11, 5.1, 0.2], [-3.7, 5.1, 0.2], [3.7, 5.1, 0.2], [11, 5.1, 0.2], [-13.2, 5.6, 9.6], [-7.3, 5.6, 9.6], [-2.2, 5.5, 8.6], [2.2, 5.5, 8.6], [8.8, 5.6, 6.8], [13.2, 5.6, 6.8]];

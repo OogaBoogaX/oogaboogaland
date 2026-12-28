@@ -6,14 +6,14 @@
 // stands, as keep-stall.js's `parts` is; `far()` is all of it but the board as one plain geometry for a view from off;
 // `LAMPS` where its lanterns' light comes from. `board()` is the board: `face`, its geometry standing on its foot at the origin
 // (`BOARD`: its size, and `y` and `z` where it hangs), and `paint(b)`, which paints it anew for the leaderboard `b`
-// (worker/src/shipwars.js `board`; null for none) and says it in words, a side to each (`says`). `halves` are the two
-// halves of its picture, a side's each. `ship(f)` is side `f`'s match ship as one geometry of light in its own colour, for
+// (worker/src/shipwars.js `board`; null for none) and says it in words, a side to each (`says`). `half(f)` is
+// side `f`'s half of its picture, a canvas painted for whoever asks. `ship(f)` is side `f`'s match ship as one geometry of light in its own colour, for
 // the hologram over the ring it is joined from. And the islands of its arena: `rock(i)`, `held()`, `tower()`, `pole()`, `flag(f)`,
 // `block()` (the Genesis Block), `mine()` (a FUD mine), `band(tone)` (a length of
 // the light that fills round one as it is taken) and the currents' light, `lane(part)`.
 (() => {
   "use strict";
-  const BL = window.BL, SW = BL.keepShipWars, STALL = BL.keepStall, KIT = BL.keepLongship.kit, KM = BL.keepModels, L = BL.keepLayout;
+  const BL = window.BL, SW = BL.keepShipWars, STALL = BL.keepStall, KIT = BL.keepLongship.kit, KM = BL.keepModels, L = BL.keepLayout, { picture, pictured } = BL.keepSculpt;
   const { geometry, pushVert, face, box, merge, moved, noShadow, cached } = BL.models;
   const { canvasOf, rgba, line, plait, stamp, skull, specks, ORANGE } = KIT, { mulberry32 } = BL.math, { PI, round } = Math;
   const OAK = "#3a281b", OAK_D = "#241811", GAP = "rgb(20,16,15)", WHITE = [255, 255, 255];
@@ -82,16 +82,16 @@
     g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0;
   };
   const board = () => {
-    const { w, h, px } = BOARD, halves = [0, 1].map(() => canvasOf(w * px / 2, h * px)), canvas = canvasOf(w * px, h * px), g = geometry();
+    const { w, h, px } = BOARD, g = geometry(); let sides = null, none = true;
     face(g, [[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]].map(([x, y]) => pushVert(g, x, y, 0)), WHITE, { emissive: 0.6 });
-    const image = g.imageSurface = { canvas, rect: [-w / 2, 0, w, h], smooth: true, mips: true, version: 1, background: [38, 26, 18] };
-    const B = { face: noShadow(g), halves, says: ["", ""], paint(b) {
-      const sides = plainly(b), none = sides.every((F) => !F.wins && !F.losses && !F.top.length), at = canvas.getContext("2d");
-      sides.forEach((F, f) => {
-        const c = halves[f], q = c.getContext("2d"); q.save(); paintHalf(q, f, F, none, c.width, c.height); q.restore(); at.drawImage(c, f * round(canvas.width / 2), 0);
-        B.says[f] = `${SW.NAMES[f]}: ${none ? "no matches yet" : record(F)}${F.top.length ? `. ${F.top.map((r, i) => `${i + 1}, ${r.name}, ${wins(r.wins)}`).join("; ")}` : ""}.`;
-      });
-      image.version++;
+    // Painted when it is seen (keep-sculpt.js `picture`), and a half of it when the leaderboard's window asks.
+    const half = (f) => { const c = canvasOf(w * px / 2, h * px); paintHalf(c.getContext("2d"), f, sides[f], none, c.width, c.height); return c; };
+    const P = picture([-w / 2, 0, w, h], () => { const canvas = canvasOf(w * px, h * px), at = canvas.getContext("2d"); for (const f of [0, 1]) { const c = half(f); at.drawImage(c, f * round(canvas.width / 2), 0); c.width = c.height = 0; } return canvas; });
+    g.imageSurface = pictured(P, P.rect, [38, 26, 18]);
+    const B = { face: noShadow(g), half, says: ["", ""], paint(b) {
+      sides = plainly(b); none = sides.every((F) => !F.wins && !F.losses && !F.top.length);
+      sides.forEach((F, f) => { B.says[f] = `${SW.NAMES[f]}: ${none ? "no matches yet" : record(F)}${F.top.length ? `. ${F.top.map((r, i) => `${i + 1}, ${r.name}, ${wins(r.wins)}`).join("; ")}` : ""}.`; });
+      P.version++;
     } };
     return B;
   };
@@ -143,12 +143,16 @@
   // The flag on it, from the pole's side: nobody's white, FIAT's green with its skull or BITCOIN's orange (`f` -1, 0, 1).
   const FLAG = { w: 5.4, h: 3.4 };
   const flag = BL.models.variants((f) => {
-    const c = canvasOf(432, 272), q = c.getContext("2d"), C = f < 0 ? { seal: [214, 220, 228], cut: [120, 130, 146] } : LOOK[f], g = geometry();
-    q.fillStyle = rgba(C.seal); q.fillRect(0, 0, 432, 272); q.lineWidth = 12; q.strokeStyle = rgba(C.cut, 0.85); q.strokeRect(14, 14, 404, 244);
-    if (f === 1) stamp(q, KM.shipKit.BITCOIN_MARK, 216, 136, 104, C.cut); else if (f === 0) skull(q, 216, 132, 74, rgba(C.cut), rgba(C.seal));
+    const C = f < 0 ? { seal: [214, 220, 228], cut: [120, 130, 146] } : LOOK[f], g = geometry();
+    const P = picture([0, 0, FLAG.w, FLAG.h], () => {
+      const c = canvasOf(432, 272), q = c.getContext("2d");
+      q.fillStyle = rgba(C.seal); q.fillRect(0, 0, 432, 272); q.lineWidth = 12; q.strokeStyle = rgba(C.cut, 0.85); q.strokeRect(14, 14, 404, 244);
+      if (f === 1) stamp(q, KM.shipKit.BITCOIN_MARK, 216, 136, 104, C.cut); else if (f === 0) skull(q, 216, 132, 74, rgba(C.cut), rgba(C.seal));
+      return c;
+    });
     const v = [[0, 0], [FLAG.w, 0], [FLAG.w, FLAG.h], [0, FLAG.h]].map(([x, y]) => pushVert(g, x, y, 0));
     face(g, v, WHITE, { emissive: 0.45 }); face(g, [...v].reverse(), WHITE, { emissive: 0.45 });
-    g.imageSurface = { canvas: c, rect: [0, 0, FLAG.w, FLAG.h], smooth: true, mips: true, version: 1, background: C.seal };
+    g.imageSurface = pictured(P, P.rect, C.seal);
     return noShadow(g);
   });
   // The Genesis Block that hangs over the middle island, 5 m a side: gold light in a dark frame.

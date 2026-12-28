@@ -42059,6 +42059,22 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 // Frey's cloth is sixty-nine thousand faces rebuilt as they move. Off view, her shadow with her, none of it is.
 const keepPictures = { name: "keep pictures", why: "regression: every ship's painted sides and sails stayed on canvases for the page's life, 167 MB of them, most never drawn", run: async (b) => {
+  // The stalls' signs and cloths, the ShipWars board and the words in light are painted the same way: nothing on the graph
+  // holds a large canvas of its own that no renderer asked for, and the board is painted anew for a new leaderboard.
+  const held = await b.evaluate(`(() => {
+    const big = (c) => c && c.width * c.height > 65536, kept = [], visit = (n) => {
+      const s = n.geometry && n.geometry.imageSurface;
+      if (s && !s.picture && !s.asset && (big(Object.getOwnPropertyDescriptor(s, "canvas")?.value) || s.fallback && !s.dropPicture && big(s.fallback()))) kept.push((s.canvas || s.fallback()).width + "x" + (s.canvas || s.fallback()).height);
+      for (const c of n.children) visit(c);
+    };
+    visit(BL.scenes.keep.root);
+    const board = BL.keepShipWarsModels.board(), sheet = (c) => c.getContext("2d").getImageData(0, 0, c.width, c.height).data.reduce((sum, v) => sum + v, 0);
+    const side = { wins: 1, losses: 0, top: [{ name: "Grug", wins: 1 }] };
+    board.paint(null); const P = board.face.imageSurface, version = P.version, empty = P.picture && sheet(P.picture.paint());
+    board.paint({ factions: { fiat: side, bitcoin: side } });
+    return { kept, repainted: !!P.picture && P.version > version && sheet(P.picture.paint()) !== empty, half: !!board.half && board.half(0).width === board.half(1).width };
+  })()`);
+  record("keep pictures: the yard keeps no large picture on a canvas of its own, and a new leaderboard has the board painted again", !held.kept.length && held.repainted && held.half, JSON.stringify(held));
   const r = await b.evaluate(`(() => {
     const seen = new Set(), made = [], visit = (n) => { const p = n.geometry && n.geometry.imageSurface && n.geometry.imageSurface.picture; if (p) seen.add(p); for (const c of n.children) visit(c); };
     visit(__ooga.scene.root || BL.scenes.keep.root);
