@@ -417,13 +417,17 @@
     return .78 * (dz * ear.fx - dx * ear.fz) / Math.max(3, Math.hypot(dx, dz));
   };
   const RAIL_M = 8, RAIL_KEY = "oogaboogaland.voice-rail";
-  const railRange = (id) => {
+  let railExplained = false;
+  const railDistance = id => {
     const me = BL.net.state.self, rec = BL.net.remotes.get(id);
-    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
+    if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return NaN;
+    return Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+  };
+  const railRange = (id) => {
     // Fade the last quarter of the rail range while keeping the player's
     // chosen hearing limit and the table's spectator switch authoritative.
     const radius = stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M;
-    const d = Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+    const d = railDistance(id);
     if (!(d < radius)) return 0;
     return d <= .75 * radius ? 1 : Math.cos((d / radius - .75) * 2 * Math.PI);
   };
@@ -507,6 +511,13 @@
     }
     // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
     const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
+    // Table sound carries farther than a spectator's reply. Explain the
+    // difference once when someone tries to talk back from the floor.
+    if (casinoEar && !railExplained && stats.speaking && s.on && inRange && BL.net.state.pokerVoice == null &&
+        BL.net.state.tableVoices.has(id) && !byLink(id) && railDistance(id) >= RAIL_M) {
+      railExplained = true;
+      BL.hud.toast(`Move within ${RAIL_M} m of players at the table. They can mute spectators.`);
+    }
     if (want === near && inRange === s.inRange) return;
     s.inRange = inRange;
     s.near = want > near ? Math.min(want, near + NEAR_STEP) : Math.max(want, near - NEAR_STEP);
@@ -1192,7 +1203,7 @@
   // The scene writes `ear` in place and clears it on exit, including when nobody is at a table.
   const overhearTable = (on, watched = false, gain = null, table = -1, ear = null) => {
     const moved = casinoEar !== ear;
-    if (moved) { casinoEar = ear; subs.forEach(routeVoice); }
+    if (moved) { casinoEar = ear; railExplained = false; subs.forEach(routeVoice); }
     if (moved || watched !== tableWatched || gain !== tableGain || table !== watchedTable) {
       tableWatched = watched; tableGain = gain; watchedTable = table;
       subs.forEach(nearSub);
@@ -1527,12 +1538,25 @@
     return true;
   };
 
-  const resumed = () => {
+  const resumed = (mids, publishing) => {
+    const crossing = !!crossingTimer;
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
     const still = (pc) => !pc || pc.connectionState === "connected";
-    if (up() && !recover && !stats.joining && !passiveOpening && !BL.net.state.voiceElsewhere && subPc && still(subPc) && still(pubPc)) return;
-    restart(true);
+    if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
+        !subPc || !still(subPc) || !still(pubPc) || stats.publishing && publishing === false) {
+      restart(true);
+      return;
+    }
+    if (!crossing) return;
+    // The source closed floor tracks, and can have dropped a link that
+    // looked live at departure. A speaker arriving alongside us can still
+    // have the same generation. Let the new list pull a fresh track.
+    const kept = Array.isArray(mids) ? new Set(mids) : null;
+    for (const [id, s] of subs) if (kept ? !kept.has(s.mid) : !wantedGen.has(id)) {
+      s.gen = null;
+      hear(s, false);
+    }
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).

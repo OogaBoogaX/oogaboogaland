@@ -134,6 +134,7 @@ test("rule: gravity, an old outside anchor and a remembered place all respect th
 
 test("contract: the actual network client requests a named stop and angles, discarding old or mismatched corrections", t => {
   const { p, authority, sent } = fixture(t), inputs = [];
+  const performance = { now: () => Date.now() };
   let socket;
   class Socket {
     static OPEN = 1;
@@ -171,6 +172,32 @@ test("contract: the actual network client requests a named stop and angles, disc
   assert.equal(net.state.outsideCorrection.z, -15);
   net.sendShot(99, 50, 40, 99, 50, 41);
   assert.deepEqual(inputs.at(-1), { t: "shot", aim: [0, 0] });
+  // The pilot reverses in a single frame. A partial turn must neither
+  // overwrite a pending landing nor rewind the Ooga after the next step.
+  const pose = (z, yaw) => {
+    const count = inputs.length;
+    t.mock.timers.tick(150);
+    net.sendPose(1, 0, z, yaw);
+    assert.equal(inputs.length, count + 1);
+    const input = inputs.at(-1);
+    Object.assign(p, input);
+    authority.pose(p, input);
+  };
+  pose(-14.8, Math.PI);
+  assert.ok(Math.abs(Math.cos(p.yaw)) < .001);
+  receive(sent.at(-1));
+  assert.equal(net.state.outsideCorrection.revision, first.revision);
+  net.state.outsideCorrection = null;
+  pose(-14.8, Math.PI);
+  assert.ok(Math.cos(p.yaw) < -.999, "even a quick tap finishes the turn at rest");
+  pose(-15, 0);
+  receive(sent.at(-1));
+  assert.equal(net.state.outsideCorrection, null);
+  pose(-15, 0);
+  assert.ok(Math.cos(p.yaw) > .999);
+  pose(5, Math.PI);
+  receive(sent.at(-1));
+  assert.equal(net.state.outsideCorrection.z, -15, "a blocked move still corrects during a reversal");
   net.setBody(null);
   assert.equal(net.state.outsideCorrection, null);
 });

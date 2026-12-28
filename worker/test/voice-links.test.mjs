@@ -635,6 +635,13 @@ test("regression: live publishers can transfer only after the receiver's offer i
   const row = room.voiceTransfers.get(1);
   assert.equal(row.voice.pub, "tx");
   assert.equal(row.voice.sub, "rx");
+  room.env = transferEnv;
+  const carried = { ...p, voiceTransferred: true, voice: row.voice };
+  assert.deepEqual(structuredClone(room.transferVoiceWelcome(carried)),
+    { voiceTransfer: true, voiceTransferred: true, voiceMids: [], voicePublishing: true });
+  carried.voice = { sub: "rx", carry: true, mids: { kept: 2 } };
+  assert.deepEqual(structuredClone(room.transferVoiceWelcome(carried)),
+    { voiceTransfer: true, voiceTransferred: true, voiceMids: ["kept"], voicePublishing: false });
   await transferVoice.cancelTransfer(room, 1);
 });
 

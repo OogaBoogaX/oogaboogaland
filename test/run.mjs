@@ -32330,6 +32330,21 @@ const factoryWalking = { name: "factory walking", why: "regression: Factory move
   record("factory rebalancer: walk onto and off the low drum; a shallow console overlap allows walking out while deeper movement stays blocked", rebalancer.onto > 0.5 && Math.abs(rebalancer.peak - (rebalancer.height + 0.56)) < 1e-5 && Math.abs(rebalancer.off - rebalancer.height) < 1e-5 && rebalancer.overlapped && rebalancer.inwardBlocked && rebalancer.escaped > 0.5 && rebalancer.clear && rebalancer.grounded, JSON.stringify(rebalancer));
 } };
 const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices a visitor on the balcony and flies over to offer tours, only to places the hall's clearance passes, and once per visit; Escape or a decline sends her back to work; a visitor can walk up to her at a station; the four tours complete and send her back to work; her flight clears the hall; and device detail respects quality and visit ownership", run: async (b) => {
+  const mobile = await b.evaluate("matchMedia('(pointer: coarse)').matches");
+  // The phone layout check leaves focus on Menu, where Space belongs to the button.
+  // Touch the controls at their current positions, including after a new visit.
+  const touch = (type, touchPoints = []) => b.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const press = async (selector, height = 0.5) => {
+    const point = await b.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)}), r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height * ${height};
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    if (!point) throw Error(`Cannot touch ${selector} in the Factory`);
+    await touch("touchStart", [point]);
+  };
+  const tap = async selector => { await press(selector); await touch("touchEnd"); };
+  const talk = () => mobile ? tap("#act") : b.key(" ");
   // A fresh visit: an earlier step may already have had her notice the visitor, so come back in once if so.
   // Keep the visitor released until the observing evaluate possesses them;
   // browser frames between commands must not consume her notice phase.
@@ -32384,23 +32399,33 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     const p = a.root.position, q = g.root.position, feet = p.y - a.baseY;
     return { phase: s.phase, gap: Math.hypot(q.x - p.x, q.z - p.z), clear: F.clearAt(q.x, q.z, feet, 0.4, q.y + 0.4 - feet) };
   })()`);
-  await b.key(" ");
+  await talk();
   const menu = await b.evaluate(`(() => ({ open: !document.querySelector(".greeter-menu").hidden,
     choices: document.querySelectorAll(".greeter-choice").length, phase: __ooga.factory.greeter.state.phase,
     fits: [...document.querySelectorAll(".greeter-choice")].every(button => {
       const r = button.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     }) }))()`);
-  await b.key("ArrowDown");
-  const selected = await b.evaluate(`__ooga.factory.greeter.state.selection`);
-  await b.key("Escape");
-  // Declined, she goes back to work and stays at it while the visitor stands on the balcony.
+  // On touch, pressing a choice highlights it and lifting would start the tour.
+  // Cancel the press, then walk away with the stick to decline the invitation.
+  if (mobile) {
+    await press(".greeter-choice + .greeter-choice");
+    await touch("touchCancel");
+  } else await b.key("ArrowDown");
+  const selected = await b.evaluate(`__ooga.factory.greeter.state.phase === "menu" && __ooga.factory.greeter.state.selection`);
+  if (mobile) {
+    await press("#joy-move", 0.15);
+    try { await b.evaluate("__ooga.advance(1, 1 / 30)"); }
+    finally { await touch("touchEnd"); }
+  } else await b.key("Escape");
+  // Declined, she goes back to work and stays at it.
   const declined = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state, seen = new Set();
     const first = { scene: B.scene, hidden: document.querySelector(".greeter-menu").hidden, phase: s.phase, said: s.spoken };
     for (let t = 0; t < 25; t += 0.1) { g.update(0.1, 100 + t); seen.add(s.phase); }
     return { ...first, seen: [...seen] };
   })()`);
-  record("factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
+  record(mobile ? "factory greeter phone: tapping TALK TO TESS on the balcony opens four tours, a press highlights the second choice and walking away declines" :
+    "factory greeter: she notices the visitor on the balcony and flies over to offer tours, over their head where neither side has room and beside them where it does, only through places the hall's clearance passes; Space opens four, arrows select, and Escape declines and she keeps to her work",
     !!arrival.pose && arrival.blocked && arrival.scene === "factory" && ["notice", "approach", "offer"].every(p => arrival.phases.includes(p))
       && arrival.label === "TALK TO TESS" && arrival.near > 0 && arrival.struck === 0 && arrival.clear && arrival.over && arrival.lift > 1.2
       && beside.phase === "offer" && beside.gap > 1.5 && beside.clear
@@ -32454,18 +32479,21 @@ const factoryGreeter = { name: "factory greeter", why: "rule: the guide notices 
     B.advance(0.1, 1 / 30);
     return { site: names[s.site], phase: s.phase, label: document.getElementById("act").textContent };
   })()`);
-  await b.key(" ");
+  await talk();
   const opened = await b.evaluate(`__ooga.factory.greeter.state.phase`);
-  await b.key("Enter");
+  if (mobile) await tap(".greeter-choice");
+  else await b.key("Enter");
   const started = await b.evaluate(`(() => { const s = __ooga.factory.greeter.state;
     return { phase: s.phase, tour: s.tour, said: s.spoken, stop: !document.querySelector(".greeter-stop").hidden }; })()`);
+  if (mobile) await tap(".greeter-stop");
+  else await b.evaluate('document.querySelector(".greeter-stop").click()');
   const ended = await b.evaluate(`(() => {
     const B = __ooga, g = B.factory.greeter, s = g.state;
-    document.querySelector(".greeter-stop").click();
     for (let t = 0; t < 40 && s.phase !== "work"; t += 0.1) g.update(0.1, 300 + t);
     return { phase: s.phase, scene: B.scene, said: s.spoken, stop: document.querySelector(".greeter-stop").hidden };
   })()`);
-  record("factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
+  record(mobile ? "factory greeter phone: tap TALK TO TESS at a station, start Payments and tap End tour to send her back to work" :
+    "factory greeter: walked up to at a station, she opens the menu on Space, starts a tour on Enter, and End tour sends her back to work",
     met.label === "TALK TO TESS" && opened === "menu" && started.phase === "gather" && started.tour === "payments"
       && started.said === "gather" && started.stop && ended.phase === "work" && ended.scene === "factory" && ended.stop,
     JSON.stringify({ met, opened, started, ended }));
@@ -42065,28 +42093,34 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
   record("keep pictures: a far ship keeps only the sizes of its picture the view can show, looks the same for it, and is whole again in the first frame from close by",
     v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
 } };
-const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak", run: async b => {
+const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak; and the rest of her, six hundred thousand triangles, was still drawn into the shadows of views her shadow could not reach", run: async b => {
   const r = await b.evaluate(`(() => {
-    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData;
+    const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData, store = P.texStorage2D, image = P.texImage2D;
     const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
-    let gl = null, sent = 0;
+    let gl = null, sent = 0, painted = 0;
     P.bufferSubData = function (...a) { gl = this; if (a[2]?.byteLength > 1e5) sent++; return up.apply(this, a); };
+    P.texStorage2D = function (...a) { painted++; return store.apply(this, a); };
+    P.texImage2D = function (...a) { painted++; return image.apply(this, a); };
     performance.now = () => at; Date.now = () => day;
     try {
       o.advance(1 / 60, 1 / 60);
       // Ten metres before her, about where a phone's visitor lands.
       const away = 10, base = 0, eye = { x: frey.at.x, y: 2, z: frey.at.z - away };
-      const draw = turn => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, s.renderOpts); return sent; };
+      const draw = (turn, opts = s.renderOpts) => { sent = 0; o.renderer.render(s.root, { ...s.camera, position: eye, target: { x: eye.x + Math.sin(base + turn) * 5, y: eye.y - 1.2, z: eye.z + Math.cos(base + turn) * 5 } }, opts); return sent; };
       const shot = () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); return a; };
+      // The ships' pictures are painted and trimmed one a frame: they are done once two whole turns change none.
+      let settled = 0;
+      for (let i = 0; i < 600 && settled < 24; i++) { const was = painted; draw(i / 12 * Math.PI * 2); settled = painted === was ? settled + 1 : 0; }
       const rows = [];
       for (let k = 0; k < 12; k++) {
         const turn = k / 12 * Math.PI * 2;
         for (let i = 0; i < 3; i++) { frey.update(1 / 60, away); draw(Math.PI); }
         frey.update(1 / 60, away);
-        const uploads = draw(turn), first = shot();
-        draw(0); draw(turn);
+        const uploads = draw(turn), first = shot(), cast = o.renderer.stats.shadowDraws;
+        // A sample to be held for later views draws every caster.
+        draw(0); draw(turn, { ...s.renderOpts, shadowSample: k });
         const whole = shot();
-        rows.push({ uploads, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
+        rows.push({ uploads, cast, all: o.renderer.stats.shadowDraws, same: first.every((v, i) => Math.abs(v - whole[i]) < 2) });
       }
       // Moved to another post, her first frame may have no length: her cloth is still measured on her.
       const moved = BL.keepFrey.create(false);
@@ -42106,11 +42140,11 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       slab.revision++;
       const cast = look(-14), stale = turned.reduce((n, v, i) => n + (Math.abs(v - cast[i]) > 2), 0);
       for (const geometry of [floor, slab]) o.renderer.releaseGeometry(geometry);
-      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), rows, stale, far };
-    } finally { P.bufferSubData = up; performance.now = now; Date.now = date; }
+      return { near: frey.node.children.some(n => n.geometry?.dynamic && n.geometry.faces.length > 40000), settled, rows, stale, far };
+    } finally { P.bufferSubData = up; P.texStorage2D = store; P.texImage2D = image; performance.now = now; Date.now = date; }
   })()`);
-  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent, and it hangs on her at a new post",
-    r.near && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
+  record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent and every shadow drawn, a view no shadow of hers reaches draws fewer, and it hangs on her at a new post",
+    r.near && r.settled === 24 && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
@@ -57152,7 +57186,7 @@ const voiceHearingChecks = async () => {
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
-    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"}};
+    const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"},tableVoices:new Set()};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
     class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
@@ -57170,7 +57204,9 @@ const voiceHearingChecks = async () => {
       createDynamicsCompressor(){const n=new Node("limiter");for(const key of ["threshold","knee","ratio","attack","release"])n[key]={value:0};limiters.push(n);return n;}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
-    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>++timerId,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const notices = [];
+    win.BL.hud = { toast: text => notices.push(text) };
     const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,performance,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
@@ -57179,7 +57215,7 @@ const voiceHearingChecks = async () => {
     const V=win.BL.voice,elOf=id=>els[pulled.lastIndexOf(id)],gainOf=id=>gains.filter(g=>g.id===id&&g.out.size).at(-1);
     // What a voice sounds at: the connected playback gain, or its element when Web Audio is unavailable.
     const audible=id=>webAudio?(gainOf(id)?gainOf(id).gain.value:0):(elOf(id).muted?0:elOf(id).volume);
-    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
+    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,notices,get captures(){return captures;},
       account:me=>{state.me=me;for(const fn of subscribers)fn(state);},
       land:ids=>{for(const id of ids)onTrack({transceiver:{mid:String(id)},track:{id,stop(){}}});},
       tick:(n=1)=>{for(let i=0;i<n;i++)for(const fn of timers.values())fn();},
@@ -57244,7 +57280,12 @@ const voiceHearingChecks = async () => {
   casino.cut = den.levels([2, 3]) === "0,0";
   den.remotes.get(2).y = 0; den.remotes.get(3).x = -8;
   den.state.tableVoices = new Set([3]); den.state.tableOf = new Map([[3, 0]]);
+  den.linked.add(3);
   voice.overhearTable(false, true, () => .35, 0, ear);
+  den.tick();
+  casino.linkedReply = !den.notices.length;
+  den.linked.clear(); den.tick(3);
+  casino.railNotice = den.notices.length === 1 && den.notices[0].includes("8 m");
   casino.once = den.levels([2, 3]) === "1,0.35";
   den.state.tableVoices.clear(); den.state.rail = new Set([2]); den.state.pokerVoice = 0;
   voice.overhearTable(false, false, null, -1, ear); voice.setRail(false); den.tick();
@@ -57259,6 +57300,32 @@ const voiceHearingChecks = async () => {
   voice.dispose();
   record("Ember Den voices follow the listener and individual speakers, preserve table gain and cutoffs, centre links and release panners on exit",
     Object.values(casino).every(Boolean), JSON.stringify(casino));
+  // #1978. Only one page got the other player's departure before both
+  // crossed. Both publications survived, neither floor subscription did.
+  const together = async (id, sawLeave) => {
+    const r = rig(false), V = r.V;
+    r.state.voiceTransfer = true;
+    r.state.me.id = sawLeave ? 2 : 3;
+    r.state.zone = r.state.self.zone = "outside";
+    r.remotes.set(id, remote("other", "outside", 3, 0));
+    await V.enable(); await settle(); V.setPeers([id], [7]); await settle(); r.land([id]);
+    const before = r.levels([id]);
+    if (sawLeave) { V.setPeers([]); await settle(); }
+    const kept = V.crossing(r.linked);
+    r.state.zone = r.state.self.zone = "emberden";
+    r.remotes.set(id, remote("other", "emberden", 3, 0));
+    V.overhearTable(false, false, null, -1, ear);
+    V.resumed([], true);
+    V.setPeers([id], [7]); await settle();
+    const pulls = r.ops.filter(op => op === "pull").length;
+    if (pulls === 2) r.land([id]);
+    r.tick();
+    const ok = kept && before === "1" && pulls === 2 && r.levels([id]) === "1" && r.track.enabled && r.captures === 1;
+    V.dispose();
+    return ok;
+  };
+  const floor = [await together(3, true), await together(2, false)];
+  record("regression: two players crossing into Ember Den together hear each other at 3 m without reopening either mic", floor.every(Boolean), JSON.stringify(floor));
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.

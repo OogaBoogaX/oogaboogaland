@@ -75,6 +75,7 @@ const browser = () => {
     voice: { restart() {}, resumed() {}, stop() {}, setPeers() {} } };
   const window = { BL, addEventListener() {}, removeEventListener() {}, setInterval() {}, clearInterval() {},
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
+  runInNewContext(readFileSync(new URL("../../src/js/site-roster.js", import.meta.url), "utf8"), { BL });
   runInNewContext(readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8"), {
     window, document: { hidden: false, addEventListener() {}, removeEventListener() {} }, location: { protocol: "https:", host: "island.invalid" },
     navigator: {}, WebSocket: Socket, URLSearchParams, Date, performance, ArrayBuffer
@@ -91,6 +92,33 @@ const browser = () => {
   };
   return { sockets, net: BL.net, session: BL.bedroomSession, timers, fire };
 };
+
+test("regression: visible outside players keep their mic across independent movement and directory updates", async () => {
+  const { dial } = await host(), { net, sockets: [s] } = browser();
+  const ws = (await dial(6, s.url)).webSocket.peer;
+  const welcome = ws.sent.find(m => m.t === "welcome");
+  const row = { id: 2, generation: 7, display: "Other home", zone: "outside", audio: 3 };
+  const local = { id: 3, login: "local", zone: "outside", voice: true };
+  s.receive({ ...welcome, players: [local], features: ["site-roster-v1"],
+    siteRoster: { full: true, revision: 1, changes: [row, { ...row, id: 3, audio: 1 }] } });
+  const pose = { t: "state", ps: [], outside: { add: [{ id: 2, login: "other", body: "other", generation: 1 }], remove: [] } };
+  s.receive(pose);
+  const marks = () => {
+    const p = net.remotes.get(2);
+    return [p.voice, p.muted, p.call];
+  };
+  assert.deepEqual(marks(), [true, false, false]);
+  s.receive({ t: "site-roster", revision: 2, changes: [{ ...row, audio: 7 }] });
+  s.receive(pose);
+  assert.deepEqual(marks(), [true, true, false]);
+  s.receive({ t: "site-roster", revision: 3, changes: [{ ...row, zone: "emberden" }] });
+  assert.deepEqual(marks(), [false, false, false]);
+  s.receive({ t: "site-roster", full: true, revision: 4, changes: [{ ...row, audio: 9 }] });
+  assert.deepEqual(marks(), [false, false, true]);
+  s.receive({ t: "site-roster", revision: 6, changes: [row] });
+  assert.deepEqual(marks(), [false, false, false]);
+  assert.equal(net.remotes.get(3).voice, true, "the local Room still owns its microphone state");
+});
 
 test("rule: only configured physical destinations on partitioned staging can exceed the ordinary cap", async () => {
   const settings = { MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1", DESTINATION_SPHERE: "1",

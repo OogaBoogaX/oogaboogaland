@@ -65,8 +65,11 @@ older one to return to an earlier spot, with the fuel and the travel pause it ha
 signing key once and gives it to the homes privately (`socketPlaceKey`). A home asks for it once. After a failed
 answer it gives no notes for 5 seconds, while a returning player's note still asks. Deleting its `place_key` row and restarting the homes ends every note.
 
-Rejected displacement stays at the last safe position. A limited turn still advances. The newest
-correction for the current socket, body and zone is applied before the hub reports its next pose.
+Rejected displacement stays at the last safe position. The hub applies the newest position
+correction for the current socket, body and zone before reporting its next pose. When only
+the turn is limited (`turnOnly`), the Room advances the accepted heading and the page sends
+its current heading again at the normal pose rate. A quick reversal keeps its local facing
+and leaves any pending position correction in place.
 
 The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
 with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns

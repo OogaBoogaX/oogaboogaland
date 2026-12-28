@@ -447,6 +447,7 @@
   let npcFrame = null, inHub = false, hubCrew = false, hubSent = null, visibleSent = null;
   let sceneReported = false;
   let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
+  let retryTurn = false;
   const gSent = new Float64Array(6);
   // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
   // each place's least and most, and what this page last sent.
@@ -691,6 +692,15 @@
     rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
     rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
   };
+  // An outside pose from another home carries no voice fields. Both the
+  // nameplate and Online Oogas read this body while it is in view.
+  const outsideAudio = rec => {
+    const row = state.siteRoster?.rows?.get(rec.id);
+    const audio = row?.zone === rec.zone ? row.audio : 0;
+    rec.voice = !!(audio & 2);
+    rec.muted = !!(audio & 4);
+    rec.call = !!(audio & 8);
+  };
   const upsert = (p) => {
     if (!p || !Number.isSafeInteger(p.id) || p.id === state.selfId) return;
     const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, gx: null, gxData: null, jet: 0, weapon: 0 };
@@ -852,7 +862,10 @@
           Number.isSafeInteger(msg.revision) && msg.revision > state.correctionRevision &&
           Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z) && Number.isFinite(msg.yaw)) {
         state.correctionRevision = msg.revision;
-        state.outsideCorrection = msg;
+        // Reversing W/S can take the Room several samples. Keep walking
+        // and send the latest heading at the usual rate, even at rest.
+        retryTurn = msg.turnOnly === true;
+        if (!retryTurn) state.outsideCorrection = msg;
       }
     } else if (msg.t === "place") {
       if (typeof msg.note === "string" && msg.note.length <= 200) placeNote = msg.note;
@@ -913,6 +926,7 @@
           const rec = remotes.get(p.id);
           rec.outsidePeer = true;
           rec.outsideGeneration = p.generation;
+          outsideAudio(rec);
           if (!old) for (const fn of presenceSubscribers) fn(rec, true, false);
           membership = true;
         }
@@ -1051,6 +1065,7 @@
       state.movementAuthority = Array.isArray(msg.features) && msg.features.includes("movement-authority-v1");
       state.outsideCorrection = null;
       state.correctionRevision = 0;
+      retryTurn = false;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
       state.bedReporter = msg.bedReporter || 0;
@@ -1147,11 +1162,14 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (crossing ? msg.voiceTransferred === true : resumed) BL.voice.resumed(); else BL.voice.restart(true);
+      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing);
+      else if (!crossing && resumed) BL.voice.resumed();
+      else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
     } else if (msg.t === "site-roster") {
       if (state.siteRoster && state.me && state.room === "live" && state.siteRoster.apply(msg)) {
+        for (const rec of remotes.values()) if (rec.outsidePeer) outsideAudio(rec);
         state.online = (state.siteRoster.rows || remotes).size + 1;
         emit();
       }
@@ -2116,7 +2134,8 @@
     if (gx && !changed) for (let i = 0; i < 5; i++) if (gx[i] !== gxSent[i]) { changed = true; break; }
     // Even when the complete pose is unchanged, remember that its cached locomotion is valid for reconnect.
     if (g) poseHasG = true;
-    if (!landing && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    if (!landing && !retryTurn && !changed && Math.abs(x - px) < 0.005 && Math.abs(y - py) < 0.005 && Math.abs(z - pz) < 0.005 && Math.abs(yaw - pyaw) < 0.01) return;
+    retryTurn = false;
     poseAt = now;
     px = x; py = y; pz = z; pyaw = yaw;
     poseHasG = !!g;

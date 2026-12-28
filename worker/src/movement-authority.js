@@ -56,9 +56,9 @@ export function movementAuthority(room, surface) {
     const a = p.outsideAnchor;
     return !!a && p.zone === "outside" && !inHQ(a) && p.x === a.x && p.y === a.y && p.z === a.z && p.yaw === a.yaw;
   }
-  function correction(p, a, landing = false) {
+  function correction(p, a, landing = false, turnOnly = false) {
     room.send(p.ws, { t: "outside-correction", body: p.body,
-      revision: ++a.revision, x: a.x, y: a.y, z: a.z, yaw: a.yaw, landing });
+      revision: ++a.revision, x: a.x, y: a.y, z: a.z, yaw: a.yaw, landing, turnOnly });
   }
   function arrive(p, a, name, now) {
     if (p.sharedFight || p.duelRec || p.cabinet || p.travel || p.suite || p.held ||
@@ -259,7 +259,8 @@ export function movementAuthority(room, surface) {
       a.airTop = Math.max(a.airTop, a.y);
     }
     restore(p);
-    if (blocked || limited || input?.landmark) correction(p, a);
+    if (blocked || input?.landmark) correction(p, a);
+    else if (limited) correction(p, a, false, true);
   }
   function weapon(p, msg) {
     if (!current(p) || !room.motion.assignment(p) || p.travel || p.ko || p.cabinet || !(p.seat?.until > Date.now()) ||

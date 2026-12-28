@@ -145,20 +145,32 @@ test("rule: pending signalling cannot move, and expiry or cold drain retires bot
 test("contract: the browser silences floor tracks synchronously and keeps connected links without reacquiring a microphone", () => {
   const code = readFileSync(new URL("../../src/js/voice.js", import.meta.url), "utf8");
   const start = code.indexOf("  let crossingTimer ="), end = code.indexOf("  // Whom the room wants heard", start);
-  const context = { BL: { net: { state: { voiceTransfer: true, room: "live" } } }, stats: { enabled: true }, requests: new Set(),
+  const context = { BL: { net: { state: { voiceTransfer: true, room: "live" } } }, stats: { enabled: true, publishing: true }, requests: new Set(),
     passive: false, recover: false, subPc: { connectionState: "connected" }, pubPc: { connectionState: "connected" },
-    desired: [2, 3], listenerCount: 2, wantedGen: new Map([[2, 4], [3, 1]]), subs: new Map([[2, { on: true }], [3, { on: true }]]),
+    desired: [2, 3], listenerCount: 2, wantedGen: new Map([[2, 4], [3, 1]]),
+    subs: new Map([[2, { mid: "friend", gen: 4, on: true }], [3, { mid: "floor", gen: 1, on: true }]]),
     up: () => true, passiveOpening: false, gate() {}, hear: (s, on) => { s.on = on; },
     restart: () => assert.fail("unexpected peer restart"), window: { setTimeout: () => 1, clearTimeout() {} } };
   runInNewContext(code.slice(start, end) + "\nObject.assign(globalThis,{crossing,resumed})", context);
   assert.ok(context.crossing(new Set([2])));
   assert.equal(context.subs.get(3).on, false);
   assert.equal(context.subs.get(2).on, true);
-  context.resumed();
+  context.resumed(["friend"], true);
+  assert.equal(context.subs.get(2).gen, 4);
+  assert.ok(context.crossing(new Set([2])));
+  context.resumed([], true);
+  assert.equal(context.subs.get(2).on, false, "the destination did not retain this link");
+  assert.equal(context.subs.get(2).gen, null);
   context.BL.bedroomSession = { paused: id => id === 2 };
+  context.subs.get(2).on = true;
   assert.ok(context.crossing(new Set([2])));
   assert.equal(context.subs.get(2).on, false, "a paused partner is silent throughout admission");
   assert.equal(context.desired.length, 0);
   assert.equal(context.wantedGen.size, 0);
   context.resumed();
+  let restart = false;
+  context.restart = welcomed => { restart = welcomed; };
+  assert.ok(context.crossing(new Set()));
+  context.resumed([], false);
+  assert.equal(restart, true, "a transferred receiver alone cannot stand in for a live microphone");
 });

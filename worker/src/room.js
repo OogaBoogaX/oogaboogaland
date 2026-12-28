@@ -3479,8 +3479,13 @@ export class Room extends DurableObject {
   sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
 
   transferVoiceWelcome(p) {
-    if (this.env?.VOICE_TRANSFER === "1" && transferVoice.enabled(this))
-      return { voiceTransfer: true, voiceTransferred: !!(p.voiceTransferred && p.voice.carry && p.voice.sub) };
+    if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
+    const v = p.voice;
+    if (!p.voiceTransferred || !v.carry || !v.sub) return { voiceTransfer: true, voiceTransferred: false };
+    // Only this listener's own retained tracks. A moving speaker may
+    // keep the same publication even when their listener lost its MID.
+    return { voiceTransfer: true, voiceTransferred: true, voiceMids: Object.keys(v.mids),
+      voicePublishing: !!(v.pub && v.track) };
   }
   reserveVoiceTransfer(p, arrival, destination) {
     if (this.env?.VOICE_TRANSFER === "1") transferVoice.reserveTransfer(this, p, arrival, destination);

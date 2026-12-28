@@ -3283,6 +3283,8 @@ void main() {
     // Static casters live in a cached depth map (res.shadow.staticFb) baked under shadowBaked; the working map
     // starts each frame as a copy of it and takes only the moving casters.
     let shadowFrame = 0, shadowBake = 0, shadowBakedFrame = -1, shadowBakedCount = 0, shadowStaticValid = false, shadowSubset = 0, shadowDraws = 0, shadowStaticRebuilds = 0;
+    // Set while a pass draws casters for this frame's view alone: one whose shadow cannot fall in it is left out.
+    let shadowTrim = false;
     const shadowPrev = new Float32Array(16), shadowBaked = new Float32Array(16);
     const mirrorEye = { x: 0, y: 0, z: 0 };
     const mirrorTarget = { x: 0, y: 0, z: 0 };
@@ -4688,7 +4690,8 @@ void main() {
       if (dyn.revision !== revision) staleMeshes.push(rec);
     };
     // Whether the shadow of anything `rec` draws can fall in view: each sphere swept down the light through the shadow
-    // map's depth, against the camera's planes.
+    // map's depth, against the camera's planes. `shadowSoft` is how far the filter reads round a point: three texels.
+    let shadowSoft = 0;
     const shadowInView = (rec) => {
       if (rec.batch) return true;
       const m = lightViewProj, k = 1 / Math.hypot(m[2], m[6], m[10]), deep = 2 * k * k, s = rec.spheres;
@@ -4696,12 +4699,13 @@ void main() {
         let out = false;
         for (let p = 0; p < 24 && !out; p += 4) {
           const x = FRUSTUM[p], y = FRUSTUM[p + 1], z = FRUSTUM[p + 2];
-          out = x * s[i] + y * s[i + 1] + z * s[i + 2] + FRUSTUM[p + 3] + Math.max(0, (x * m[2] + y * m[6] + z * m[10]) * deep) < -s[i + 3];
+          out = x * s[i] + y * s[i + 1] + z * s[i + 2] + FRUSTUM[p + 3] + Math.max(0, (x * m[2] + y * m[6] + z * m[10]) * deep) < -s[i + 3] - shadowSoft;
         }
         if (!out) return true;
       }
       return false;
     };
+    const shadowSeen = (rec) => rec.drawCount > 0 && !rec.offscreen || shadowInView(rec);
     // `everywhere` where another view may show what this camera does not: a mirror, a reflection, a feed or a held shadow.
     const refreshSeen = (everywhere) => {
       for (let i = 0; i < staleMeshes.length; i++) {
@@ -5628,6 +5632,12 @@ void main() {
     };
     // Readies the reflected camera for the mirror, or for a reflector when `target` is one; only the mirror's own
     // capture writes the debug readout.
+    // Whether the camera is before a pane's face with any of it on screen, the first of what a capture asks.
+    const mirrorInView = (camera, node) => {
+      const w = node.world, p = camera.position;
+      return (p.x - w[12]) * w[8] + (p.y - w[13]) * w[9] + (p.z - w[14]) * w[10] > 0 && mirrorRect(node, viewProj) &&
+        MIRROR_RECT[2] >= -1 && MIRROR_RECT[0] <= 1 && MIRROR_RECT[3] >= -1 && MIRROR_RECT[1] <= 1;
+    };
     const prepareMirrorCamera = (camera, node = mirror.node, target = mirror) => {
       const own = target === mirror, world = node.world, center = own ? mirrorDebug.planeCenter : REFLECTOR_CENTER, normal = own ? mirrorDebug.planeNormal : REFLECTOR_NORMAL;
       center[0] = world[12];
@@ -6827,7 +6837,7 @@ void main() {
         if (cull && rec.offscreen) continue;
         if (roomDepth && depthReach > 0 && !rec.batch && !nearDepth(rec)) continue;
         if (kind === "mesh" && useProgram === "shadow" && g.castShadow === false) continue;
-        if (useProgram === "shadow" ? !rec.lightVisible || shadowSubset && rec.shadowStatic !== (shadowSubset === 1) : !cull && !rec.mirrorVisible) continue;
+        if (useProgram === "shadow" ? !rec.lightVisible || shadowSubset && rec.shadowStatic !== (shadowSubset === 1) || shadowTrim && !shadowSeen(rec) : !cull && !rec.mirrorVisible) continue;
         // Only the camera pass (the culled one) shows the authored face; a capture never sees the mirror itself.
         if (excludeMirror && (rec === mirror.record && (!cull || mirror.portal || mirrorPaneReady()) || g.mirrorSource && (!cull || environment.ready && environment.tex))) continue;
         // Tiny first-use shards keep their authored material until a readable shard initializes the shared cube.
@@ -7139,7 +7149,12 @@ void main() {
         }
         const detail = !!part.farCount && crowdEnabled && !rec.batch && !cameraFeedCapture &&
           (floorCapture && (!reducedCapture || rec.captureChecked) || cull && meshPass && g.characterPart);
-        if (detail || (reducedCapture && !rec.captureChecked) || trim || trimLight) {
+        const checking = reducedCapture && !rec.captureChecked, boxed = part.boxes && n === 1;
+        if (checking && boxed && !captureInstanceVisible(rec, 0)) {
+          if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
+          continue;
+        }
+        if (detail || checking && !boxed || trim || trimLight) {
           gl.bindVertexArray(part.vao);
           drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null, detail, floorCapture);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -8079,7 +8094,9 @@ void main() {
         rec.livingClear = rec.living && livingClear(rec, matrix);
       }
       flushInstanceStream();
-      if (staleMeshes.length) refreshSeen(!!(mirror.node || reflectorNodes.length || captureFeed) || opts.shadowSample !== undefined);
+      const everywhere = !!(mirror.node && (mirror.shards || mirrorInView(camera, mirror.node)) || reflectorNodes.length || captureFeed) || opts.shadowSample !== undefined;
+      shadowSoft = 6 / (sh.size * Math.hypot(lightViewProj[0], lightViewProj[4], lightViewProj[8]));
+      if (staleMeshes.length) refreshSeen(everywhere);
       // A matrix that moved since last frame (a following shadow centre) draws everything as before; a steady one
       // bakes the static casters once, then each frame copies them in and draws only the moving ones.
       let steady = true, baked = shadowStaticValid;
@@ -8111,6 +8128,7 @@ void main() {
       if (!steady) {
         shadowStaticValid = false;
         gl.clear(gl.DEPTH_BUFFER_BIT);
+        shadowTrim = !everywhere;
         drawParts("mesh", "shadow");
       } else {
         if (rebake) {
@@ -8138,9 +8156,11 @@ void main() {
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb);
         shadowSubset = 2;
+        shadowTrim = !everywhere;
         drawParts("mesh", "shadow");
         shadowSubset = 0;
       }
+      shadowTrim = false;
       gl.cullFace(gl.BACK);
       shadowPassCount++;
       sh.sample = sample; sh.sampleRoot = sample === undefined ? null : root; sh.sampleRig = rigMode;
