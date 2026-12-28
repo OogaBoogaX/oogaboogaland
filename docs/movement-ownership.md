@@ -20,13 +20,36 @@ the uphill edge of its upright cylinder dips into the slope. Such a body, on a p
 checked from 12 cm higher, and only where it stands clear there. Walking up a flight spends the horizontal
 allowance only. Jumps and flight spend the climbing one.
 
-The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
+The mainland (`outside`) and its bridges and open air (`between`) share one movement anchor.
+Every pose in either zone spends the same allowances. A flight back over the rim continues
+from the last accepted step. When the pilot slides around a cliff corner between samples,
+the Room can sweep both legs of the slide and charge their full horizontal length.
+The Room checks gravity on bridge and open-air poses and on its existing alarm for idle players.
+Both zones finish turns at rest. Only `outside` gets position corrections, landmark travel and combat authority.
+
+An islet visit pauses reports to the movement authority. Even an immediate turnaround
+leaves a gap because the page waits for a zone change to hold in each direction.
+For the first return pose, the last accepted position and the new one must be near
+the same islet to spend elapsed travel time across the gap, including ascent and descent.
+When the Sphere has its own socket, the private seat supplies the departure time.
+A delayed first pose can be farther along the Sphere's deck or on its mainland approach.
+The Room sweeps the whole move and charges the pack for thrust needed to reach the
+accepted height even if the pilot has already released thrust. Even a brief visit can
+include a stop at the islet's public arrival. The Room checks both legs and charges any
+climb to the landing against the incoming fuel. Only time left after both legs can
+recharge the pack. The usual limits on saved allowances still apply. An islet pose
+never sets the anchor.
+
+The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
-allows a double jump or upward coast. Releasing and immediately requesting thrust cannot compound
+allows a double jump or upward coast. The Room measures that reserve above the accepted
+height at the end of each powered interval. Releasing and immediately requesting thrust cannot compound
 that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
 After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
 height under gravity, sweeping down to the first floor. Powered time extends the allowance.
+When the pilot hovers to fly a pet, idle power spends fuel to hold height without
+adding lift. A quiet socket can hold only until that fuel runs out and the coast expires.
 A weapon request triggers the same check before firing. A silent client gets the correction on
 the existing renewal pass. The server applies shorter tanks from the trusted cast, requires
 more than 20% charge to restart a depleted pack on the ground and publishes corrected power
@@ -54,7 +77,8 @@ and travel limits stay with the seat. Expiry removes the anchor.
 A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word
 for it. So as the Room saves a pose, once a second at most and once more when the player stops, it also
 sends that player a note (`{ t: "place", note }`, `worker/src/place-note.js`): the accepted position, heading, fuel,
-recharge lock, landmark cooldown and time, signed for that account. The page hands it back when
+recharge lock, landmark cooldown and time, signed for that account. Off the mainland the Room
+issues notes only on fixed support, so flying off a bridge keeps the deck note. The page hands it back when
 it next connects to the island (`/room?place=`), and the Room starts the player there. That covers a reload, a
 deploy and a return within 24 hours. An older note, an altered one, another account's, or one for a spot that is
 now inside something solid is ignored. The live player record and a landing in progress take
@@ -70,6 +94,8 @@ correction for the current socket, body and zone before reporting its next pose.
 the turn is limited (`turnOnly`), the Room advances the accepted heading and the page sends
 its current heading again at the normal pose rate. A quick reversal keeps its local facing
 and leaves any pending position correction in place.
+On a bridge the Room also finishes a pending turn with the same allowance on its
+next snapshots, so pages opened before bridge retries still face the right way.
 
 The weapon bucket admits each action once. The new browser sends `{ t: "shot", aim: [yaw, pitch] }`
 with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
@@ -291,8 +317,9 @@ The server runs the same fixed-step solver and binary encoder as the page.
 After a hub layout or collision change, build and run `node scripts/prop-catalog.mjs`.
 Use `--check` to compare a fresh offline capture with both committed catalogs.
 The loose pieces need the same order, starting transforms and solver signature as the page.
-The scenery catalog records upward faces from the mainland's walking meshes,
-including leaf tips and open spaces under crowns, plus the permanent part of the
+The scenery catalog records the islet approaches and upward faces from the mainland and bridge walking meshes,
+including the sag in the vine bridge, the steps onto ₿IFRÖST, Merge Rock's lip, leaf tips
+and open spaces under crowns, plus the permanent part of the
 pile platform. The server checks these under the player's footprint both on a pose
 and when gravity settles a silent player. They add no projectile cover and do not
 affect landmark arrivals or the loose prop solver. The catalog uses the empty

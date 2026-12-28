@@ -50,16 +50,21 @@ test("rule: only cast tank capacity and elapsed recharge can restart a spent pac
   assert.deepEqual(flight(), { j: 5, f: 25 });
 });
 
-test("regression: standing still on mainland props never drops the player through them", t => {
+test("regression: standing still on mainland props and bridge ends never drops the player through them", t => {
   const { room, p, sent } = fixture(t);
   const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
   // Browser footing samples rounded as in sendPose, including a steep leaf edge.
-  for (const [name, x, y, z] of [
+  for (const [name, x, y, z, zone = "outside"] of [
     ["tree", -24.73, 9.392, 24.093], ["leaf", -25.803, 8.91, 23.741],
     ["palm", 15.56, 5.182, 4.14], ["gate", 0, 12.26, -43],
     ["fire pit", 11.059, .349, 7.743], ["Oogatron", 0, 10.781, 43.5],
-    ["pile platform", .6, .34, 0]
+    ["pile platform", .6, .34, 0],
+    ["Sphere porch", -50.367, 2.59, 20.863, "between"],
+    ["vine deck", 55.379, 6.255, 22.939, "between"],
+    ["Bifrost steps", 0, 5.79, -65.692, "between"],
+    ["Merge Rock lip", 0, 2.58, 61.4, "between"]
   ]) {
+    p.zone = zone;
     authority.place(p, { x, y: y + .5, z, yaw: 0 }, {});
     Object.assign(p, { x, y, z, yaw: 0 });
     authority.pose(p, {});
@@ -190,16 +195,132 @@ test("contract: the actual network client requests a named stop and angles, disc
   net.state.outsideCorrection = null;
   pose(-14.8, Math.PI);
   assert.ok(Math.cos(p.yaw) < -.999, "even a quick tap finishes the turn at rest");
+  p.zone = "between";
+  net.setZone(p.zone);
   pose(-15, 0);
+  assert.ok(Math.abs(Math.cos(p.yaw)) < .001);
   receive(sent.at(-1));
+  receive({ ...first, revision: 100 });
   assert.equal(net.state.outsideCorrection, null);
   pose(-15, 0);
   assert.ok(Math.cos(p.yaw) > .999);
+  p.zone = "outside";
+  net.setZone(p.zone);
   pose(5, Math.PI);
   receive(sent.at(-1));
   assert.equal(net.state.outsideCorrection.z, -15, "a blocked move still corrects during a reversal");
   net.setBody(null);
   assert.equal(net.state.outsideCorrection, null);
+});
+
+test("regression: flight around the rim sweeps both sides of a corner and pays for the detour (#1989)", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  p.zone = "between";
+  // Consecutive page poses while rounding the southwest cliff.
+  const start = { x: -25.842, y: 1.326, z: 37.394, yaw: 0 };
+  const end = { x: -25.358, y: 1.524, z: 37.661, yaw: 0 };
+  authority.place(p, start, {});
+  const a = p.outsideAnchor;
+  a.walk = .6; // enough for the chord through rock, short of the actual path
+  Object.assign(p, end);
+  authority.pose(p, { j: 7 });
+  assert.equal(p.x, start.x);
+  a.walk = 1;
+  Object.assign(p, end);
+  authority.pose(p, { j: 7 });
+  assert.equal(p.x, end.x);
+  assert.ok(Math.abs(a.walk - .249) < .001);
+  assert.equal(sent.length, 0);
+});
+
+test("regression: coasting from the last powered sample clears the rim without a higher second apex (#1989)", t => {
+  const { authority, p, room } = fixture(t);
+  p.zone = "between";
+  // Heights on the flight north from the Sphere, up to release and then the apex.
+  p.y = 5.476;
+  authority.place(p, p, {});
+  authority.pose(p, { j: 7 });
+  t.mock.timers.tick(100);
+  p.y = 6.16;
+  authority.pose(p, { j: 3 });
+  t.mock.timers.tick(700);
+  p.y = 8.487;
+  authority.pose(p, { j: 3 });
+  assert.equal(p.y, 8.487);
+  t.mock.timers.tick(200);
+  p.y = 9.2;
+  authority.pose(p, { j: 3 });
+  assert.equal(p.y, 8.487);
+
+  // Leaving the rainforest, thrust begins on the islet. The first
+  // bridge sample is still just below the previous jump ceiling.
+  const coast = movementAuthority(room, { ground, sweep, ray: rockClear });
+  // Releasing just before the boundary must still pay for the rise
+  // and keep the following unpowered sample under the coasting apex.
+  coast.place(p, { x: 55.379, y: 6.255, z: 22.939, yaw: 0 }, {});
+  coast.restore(p, "rainforest");
+  t.mock.timers.tick(1800);
+  Object.assign(p, { x: 52.547, y: 9.111, z: 21.766 });
+  coast.pose(p, { j: 1 });
+  assert.ok(p.outsideAnchor.fuel < 1);
+  t.mock.timers.tick(100);
+  p.y = 9.6;
+  coast.pose(p, { j: 1 });
+  assert.equal(p.y, 9.6);
+
+  coast.place(p, { x: 55.379, y: 6.255, z: 22.939, yaw: 0 }, {});
+  coast.restore(p, "rainforest");
+  for (const [ms, x, y, z, j] of [
+    [1800, 52.547, 9.111, 21.766, 7], [200, 51.365, 10.285, 21.276, 7],
+    [200, 50.182, 11.612, 20.786, 3], [200, 48.999, 12.603, 20.296, 3],
+    [200, 47.817, 13.203, 19.806, 3], [200, 46.634, 13.411, 19.317, 3]
+  ]) {
+    t.mock.timers.tick(ms);
+    Object.assign(p, { x, y, z });
+    coast.pose(p, { j });
+    assert.equal(p.y, y);
+  }
+});
+
+test("rule: a bridge grants neither a teleport nor a landmark, and the next mainland pose is still checked", t => {
+  const { authority, p, sent } = fixture(t);
+  p.zone = "between";
+  t.mock.timers.tick(1000);
+  for (const x of [10, 1.8]) { // beyond the speed limit, then behind the fixture wall
+    Object.assign(p, { x, z: .2 });
+    authority.pose(p, { landmark: "gate" });
+    assert.deepEqual([p.x, p.y, p.z], [0, 0, 0]);
+  }
+  assert.equal(sent.length, 0);
+  p.zone = "outside";
+  p.x = 10;
+  authority.pose(p);
+  assert.equal(p.x, 0);
+  assert.equal(sent.at(-1).t, "outside-correction");
+});
+
+test("regression: pet flight can hold a pilot off the rim but cannot lift them or outlast the tank (#1989)", t => {
+  const { p, authority } = fixture(t);
+  const hover = { j: 3, pet: [0, 4, 1, 0, 0] };
+  p.zone = "between";
+  p.y = 5;
+  authority.place(p, p, { fuel: .25 });
+  authority.pose(p, hover);
+  const ceiling = p.outsideAnchor.ceiling;
+  for (let i = 0; i < 30; i++) {
+    t.mock.timers.tick(100);
+    authority.pose(p, hover);
+    assert.equal(p.y, 5);
+    assert.equal(p.outsideAnchor.ceiling, ceiling);
+  }
+  assert.ok(p.outsideAnchor.fuel < .07);
+  t.mock.timers.tick(2500);
+  assert.equal(authority.settle(p, Date.now()), false);
+  t.mock.timers.tick(2000);
+  authority.pose(p, hover);
+  assert.equal(hover.j, 1);
+  assert.equal(p.y, 0);
 });
 
 test("rule: a rising jump cannot compound without powered time and a jet cannot refill in mid-air", t => {
@@ -245,6 +366,21 @@ test("rule: unsupported hover expires on the server clock, across wake, idle and
   assert.equal(sent.at(-1).y, 0);
   assert.equal(authority.settle(p, Date.now()), false);
   assert.equal(authority.weapon(p, { t: "swing" }), true);
+  // Off the rim the mainland publisher no longer ticks. Both a stream
+  // of level poses and a silent socket must still come down.
+  p.zone = "between";
+  for (const idle of [false, true]) {
+    t.mock.timers.tick(200);
+    p.y = 2;
+    authority.pose(p);
+    assert.equal(p.y, 2);
+    t.mock.timers.tick(3000);
+    if (idle) assert.ok(authority.settle(p, Date.now()));
+    else authority.pose(p);
+    assert.equal(p.y, 0);
+    assert.equal(authority.current(p), false);
+    assert.equal(authority.weapon(p, { t: "swing" }), false);
+  }
 });
 
 test("contract: a scripted command selects a server landmark, blocks immediate firing and accepts only bounded aim", t => {

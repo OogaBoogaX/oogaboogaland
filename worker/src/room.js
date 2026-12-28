@@ -2297,7 +2297,9 @@ export class Room extends DurableObject {
       this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
-      if (this.authority && p.zone === "outside") this.authority.pose(p, msg);
+      // All four bridges and the air off the rim share mainland coordinates.
+      // Keep validating each step so returning inland isn't one long move.
+      if (this.authority && (p.zone === "outside" || p.zone === "between")) this.authority.pose(p, msg);
       if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
@@ -2402,7 +2404,7 @@ export class Room extends DurableObject {
         p.v = null;
       }
       p.zone = msg.name;
-      if (p.zone === "outside") this.authority?.restore(p);
+      if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
@@ -2822,6 +2824,10 @@ export class Room extends DurableObject {
     this.inspect.count("snapshots");
     this.motion?.tick();
     const all = [...this.players.values()];
+    if (this.authority) {
+      const now = Date.now();
+      for (const p of all) if (p.outsideAnchor?.turnTarget != null) this.authority.finishTurn(p, now);
+    }
     if (this.capacity > MAX_PLAYERS) {
       (this.venueMotion ??= venueMotion(this)).deliver(all);
       return;
@@ -4657,7 +4663,11 @@ export class Room extends DurableObject {
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
     outlook.settle(this, now);
-    for (const p of this.players.values()) if (p.interior?.until <= now) interiors.leave(this, p);
+    for (const p of this.players.values()) {
+      if (p.interior?.until <= now) interiors.leave(this, p);
+      // The mainland motion publisher doesn't visit idle players off the rim.
+      if (p.zone === "between") this.authority?.settle(p, now);
+    }
     this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.

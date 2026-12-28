@@ -1,4 +1,4 @@
-// A signed note of where a numbered Room last accepted a player outside. The page keeps it (net.js) and hands it back
+// A signed note of a mainland or supported bridge position. The page keeps it (net.js) and hands it back
 // with its next connection, so a reload, a deploy or a lost Room starts that player there instead of at the spawn.
 // Nothing about the player is stored for it here: only the directory's one signing key. The note names no account, but
 // its signature covers the account it was given to. It proves the player stood there within KEEP, not that they left
@@ -31,7 +31,7 @@ export function placeNotes(room) {
     // Called as the Room saves a pose, once a second at most and once more when the player stops.
     async give(p) {
       const a = p.outsideAnchor;
-      if (!a || p.zone !== "outside" || hqPrivate(a.x, a.y, a.z)) return;
+      if (!a || hqPrivate(a.x, a.y, a.z) || p.zone !== "outside" && !room.authority.onDeck(p)) return;
       const at = [a.x, a.y, a.z, a.yaw, a.fuel ?? 1].map(round).concat(a.recovering ? 1 : 0, a.nextTravel || 0).join("_");
       if (p.placeNoted === at || !key && Date.now() < resume) return;
       p.placeNoted = at;

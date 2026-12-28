@@ -125,7 +125,11 @@ export function socketHome(room) {
         // accepted position on the page supersedes that departure.
         if (s.source === destination && who.placeAt > saved) return true;
         who.outsideAnchor = null;
-        Object.assign(room.authority.anchor(who, { x, y, z, yaw }), { fuel, recovering: !!recovering, nextTravel });
+        const a = room.authority.anchor(who, { x, y, z, yaw });
+        Object.assign(a, { fuel, recovering: !!recovering, nextTravel });
+        // The first cached pose precedes the zone message. Use the seat's
+        // departure time for the same crossing check as an unsplit Sphere.
+        if (s.source === "timechain-sphere") { a.islet = "sphere"; a.at = saved; }
       }
       return true;
     },

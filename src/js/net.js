@@ -858,7 +858,7 @@
         finishCabinetRequest(msg.ok ? null : msg.reason || "This cabinet is occupied");
       } else if (msg.ok) send(JSON.stringify({ t: "cabinet", op: "leave", id: msg.id, q: msg.q, ...(Number.isInteger(msg.slot) ? { slot: msg.slot } : {}) }));
     } else if (msg.t === "outside-correction") {
-      if (state.movementAuthority && zone === "outside" && body && msg.body === body &&
+      if (state.movementAuthority && (zone === "outside" || zone === "between" && msg.turnOnly === true) && body && msg.body === body &&
           Number.isSafeInteger(msg.revision) && msg.revision > state.correctionRevision &&
           Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z) && Number.isFinite(msg.yaw)) {
         state.correctionRevision = msg.revision;

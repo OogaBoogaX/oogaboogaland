@@ -1,5 +1,5 @@
-// A player's signed note of their last accepted outside spot (place-note.js): the real Room, movement authority, seat
-// directory and page client, with a flat floor for the island. A "deploy" is a new Room with none of the old sockets.
+// A player's signed note of their mainland or bridge spot (place-note.js): the real Room, movement authority, seat
+// directory and page client, with a flat floor by default. A "deploy" is a new Room with none of the old sockets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,6 +12,8 @@ import { sfuClient } from "../src/sfu.js";
 import { deliverHighscores } from "../src/highscore-store.js";
 import * as studio from "../src/studio-policy.js";
 import { movementAuthority } from "../src/movement-authority.js";
+import { ground, arrival } from "../src/prop-ground.js";
+import { sweep, rockClear } from "../src/duel-sight.js";
 import { MOST } from "../src/partition-policy.js";
 import { placeNotes } from "../src/place-note.js";
 import { homeName, routeUpgrade, socketHome, splitIsland, venueName } from "../src/socket-home.js";
@@ -87,6 +89,189 @@ function world(t, island = {}) {
       }
     } };
 }
+
+test("regression: jetting off any bridge and back inland keeps the flight and its landing note (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  // Takeoff points from the hub, rounded as the page sends them.
+  for (const [bridge, x, y, z] of [
+    ["Sphere", -43.087, 2.59, 17.847], ["Rainforest", 43.087, 6.04, 17.847],
+    ["Bifrost", 0, 5.04, -47.737], ["Merge Rock", 0, 2.5, 46.137]
+  ]) {
+    const a = await w.join(1), { room, p, ws } = a;
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    const zone = name => send({ t: "zone", name });
+    const pose = (x, y, z, j) => {
+      t.mock.timers.tick(100);
+      send({ t: "pose", x, y, z, yaw: 0, j });
+    };
+    zone("outside");
+    room.authority.place(p, { x, y, z, yaw: 0 }, { fuel: .1, recovering: true });
+    room.authority.restore(p);
+    zone("between");
+    await w.settle();
+    t.mock.timers.tick(4000);
+    pose(x, y, z, 5);
+    assert.equal(p.outsideAnchor.fuel, 1, bridge + " deck recharge");
+    await w.settle();
+    const deck = a.notes().at(-1);
+    const r = Math.hypot(x, z);
+    for (let i = 1; i <= 10; i++) pose(x, y + i / 2, z, 5);
+    for (let i = 1; i <= 10; i++) pose(x - x / r * i / 2, y + 5, z - z / r * i / 2, 3);
+    await w.settle();
+    assert.equal(a.notes().at(-1), deck, bridge + " flight keeps the deck note");
+    assert.equal(room.authority.current(p), false);
+    const end = [x - x / r * 5, y + 5, z - z / r * 5].map(n => +n.toFixed(2));
+    assert.deepEqual(a.at(), end, bridge);
+    zone("outside");
+    pose(...end, 3);
+    assert.deepEqual(a.at(), end, bridge);
+    assert.ok(p.outsideAnchor.fuel < 1);
+    assert.ok(!ws.sent.some(m => m.t === "outside-correction"), bridge);
+    await w.second();
+    assert.deepEqual((await w.join(1, { place: deck })).at(), [x, y, z].map(n => +n.toFixed(2)), bridge + " deploy on deck");
+    assert.deepEqual((await w.join(1, { place: a.notes().at(-1) })).at(), end, bridge);
+  }
+});
+
+test("regression: turning back after the hub's zone hold keeps both ends of the crossing in step (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  // Last outbound and first inbound bridge poses captured at a walk.
+  // The page waits a quarter second on each side before changing zones.
+  for (const [name, out, back, stay = 300] of [
+    ["sphere", [-50.367, 2.59, 20.863], [-47.145, 2.59, 19.528]],
+    ["rainforest", [55.379, 6.255, 22.939], [52.157, 5.969, 21.604]],
+    ["repos", [-.003, 2.5, 62.542], [-.009, 2.5, 58.538]],
+    ["repos", [10, 16, 65], [-.009, 2.5, 58.538], 2500], // arrive by air, leave on foot
+    ["bifrost", [0, 5.79, -65.692], [0, 5.04, -61.558]]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    const zone = name => send({ t: "zone", name });
+    const pose = ([x, y, z]) => send({ t: "pose", x, y, z, yaw: 0 });
+    const [x, y, z] = out;
+    room.authority.place(p, { x, y, z, yaw: 0 }, {});
+    zone("between");
+    pose(out);
+    zone(name);
+    t.mock.timers.tick(250);
+    pose(out);
+    t.mock.timers.tick(stay);
+    zone("between");
+    pose(back);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+    // No extra distance remains for the next report or a return from another islet.
+    t.mock.timers.tick(100);
+    pose(out);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+    zone(name === "repos" ? "sphere" : "repos");
+    t.mock.timers.tick(600);
+    zone("between");
+    pose(out);
+    assert.deepEqual([p.x, p.y, p.z], back, name);
+  }
+});
+
+test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  w.env.DESTINATION_SPHERE = "1";
+  for (const [ms, x, z, accepted, y = 2.59] of [
+    [550, -47.145, 19.528, true], [1400, -43.087, 17.847, true], [1400, -43.087, 11, false],
+    [2200, -37.837, 15.672, true, 2], [2200, -37.837, 9, false, 2]
+  ]) {
+    const { room, p } = await w.join(1);
+    room.authority.place(p, { x: -50.367, y: 2.59, z: 20.863, yaw: 0 }, {});
+    assert.ok(await room.authority.depart(p));
+    const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws };
+    assert.ok(await room.socketHome.move(back, "timechain-sphere"));
+    t.mock.timers.tick(ms);
+    assert.ok(await room.socketHome.move(back, room.islandName));
+    Object.assign(back, { x, y, z, yaw: 0 });
+    room.authority.pose(back, {});
+    assert.equal(back.x, accepted ? x : -50.367);
+  }
+});
+
+test("regression: flying onto an islet, landing and jetting home clears stale steering and gravity (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [name, x, z, backX, backZ, y = 10, ms = 20000, fuel = .15, end = 14] of [
+    ["repos", 0, 62.542, 3, 58], ["rainforest", 55.379, 22.939, 52.547, 21.766],
+    ["rainforest", 55.379, 22.939, 52.547, 21.766, 0], // approach from below the vine deck
+    ["repos", 0, 62.542, 0, 58.538, 3.4, 1980, .05, 8] // about one second on land
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x, y, z, yaw: 0 }, { fuel });
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x, y, z, yaw: 0, j: 3 });
+    send({ t: "zone", name });
+    t.mock.timers.tick(ms);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: backX, y: end, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, end, name);
+    assert.ok(p.outsideAnchor.fuel > .2 && p.outsideAnchor.fuel < 1, name);
+    t.mock.timers.tick(100);
+    send({ t: "pose", x: backX, y: end + .4, z: backZ, yaw: 0, j: 1 });
+    assert.equal(p.y, end + .4, name);
+  }
+});
+
+test("rule: climbing from below onto the Sphere deck spends fuel before any recharge (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [fuel, ms] of [[.3, 850], [.01, 850], [.01, 20000]]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x: -50.367, y: -3, z: 20.863, yaw: 0 }, { fuel });
+    send({ t: "zone", name: "between" });
+    send({ t: "zone", name: "sphere" });
+    t.mock.timers.tick(ms);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: -47.145, y: 2.59, z: 19.528, yaw: 0, j: 1 });
+    if (fuel === .3) {
+      assert.equal(p.y, 2.59);
+      assert.ok(p.outsideAnchor.fuel < fuel);
+    } else {
+      assert.equal(p.x, -50.367);
+      assert.ok(p.outsideAnchor.fuel <= fuel);
+    }
+  }
+});
+
+test("regression: leaving an islet by air checks elapsed climb, fall and fuel on the first pose (#1989)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [y, end, ms, fuel, accepted] of [
+    [2.5, 12, 2000, 1, true], [20, 6, 1000, 1, true],
+    [2.5, 12, 500, 1, false], [2.5, 12, 2000, .01, false],
+    [7, 16.5, 2000, .01, false], [45, 6, 500, 1, false]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+    room.authority.place(p, { x: 0, y, z: 62.542, yaw: 0 }, { fuel });
+    send({ t: "zone", name: "between" });
+    send({ t: "zone", name: "repos" });
+    t.mock.timers.tick(ms);
+    send({ t: "zone", name: "between" });
+    send({ t: "pose", x: 3, y: end, z: 58, yaw: 0, j: 3, f: 100 });
+    assert.equal(p.y, accepted ? end : y);
+    if (accepted && end > y) assert.ok(p.outsideAnchor.fuel < fuel);
+    assert.ok(p.outsideAnchor.rise <= 2.4 && p.outsideAnchor.fall <= 9);
+  }
+});
+
+test("regression: a page ignoring turn retries still finishes a stopped reversal on a bridge (#1989)", async t => {
+  const w = world(t), { room, p, ws } = await w.join(1);
+  room.motion.deliver = () => false;
+  room.handleMessage(ws, JSON.stringify({ t: "zone", name: "between" }));
+  const start = p.yaw;
+  room.handleMessage(ws, JSON.stringify({ t: "pose", x: p.x, y: p.y, z: p.z, yaw: start + Math.PI }));
+  assert.ok(Math.abs(Math.cos(p.yaw - start)) < .001);
+  t.mock.timers.tick(70);
+  room.snapshot();
+  assert.ok(Math.cos(p.yaw - start) > -.99 && room.dirty);
+  t.mock.timers.tick(70);
+  room.snapshot();
+  assert.ok(Math.cos(p.yaw - start) < -.999);
+  assert.equal(room.dirty, false);
+});
 
 test("regression: a reload, a deploy and a return the same day start a player where the server last had them", async t => {
   const w = world(t), first = await w.join(1), start = first.at();

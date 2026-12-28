@@ -438,14 +438,17 @@ In connected mode the Worker sends Shopify the buyer IP for Storefront requests,
 
 ## Movement ownership pilot
 
-When movement authority is enabled on staging, a numbered Room retains the last accepted outside
-position, yaw, aim elevation, movement and fuel allowances, jump peak and deadline, travel cooldown, correction counter and update times in the same
+When movement authority is enabled, a numbered Room retains the last accepted position on the mainland,
+on a bridge or in the air off the rim, the islet being left until the next movement check,
+yaw and any unfinished turn, aim elevation, movement and fuel allowances, hover state,
+jump peak and deadline, travel cooldown, correction counter and update times in the same
 private socket attachment. Corrections go to that socket alone. The attachment expires with the player
 record and its reconnect hold. When leaving a numbered island for a shared venue, the last accepted
-outside position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
+position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
 private socket lease until its expiry or revocation.
-The Room also sends that position, heading, fuel, recharge lock, cooldown and the time to the player's own page as a signed
-note. The browser keeps the latest under the account's id (localStorage `oogaboogaland.place.<id>`, written when the page
+On the mainland and on fixed support between islands, the Room also sends that position, heading, fuel, recharge lock,
+cooldown and the time to the player's own page as a signed note. The browser keeps the latest under the account's id
+(localStorage `oogaboogaland.place.<id>`, written when the page
 hides) and sends it in the address of its next island connection, so the player starts where they were. The server
 stores no copy, only the key that signs them, and accepts one for 24 hours.
 Only the returning numbered home receives that position. The browser keeps one pending public landmark
