@@ -65,6 +65,97 @@ test("rule: one page's ask brings everyone who asked lately the same reading, an
   assert.equal(w.reads, 5);
 });
 
+test("contract: a room broadcast brings fork activity forward in place of one visible stats tick, with no extra requests", async (t) => {
+  const snapshot = n => ({ meta: { schema_version: 3 }, totals: { commits: 9 },
+    obl_fork_activity: [{ login: "alice", last_seen_at: new Date(n * 1000).toISOString() }], padding: "x".repeat(17000) });
+  const w = world(t, { read: async (_, n) => JSON.stringify(snapshot(n)) }), a = w.page(1), b = w.page(2);
+  const seen = [], doc = new EventTarget();
+  let tick, direct = 0, arrived;
+  const next = () => new Promise(resolve => { arrived = resolve; });
+  Object.assign(a.context, { document: doc, AbortSignal,
+    setInterval(fn, ms) { assert.equal(ms, 60000); tick = fn; return 1; }, clearInterval() { tick = null; },
+    fetch: async () => { direct++; return { ok: true, json: async () => snapshot(10) }; } });
+  runInContext(readFileSync(new URL("../../src/js/oogatron-live.js", import.meta.url), "utf8"), a.context);
+  const live = a.context.BL.oogatronLive;
+  live.subscribe(event => {
+    seen.push(event.type === "stats" ? Date.parse(event.stats.obl_fork_activity[0].last_seen_at) / 1000 : event.type);
+    arrived();
+  });
+  const first = next();
+  live.start();
+  await first;
+  assert.deepEqual(seen, [1]);
+  const send = (age, n) => a.p.ws.hear({ k: "stats", age, d: snapshot(n) });
+  w.advance(10000);
+  send(0, 90); // Would be stale at the next tick.
+  await flush();
+  assert.deepEqual(seen, [1]);
+  w.advance(35000);
+  const second = next();
+  await b.read("stats", 45000); // A second page causes a gzipped broadcast.
+  await second;
+  assert.deepEqual(seen, [1, 2], "the first page saw the push 15 seconds early");
+  w.advance(1000);
+  send(0, 91);
+  w.advance(14000);
+  tick(); await flush();
+  assert.deepEqual(seen, [1, 2], "one application, no contribution fireworks or replay");
+  assert.deepEqual(w.asked, [[1, "stats"], [2, "stats"]]);
+  assert.equal(w.reads, 2);
+  assert.equal(direct, 0);
+  // Even if the tab hides across the replaced tick, returning must not replay it.
+  w.advance(40000);
+  const third = next();
+  await b.read("stats", 45000);
+  await third;
+  doc.hidden = true;
+  w.advance(20000);
+  tick();
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange")); await flush();
+  assert.deepEqual(seen, [1, 2, 3]);
+  w.advance(60000);
+  const fourth = next();
+  tick(); await fourth;
+  assert.deepEqual(seen, [1, 2, 3, 4], "the next ordinary check still runs");
+  doc.hidden = true;
+  w.advance(50000);
+  send(0, 5);
+  w.advance(10000);
+  tick(); await flush();
+  assert.deepEqual(seen, [1, 2, 3, 4]);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange")); await flush();
+  assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+  w.advance(50000);
+  a.p.ws.hear({ k: "stats", age: 0, z: "invalid!" });
+  await flush();
+  assert.equal(direct, 0, "a bad broadcast cannot start a fetch");
+  w.advance(10000);
+  tick(); await flush();
+  assert.equal(direct, 1, "the normal tick can still use its fallback");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 10]);
+  // The scheduled tick falls between delivery and the decoder settling.
+  w.advance(59999);
+  a.p.ws.hear({ k: "stats", age: 0, z: "invalid!" });
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a failed decode cannot swallow the scheduled fallback");
+  w.advance(59999);
+  send(0, 11);
+  w.advance(1);
+  tick(); await flush();
+  assert.equal(direct, 2, "a good copy replaces the racing tick");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 10, 10, 11]);
+  assert.equal(w.reads, 4);
+  assert.equal(w.asked.length, 4);
+  live.dispose();
+  w.advance(40000);
+  send(0, 5); await flush();
+  assert.equal(tick, null);
+  assert.equal(live.state.polls, 8);
+});
+
 // The HQ room card (src/js/main-room.js) on a page whose own clock is `skew` ahead, beside its one door: what its timer says.
 const roomCard = (page, list, skew) => {
   const { context } = page, clock = context.Date.now, element = () => ({ dataset: {}, style: {}, children: [], setAttribute() {}, addEventListener() {}, append() {}, remove() {} });

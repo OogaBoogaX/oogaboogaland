@@ -176,10 +176,13 @@ contribution, including non-commit events. An omitted `repo` defaults to Entropy
 The page paints from a baked snapshot, then polls. The Pages workflow runs on
 every push to `rock` and every ten minutes: it fetches `/v2/stats` from the
 Oogatron worker, rebuilds the bundled page, and deploys it. While the tab is
-visible, `oogatron-live.js` polls the same `/v2/stats` endpoint once a minute (or
-takes the copy the island's room read for everyone in it, `ROOM_FEEDS`) and
-feeds each payload to the jumbotron and `applySnapshot`; a failed poll keeps the
-baked snapshot, and `?oogatron=0` or `?nosim=1` turns polling off. The request is
+visible, `oogatron-live.js` checks `/v2/stats` once a minute. Where the room
+offers shared readings (`ROOM_FEEDS`), another player's refresh can supply
+the next check early. The page takes one newer broadcast that will still be
+under 45 seconds old at that check and skips the corresponding tick. Only
+the scheduled check can ask the room or fetch stats. Each good reading feeds
+the jumbotron and `applySnapshot`. A failed poll keeps the last good snapshot,
+and `?oogatron=0` or `?nosim=1` turns polling off. The request is
 a plain read-only GET that sends nothing about the visitor. Oogatron's worker
 syncs from GitHub every minute, so new activity reaches an open page within a
 few minutes. The UI never manufactures recent contribution activity when a row

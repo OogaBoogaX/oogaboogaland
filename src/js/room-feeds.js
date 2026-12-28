@@ -5,6 +5,7 @@
 //
 // `read(kind, age)` resolves to the newest reading when it is under `age` ms old, else asks the room for one. Undefined
 // when the room offers none, holds only an older one, fails or says nothing for WAIT_MS: the caller then asks the Worker, as every page did.
+// The stats poller can take an unsolicited reading early. Its opener can only read that message, never ask the room.
 // A long reading comes gzipped and is opened only when read. `at(data)` is when, on this page's clock, the reading `read`
 // gave was taken: one that carries the server's time is that old by now.
 (() => {
@@ -47,10 +48,15 @@
     }
     const reading = fresh(kind, age);
     // A browser that cannot open a gzipped reading asks the Worker.
-    return reading ? open(reading).catch(() => undefined) : undefined;
+    return reading && !reading.failed ? open(reading).catch(() => undefined) : undefined;
   };
   BL.net.subscribeFeeds((msg) => {
-    if (!msg.no) held.set(msg.k, { at: Date.now() - msg.age, data: msg.d, z: msg.z || "" });
+    if (!msg.no) {
+      const reading = { at: Date.now() - msg.age, data: msg.d, z: msg.z || "" };
+      held.set(msg.k, reading);
+      if (msg.k === "stats" && !asking.has(msg.k) && BL.net.state.room === "live" && BL.net.state.feeds)
+        BL.oogatronLive?.sharedStats(reading.at, () => open(reading).catch(() => { reading.failed = true; }));
+    }
     settle(msg.k);
   });
   BL.roomFeeds = { read, at: (data) => taken.get(data) };
