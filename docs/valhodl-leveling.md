@@ -11,7 +11,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
 | Ship sunk: small raider, great raider or Cursed ship, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
-| Quest done, once each on any device | Frey's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000, The Citadel Dice 1,000, The Blue Dice 1,000 |
+| Quest done, once each on any device | Frey's Crystal 300, Cannon Basics 600, Red Sails 1,500, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000, The Citadel Dice 1,000, The Blue Dice 1,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
 | Battle survived at sea, by the largest raider fought | small 100, great 200, galleon 300 |
 
@@ -143,5 +143,5 @@ Until its quest is taken the cauldron begins nothing, and the arena's gate stays
 ## Not built yet
 
 - New quests and enemies to fill the higher levels.
-- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Shards', Outpost Island's and Cold Storj's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
+- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Outpost Island's and Cold Storj's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
 - Runes and rested XP.

@@ -87,6 +87,7 @@ The scene contract, as `scene-lab.js` and `scene-hub.js` implement it:
 | `liveGeometry(set)` | add geometry kept off the graph but wanted on the GPU (the cavemen's swapped heads) |
 | `routed(place)` | optional; the address followed the visitor into another zone of this scene (`router.follow`) and now names `place` (null for a route with none). A scene that keeps the visitor's spot by place (`visit-spot.js`: the hub, the arcade) keeps it under this place from now on, so a reload of the new address stands the Ooga where it was. DSB Land needs none: its venue is its place |
 | `keeps` | optional; ids of scenes whose builders stay warm while this one runs, so the director's release on a switch spares them (the island keeps the Lightning Factory's, which it walks straight into); released with this scene when it is left for one that does not keep them |
+| `readies` | optional; ids of scenes whose builders this one's doors make ahead of a walk in (the island's for Ooga Arcade). Released with this scene as `keeps` are, but a visitor walking back out of one finds it kept only where the hub is kept; a phone lets it go |
 | `root`, `camera`, `input`, `debug` | set in `enter`; `input` and `debug` nulled in `leave` |
 | `agent`, `agentView`, `agentControls`, `agentHandoff` | the Agent hooks the director reads; the hub and lab set all four, the rally, drop and orbit only `agent` and `agentControls` |
 | `inMotion` | getter, true while the pile or fx animate; the governor keeps full rate for it even unfocused |

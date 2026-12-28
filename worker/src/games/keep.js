@@ -12,13 +12,13 @@
 // object was restarted under it.
 //
 // It also tells the land each player's level (src/js/keep-progress.js, 1 to its `CAP`): a page sends `lv` as it
-// joins and when it levels up, and the state carries `lv`, a row `[id, level, ups]` for each player here, `ups`
+// joins and when it levels up, with how many land enemies it knows (`posts`, `posted` below), and the state carries `lv`, a row `[id, level, ups]` for each player here, `ups`
 // counting the level-ups seen since they came, so the other pages play the beams under them. Kept only while they are
 // here and never saved.
 //
 // And it hands on what each player does that the others must see (game-host.js's relay, `{ t: "r", id, m }`, to every
 // other page): `ship`, the player's own ship or rowboat (`k` its kind: `small`, `large`, `galleon` or `row`) and where
-// she is, `helm` while they steer or row her, `use` while they stand aboard her, `{ k, off: 1 }` once she is gone (sunk, put away at her stand, or
+// she is, `helm` while they steer or row her, `use` while they stand aboard her, `{ k, off: 1 }` once she is gone (sunk, left, or
 // replaced by another taken from a stand); `gun`, the gun of someone's ship they man (`o` her owner, `k` her kind, `g`
 // the gun, `{ off: 1 }` as they let go, one player a gun, the first to claim it keeping it); `mend`, a point of
 // someone's ship's hull a crewmate mended (`o`, `k`, `n`), taken on her row here and by her owner's page; `shot`, a cannon ball fired
@@ -26,9 +26,10 @@
 // the others to play its effects. The latest `arm` of each player here is kept (never saved) and goes in the state.
 //
 // The ships are instances (docs: AGENTS.md, Valhodl): one ship and one rowboat a player at most, taken from a stand
-// that stays where it is. They outlast their owner's page: kept while they are used, and for `TTL` after their owner
-// last steered, rowed or stood aboard, and saved with the record so a restart keeps them (the kind's `keepMs`); one
-// older than that goes, checked as the land ticks and as someone joins, never on a timer. Each row names its owner's
+// that stays where it is. A ship goes as her owner steps off her, or `GRACE` after their page is gone if it has not come
+// back and told of her again (a dropped connection leaves her, and whoever is aboard, where they are); a rowboat outlasts
+// its owner's page. Each is kept while it is used and for `TTL` after that, and saved with the record so a restart keeps
+// them (the kind's `keepMs`); one past its time goes, checked as the land ticks and as someone joins, never on a timer. Each row names its owner's
 // account and display name, as the island's presence does.
 //
 // And it runs the land's enemy ships (src/js/keep-sea-sim.js, imported unchanged: the raiders of no quest), so every
@@ -37,7 +38,7 @@
 // somebody steers or rows (`helm`). A page's hit on a raider comes as `hit { r, n, mine }` (`mine`: their own gun's),
 // and a raider sunk names whose it was.
 //
-// And the land's enemies on Shards and in Outpost Island's courtyard (src/js/keep-foes-sim.js, imported unchanged), their
+// And the land's enemies on Outpost Island and in Cold Storj's yard (src/js/keep-foes-sim.js, imported unchanged), their
 // rows and latest events in the state as `land`. Their marks are the players on foot in the yard, each one's page
 // saying where it stands (`pos { x, y, z }`, a few times a second near an enemy's post or the ShipWars dock, `{ off: 1 }` once it is no longer there); a page's
 // blow on one comes as `fhit { f, n, push, dx, dz, hold, ash, mine }`, and the one that brings it down names whose it
@@ -107,6 +108,8 @@ const SPAN = 2000, HALLS_X = 3600, KINDS = ["small", "large", "galleon", "row"],
 const MOVES = ["cut", "release", "cast", "charge", "blast", "cancel", "hold", "unhold", "portal", "portalshut"];
 // A ship unused this long goes; at most this many in the land at once (one ship and one rowboat a player).
 const TTL = 60 * 60000, SHIPS_MAX = 80;
+// A ship whose owner's page is gone waits this long for it, past game-net.js's longest wait between tries.
+const GRACE = 30000;
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null;
 // A heading, however many times round a page has counted it.
 const turn = (v) => typeof v === "number" && Number.isFinite(v) ? num(Math.atan2(Math.sin(v), Math.cos(v)), -4, 4) : null;
@@ -169,7 +172,7 @@ const swShip = (s) => Number.isInteger(s) && s >= 0 && s < SW.MAX_SIDE * 2;
 const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   if (m.t === "here") return { t: "here" };
-  if (m.t === "lv") return Number.isInteger(m.lv) && m.lv >= 1 && m.lv <= CAP ? { t: "lv", lv: m.lv } : null;
+  if (m.t === "lv") return Number.isInteger(m.lv) && m.lv >= 1 && m.lv <= CAP ? { t: "lv", lv: m.lv, ...(Number.isInteger(m.posts) ? { posts: m.posts } : {}) } : null;
   if (m.t === "ship") return shipOf(m);
   if (m.t === "gun") return gunOf(m);
   if (m.t === "mend") return mendOf(m);
@@ -249,6 +252,10 @@ const create = (at, env) => {
   const boss = BOSS.create({ boss: cave.foes[WARDEN], guard: cave.foes[GUARD], summons: cave.foes.filter((k) => k.from === CAVES.WITH), x: CAVE_X, z: CAVE_Z, rand: Math.random, isUp: (k) => !k.off && k.dead < 0, free: (k) => k.off,
     stand: (k) => cave.stand(k.f), roar: (k) => cave.roar(k.f), drop: (k, x, z, yaw) => cave.drop(k.f, x, z, yaw), fell: (k) => { cave.hurt(k.f, 64, 0); }, clear: (k) => cave.clear(k.f) });
   const bossLook = () => { const s = boss.state(); s.who = s.who.map((id) => [id, names.get(id) || ""]); return s; };
+  // Whose pages know the land's enemies by this list: `f` is an enemy's place in it and its only name, so a page left
+  // open from before the list changed length, which names no `posts` or another count with its `lv`, is sent none and strikes none
+  // (its own play on until it is loaded again).
+  const posted = new Set();
   // `unsaved`: a ship's row changed since the land last ran down. `shared`, `sharedCave` and `sharedBrief`: what every
   // page gets (the third those in the caves, the last a battle's word to those far from it), built once for the pages of one broadcast (`sharedAt`) and dropped by whatever may change it.
   let last = 0, unsaved = false, shared = null, sharedCave = null, sharedBrief = null, sharedAt = -1;
@@ -260,10 +267,11 @@ const create = (at, env) => {
     for (const s of ships.values()) if ((s.helm || s.use) && s.sink < 0) out.push({ id: s.owner, x: s.x, z: s.z, yaw: s.yaw, v: s.v, y: SEA_LEVEL + (s.k === "row" ? 0.4 : 1.2), r: s.k === "row" ? 2.5 : 4, smoke: (s.smoke || 0) > now });
     return out;
   };
-  // Ships unused past their time go, and the guns of a ship gone are let go.
+  // Ships unused past their time go, or whose owner's page has been gone (`left`) past its own, and the guns of a ship gone
+  // are let go.
   const expire = (now) => {
     let gone = false;
-    for (const [key, s] of ships) if (now - s.at >= TTL) { ships.delete(key); gone = true; }
+    for (const [key, s] of ships) if (now - s.at >= TTL || s.left && now - s.left >= GRACE) { ships.delete(key); gone = true; }
     if (gone) for (const key of guns.keys()) if (!ships.has(key.slice(0, key.lastIndexOf(":")))) guns.delete(key);
     return gone;
   };
@@ -283,7 +291,8 @@ const create = (at, env) => {
     for (const q of ships.values()) if (q.owner === id && out(q)) return true;
     return false;
   };
-  const live = (now) => !sea.asleep || guns.size > 0 || sw.phase !== SW.PHASE.idle || byDock() || targets(now).length > 0 || land.busy([...stands.values()]) || boss.busy || cave.busy([...caveStands.values()]);
+  const waiting = () => { for (const s of ships.values()) if (s.left) return true; return false; };
+  const live = (now) => !sea.asleep || waiting() || guns.size > 0 || sw.phase !== SW.PHASE.idle || byDock() || targets(now).length > 0 || land.busy([...stands.values()]) || boss.busy || cave.busy([...caveStands.values()]);
   // What a relayed message hands on: itself less its type.
   const relay = (m) => { const { t, ...rest } = m; return { relay: { t, ...rest } }; };
   // A player's level as their page says: a rise counts as a level-up for the others' beams.
@@ -334,13 +343,14 @@ const create = (at, env) => {
     // True when somebody here has no level (an object that slept forgot them): the state goes to everyone, and each page
     // it lacks says its own again.
     join: (p, now = Date.now()) => { shared = null; here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
-    leave: (p) => {
+    leave: (p, now = Date.now()) => {
       shared = null;
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
-      caveStands.delete(p.id); saves.delete(p.id);
+      caveStands.delete(p.id); saves.delete(p.id); posted.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
-      // Their ships stay where they lie for whoever comes back for them, steered by nobody.
-      for (const s of ships.values()) if (s.owner === p.id) { s.helm = false; s.use = false; }
+      // Their ship lies still, her crew aboard, for their page to come back and tell of her (`ship`) within `GRACE`; their
+      // rowboat stays where it lies.
+      for (const s of ships.values()) if (s.owner === p.id) { s.helm = s.use = false; if (s.k !== "row") { s.v = 0; s.left = now; unsaved = true; } }
       return true;
     },
     /** A page's message, read by `parse`: true when the state should go out and be saved now, `{ relay }` for one
@@ -379,11 +389,12 @@ const create = (at, env) => {
         const s = caveStands.get(p.id);
         return !!s && now - s.at <= STAND_MS && boss.take(p.id, s.x - CAVE_X, s.z - CAVE_Z) >= 0;
       }
-      if (m.t === "fhit") { land.hurt(m.f, m.n, m.mine ? p.id : 0, m.push, m.dx, m.dz, m.hold, m.ash); return false; }
+      if (m.t === "fhit") { if (posted.has(p.id)) land.hurt(m.f, m.n, m.mine ? p.id : 0, m.push, m.dx, m.dz, m.hold, m.ash); return false; }
       // A hit while the raiders sleep: no tick will send or save it, so the state goes out and is saved now (one that
       // sinks her wakes the ticks until she is gone).
       if (m.t === "hit") { const asleep = sea.asleep, hit = sea.hit(m.r, m.n, m.mine ? p.id : 0); if (hit && !asleep) unsaved = true; return hit && asleep; }
       expire(now);
+      if (m.t === "lv" && m.posts === FOES) posted.add(p.id);
       return m.t === "lv" ? level(p, m.lv) : ships.size > 0;
     },
     /** The raiders run on to now; the state goes out `stateEvery` ticks. */
@@ -412,16 +423,17 @@ const create = (at, env) => {
     running: (now = Date.now()) => here.size > 0 && (unsaved || live(now)),
     /** The land as everyone gets it. */
     state,
-    /** The land as one page gets it: the same, and the caves'
+    /** The land as one page gets it: the same, without the land's enemies until it has named them (`posted`), and the caves'
      *  enemies while they are down there, and what the last match of ShipWars owes its player until that is paid. */
     stateFor: (p, now = Date.now()) => {
       if (!shared || now !== sharedAt) { shared = state(); sharedBrief = sw.brief(shared.sw); sharedCave = caveStands.size ? { rows: cave.rows(), ev: cave.events.slice(-24), boss: bossLook() } : null; sharedAt = now; }
-      return { ...shared, ...(p && shared.sw.phase === SW.PHASE.battle && !watches(p.id) ? { sw: sharedBrief } : {}), ...(p && caveStands.has(p.id) ? { cave: sharedCave } : {}), ...(p && sw.due(p.id) ? { swdue: sw.due(p.id) } : {}) };
+      return { ...shared, ...(p && !posted.has(p.id) ? { land: undefined } : {}), ...(p && shared.sw.phase === SW.PHASE.battle && !watches(p.id) ? { sw: sharedBrief } : {}), ...(p && caveStands.has(p.id) ? { cave: sharedCave } : {}), ...(p && sw.due(p.id) ? { swdue: sw.due(p.id) } : {}) };
     },
     motion: () => false,
     /** What a restart picks up, or null while no ship lies anywhere and no raider has stirred. */
     save: () => !ships.size && !sea.save() ? null : JSON.stringify({ ships: [...ships.values()], sea: sea.save() }),
-    /** A saved record: the ships for as long as their own time lasts. */
+    /** A saved record: the ships for as long as their own time lasts, a player's own ship `GRACE` past her last use, since
+     *  whoever is still aboard tells of her again. */
     restore: (data, now = Date.now()) => {
       let snap = null;
       try { snap = JSON.parse(data); } catch { return false; }
@@ -429,8 +441,10 @@ const create = (at, env) => {
       if (snap.sea) sea.load(snap.sea);
       if (Array.isArray(snap.ships)) for (const s of snap.ships.slice(0, SHIPS_MAX)) {
         const m = s && typeof s === "object" && Number.isSafeInteger(s.owner) && s.owner > 0 && typeof s.at === "number" ? shipOf(s) : null;
-        if (!m || m.off || now - s.at >= TTL) continue;
-        ships.set(s.owner + ":" + m.k, { owner: s.owner, name: typeof s.name === "string" ? s.name.slice(0, 64) : "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: 0, hp: m.hp, max: m.max, sink: m.sink, helm: false, at: s.at });
+        if (!m || m.off) continue;
+        const left = m.k === "row" ? 0 : s.left > 0 ? s.left : s.at;
+        if (now - s.at >= TTL || left && now - left >= GRACE) continue;
+        ships.set(s.owner + ":" + m.k, { owner: s.owner, name: typeof s.name === "string" ? s.name.slice(0, 64) : "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: 0, hp: m.hp, max: m.max, sink: m.sink, helm: false, at: s.at, ...(left ? { left } : {}) });
       }
       return true;
     },

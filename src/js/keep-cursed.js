@@ -1,6 +1,6 @@
 // The Cursed's ship, an enemy of Valhodl's seas (keep-layout.js `CURSED`, `SHIPS`' `kind: "cursed"`), from the
 // maintainer's reference picture: a pirate ship papered and rigged in banknotes, her sails black or bill green under
-// skulls and crossed bones, tattered at their feet, black pennants at her mastheads.
+// skulls and crossed bones, tattered at their feet.
 //
 // She is modelled smooth, in her own frame at life size, her bow toward +z and the waterline at 0, with the ships' kit
 // (keep-models.js `shipKit`). Her papers and sails are drawn here on canvases, an engraver's work of this game's own
@@ -9,7 +9,7 @@
 //
 // `ship()` is all of it, built once in slices: `hull`, `papers`, `sails`, `rig`, `detail` (what only a near view shows),
 // and her guns as the galleon's (`gunAt`, `gunLids`). `plain()` is her papers and sails in flat
-// colours for the canvas renderer. `MASTS`, `LIGHTS` and `FIRES` are where her flags fly, her lanterns light and her
+// colours for the canvas renderer. `LIGHTS` and `FIRES` are where her lanterns light and her
 // canvas burns.
 (() => {
   "use strict";
@@ -25,7 +25,7 @@
     { z: -5, top: 42, tops: 23.2, sails: [{ top: 38.4, foot: 23.4, head: 8.8, half: 11.8, art: "black" }, { top: 21.9, foot: 9.9, head: 9.8, half: 11, art: "dark" }] },
     { z: -17.5, top: 29, tops: 24.6, sails: [{ top: 23.4, foot: 14, head: 5.8, half: 7.2, art: "seal" }] }
   ];
-  const MASTS = RIG.slice(0, 2).map((m) => [m.z, m.top]), LIGHTS = [[0, 12.6, -24.6, 17], [0, 6.6, 3, 12], [0, 9, 15, 12]];
+  const LIGHTS = [[0, 12.6, -24.6, 17], [0, 6.6, 3, 12], [0, 9, 15, 12]];
   const FIRES = [[10.6, 3, 15], [10.6, -3, 29], [-3.2, 4, 16], [-3.2, -4, 30]];
   const TAR = "#15130f", SPAR = "#39332a", SPAR_D = "#26221c", TIMBER = "#1d1a16", ROPE = "#5f5a49", IRON = "#24262a", IVORY = "#a5a792", IVORY_D = "#7e8270", GLOW = "#c9f28e", BRASS = "#8a7a46";
 
@@ -425,5 +425,5 @@
   });
   // Where the wind plays on her sails (scene-keep.js `windUpdate`), as the longship's `sails` has it.
   const sails = () => RIG.flatMap((m) => m.sails.map((S) => ({ yaw: 0, z: m.z + 0.74, half: S.half, at: (f, v, out) => hang(S, f, v, out) })));
-  BL.keepCursed = { ship, plain, sails, MASTS, LIGHTS, FIRES };
+  BL.keepCursed = { ship, plain, sails, LIGHTS, FIRES };
 })();

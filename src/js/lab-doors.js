@@ -10,7 +10,7 @@
   const BL = window.BL = window.BL || {};
   const { createNode, addChild } = BL.scene;
   const { clamp } = BL.math;
-  const { box, merge, noShadow } = BL.models;
+  const { box, merge, noShadow, painted } = BL.models;
   // The doorway: half its width and its height, how far each leaf slides and in how many seconds, how far in front of
   // the room's back wall the leaves' plane stands, and how deep the portal is.
   const DOOR = { half: 1.6, top: 2.9, slide: 1.5, seconds: 0.9, inset: 0.2, depth: 0.3, clear: 0.35 };
@@ -29,14 +29,11 @@
   const ROOM_LEFT = 1.2;
   const smooth = (t) => t * t * (3 - 2 * t);
 
-  // A picture `w` by `h` metres facing +z, painted once on `px` pixels a metre by `paint(g, W, H)`, as bright as
+  // A picture `w` by `h` metres facing +z, painted on `px` pixels a metre by `paint(g, W, H)` when it is first drawn, as bright as
   // `bright` says.
   const picture = (w, h, px, paint, bright = 0.9) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * px); canvas.height = Math.round(h * px);
-    paint(canvas.getContext("2d"), canvas.width, canvas.height);
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { ...painted(Math.round(w * px), Math.round(h * px), paint), rect: [-w / 2, -h / 2, w, h], bright };
     return geo;
   };
   // Words centred on a dark plate, narrowed to fit rather than cut, with a line of small print under them.

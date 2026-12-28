@@ -661,6 +661,18 @@
     forEach(fn, receiver) { super.forEach((value, key) => { this.#owners.get(key).use(); fn.call(receiver, value, key, this); }); }
   }
   const scopedMap = (values) => new ScopedMap(values);
+  // A canvas `w` by `h` painted by `paint` when it is first drawn, let go once its texture is up (gl-renderer.js
+  // `drawImageSurface`) and painted again for another; Canvas 2D, which draws from it every frame, keeps it.
+  const painted = (w, h, paint) => {
+    let canvas = null;
+    return {
+      fallback: () => {
+        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; paint(canvas.getContext("2d"), w, h); }
+        return canvas;
+      },
+      dropPicture: () => { if (canvas) canvas.width = canvas.height = 0; canvas = null; }
+    };
+  };
   // A past hub read must not pin meshes absent from the newly built hub. Inspect payload containers, never their
   // vertex/face arrays or lazy accessors; the scratch releases every reference even when a payload is cyclic.
   const cacheProbe = [], cacheSeen = new Set();
@@ -3161,5 +3173,5 @@
     }
     return deep;
   };
-  BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

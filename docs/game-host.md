@@ -216,10 +216,11 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   clamped, are handed on to the other pages (`{ relay }`). The state carries every ship (`ships`, a row each,
   `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`, `max` her hull as fitted), every manned gun (`guns`, `[gunner, owner, kind, gun]`, one
   gunner a gun, the first claim keeping it) and each player's weapon (`arms`), so a page coming in sees them at once.
-- **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind` past their owner's page
-  closing, for `TTL` (an hour) from their owner's last `helm` or `use`, checked as the land ticks and as a player
-  joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
-  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour. Limits: 320
+- **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind`. A ship goes as
+  her owner steps off her. When their page is gone, she lies still with her crew aboard and goes after `GRACE` unless it is
+  back and tells of her again, so a dropped connection costs nobody their voyage; a rowboat stays. Either goes `TTL` (an hour)
+  after its owner's last `helm` or `use`, checked as the land ticks and as a player joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
+  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the rowboats up within their hour and a ship within `GRACE` of her last use. Limits: 320
   characters a message; `ship` 24 a second, `gun` 2, `mend` 1, `shot` 12, `arm` 1, `atk` 10.
 - **The enemy ships.** While anybody is afloat, and for 20 s after, it
   ticks every 100 ms and runs the raiders of no quest (`src/js/keep-sea-sim.js`, pure and seeded, imported
@@ -230,8 +231,8 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too. A hit while they sleep sends the
   state round and saves it at once, and pages keep the object's last rows for as long as their link is live, so a
   shore cannon's hit is always the object's to take.
-- **The land enemies.** On the same tick it runs Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
-  pure and seeded, imported unchanged: 31 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
+- **The land enemies.** On the same tick it runs Outpost Island's enemies and those of Cold Storj's yard (`src/js/keep-foes-sim.js`,
+  pure and seeded, imported unchanged, in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
   f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
   `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).
@@ -239,7 +240,9 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   match, else one `{ off: 1 }`; forgotten 3 s
   after the last). Each page works out what lands on its own visitor from what it shows (a swing coming down, a leap's
   landing, a shot's flight); a page's blow is `fhit { f, n, push, dx, dz, hold, ash, mine }`, at most 64 a blow,
-  bounded rather than proven. Limits: `pos` 6 a second, `fhit` 20.
+  bounded rather than proven. An enemy's only name is its place in `posts()`, so a page says how long its list is with its
+  level (`lv { lv, posts }`), and one that names none or another count (a tab left open across a deploy that changed the
+  list) is sent no `land` and its `fhit` is dropped: it runs its own enemies until it is loaded again. Limits: `pos` 6 a second, `fhit` 20.
 - **What is kept.** While any ship lies in the land or a raider has stirred, each change and each `here` saves the
   record. `here` also sends the state round again, which puts a page right after the object restarted under it. With
   the ships, the record names their owners' accounts and display names, for an hour from each ship's last use.

@@ -22341,7 +22341,7 @@ const hubRetentionProof = async () => {
   const director = await readFile(join(root, "src/js/director.js"), "utf8"), hub = await readFile(join(root, "src/js/scene-hub.js"), "utf8");
   const start = director.indexOf("  const releaseCaches ="), end = director.indexOf("renderer.releaseUnused(retained);", start);
   if (start < 0 || end < 0) throw Error("Destination ownership release block missing");
-  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", `${director.slice(start, end + "renderer.releaseUnused(retained);".length)} };
+  const release = new Function("KEEP_HUB", "leaving", "next", "models", "liveGeometry", "DEBUG", "renderer", "window", `${director.slice(start, end + "renderer.releaseUnused(retained);".length)} };
 releaseLeft(leaving, next);`);
   let cases = 0, failures = 0;
   for (const keep of [false, true]) for (const destination of ["factory", "hub", "lab"]) {
@@ -22357,6 +22357,18 @@ releaseLeft(leaving, next);`);
     release(keep, leaving, next, M, () => live, true, { releaseUnused: retained => { if (retained !== live) failures++; } });
     if ((hubBuilder() === island) !== (leaving.id !== "hub" || keep)) failures++;
     if ((factoryBuilder() === hall) !== (destination !== "lab")) failures++;
+    cases++;
+  }
+  // A room the island's doors only ready: one walked back out of stays where the hub does and goes on a phone, and one
+  // readied and never entered goes with a phone's island.
+  const listed = (name) => JSON.parse(hub.match(new RegExp("\\n    " + name + ": (\\[[^\\]]*\\])"))?.[1] || "[]"), doors = { keeps: listed("keeps"), readies: listed("readies") };
+  for (const keep of [false, true]) for (const [from, to] of [["arcade", "hub"], ["hub", "lab"]]) {
+    const context = { window: {} };
+    for (const name of ["math", "scene", "models"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+    const M = context.window.BL.models, builder = M.cached(() => ({ verts: [0, 0, 0], faces: [] }));
+    M.setScope("arcade"); const hall = builder(); M.setScope(to);
+    release(keep, { id: from, ...(from === "hub" ? doors : {}) }, { id: to, ...(to === "hub" ? doors : {}) }, M, () => new Set(), false, { releaseUnused() {} }, { BL: { scenes: {} } });
+    if ((builder() === hall) !== keep) failures++;
     cases++;
   }
   const islandStart = hub.indexOf("  const islandMeshes ="), islandEnd = hub.indexOf("  const liveGeometry =", islandStart);
@@ -42289,7 +42301,18 @@ const hallsMemory = { name: "keephalls memory", why: "regression: a phone arrivi
     return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
   record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
 } };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, trip("keephalls", null, "keep")] });
+// What Valhodl's builders made, by name: read in its halls, and again once the visitor is elsewhere.
+const KEEP_MADE = `(() => { const lite = false, G = BL.keepGalleon; return {
+  mountain: BL.keepStorjMountain.tiles(lite), hologram: BL.keepStall.holo("mallet"), guns: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), lids: G.lids(),
+  caves: BL.keepBeneath.parts(lite), water: BL.keepBeneath.water(lite), numeral: BL.keepBeneath.numeral(3), hall: BL.keepStorjCave.hall(lite), tunnel: BL.keepStorjCave.tunnel(lite) }; })()`;
+const keepLetsGo = { name: "keep lets go", why: "regression: Valhodl's caves, mountain, holograms, cannons and figures kept what they had built for the page's life, about 32 MB on every later scene", run: async (b) => {
+  await b.evaluate(`(() => { const made = ${KEEP_MADE}, again = ${KEEP_MADE}; window.__keepMade = { made, steady: Object.keys(made).every((k) => made[k] === again[k]) }; })()`);
+  await keepGo(b, "lab");
+  const r = await b.evaluate(`(() => { const { made, steady } = window.__keepMade, now = ${KEEP_MADE}; delete window.__keepMade; return { steady, kept: Object.keys(made).filter((k) => !made[k] || made[k] === now[k]) }; })()`);
+  await keepGo(b, "keephalls");
+  record("keep lets go: what Valhodl's builders made is made once a visit and let go when its visitor leaves", r.steady && !r.kept.length, JSON.stringify(r));
+} };
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, keepLetsGo, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -51188,9 +51211,38 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+// The pictures that keep a canvas of their own after painting, by the megabyte; one `painted` (models.js) lets go of its canvas.
+const heldPictures = (id, limit) => ({ name: `${id} held pictures`, why: "regression: the hangar, the cleanroom and the factory painted every sign, screen and board on arrival and kept the canvases, 36 to 55 MB in each room", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const S = BL.scenes.${id}, all = new Set(), held = new Set(); let later = 0, bytes = 0;
+    const visit = (n) => { if (n.geometry) all.add(n.geometry); for (const c of n.children) visit(c); };
+    visit(S.root); S.liveGeometry(all);
+    for (const g of all) { const s = g.imageSurface; if (!s || !s.fallback) continue; if (s.dropPicture) later++; else held.add(s.fallback()); }
+    for (const c of held) bytes += (c.width || 0) * (c.height || 0) * 4;
+    return { later, held: held.size, mb: +(bytes / 1048576).toFixed(1) };
+  })()`);
+  record(`${id} on a phone: signs, screens and boards wait to be painted and keep no canvas`, r.later > 0 && r.mb < limit, JSON.stringify(r));
+} });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("factory", 10), factoryGreeter] });
+// The Film Archive terminal's two frames blink between each other, each painted when it is first drawn.
+const archiveYears = { name: "hangar archive years", why: "regression: the Film Archive's two blinking frames, painted when first drawn, each read the feed for itself, so a reading landing between the two left them showing different years", run: async (b) => {
+  const r = JSON.parse(await b.evaluate(`(() => {
+    const live = new Set(), feed = BL.jetFeed, proto = CanvasRenderingContext2D.prototype, fill = proto.fillText, seen = [];
+    BL.scenes.hangar.liveGeometry(live);
+    let texts = [];
+    proto.fillText = function(t, ...at) { texts.push(String(t)); return fill.call(this, t, ...at); };
+    const paint = (surface) => { texts = []; surface.dropPicture(); surface.fallback(); surface.dropPicture(); return texts; };
+    try {
+      const frames = [...live].map((g) => g.imageSurface).filter((s) => s && s.dropPicture && paint(s).includes("JET HISTORY"));
+      const was = feed.reading(), later = { ...was, at: new Date(+new Date(was.at) + 400 * 86400000).toISOString() };
+      frames.forEach((s, i) => { BL.jetFeed = { ...feed, reading: () => i ? later : was }; seen.push(paint(s).find((t) => /\\d{4}/.test(t))); });
+    } finally { proto.fillText = fill; BL.jetFeed = feed; }
+    return JSON.stringify(seen);
+  })()`));
+  record("hangar archive years: both frames show one range", r.length === 2 && !!r[0] && r[0] === r[1], JSON.stringify(r));
+} };
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("hangar", 10), archiveYears] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] }), heldPictures("cleanroom", 10)] });
 scene("bifrost", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act"] })] });
 scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
@@ -70199,7 +70251,7 @@ const sourceChecks = async () => {
   const padBindings = await gamepadBindingsProof();
   record("gamepad bindings: today's layout is the default, a remap reaches every reader and survives a reload per controller family, a corrupt save falls back, Home and Menu stay fixed, games get their keys, menus take the pad, a learned profile reads an unmapped pad and the pad last pressed drives play", Object.values(padBindings).every(Boolean), JSON.stringify(padBindings));
   const retention = await hubRetentionProof();
-  record("scene keeps: Factory builders survive a hub return, ordinary departures release them and only kept hubs hand off island meshes", retention.cases === 8 && retention.failures === 0, JSON.stringify(retention));
+  record("scene keeps: Factory builders survive a hub return, a phone lets the arcade go, ordinary departures release them and only kept hubs hand off island meshes", retention.cases === 12 && retention.failures === 0, JSON.stringify(retention));
   await gpuGeometryDiagnosticChecks();
   const sleepRoutes = gorillaSleepRouteProof();
   record("gorilla re-sleep regression: waking remembers its former bed; the same bed keeps its return leg and a changed bed chooses the nearest waypoint on its own path", sleepRoutes.every(row => row.ok), JSON.stringify(sleepRoutes));

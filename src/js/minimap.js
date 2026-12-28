@@ -379,7 +379,6 @@
         const halls = scene.id === "keephalls" && BL.keepHallsLayout;
         const room = halls && halls.placeAt(sX, sZ, sY);
         if (room?.cave) {
-          // Shards' five side rooms share the grid of the cave they branch from.
           const cave = halls.caveNear(sX, sZ), grid = cave.grid;
           b.minX = cave.x + grid.x0; b.maxX = cave.x + grid.x1;
           b.minZ = cave.z + grid.z0; b.maxZ = cave.z + grid.z1;

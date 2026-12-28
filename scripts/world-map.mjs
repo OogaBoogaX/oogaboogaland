@@ -35,7 +35,7 @@ const WINDOW_PLACES = {
       zones: ["emberden-aquarium"], objects: [{ cls: "Room", name: "emberden-aquarium" }] },
     objects: [{ cls: "Service", name: "poker service", note: "its tables run on a service of their own, not a Durable Object" }] },
   keep: { land: "keep", zones: ["byzantine-keep"], path: "valhodl", frames: ["keep-yard"],
-    inside: { id: "keep-halls", name: "The Keep", via: "great door", path: "valhodl-keep", frames: ["keep-halls"] }, blurb: "Valhodl: islands in a dark sea under a night sky, reached through ₿IFRÖST: Portal Island, a rowboat over to Citadel Island and its keep, the Shipyard, the Armory & Forge, BIG BTC, Shards and Outpost Island.",
+    inside: { id: "keep-halls", name: "The Keep", via: "great door", path: "valhodl-keep", frames: ["keep-halls"] }, blurb: "Valhodl: islands in a dark sea under a night sky, reached through ₿IFRÖST: Portal Island, a rowboat over to Citadel Island and its keep, the Shipyard, the Armory & Forge, BIG BTC and Outpost Island.",
     objects: [{ cls: "GameHost", prefix: "keep:" }] }
 };
 // The carnival machines' names (arcade-games.js keeps them inside each game's code).

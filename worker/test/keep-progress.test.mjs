@@ -186,9 +186,57 @@ test("rule: the Keep hands on each player's ship, weapon and attacks, checked, a
   assert.deepEqual(game.state().arms, [[1, "sword", 3]]);
   game.leave(a);
   assert.deepEqual(game.state().arms, [], "the weapon goes with the player");
-  assert.deepEqual(game.state().ships, [[1, "small", 2000, -12.3, 1, 5, 3, -1, 0, "Ann", 30]], "the ship stays, steered by nobody");
   game.message(a, keep.parse({ t: "ship", k: "small", off: 1 }));
-  assert.deepEqual(game.state().ships, [], "sunk or put away, she is gone");
+  assert.deepEqual(game.state().ships, [], "sunk or left, she is gone");
+});
+
+test("rule: a ship whose captain's connection drops waits for them with her crew at her guns, and goes for good if they do not come back", () => {
+  const game = keep.create(), a = { id: 1, display: "Ann" }, b = { id: 2 };
+  let now = 1e9;
+  const tell = (t) => game.message(a, keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 5, hp: 3, sink: -1, helm: 1 }), t);
+  game.join(a, now); game.join(b, now);
+  tell(now); game.message(a, keep.parse({ t: "ship", k: "row", x: 30, z: 0, yaw: 0, v: 0, hp: 3, sink: -1 }), now);
+  game.message(b, keep.parse({ t: "gun", o: 1, k: "small", g: 0 }), now);
+  game.leave(a, now);
+  assert.deepEqual(game.state().ships.map((r) => [r[1], r[5], r[8]]), [["small", 0, 0], ["row", 0, 0]], "she lies still, steered by nobody");
+  assert.deepEqual(game.state().guns, [[2, 1, "small", 0]], "her crew keep their guns");
+  // Back within the time, their page tells of her and she is theirs for as long as before.
+  now += 20000; game.join(a, now); tell(now); game.step(now += 60000);
+  assert.equal(game.state().ships.length, 2, "back in time, she stays");
+  // Gone for good: the land ticks until her time is up, then says so and saves, and her guns are let go.
+  game.leave(a, now);
+  assert.equal(game.running(now), true, "ticking for whoever is still here");
+  assert.equal(game.step(now + 29000), false);
+  assert.equal(game.step(now + 30000), true);
+  assert.deepEqual([game.state().ships.map((r) => r[1]), game.state().guns], [["row"], []], "only the rowboat is left");
+  // The last player gone, no tick is left to save: neither the object nor a record written before brings her back later.
+  const last = keep.create();
+  last.join(a, now); last.message(a, keep.parse({ t: "ship", k: "small", x: 10, z: 0, yaw: 0, v: 0, hp: 3, sink: -1, helm: 1 }), now);
+  const saved = last.save(); last.leave(a, now);
+  last.join(b, now + 30000);
+  assert.deepEqual(last.state().ships, []);
+  const early = keep.create(), late = keep.create();
+  early.restore(saved, now + 5000); late.restore(saved, now + 30000);
+  assert.deepEqual([early.state().ships.length, late.state().ships.length], [1, 0], "a restart keeps her only while her captain may still be aboard");
+});
+
+test("rule: a page that knows the land's enemies by another list is sent none of them and strikes none", () => {
+  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "green"), q = F.posts()[f].post;
+  const game = keep.create(), a = { id: 1 }, old = { id: 2 }, older = { id: 3 };
+  for (const p of [a, old, older]) game.join(p);
+  game.message(a, keep.parse({ t: "lv", lv: 1, posts: F.posts().length }));
+  game.message(old, keep.parse({ t: "lv", lv: 1, posts: F.posts().length + 15 }));
+  game.message(older, keep.parse({ t: "lv", lv: 1 }));
+  game.message(a, keep.parse({ t: "pos", x: q.x + 6, y: q.y, z: q.z }));
+  game.step(1e6); game.step(1e6 + 100);
+  assert.ok(game.stateFor(a).land.rows.some((r) => r[0] === f), "a page of this list is sent them");
+  for (const p of [old, older]) {
+    assert.equal(JSON.parse(JSON.stringify(game.stateFor(p))).land, undefined, "no word of them at all, so it runs its own");
+    game.message(p, keep.parse({ t: "fhit", f, n: 64, mine: true }));
+  }
+  assert.ok(!game.state().land.ev.some((e) => e[1] === "die"), "nor does its blow land");
+  game.message(a, keep.parse({ t: "fhit", f, n: 64, mine: true }));
+  assert.ok(game.state().land.ev.some((e) => e[1] === "die"));
 });
 
 test("contract: the Keep hands on where each ship was struck and where each player stands aboard her, checked", () => {
@@ -248,7 +296,7 @@ test("rule: one ship and one rowboat a player, kept an hour past their last use 
   // A restart keeps the ship (steered by nobody) and, past the quest's ten minutes, not the quest.
   const data = game.save(), again = keep.create();
   assert.ok(data, "a ship lying about is a record");
-  assert.equal(again.restore(data, now + 20 * 60000, now), true);
+  assert.equal(again.restore(data, JSON.parse(data).ships[0].at + 10000, now), true);
   assert.deepEqual(again.state().ships.map((r) => [r[0], r[1], r[8], r[9]]), [[1, "small", 0, "Ann"]]);
   assert.equal(keep.keepMs, 60 * 60000, "the record outlasts its players an hour");
 });
@@ -316,8 +364,9 @@ test("rule: a hit on a sleeping raider is sent round and saved, and one saved pa
 test("rule: the Keep runs the land's enemies for whoever stands near them, and names whose blow brought one down", () => {
   const game = keep.create(), a = { id: 1 }, b = { id: 2 }, F = globalThis.BL.keepFoesSim;
   game.join(a); game.join(b);
+  for (const p of [a, b]) game.message(p, keep.parse({ t: "lv", lv: 1, posts: F.posts().length }));
   assert.deepEqual(game.state().land.rows, [], "nobody stands near any: none is sent");
-  // Player 1 a few metres from the first of Shards' green skeletons, on its ground: it wakes and comes for them.
+  // Player 1 a few metres from Outpost Island's green skeleton, on its ground: it wakes and comes for them.
   const f = F.posts().findIndex((p) => p.kind === "green"), green = game.debug.land.foes[f], q = F.posts()[f].post;
   assert.equal(game.running(), false, "nor does it tick");
   game.message(a, keep.parse({ t: "pos", x: q.x + 6, y: green.y, z: q.z }));
@@ -341,9 +390,9 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   game.message(a, keep.parse({ t: "pos", off: 1 }));
 });
 
-test("rule: Shards' blue Ooga comes after whoever walks near it and cuts in a level 2 sword's chain of three, and leaves alone anyone further off", () => {
+test("rule: Outpost Island's blue Ooga comes after whoever walks near it and cuts in a level 2 sword's chain of three, and leaves alone anyone further off", () => {
   const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, P = F.posts(), f = P.findIndex((p) => p.kind === "blueooga"), q = P[f].post;
-  assert.ok(P.filter((p) => p.kind === "blueooga").length === 1 && P[f].chase === "shards" && L.shardsDist(q.x, q.z) > 5, "one, on Shards and nowhere else");
+  assert.ok(P.filter((p) => p.kind === "blueooga").length === 1 && P[f].chase === "outward" && L.outsideCourtyard(q.x, q.z), "one, outside Outpost Island's courtyard and nowhere else");
   const run = (x, z) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
@@ -491,7 +540,7 @@ test("rule: five Small Spiked Skeletons walk the inside of Cold Storj's wall of 
 
 test("rule: Outpost Island's skeletons stand about outside its courtyard, come after whoever walks near one there, and leave alone whoever is in the courtyard", () => {
   const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, O = L.OUTPOST, f = F.posts().findIndex((p) => p.kind === "outskeleton"), q = F.posts()[f].post;
-  assert.ok(f >= 0 && F.posts().slice(f, f + 30).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "thirty outside the courtyard, all together");
+  assert.ok(f >= 0 && O.foes.skeletons.length === 15 && F.posts().slice(f, f + 15).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "fifteen outside the courtyard, all together");
   const run = (x, z, steps) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
@@ -551,8 +600,10 @@ test("rule: the caves beneath Cold Storj run their Small Spiked Skeletons for wh
 });
 
 test("regression: a skeleton that ran a player down stood a moment within reach before it swung; it swings on arriving", () => {
-  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "skeleton" && p.chase === "shards"), q = F.posts()[f].post;
-  const game = keep.create(), a = { id: 1 }, px = q.x + 8, pz = q.z, py = q.y ?? 0, reach = F.AI.skeleton.reach - 0.3;
+  // One with open ground for eight metres to its east, where the player stands.
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, open = ({ x, z, y }) => L.outsideCourtyard(x + 8, z) && L.walkClear(x, z, x + 8, z, y, 0.6) && Math.abs(L.supportAt(x + 8, z, 1) - y) < 0.5;
+  const f = F.posts().findIndex((p) => p.kind === "outskeleton" && open(p.post)), q = F.posts()[f].post;
+  const game = keep.create(), a = { id: 1 }, px = q.x + 8, pz = q.z, py = q.y ?? 0, reach = F.AI.outskeleton.reach - 0.3;
   game.join(a);
   game.message(a, keep.parse({ t: "pos", x: px, y: py, z: pz }));
   let now = 1e6, arrived = -1, swung = -1;

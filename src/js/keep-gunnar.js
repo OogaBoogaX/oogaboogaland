@@ -18,7 +18,7 @@
 // `lite`, for the canvas renderer, is the far figure standing still. Nothing here allocates after `create`.
 (() => {
   "use strict";
-  const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
+  const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps, scopedMap } = BL.models, { quat } = BL.math;
   const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish, pack } = BL.keepSculpt;
   const { frame } = BL.keepSpiked, DATA = BL.keepGunnarData, BODY = BL.keepFreyData;
   // Metres to one of his units; he stands two high.
@@ -44,11 +44,11 @@
 
   // ---------- what is baked of him (keep-gunnar-data.js) ----------
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out.buffer; };
-  const pictures = {}, picture = (name) => pictures[name] || (pictures[name] = (() => {
+  const pictures = scopedMap(), picture = (name) => pictures.get(name) || pictures.set(name, (() => {
     const { w, h, d } = DATA.pic[name], light = new Float32Array(w * h);
     for (let i = 0; i < light.length; i++) { const c = d.charCodeAt(i); light[i] = (c > 96 ? c - 71 : c > 64 ? c - 65 : c > 47 ? c + 4 : c === 43 ? 62 : 63) / 63; }
     return { w, h, light };
-  })());
+  })()).get(name);
   /** How light the picture `P` is at (s, t), 0 to 1 across and down; 0 past its edges. */
   const lay = (P, s, t) => {
     if (s < 0 || s > 1 || t < 0 || t > 1) return 0;

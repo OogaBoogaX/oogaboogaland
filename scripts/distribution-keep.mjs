@@ -34,7 +34,7 @@ const bake = (root) => {
   for (let i = 0; i < L.TERRAIN.length; i++) add(`terrain:${i}`, K.terrain(i)());
   add("volcanoCone", K.volcanoCone());
   for (let i = 0; i < 8; i++) add(`wall:${i}`, K.wall(i)());
-  for (let i = 0; i < 2; i++) add(`tower:${i}`, K.tower(i)());
+  for (const i of [0, 2, 3]) add(`tower:${i}`, K.tower(i)());
   for (const name of ["gatehouse", "keep", "keepSpire", "balcony", "porch", "storjGate"]) add(name, K[name]());
   return { key, buffer: making.done() };
 };

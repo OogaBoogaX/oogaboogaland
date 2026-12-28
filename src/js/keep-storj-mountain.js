@@ -103,6 +103,6 @@
     }
     return out;
   };
-  const built = [null, null];
-  BL.keepStorjMountain = { tiles: (lite) => built[lite ? 1 : 0] || (built[lite ? 1 : 0] = build(lite)) };
+  const built = M.variants((lite) => build(!!lite));
+  BL.keepStorjMountain = { tiles: (lite) => built(lite ? 1 : 0) };
 })();

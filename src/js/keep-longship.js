@@ -9,8 +9,8 @@
 //
 // `parts(kind, side, near)` is a ship as a list of such parts, in full or as a view from off has her: `kind` "great" (two
 // masts, four guns a side) or "small" (one mast, two guns a side); `side` whose she is (`SIDES`), her sails, paint and
-// dragon in their colours. `flat(kind, side)` is her in plain colours for the canvas renderer. `PLANS[kind]` has where
-// her flags fly (`rig`), her lights stand, her canvas burns and her fire bowls are lit; `MOUTH` is where the dragon
+// dragon in their colours. `flat(kind, side)` is her in plain colours for the canvas renderer. `PLANS[kind]` has
+// her masts (`rig`), where her lights stand, her canvas burns and her fire bowls are lit; `MOUTH` is where the dragon
 // breathes from.
 (() => {
   "use strict";

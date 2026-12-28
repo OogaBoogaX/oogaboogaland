@@ -491,7 +491,7 @@
   // The Roman numeral `n` (1 to 12) as an ice die shows it on its top in place of dots, over a unit cube: strokes cut
   // square in the dots' deep blue, with a bar under them all, so it reads the right way up whichever way the die lies.
   const NUMERALS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"], INK = "#0b3a6e", WIDE = { I: 0.1, V: 0.34, X: 0.34 };
-  const numerals = new Map();
+  const numerals = M.scopedMap();
   const numeral = (n) => {
     if (numerals.has(n)) return numerals.get(n);
     const word = NUMERALS[n], gap = 0.07, tall = 0.5, thick = 0.095, out = [];
@@ -790,7 +790,7 @@
   const torch = cached(() => merge(...[[0.34, 0.07, 0], [0.12, 0.4, 0.07], [0.3, 0.06, 0.44], [0.4, 0.1, 0.52]].map(([w, h, y]) => bevelBox({ w, h, d: w, color: "#2c2a2e", bevel: 0.02, offset: { y: y + h / 2 } }))));
   const bowl = cached(() => merge(bevelBox({ w: 0.8, h: 0.18, d: 0.8, color: STONE[2], bevel: 0.05, offset: { y: 0.09 } }), bevelBox({ w: 0.52, h: 0.42, d: 0.52, color: STONE[0], bevel: 0.05, offset: { y: 0.38 } }),
     lathe({ profile: [[0.24, 0.58], [0.52, 0.78], [0.56, 0.96], [0.47, 0.96], [0.42, 0.88], [0, 0.88]], segments: 8, color: "#2a2f37" }), lathe({ profile: [[0.42, 0.89], [0, 0.94]], segments: 8, color: "#ff7a1a", emissive: 1 })));
-  const waters = new Map();
+  const waters = M.scopedMap();
   const water = (lite) => {
     if (waters.has(lite)) return waters.get(lite);
     const disc = (x, z, a, b, y, color) => {
@@ -804,7 +804,7 @@
     return out;
   };
 
-  const built = new Map();
+  const built = M.scopedMap();
   /** Builds the caves for a renderer kind a slice at a time (keep-halls-models.js `buildSteps`); once. */
   const steps = function* (lite, slice = null) {
     if (built.has(lite)) return built.get(lite);

@@ -331,36 +331,6 @@
     entry: { len: 22, half: 4.5, tall: 6.5, drop: 7.125 }, chamber: { at: 40, r: 18, tall: 12 }, lava: { at: 41, z: 10.5, rx: 7.5, rz: 4.2 },
     paths: [-0.72, 0, 0.72], path: { from: 15.5, len: 14, half: 2.7, tall: 4.6 }, grid: { x0: -4.125, x1: 73.875, z0: -27, z1: 27, y0: -11.25, y1: 8.25 } };
   CAVE.arrive = { x: CAVE.x + 3.6, z: CAVE.z, yaw: Math.PI / 2 };
-  // ---------- Shards' caves ----------
-  // Under Shards (keep-layout.js `SHARDS.mouth`), past the volcano's cave: in from its mouth at `x` toward +x, a
-  // tunnel `entry.len` long sloping `entry.drop` down into a round chamber `chamber.r` across its middle `chamber.at`
-  // in, walled `wall` high under a dome `tall` high; and off it, at each of the `tunnels`' bearings round its middle
-  // (0 straight on, away from the way in), a tunnel `tunnel.len` long, `half` either side and `tall` under its crown,
-  // ending in a round cave `room.r` across, `wall` high under its dome. A torch burns every `torch.every` metres down
-  // each tunnel on its walls by turns, and round the chamber between the tunnels (`torches`, [x, y, z, turn]). The
-  // chamber and the way in are `Shards`; each tunnel and its cave one of `caves`, named for a walker who comes to it.
-  // All of it is cut in blocks `unit` across from the amethyst (keep-halls-models.js `shardsCave`).
-  // Its blocks are the volcano's cave's size, each a step a walker takes up (keep-halls-layout.js `STEP`).
-  const SHARDS_CAVE = { id: "shards", name: "Shards", cave: true, x: CAVE.x + TOWER_SPAN, z: 0, unit: 2 * U,
-    entry: { len: 18, half: 2.6, tall: 6.5, drop: 4.125 }, chamber: { at: 28, r: 10, wall: 4.5, tall: 10.5 }, tunnels: [-2 * Math.PI / 3, -Math.PI / 3, 0, Math.PI / 3, 2 * Math.PI / 3],
-    tunnel: { len: 30, half: 2.0, tall: 5.2 }, room: { r: 5.5, wall: 4, tall: 7.5 }, torch: { every: 6, first: 3, y: 2.4 }, grid: { x0: -6, x1: 81, z0: -47.25, z1: 47.25, y0: -6, y1: 9 } };
-  SHARDS_CAVE.arrive = { x: SHARDS_CAVE.x + 3, z: SHARDS_CAVE.z, yaw: Math.PI / 2 };
-  SHARDS_CAVE.caves = SHARDS_CAVE.tunnels.map((a, i) => ({ id: `shards-${i + 1}`, name: `Shard Cave ${["I", "II", "III", "IV", "V"][i]}`, cave: true, arrive: SHARDS_CAVE.arrive }));
-  SHARDS_CAVE.torches = [];
-  {
-    const C = SHARDS_CAVE, H = C.chamber, P = C.tunnel, deep = -C.entry.drop;
-    C.tunnels.forEach((a, i) => {
-      const cs = Math.cos(a), sn = Math.sin(a);
-      for (let j = 0, along = H.r + C.torch.first; along < H.r + P.len; j++, along += C.torch.every) {
-        const side = j % 2 ? 1 : -1, across = side * (P.half - 0.05), lx = H.at + along * cs - across * sn, lz = along * sn + across * cs;
-        C.torches.push([C.x + lx, deep + C.torch.y, C.z + lz, Math.atan2(side * sn, -side * cs)]);
-      }
-    });
-    for (const deg of [-150, -90, -30, 30, 90, 150]) {
-      const a = deg * Math.PI / 180, r = H.r - 0.3;
-      C.torches.push([C.x + H.at + Math.cos(a) * r, deep + C.torch.y + 0.4, C.z + Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a))]);
-    }
-  }
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   // ---------- Cold Storj's great cave ----------
   // Under Cold Storj's mouth in its mountain's east face (keep-layout.js `STORJ.mouth`), past Outpost Island's last
@@ -410,10 +380,10 @@
     CAVE_AIR.floor = floor; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0;
     return CAVE_AIR.ceil - CAVE_AIR.floor > 0.6;
   };
-  const CAVES = [CAVE, SHARDS_CAVE, STORJ_CAVE];
+  const CAVES = [CAVE, STORJ_CAVE];
   // The lowest any of them goes down: nobody over it has fallen out of the stone.
   const CAVE_FLOOR = -Math.max(...CAVES.map((c) => c.entry.drop));
-  /** The cave region (x, z) lies in (the volcano's `CAVE`, Shards' `SHARDS_CAVE`, Cold Storj's `STORJ_CAVE`), or null. */
+  /** The cave region (x, z) lies in (the volcano's `CAVE`, Cold Storj's `STORJ_CAVE`), or null. */
   const caveNear = (x, z) => {
     if (x > BENEATH.x + STORJ_CAVE.grid.x1 && x < BENEATH.x + BENEATH.x1 && Math.abs(z - BENEATH.z) < BENEATH.z1) return BENEATH;
     for (let i = 0; i < CAVES.length; i++) { const C = CAVES[i]; if (x > C.x + C.grid.x0 - 2 && x < C.x + C.grid.x1 + 2 && Math.abs(z - C.z) < C.grid.z1 + 2) return C; }
@@ -422,37 +392,6 @@
   // The cave's air over (lx, z) about its mouth, into `CAVE_AIR` (its floor, its roof, whether the floor is lava and
   // which path's end it is by, counted from 1); false in the rock.
   const CAVE_AIR = { floor: 0, ceil: 0, lava: false, end: 0 };
-  /** Which of Shards' caves (lx, z) about its mouth is in, counted from 1, or 0 in the chamber and the way in. */
-  const shardsRoom = (lx, z) => {
-    const C = SHARDS_CAVE, dx = lx - C.chamber.at;
-    if (Math.hypot(dx, z) < C.chamber.r + 0.5) return 0;
-    const a = Math.atan2(z, dx);
-    for (let i = 0; i < C.tunnels.length; i++) { const d = Math.atan2(Math.sin(a - C.tunnels[i]), Math.cos(a - C.tunnels[i])); if (Math.abs(d) < 0.5) return i + 1; }
-    return 0;
-  };
-  const shardsShape = (lx, z) => {
-    const C = SHARDS_CAVE, E = C.entry, H = C.chamber, P = C.tunnel, M = C.room, rough = KL.noise(lx * 0.21 + 37, z * 0.21 + 59) - 0.5, deep = -E.drop;
-    let floor = Infinity, ceil = -Infinity;
-    if (lx > C.grid.x0 + 0.5 && lx < E.len + 2) {
-      const u = clamp01(lx / E.len), half = E.half + rough * 0.4, k = z / half;
-      if (Math.abs(k) < 1) { floor = deep * KL.smooth(u); ceil = floor + E.tall * Math.pow(1 - k * k, 0.42) + rough * 0.5; }
-    }
-    const dx = lx - H.at, r = Math.hypot(dx, z), R = H.r + rough * 0.4;
-    if (r < R) { const k = r / R; floor = Math.min(floor, deep); ceil = Math.max(ceil, deep + H.wall + (H.tall - H.wall) * Math.sqrt(1 - k * k) + rough * 0.8); }
-    for (let i = 0; i < C.tunnels.length; i++) {
-      const a = C.tunnels[i], cs = Math.cos(a), sn = Math.sin(a), along = dx * cs + z * sn, across = z * cs - dx * sn;
-      if (along > H.r - 2 && along < H.r + P.len + 1) {
-        const half = P.half + rough * 0.25, k = across / half;
-        if (Math.abs(k) < 1) { floor = Math.min(floor, deep); ceil = Math.max(ceil, deep + P.tall * Math.pow(1 - k * k, 0.45) + rough * 0.4); }
-      }
-      const rr = Math.hypot(along - (H.r + P.len + M.r - 1), across), RR = M.r + rough * 0.6;
-      if (rr < RR) { const k = rr / RR; floor = Math.min(floor, deep); ceil = Math.max(ceil, deep + M.wall + (M.tall - M.wall) * Math.sqrt(1 - k * k) + rough * 0.6); }
-    }
-    if (floor === Infinity) return false;
-    const u = C.unit;
-    CAVE_AIR.floor = Math.round(floor / u) * u; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0;
-    return CAVE_AIR.ceil - CAVE_AIR.floor > 0.6;
-  };
   const caveShape = (lx, z) => {
     const C = CAVE, E = C.entry, H = C.chamber, P = C.path, rough = KL.noise(lx * 0.23 + 91, z * 0.23 + 17) - 0.5, deep = -E.drop;
     let floor = Infinity, ceil = -Infinity, end = 0;
@@ -487,9 +426,9 @@
     if (!C || C === BENEATH) return false;
     const G = C.grid, u = C.unit, lx = x - C.x, lz = z - C.z;
     if (lx < G.x0 || lx >= G.x1 || lz < G.z0 || lz >= G.z1) return false;
-    // Cold Storj's, never cut in blocks, at the very point; the others at their block's middle, as they are cut.
+    // Cold Storj's, never cut in blocks, at the very point; the volcano's at its block's middle, as it is cut.
     if (C === STORJ_CAVE) return storjShape(lx, lz);
-    return (C === CAVE ? caveShape : shardsShape)(G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
+    return caveShape(G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
   };
   /** Whether a body with its feet at `feet` stands in the cave's lava at (x, z). */
   const lavaAt = (x, z, feet) => caveNear(x, z) && caveAir(x, z) && CAVE_AIR.lava && feet < CAVE_AIR.floor + 0.6;
@@ -657,7 +596,6 @@
     const t = towerNear(x, z);
     if (t) return t;
     const cave = caveNear(x, z);
-    if (cave === SHARDS_CAVE) { const i = shardsRoom(x - cave.x, z - cave.z); return i ? cave.caves[i - 1] : cave; }
     if (cave === STORJ_CAVE && feet < BENEATH.under) return BENEATH;
     if (cave) return cave;
     let best = null;
@@ -689,6 +627,6 @@
     return z > KC.z + RW - 0.35 && Math.abs(x) < KEEP.door.half ? "door" : null;
   };
 
-  BL.keepHallsLayout = { STATIONS, COUCH, THRONE, MAGES, ELDER, standMage, TABLE, CAVE, SHARDS_CAVE, STORJ_CAVE, BENEATH, dropAt, middleClear, storjEntryFloor, storjEntryRoof, CAVES, CAVE_FLOOR, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
+  BL.keepHallsLayout = { STATIONS, COUCH, THRONE, MAGES, ELDER, standMage, TABLE, CAVE, STORJ_CAVE, BENEATH, dropAt, middleClear, storjEntryFloor, storjEntryRoof, CAVES, CAVE_FLOOR, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
     ceilAt, inRoom, archTop, aroundK, treadOf, stairPart, around, columns, supportAt, ceilingAt, clearAt, airAt, placeAt, exitAt, ARRIVE, towerArrive, towerTopArrive, LANDING_DOOR };
 })();

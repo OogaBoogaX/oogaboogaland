@@ -46,32 +46,31 @@
     const key = `${title}|${rows.join("|")}|${width}`;
     let out = keep ? labelCache.get(key) : null;
     if (out) return out;
-    const w = 540, h = 90 + rows.length * 50, canvas = document.createElement("canvas"), g = canvas.getContext("2d");
-    canvas.width = w;
-    canvas.height = h;
-    g.fillStyle = "#0d0b0a";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(236,226,206,0.5)";
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, w - 12, h - 12);
-    g.textBaseline = "middle";
-    g.fillStyle = "#f8f4ec";
-    g.font = `bold 36px ${LABEL_FONT}`;
-    g.fillText(title, 26, 42);
-    g.fillStyle = "#ffb347";
-    g.fillRect(26, 64, w - 52, 3);
-    rows.forEach(([name, value, tone], i) => {
-      const y = 100 + i * 50;
-      g.textAlign = "left";
-      g.fillStyle = "#d6cfc1";
-      g.font = `30px ${LABEL_FONT}`;
-      g.fillText(name, 26, y);
-      g.textAlign = "right";
-      g.fillStyle = DATA_TONES[tone] || "#f3ead8";
-      g.font = `bold 30px ${LABEL_FONT}`;
-      g.fillText(String(value), w - 26, y);
+    const w = 540, h = 90 + rows.length * 50, board = BL.models.painted(w, h, (g) => {
+      g.fillStyle = "#0d0b0a";
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = "rgba(236,226,206,0.5)";
+      g.lineWidth = 3;
+      g.strokeRect(6, 6, w - 12, h - 12);
+      g.textBaseline = "middle";
+      g.fillStyle = "#f8f4ec";
+      g.font = `bold 36px ${LABEL_FONT}`;
+      g.fillText(title, 26, 42);
+      g.fillStyle = "#ffb347";
+      g.fillRect(26, 64, w - 52, 3);
+      rows.forEach(([name, value, tone], i) => {
+        const y = 100 + i * 50;
+        g.textAlign = "left";
+        g.fillStyle = "#d6cfc1";
+        g.font = `30px ${LABEL_FONT}`;
+        g.fillText(name, 26, y);
+        g.textAlign = "right";
+        g.fillStyle = DATA_TONES[tone] || "#f3ead8";
+        g.font = `bold 30px ${LABEL_FONT}`;
+        g.fillText(String(value), w - 26, y);
+      });
     });
-    const W = width, H = W * h / w, face = picture(canvas, W, H, 0.03);
+    const W = width, H = W * h / w, face = picture(board, W, H, 0.03);
     const back = bevelBox({ w: W + 0.14, h: H + 0.14, d: 0.08, color: IRON_DK, bevel: 0.03, offset: { z: -0.02 } });
     back.castShadow = false;
     out = { face, back, width: W, height: H };
@@ -1541,11 +1540,8 @@
   const boardFaces = BL.models.scopedMap();
   const boardFace = (note) => boardFaces.get(note) || boardFaces.set(note, paintBoardFace(note)).get(note);
   const paintBoardFace = (note) => {
-    const { w: W, h: H, px: P } = BOARD_FACE, canvas = document.createElement("canvas");
-    canvas.width = W * P;
-    canvas.height = H * P;
-    drawBoardFace(canvas.getContext("2d"), note);
-    return noShadow(picture(canvas, W, H, 0));
+    const { w: W, h: H, px: P } = BOARD_FACE;
+    return noShadow(picture(BL.models.painted(W * P, H * P, (g) => drawBoardFace(g, note)), W, H, 0));
   };
   // The face at its full size from the top left of `g`: the slate, the title, the rows' icons and labels, the note.
   const drawBoardFace = (g, note) => {
@@ -1587,11 +1583,8 @@
   // The board's figures for its right-hand column, each row of `values` a list of [text, kind] runs ("big" or "unit"
   // in gold, "note" in white, "banana" the icon), set on its label's line and shrunk to fit the column if need be.
   const boardValues = (values) => {
-    const V = BOARD_VALUES, P = BOARD_FACE.px, canvas = document.createElement("canvas");
-    canvas.width = V.w;
-    canvas.height = V.h;
-    drawBoardValues(canvas.getContext("2d"), values);
-    return noShadow(picture(canvas, V.w / P, V.h / P, 0));
+    const V = BOARD_VALUES, P = BOARD_FACE.px;
+    return noShadow(picture(BL.models.painted(V.w, V.h, (g) => drawBoardValues(g, values)), V.w / P, V.h / P, 0));
   };
   // The figures' column from the top left of `g`, `BOARD_VALUES` in size.
   const drawBoardValues = (g, values) => {
@@ -2057,11 +2050,12 @@
   // The note on the study hall's post, as the concept writes it: a plank of pale pine nailed up askew, LOCKED in big
   // letters, BANANAS FIRST! under it and a banana drawn in the corner.
   const NOTE_FONT = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive';
-  // A picture on a face at `z`, W by H metres about the origin, for `imageSurface`.
+  // A picture on a face at `z`, W by H metres about the origin, for `imageSurface`: a finished canvas, or one
+  // `painted` (models.js) when it is first drawn.
   const picture = (canvas, W, H, z) => {
     // The finished board is already a texture source. Avoid encoding and decoding it on each visit.
     const face = { verts: [-W / 2, -H / 2, z, W / 2, -H / 2, z, W / 2, H / 2, z, -W / 2, H / 2, z], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    face.imageSurface = { fallback: () => canvas, rect: [-W / 2, -H / 2, W, H] };
+    face.imageSurface = { ...(canvas.fallback ? canvas : { fallback: () => canvas }), rect: [-W / 2, -H / 2, W, H] };
     return face;
   };
   const studyNote = cached(() => {

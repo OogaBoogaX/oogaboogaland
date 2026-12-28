@@ -532,7 +532,7 @@
   // smaller prisms partway down. Every crystal is a six-sided prism of unequal
   // faces under a six-faced point a little off its axis, zoned as amethyst is, deep at its root to pale at its point,
   // in one of a few hues between pink and blue. The carpet is opaque so it hides the prisms behind it.
-  // Only the clusters are translucent (`glass`). Shards uses `carpetGlass` for its own carpet. Clusters stand on a
+  // Only the clusters are translucent (`glass`). Clusters stand on a
   // sunflower's spiral, the middle's longest and thickest; each grows mostly down and a little out along the rock, so
   // the ceiling's silhouette is one rounded mass, lowest under Bitcoin Core. Each cluster stands under the totems
   // nearer it than any other (`crystals()`'s `totems`, places in `plan().totems`); while they are lit the runtime lays
@@ -540,7 +540,7 @@
   const CRYSTAL = {
     hues: [["#291738", "#49305f", "#79618f", "#a38cb5"], ["#321a3b", "#57305f", "#8e5f94", "#b58fb5"], ["#202137", "#383b61", "#646c98", "#949dbb"]],
     core: ["#ff5ad2", "#7a8cff", "#ffc2ee"],
-    depth: 3, clusters: 150, satellites: [4, 8], carpet: 1800, glass: 0.86, carpetGlass: 0.93, lightRange: 4.5, lightBands: 8,
+    depth: 3, clusters: 150, satellites: [4, 8], carpet: 1800, glass: 0.86, lightRange: 4.5, lightBands: 8,
     lensReach: 0.7, cell: (x, z) => Math.floor(z) * 64 + Math.floor(x)
   };
   const BASE_R = PLAN.edge + 0.4, HUES = CRYSTAL.hues.map((h) => h.map(hexToRgb)), CORE = CRYSTAL.core.map(hexToRgb);

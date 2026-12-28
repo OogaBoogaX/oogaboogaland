@@ -1,13 +1,13 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
-// ones: Shards' skeletons, blue and green skeletons and its two
-// roaming goblin sorcerers and its blue Ooga, the ember and ice wraiths of Outpost Island's courtyard, and the Skull
-// Ogre on the bridge into Cold Storj, in `posts()`'s order, each one's
+// ones: the ember and ice wraiths of Outpost Island's courtyard, the skeletons outside it and a blue skeleton, a green
+// one, a goblin sorcerer and a blue Ooga among them, and the Small Spiked Skeletons inside Cold Storj's wall and the
+// Skull Ogre on the bridge into it, in `posts()`'s order, each one's
 // index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's on its bridge or inside its wall near it, Outpost's outside its courtyard near it), walking or running, turns to them,
+// allow (`chase`: Outpost's courtyard near it, Cold Storj's on its bridge or inside its wall near it, Outpost's outside its courtyard near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, takes them in its jaws (a wolf) or fires (a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -39,8 +39,8 @@
   const STEP = 0.1, EVENTS = 64;
   // How far a player may be from an enemy for it to be worked (beyond, it stands as it is) and to be sent.
   const AWAKE = 160;
-  // As scene-keep.js has them: Shards' chase, the knock-back's reel, the walk's step.
-  const SHARDS_CHASE = { aggro: 12, leash: 26 }, REEL = 0.4, STEP_UP = L.STEP;
+  // As scene-keep.js has them: the knock-back's reel, the walk's step.
+  const REEL = 0.4, STEP_UP = L.STEP;
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
   const at = (level, spec) => ({ ...spec, level, ...LEVELS[level] });
   // A skeleton (`ready`) keeps its wait between swings counting down as it runs after someone, so one that runs them
@@ -116,19 +116,13 @@
   const posts = () => {
     if (postList) return postList;
     const out = [], put = (kind, chase, lazy, post) => { if (post) out.push({ kind, chase, lazy, post }); };
-    // Shards': its skeletons, then its blue and green skeletons.
-    L.SHARDS.skeletons.forEach((post) => put("skeleton", "shards", true, post));
-    const F = L.SHARDS.foes;
-    F.blues.forEach((post) => put("blue", "shards", true, post)); F.greens.forEach((post) => put("green", "shards", true, post));
-    // And its two goblin sorcerers, each roaming its half of the island's outside (its post's `patrol`).
-    F.goblins.forEach((post) => put("goblin", "shards", false, post));
-    // And its blue Ooga.
-    F.oogas.forEach((post) => put("blueooga", "shards", true, post));
     // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
     L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
     L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
     // Outpost Island's skeletons outside its courtyard, each standing at its spot, after them.
     L.OUTPOST.foes.skeletons.forEach((post) => put("outskeleton", "outward", true, post));
+    // And the four stronger ones among them.
+    L.OUTPOST.foes.strong.forEach(({ kind, post }) => put(kind, "outward", true, post));
     // The five Small Spiked Skeletons that walk the inside of Cold Storj's wall of dice (their posts' `patrol`).
     L.STORJ.foes.guards.forEach((post) => put("spikedsmall", "storjbridge", false, post));
     // And the Skull Ogre on the bridge into it.
@@ -222,11 +216,6 @@
       const S = k.S, mine = k.hunting && k.target === p.id;
       // The caves' beneath Cold Storj: as their own place says.
       if (S.chase === "beneath") return world.hunts(k, p.x, p.y, p.z, mine);
-      if (S.chase === "shards") {
-        const W = S.post;
-        if (L.shardsDist(p.x, p.z) < 0.5 || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || SHARDS_CHASE.leash)) return false;
-        return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || SHARDS_CHASE.aggro);
-      }
       // Outpost's outside its courtyard: whoever walks there within the post's `aggro`, until they are its `leash` from
       // the post or go into the courtyard or off the island.
       if (S.chase === "outward") {

@@ -12,7 +12,7 @@
 (() => {
   "use strict";
   const BL = window.BL, L = BL.keepLayout, KM = BL.keepModels, LS = BL.keepLongship, G = L.GALLEON;
-  const { geometry, pushVert, box, bevelBox, lathe, moved, turnedX, turnedY, turnedZ, torus, noShadow, cachedSteps, shaded, turn, beam } = BL.models;
+  const { geometry, pushVert, box, bevelBox, lathe, moved, turnedX, turnedY, turnedZ, torus, noShadow, cachedSteps, scopedMap, shaded, turn, beam } = BL.models;
   const { cord, ribbon, tone, faceN, quadN, baluster } = KM.shipKit, { hexToRgb, mulberry32 } = BL.math;
   const { WOOD, ORANGE, IRON, IRON_D, TIMBER, TIMBER_L, ROPE, TAR, PAINT, GLOW, SIDES, SHIELD, V, canvasOf, rgba, line, plait, star, runes, weather, specks, hang, sailPicture, sailOf, farOf, remap, TINTS } = LS.kit;
   const { sin, cos, abs, min, max, hypot, sqrt, PI, TAU, clamp, lerp, pause, picture } = BL.keepSculpt, { round, pow, atan2 } = Math;
@@ -105,7 +105,7 @@
   };
 
   const PLAN = {
-    masts: MASTS.map((m) => [m.z, m.top]), lights: [[0, 14.5, 34.5, 14], [0, 12.4, -29.4, 16], [0, 7.4, 4, 13], [0, 3.2, 8, 9], [0, 3.2, -12, 9]],
+    lights: [[0, 14.5, 34.5, 14], [0, 12.4, -29.4, 16], [0, 7.4, 4, 13], [0, 3.2, 8, 9], [0, 3.2, -12, 9]],
     fires: [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]],
     // [along, size] of the bowls on each rail, and [along, size] of the shields hung under it.
     bowls: [[26.8, 0.55], [13.9, 0.48], [1.4, 0.48], [-8.1, 0.48], [-19.1, 0.5], [-28.2, 0.5]],
@@ -259,7 +259,7 @@
     return { parts: [{ geometry: shaded(round_, flat), yaw: 0 }, ...shields, { geometry: shaded(rigR, rigF), yaw: 0 }, { geometry: noShadow(shaded(fine, fineF)), yaw: 0 }], bowls };
   };
   // Her ports' lids, propped open over her guns, and shut over any port not `armed`.
-  const lidded = new Map();
+  const lidded = scopedMap();
   const lids = (armed = G.ports) => {
     const key = armed.join(); if (lidded.has(key)) return lidded.get(key);
     const list = [];

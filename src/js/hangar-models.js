@@ -704,7 +704,7 @@
   // of glass in a heavy dark frame from `z0` to `glazed`, under a deep header with an orange-framed amber lightbox on it,
   // and past them a solid stretch with the door (an amber-lit window in it, a lever handle, a lamp over it) and a keypad
   // beside it. Inside, lit blue: strips along the ceiling running out to the glass, paneled walls, on the back wall a
-  // chart and a radar stacked beside a big blueprint of the Jet marked READY (`pictures`, painted once), a server rack
+  // chart and a radar stacked beside a big blueprint of the Jet marked READY (`pictures`, painted when first drawn), a server rack
   // with its lights, a filing cabinet with a plant on it and binders beside, and the console, the bolt on its front, its
   // monitors turned to the one of the crew who works it from behind it, facing out over the hall (`LAYOUT.crew`'s last),
   // an office chair behind. `flat` the room, `glow` its lit parts, which the scene dims with the hall's glass, `glass`
@@ -727,27 +727,24 @@
     };
     return { body: make(false), denied: make(true) };
   });
-  // A screen's picture, `w` by `h` metres facing +z, painted on `px` pixels a metre by `paint(g, W, H)`, as bright as
-  // `bright` says.
+  // A screen's picture, `w` by `h` metres facing +z, painted on `px` pixels a metre by `paint(g, W, H)` when it is first
+  // drawn, as bright as `bright` says.
   const screenPicture = (w, h, px, paint, bright = 0.5) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * px); canvas.height = Math.round(h * px);
-    const g = canvas.getContext("2d");
-    paint(g, canvas.width, canvas.height);
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { ...BL.models.painted(Math.round(w * px), Math.round(h * px), paint), rect: [-w / 2, -h / 2, w, h], bright };
     return geo;
   };
-  // A screen's picture painted once and cut into `n` upright slices side by side, each a picture of its own, for a face
+  // A screen's picture cut into `n` upright slices side by side, each a picture of its own cut from one whole let go once all are painted, for a face
   // the Canvas 2D sort would otherwise take whole by its middle: [{ geometry, u }], `u` each slice's middle across it.
   const slicedPicture = (w, h, px, paint, n) => {
-    const full = document.createElement("canvas");
-    full.width = Math.round(w * px); full.height = Math.round(h * px);
-    paint(full.getContext("2d"), full.width, full.height);
-    const out = [];
+    const W = Math.round(w * px), H = Math.round(h * px), whole = BL.models.painted(W, H, paint), out = [];
+    let left = n;
     for (let i = 0; i < n; i++) {
-      const a = Math.round(full.width * i / n), b = Math.round(full.width * (i + 1) / n);
-      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => g.drawImage(full, a, 0, b - a, full.height, 0, 0, b - a, full.height)), u: -w / 2 + (a + b) / 2 / px });
+      const a = Math.round(W * i / n), b = Math.round(W * (i + 1) / n);
+      out.push({ geometry: screenPicture((b - a) / px, h, px, (g) => {
+        g.drawImage(whole.fallback(), a, 0, b - a, H, 0, 0, b - a, H);
+        if (!--left) { left = n; whole.dropPicture(); }
+      }), u: -w / 2 + (a + b) / 2 / px });
     }
     return out;
   };
@@ -3004,7 +3001,7 @@
     iron: models.particleGeometry("#5a6068", 0.11, 0), spark: models.particleGeometry("#ffd36a", 0.08, 1)
   }));
 
-  // The booth's pictures, painted once each (`firePicture(key)`): the screen in each state of the test (`FIRE_SCREENS`),
+  // The booth's pictures, each painted when it is first drawn (`firePicture(key)`): the screen in each state of the test (`FIRE_SCREENS`),
   // the countdown's box at each second (`timer:<n>`), the scope calm and wild (`scope:0`, `scope:1`), the header, the
   // DO NOT PRESS plate, the cabinet's WARNING sign, the JET V2 badge and the hazard stripes of a size (`stripes:<w>:<h>`,
   // metres).
@@ -3239,12 +3236,9 @@
     if (geo) return geo;
     const [kind, a, b] = key.split(":");
     const [w, h] = FIRE_SCREENS[kind] ? [FIRE.screen[3], FIRE.screen[4]] : kind === "timer" ? [FIRE.timer[2], FIRE.timer[3]] : kind === "stripes" ? [Number(a), Number(b)] : FIRE_SIZES[kind];
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * FIRE_PX); canvas.height = Math.round(h * FIRE_PX);
-    paintPicture(canvas.getContext("2d"), canvas.width, canvas.height, key);
     const lit = FIRE_SCREENS[kind] || kind === "timer" || kind === "scope" ? 0.45 : kind === "plate" ? 0.6 : 0.05;
     geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright: lit };
+    geo.imageSurface = { ...BL.models.painted(Math.round(w * FIRE_PX), Math.round(h * FIRE_PX), (g, W, H) => paintPicture(g, W, H, key)), rect: [-w / 2, -h / 2, w, h], bright: lit };
     firePictures.set(key, geo);
     return geo;
   };

@@ -11,7 +11,7 @@
 // (`gun`, `gunsFar`).
 (() => {
   "use strict";
-  const BL = window.BL, { cachedSteps, cached } = BL.models, { CANNON } = BL.keepModels;
+  const BL = window.BL, { cachedSteps, cached, scopedMap } = BL.models, { CANNON } = BL.keepModels;
   const { sin, cos, abs, min, max, hypot, PI, TAU, lerp, ramp, noise, put, pause, mold, sheet, rod, ball, shade, finish } = BL.keepSculpt;
   // Where the trunnions stand in the carriage's frame, the wheels' radius, middle and breadth, and the cheeks' middle.
   const T = { y: CANNON.y, z: 0.25 }, WHEEL = { r: 0.44, x: 0.63, wide: 0.13, face: 0.355 }, CHEEK = 0.4;
@@ -281,7 +281,7 @@
       [box({ w: 1.9, h: 0.24, d: 0.86, color: "#141315", offset: { x: -0.55, y: 0.34, z: 0 } })]);
   });
   // Every gun of a ship at once for a view from off, each `at` [x, y, z, side, size] in her frame, one geometry.
-  const sets = new Map();
+  const sets = scopedMap();
   const gunsFar = (at, key) => {
     if (!sets.has(key)) {
       const one = speck(), g = { ...one, verts: [], faces: [], lines: [], castShadow: false }, n = one.verts.length / 3; g.normals = one.normals ? [] : undefined;

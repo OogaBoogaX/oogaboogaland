@@ -202,7 +202,7 @@
       last = row;
     }
   };
-  const halls = new Map();
+  const halls = M.scopedMap();
   const hall = (lite) => {
     if (halls.has(lite)) return halls.get(lite);
     let pane = M.geometry();
@@ -252,7 +252,7 @@
   // points a stride apart, its faces tinted in the hall's bands and turned in toward its middle, icicles down its crown;
   // and the walkway paved in the gate's near-black stone, flagstones in staggered rows on the slope over black mortar; from
   // the mouth's end (`carve.x0`) to the hall's doorway, whose arch closes over its end, a little short of the arch's face so none of it shows past it. The ice's own atlas, its length.
-  const tunnels = new Map(), FLAGS = ["#1a1b1e", "#1f2024", "#16171a", "#24252a", "#2a2c30"].map(rgb), MORTAR = rgb("#0b0b0d");
+  const tunnels = M.scopedMap(), FLAGS = ["#1a1b1e", "#1f2024", "#16171a", "#24252a", "#2a2c30"].map(rgb), MORTAR = rgb("#0b0b0d");
   const tunnel = (lite) => {
     if (tunnels.has(lite)) return tunnels.get(lite);
     const KL = BL.keepLayout, rock = M.geometry(), floor = M.geometry(), drips = [], rng = BL.math.mulberry32(91597);

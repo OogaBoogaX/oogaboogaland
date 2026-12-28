@@ -14453,7 +14453,9 @@
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
     get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSites?.some((site) => site.warming) || !!headquarters?.mainRooms?.warming || !!labDoor?.entrance.warming; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
-    keeps: ["factory", "arcade"],
+    keeps: ["factory"],
+    // Ooga Arcade's are made behind its shut doors when a visitor comes near.
+    readies: ["arcade"],
     overIsland: true,
     // The hall's meshes, from its last visit or readied behind the shield, stay on the GPU while it is walked into.
     carries: (id, set) => {

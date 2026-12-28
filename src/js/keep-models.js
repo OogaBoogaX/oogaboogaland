@@ -324,17 +324,41 @@
     return yield* meshSteps(g, U, { x: -len / 2, y: -Y0 * U, z: -(OUT + 1) * U }, slice);
   })));
 
+  // The windows and arrow loops round a curtain tower's shaft, in cells from its foot (`roundTower`'s `lights`, `slits`).
+  const towerLights = (tall) => [{ y: 41, n: 6, phase: 0.52, half: 1.7, tall: 9 }, { y: 78, n: 6, phase: 0, half: 3, tall: 11 }, ...(tall ? [{ y: 116, n: 6, phase: 0.52, half: 1.7, tall: 9 }] : [])];
+  const TOWER_SLITS = [{ y: 17, n: 6, tall: 7 }, { y: 57, n: 6, phase: 0.52, tall: 7 }];
+  // The Citadel's towers' marble (`emberShaft`): `cols` by `rows` blocks round the shaft from its foot's top `y0` to its
+  // corbels `y1`, in metres. `cols` in twelfths, so every opening stands on a joint, and `open(i, j)` the cells left to
+  // the stone round one.
+  const emberGrid = variants((tall) => {
+    const y0 = 15 * UK, y1 = (Math.round(CASTLE.towerWalk[tall] / UK) - 6) * UK, cols = 48, rows = Math.round(y1 - y0), ch = (y1 - y0) / rows, holes = new Uint8Array(cols * rows);
+    for (const o of [...towerLights(tall), ...TOWER_SLITS]) {
+      const half = o.half || 0.6, low = Math.floor(((o.y - 1) * UK - y0) / ch), high = Math.floor(((o.y + o.tall + 1.74 * half + 1.4) * UK - y0) / ch);
+      for (let k = 0; k < o.n; k++) {
+        const at = Math.round((k / o.n + (o.phase || 0) / TAU) * cols);
+        for (let j = Math.max(0, low); j <= Math.min(rows - 1, high); j++) holes[j * cols + at % cols] = holes[j * cols + (at + cols - 1) % cols] = 1;
+      }
+    }
+    return { y0, y1, cols, rows, ch, open: (i, j) => holes[j * cols + i] === 1 };
+  });
   // A curtain tower, a part about its axis, its foot at y 0, its gallery opening toward +z: a round tower with a cannon
-  // gallery on its top (keep-layout.js `GALLERY`), a slate spire on its ceiling. `tall` is the taller pair at the
-  // castle's back.
-  const tower = variants((tall) => cachedSteps(snap("tower:" + tall, function* (slice = null) {
-    const R = CASTLE.tower / UK, c = Math.ceil(R) + 6, sx = 2 * c, Y0 = 1, TOP = Y0 + Math.round(CASTLE.towerWalk[tall ? 1 : 0] / UK), CONE = 62, G = L.GALLERY;
+  // gallery on its top (keep-layout.js `GALLERY`), a slate spire on its ceiling. Variant 1 is the taller pair at the
+  // castle's back; 2 and 3 are the same two as the Citadel stands them, the shaft's stone left out but round its openings,
+  // for `emberShaft`.
+  const tower = variants((kind) => cachedSteps(snap("tower:" + kind, function* (slice = null) {
+    const tall = kind & 1, R = CASTLE.tower / UK, c = Math.ceil(R) + 6, sx = 2 * c, Y0 = 1, TOP = Y0 + Math.round(CASTLE.towerWalk[tall] / UK), CONE = 62, G = L.GALLERY;
     const gallery = { h: Math.round(G.height / UK), wall: G.wall / UK, ceil: Math.round(G.ceil / UK), open: G.open,
       well: { half: G.well.half / UK, len: G.well.len / UK, depth: G.well.depth / UK, steps: G.well.steps, door: Math.round(G.well.door / UK), rail: G.well.rail / UK, railTall: Math.round(G.well.railTall / UK) } };
-    const sy = TOP + gallery.h + gallery.ceil + CONE + 14, g = T.makeGrid(sx, sy, sx), K = tools(g), m = masonry(2, 4, Y0);
-    const lights = [{ y: Y0 + 41, n: 6, phase: 0.52, half: 1.7, tall: 9 }, { y: Y0 + 78, n: 6, phase: 0, half: 3, tall: 11 }];
-    if (tall) lights.push({ y: Y0 + 116, n: 6, phase: 0.52, half: 1.7, tall: 9 });
-    roundTower(K, c, c, R, 0, TOP, m, { gallery, cone: CONE, dormers: 4, strings: [Y0 + 35, Y0 + 72, ...(tall ? [Y0 + 109] : [])], slits: [{ y: Y0 + 17, n: 6, tall: 7 }, { y: Y0 + 57, n: 6, phase: 0.52, tall: 7 }], lights });
+    const sy = TOP + gallery.h + gallery.ceil + CONE + 14, g = T.makeGrid(sx, sy, sx), K = tools(g), m = masonry(2, 4, Y0), up = (o) => ({ ...o, y: Y0 + o.y });
+    roundTower(K, c, c, R, 0, TOP, m, { gallery, cone: CONE, dormers: 4, strings: [Y0 + 35, Y0 + 72, ...(tall ? [Y0 + 109] : [])], slits: TOWER_SLITS.map(up), lights: towerLights(tall).map(up) });
+    if (kind > 1) {
+      const E = emberGrid(tall);
+      K.shape(0, sx, Y0 + Math.round(E.y0 / UK), Y0 + Math.round(E.y1 / UK), 0, sx, (x, y, z) => {
+        if (!STONE_CELL[K.get(x, y, z)]) return false;
+        const dx = x + 0.5 - c, dz = z + 0.5 - c, i = Math.floor(frac(Math.atan2(dz, dx) / TAU + 1) * E.cols), j = Math.min(E.rows - 1, Math.floor(((y - Y0 + 0.5) * UK - E.y0) / E.ch));
+        return Math.hypot(dx, dz) < R - 7 || !E.open(i, j);
+      }, 0);
+    }
     yield* pause(slice);
     return yield* meshSteps(g, UK, { x: -c * UK, y: -Y0 * UK, z: -c * UK }, slice);
   })));
@@ -579,7 +603,7 @@
     // footing at each end of every dock's cross. All tagged `outpost`, its towers `outpost-tower` in `L.GALLERIES`' order.
     {
       const O = L.OUTPOST, k = keep(), d = outpostDocks(), tag = "outpost";
-      put(terrain(5)(), 0, 0, 0, false, tag);
+      put(terrain(4)(), 0, 0, 0, false, tag);
       for (const [W, ns, ew] of [[O.outer, 4, 5], [O.inner, 6, 7]]) {
         put(wall(ns)(), O.x, O.z + W, 0, false, tag); put(wall(ns)(), O.x, O.z - W, Math.PI, false, tag);
         put(wall(ew)(), O.x + W, O.z, Math.PI / 2, false, tag); put(wall(ew)(), O.x - W, O.z, -Math.PI / 2, false, tag);
@@ -592,16 +616,6 @@
       put(models.box({ w: 3.2, h: 5.4, d: 0.2, color: "#0b0a0c", offset: { y: 2.7 } }), O.x, door - 0.3, 0, false, tag);
       for (const a of O.arms) put(outpostBridge(), a.gx, a.gz, a.yaw, false, tag);
       for (const t of O.towers) { put(tower(t.tall)(), t.x, t.z, t.yaw, false, "outpost-tower", t.ground); put(towerSkirt(), t.x, t.z, 0, false, tag, t.ground); }
-    }
-    // Shards: its ground, its dock, its paved way down the trench, and the cave's mouth at the trench's foot under its
-    // sign, looking back up the trench to the west.
-    {
-      const S = L.SHARDS, d = shardsDock(), mouth = storjCave().frame, sign = wordSign("SHARDS", 0.7);
-      put(terrain(4)()); put(d.stone); put(d.timber); put(shardsWays());
-      put(mouth, S.mouth.x, S.z, -Math.PI / 2, false, null, S.trench.floor);
-      let low = Infinity;
-      for (let i = 1; i < sign.verts.length; i += 3) low = Math.min(low, sign.verts[i]);
-      put(sign, S.trench.notch.x0 + 0.6, S.z, -Math.PI / 2, false, null, S.plateau - low);
     }
     // BIG BTC's wall round the cone: its eight sides (the gate's first, the two with a stair either side of it), a
     // red-roofed turret at every corner, and the paved way from the gate to the cave.
@@ -643,7 +657,7 @@
       const forge = armoryDock();
       put(forge.stone, 0, 0, 0, false, "shipyard"); put(forge.timber, 0, 0, 0, false, "shipyard");
     }
-    CASTLE.towers.forEach(([x, z, t], i) => { put(tower(t)(), x, z, L.GALLERIES[i].yaw, false, "castle-tower"); put(towerSkirt(), x, z, i * 2.3); });
+    CASTLE.towers.forEach(([x, z, t], i) => { const yaw = L.GALLERIES[i].yaw; put(tower(2 + t)(), x, z, yaw, false, "castle-tower"); put(emberShaft(t + (tall ? 0 : 2)), x, z, yaw, false, "castle-shaft"); put(towerSkirt(), x, z, i * 2.3); });
     put(wall(0)(), 0, CZ - HZ, Math.PI);
     put(gatehouse(), 0, GATE.front);
     L.TURRETS.forEach((t, i) => { const l = L.LADDERS[i], ice = t.guard ? iceTurret(tall ? 0 : 1) : null; put(ice ? ice.drum : turret(), t.x, t.z, t.yaw, false, "turret", t.y); put(ice ? ice.crown : turretCrown(), t.x, t.z, t.yaw, false, "turret-crown", t.y); put(turretLadder(Math.round((l.top - l.bottom) * 4) / 4)(), l.x, l.z, t.yaw, false, "turret-ladder", l.bottom); });
@@ -801,21 +815,39 @@
     return merge(...parts);
   };
   const turretCrown = cached(() => crownOf(L.TURRET.rise, BLACK_STONE));
+  // Blocks in the dice's frosted finish, with no masonry seams drawn over them: how bright they glow and how strongly the
+  // finish shows. `lite` as `iceDie`.
+  const frost = (g, lite, glow = DIE_GLOW, strength = 1) => {
+    for (const f of g.faces) f.emissive = glow;
+    delete g.voxel; g.lines.length = 0;
+    BL.pokerIce.material(g, !!lite);
+    if (g.imageSurface) g.frostSkin = strength;
+    g.castShadow = false;
+    return g;
+  };
   // Cold Storj's turrets (`TURRETS`' `guard`): the same drum and merlons `STORJ.turretTall` times as tall, their blocks
   // the ice of its dice (`iceDie`), each in a tone of their light blue, glowing and frosted as the dice are, with no
   // masonry seams drawn over them. `lite` as `iceDie`.
   const ICE_BLOCKS = ["#4cbff5", "#56c6f9", "#45b8ef", "#62cbfa"];
   const iceTurret = variants((lite) => {
     const H = L.TURRET.rise * L.STORJ.turretTall;
-    const frost = (g) => {
-      for (const f of g.faces) f.emissive = DIE_GLOW;
-      delete g.voxel; g.lines.length = 0;
-      BL.pokerIce.material(g, !!lite);
-      if (g.imageSurface) g.frostSkin = 1;
-      g.castShadow = false;
-      return g;
-    };
-    return { drum: frost(drum(H, ICE_BLOCKS, 7411, 15)), crown: frost(crownOf(H, ICE_BLOCKS)) };
+    return { drum: frost(drum(H, ICE_BLOCKS, 7411, 15), lite), crown: frost(crownOf(H, ICE_BLOCKS), lite) };
+  });
+  // The shaft of a Citadel tower (`tower` 2 and 3), a part on the tower's own frame: the arena's blocks in the marble of
+  // the Citadel Dice, far dimmer than the dice so the marble shows by night, mixed with the turrets' black stone (the
+  // finish takes only orange faces). Variant 1 the taller; 2 and 3 the canvas
+  // renderer's.
+  const EMBER_BLOCKS = ["#f7931a", "#ff9f2a", "#e88414"], EMBER = { black: 0.5, glow: 0.1, frost: 0.45, cells: 1.6 };
+  const emberShaft = variants((kind) => {
+    const E = emberGrid(kind & 1), rand = mulberry32(7433), crag = geometry(), R = CASTLE.tower, w1 = TAU * R / E.cols;
+    layBlocks(E.cols, E.rows, BIG_BLOCKS, rand, (i, j) => !E.open(i, j), (i, j, w, h) => {
+      const a = (i + w / 2) / E.cols * TAU, cs = Math.cos(a), sn = Math.sin(a), R0 = R - 0.2 + rand() * 0.1;
+      stone(crag, [cs * R0, E.y0 + (j + h / 2) * E.ch, sn * R0], [-sn, 0, cs], UP, [cs, 0, sn], w * w1 + BIG.lap, h * E.ch + BIG.lap, BIG.depth, BIG.chamfer, Math.min(w, h) > 1 ? 0.14 : 0.1, (rand() < EMBER.black ? BLACK_STONE : EMBER_BLOCKS)[Math.floor(rand() * 3)]);
+    });
+    const g = frost(shaded([crag]), kind > 1, EMBER.glow, EMBER.frost);
+    // The shader's amber is the finish with cells; one cell spans the whole tower, so no seam crosses it.
+    if (g.imageSurface) { g.imageSurface.atlasCells = EMBER.cells; g.imageSurface.atlasMin = [-R - 1, E.y0 - 1, -R - 1]; g.imageSurface.atlasMax = [R + 1, E.y1 + 1, R + 1]; }
+    return g;
   });
   // Its ladder, a part, its foot at the origin and `rise` tall, standing `L.TURRET.off` off the drum behind it (+z),
   // with a timber ledge from its head to the deck.
@@ -972,7 +1004,7 @@
           continue;
         }
         // Outpost Island is the castle island's own grass and rock, down to its beach of black sand.
-        if (which === 5) {
+        if (which === 4) {
           if (L.seaAt(wx, wz)) top = SEA;
           else if (steep >= 3) top = ROCK + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
           else if (y < L.SEA + 1.6) top = y < L.SEA + 0.8 ? ASH_WET : ASH;
@@ -985,8 +1017,7 @@
         if (which >= 1) {
           // The volcano's island is the same slate, lava in its streams' channels, ash inside its wall, cinders on
           // its court, in the cave's mouth and down the path to its dock.
-          // Shards is the islet's own slate, its way and its trench down to the cave in cinders.
-          const cinder = which === 4 ? L.onShardsWay(wx, wz) > 0.55 || L.shardsTrench(wx, wz) !== null : which === 1 ? L.onIsletPath(wx, wz) > 0.55 : L.onVolcanoCourt(wx, wz) > 0.6 || L.inVolcanoMouth(wx, wz) || (Math.abs(wz - L.VOLCANO.z) < 2.3 && wx > L.VOLCANO.dock.quay.x1 - 0.5 && wx < L.VOLCANO.court.x0 + 1);
+          const cinder = which === 1 ? L.onIsletPath(wx, wz) > 0.55 : L.onVolcanoCourt(wx, wz) > 0.6 || L.inVolcanoMouth(wx, wz) || (Math.abs(wz - L.VOLCANO.z) < 2.3 && wx > L.VOLCANO.dock.quay.x1 - 0.5 && wx < L.VOLCANO.court.x0 + 1);
           top = L.seaAt(wx, wz) ? SEA : which === 2 && L.lavaStream(wx, wz) > 0 ? LAVA : cinder ? CINDER : y < L.SEA + 1.6 ? (y < L.SEA + 0.8 ? ASH_WET : ASH) : which === 2 && L.bigBtcAt(wx, wz, 60) && L.wallPlace(wx, wz).v < 0 ? ASH : SLATE + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
           const base = x * sy * sz + z;
           for (let j = 0; j < t; j++) d[base + j * sz] = j === t - 1 || top === SEA ? top : SLATE + ((j >> 1) + (x >> 2)) % 3;
@@ -1045,90 +1076,10 @@
   });
 
   // ---------- Cold Storj ----------
-  // Cold Storj's paved way, in the land's frame: the mouth's floor, flagged as its quay is; Shards' in the land's blue-greys (`WAY_STONE`): a bed a stride along at a time following the
-  // way's line, its top just under the walked height, and on it three flagstones across, their joints wandering, and
-  // with `kerbX` a low kerb along one edge.
-  const WAY_STONE = { stones: ["#7f8a97", "#6d7885", "#8c97a3", "#616c79", "#77828f"], bed: "#212226", kerb: "#2a2c31" };
-  // A stride of paved way from (ax, ay, az) to (bx, by, bz), `half` either side of its line, into `parts`: its bed,
-  // three flagstones across it and, with `kerbX`, a kerb that far to one side, in `tones`.
-  const wayLayer = (parts, rand, tones = WAY_STONE) => (ax, ay, az, bx, by, bz, half, kerbX, kerbZ) => {
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2, my = (ay + by) / 2, len = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(bx - ax, bz - az), cs = Math.cos(yaw), sn = Math.sin(yaw);
-    parts.push(moved(models.turnedY(box({ w: half * 2 + 0.3, h: 0.9, d: len + 0.3, color: tones.bed, offset: { y: -0.5 } }), yaw), mx, my, mz));
-    const cut = [-half, -half / 3 + (rand() - 0.5) * 0.7, half / 3 + (rand() - 0.5) * 0.7, half];
-    for (let k = 0; k < 3; k++) {
-      const w = cut[k + 1] - cut[k] - 0.08, c = (cut[k] + cut[k + 1]) / 2;
-      parts.push(moved(models.turnedY(bevelBox({ w, h: 0.12, d: len - 0.07, color: tones.stones[Math.floor(rand() * tones.stones.length)], bevel: 0.035, offset: { x: c, y: -0.06 + rand() * 0.015 } }), yaw), mx, my, mz));
-    }
-    if (kerbX !== undefined) parts.push(moved(models.turnedY(box({ w: 0.4, h: 0.32, d: len + 0.2, color: tones.kerb, offset: { y: 0.1 } }), yaw), mx + kerbX, my, mz + kerbZ));
-  };
+  // Cold Storj's paved way, in the land's frame: the mouth's floor, flagged as its quay is.
   const storjWays = cached(() => {
     const M = L.STORJ.mouth;
     return moved(paved((x, z) => L.inStorjMouth(x, z), M.x - M.deep, M.x + L.STORJ.gate.front, M.z - M.half, M.z + M.half, 1.6, 5521), 0, M.y, 0);
-  });
-  // Shards' paved way (keep-layout.js `SHARDS`), in the land's frame, as Cold Storj's ways are flagged: from its quay up
-  // to the plateau and east to the trench, and down the trench's treads to the court before the cave's mouth, each
-  // stretch of it as level as the terrain's blocks under it; and the court and the notch flagged over.
-  const shardsWays = cached(() => {
-    const parts = [], S = L.SHARDS, T = S.trench, rand = mulberry32(8653), lay = wayLayer(parts, rand), u = TERRAIN_UNIT;
-    const run = (x0, x1, half) => {
-      let from = x0, y = L.terrainTop(x0 + u / 2, S.z);
-      for (let x = x0 + u; x <= x1; x += u) {
-        const next = x < x1 ? L.terrainTop(x + u / 2, S.z) : NaN;
-        if (next === y) continue;
-        for (let a = from; a < x - 0.01; a += 1.25) lay(a, y, S.z, Math.min(x, a + 1.25), y, S.z, half);
-        from = x; y = next;
-      }
-    };
-    run(S.way.x0 + 0.5, T.x0, S.way.half);
-    run(T.x0, T.court.x0, T.half);
-    const C = T.court, N = T.notch, flat = (x, z) => (x > C.x0 && x < C.x1 && Math.abs(z - S.z) < C.half - 0.1) || (x >= C.x1 && x < N.x1 && Math.abs(z - S.z) < N.half - 0.1);
-    parts.push(moved(paved(flat, C.x0, N.x1, S.z - C.half, S.z + C.half, 1.4, 8657), 0, T.floor, 0));
-    return merge(...parts);
-  });
-  // Shards' crystal (keep-layout.js `SHARDS.clusters`), in the land's frame: Merge Rock's own quartz
-  // (repo-island-models.js `quartz`) grown up out of the ground, glowing of itself in its colours taken a share of the
-  // way to its cores' light, as a lit cluster under Merge Rock does: `clusters`, a lead crystal and its satellites at
-  // each of the layout's places, and `carpet`, short crystals scattered over the dry ground clear of the way, each
-  // its own glass. WebGL draws them; Canvas 2D, which sorts every face, keeps to the ground's own glow.
-  const SHARD_LIGHT = 0.45;
-  const shardsCrystals = cached(() => {
-    const RM = BL.repoIslandModels, S = L.SHARDS, T = S.trench, light = [RM.CORE[1], RM.CORE[0], RM.CORE[2], RM.CORE[1]];
-    const hues = RM.HUES.map((h) => h.map((c, i) => c.map((v, ch) => v + (light[i][ch] - v) * SHARD_LIGHT)));
-    const clusters = { verts: [], faces: [], lines: [] }, carpet = { verts: [], faces: [], lines: [] }, root = (x, z) => L.terrainTop(x, z);
-    for (const c of S.clusters) {
-      const rand = mulberry32(math.fnv1a(`shards/${c.seed}`)), hue = hues[Math.floor(rand() * hues.length)], len = c.tall, r = 0.16 + 0.2 * c.size;
-      const dx = (rand() - 0.5) * 0.35, dz = (rand() - 0.5) * 0.35;
-      RM.quartz(clusters, c.x, root(c.x, c.z), c.z, dx, 1, dz, r, len, hue, rand, 6, 0.4);
-      for (let m = 0, count = 3 + Math.floor(rand() * 4); m < count; m++) {
-        const turn = rand() * TAU, off = r * (1 + rand() * 1.2), ox = Math.cos(turn), oz = Math.sin(turn), tilt = 0.3 + rand() * 0.5, px = c.x + ox * off, pz = c.z + oz * off;
-        RM.quartz(clusters, px, root(px, pz), pz, dx + ox * tilt, 1, dz + oz * tilt, r * (0.4 + rand() * 0.35), len * (0.3 + rand() * 0.4), hue, rand, 6, 0.4);
-      }
-    }
-    const rand = mulberry32(8663), n = 520, golden = Math.PI * (3 - Math.sqrt(5));
-    for (let k = 0; k < n; k++) {
-      const at = (S.r - 2) * Math.sqrt((k + 0.5) / n), a = k * golden, x = S.x + Math.sin(a) * at + (rand() - 0.5) * 1.6, z = S.z + Math.cos(a) * at + (rand() - 0.5) * 1.6;
-      const hue = hues[Math.floor(rand() * hues.length)], r = 0.07 + rand() * 0.09, tilt = rand() * TAU, lean = rand() * 0.6;
-      if (L.seaAt(x, z) || (x < T.notch.x1 + 2 && Math.abs(z - S.z) < 5) || (x < S.dock.quay.x1 + 2 && Math.abs(z - S.z) < 13)) continue;
-      RM.quartz(carpet, x, root(x, z), z, Math.cos(tilt) * lean, 1, Math.sin(tilt) * lean, r, r * (2.5 + rand() * 3), hue, rand, 6, 0.3, false);
-    }
-    clusters.glass = RM.CRYSTAL.glass; carpet.glass = RM.CRYSTAL.carpetGlass;
-    return { clusters: noShadow(clusters), carpet: noShadow(carpet) };
-  });
-  // A cave's mouth along a path, a part looking out along +z, its foot at the origin: an arch of grey blocks framing the
-  // notch cut into the rock behind it, dark behind it (`frame`, open: Shards'); `rock` and `ice` the same sealed by a
-  // wall of ice glowing faintly blue, a drift of snow at its foot.
-  const storjCave = cached(() => {
-    const C = { half: 2.1, tall: 4.6 }, rock = [], rand = mulberry32(6203), shades = ["#2a2c31", "#33353b", "#212226"];
-    for (let k = 0; k < 7; k++) for (const sx of [-1, 1]) rock.push(bevelBox({ w: 0.9, h: 0.72, d: 1.4, color: shades[Math.floor(rand() * 3)], bevel: 0.1, offset: { x: sx * (C.half + 0.45), y: 0.36 + k * 0.7, z: -0.3 } }));
-    for (let k = -3; k <= 3; k++) rock.push(bevelBox({ w: 1.02, h: 0.9, d: 1.4, color: shades[Math.floor(rand() * 3)], bevel: 0.1, offset: { x: k * 0.98, y: C.tall + 0.45 + (Math.abs(k) < 2 ? 0.1 : 0), z: -0.3 } }));
-    const dark = box({ w: C.half * 2, h: C.tall, d: 0.2, color: "#07090c", offset: { y: C.tall / 2, z: -3.85 } });
-    const ice = box({ w: C.half * 2 - 0.1, h: C.tall - 0.1, d: 0.3, color: "#8fc6e8", emissive: 0.32, offset: { y: C.tall / 2, z: -2.9 } });
-    // The notch's ceiling, where the mountain's blocks would leave it open to the sky.
-    rock.push(box({ w: C.half * 2 + 0.2, h: 0.8, d: 4.2, color: "#212226", offset: { y: C.tall + 0.4, z: -1.9 } }));
-    const drift = lathe({ profile: [[0, 0.9], [0.9, 0.82], [1.7, 0.5], [2.4, 0]], segments: 12, color: "#eaf0f6" });
-    drift.verts.forEach((v, i, a) => { if (i % 3 === 0) a[i] *= 0.85; else if (i % 3 === 2) a[i] = a[i] * 0.4 - 2.1; });
-    // `frame`, the arch and the dark behind it alone, for a mouth that is open (Shards').
-    return { rock: merge(...rock, dark, drift), ice, frame: merge(...rock, dark) };
   });
   // The gate of Cold Storj's tunnel mouth (keep-layout.js `STORJ.gate`), in the land's frame: the castle's own stone as
   // its curtain's west and east gates are (`wall` variant 3), blocks twice theirs to its size: a face set into the
@@ -1281,7 +1232,7 @@
     if (g.imageSurface) g.frostSkin = 1;
     return noShadow(g);
   });
-  // Cold Storj's dock (keep-layout.js `STORJ.dock`), in the land's frame, as Shards' is but facing east to the castle, and with no pier.
+  // Cold Storj's dock (keep-layout.js `STORJ.dock`), in the land's frame, as BIG BTC's is but facing east to the castle, and with no pier.
   const storjDock = cachedSteps(function* (slice = null) {
     const S = L.STORJ;
     return yield* westQuay(S.dock, S.z, L.SEA - S.deep - 1.2, 7, 8521, 8527, slice, true);
@@ -1404,7 +1355,7 @@
       return g;
     };
     const m = MOAT.half + 1, mz = MOAT.halfZ + 1;
-    const FAR = 2600, A = TERRAIN[0], B = TERRAIN[1], C = TERRAIN[2], D = TERRAIN[3], E = TERRAIN[4], F = TERRAIN[5], Y = L.SEA;
+    const FAR = 2600, A = TERRAIN[0], B = TERRAIN[1], C = TERRAIN[2], D = TERRAIN[3], F = TERRAIN[4], Y = L.SEA;
     const moat = noShadow(sheet(-m, m, CZ - mz, CZ + mz, MOAT.water, SEA_HEX));
     const LIFT = 0.05, S = (x0, x1, z0, z1, y, color) => sheet(x0, x1, z0, z1, y + LIFT, color, "moonlit"), over = geometry();
     for (let w = 0; w < TERRAIN.length; w++) {
@@ -1418,8 +1369,7 @@
       }
     }
     const sea = noShadow(merge(over, S(-FAR, D.x0, -FAR, FAR, Y, SEA_HEX), S(D.x1, A.x0, -FAR, FAR, Y, SEA_HEX),
-      S(D.x0, D.x1, -FAR, D.z0, Y, SEA_HEX), S(D.x0, F.x0, D.z1, FAR, Y, SEA_HEX), S(F.x0, D.x1, D.z1, F.z0, Y, SEA_HEX), S(F.x0, D.x1, F.z1, FAR, Y, SEA_HEX), S(A.x1, E.x0, -FAR, FAR, Y, SEA_HEX), S(E.x1, C.x0, -FAR, FAR, Y, SEA_HEX),
-      S(E.x0, E.x1, -FAR, E.z0, Y, SEA_HEX), S(E.x0, E.x1, E.z1, FAR, Y, SEA_HEX),
+      S(D.x0, D.x1, -FAR, D.z0, Y, SEA_HEX), S(D.x0, F.x0, D.z1, FAR, Y, SEA_HEX), S(F.x0, D.x1, D.z1, F.z0, Y, SEA_HEX), S(F.x0, D.x1, F.z1, FAR, Y, SEA_HEX), S(A.x1, C.x0, -FAR, FAR, Y, SEA_HEX),
       S(C.x1, FAR, -FAR, FAR, Y, SEA_HEX), S(C.x0, C.x1, -FAR, C.z0, Y, SEA_HEX), S(C.x0, C.x1, C.z1, FAR, Y, SEA_HEX),
       S(A.x0, A.x1, -FAR, A.z0, Y, SEA_HEX), S(A.x0, A.x1, A.z1, B.z0, Y, SEA_HEX), S(A.x0, B.x0, B.z0, B.z1, Y, SEA_HEX), S(B.x1, A.x1, B.z0, B.z1, Y, SEA_HEX),
       S(A.x0, A.x1, B.z1, FAR, Y, SEA_HEX)));
@@ -2320,13 +2270,15 @@
     storjDice();
     yield* storjDock.steps(slice);
     yield* storjGate.steps(slice);
-    storjCave(); storjMouth(); storjSign();
+    storjMouth(); storjSign();
     yield* wall(0).steps(slice);
     yield* wall(1).steps(slice);
     yield* wall(2).steps(slice);
     yield* wall(3).steps(slice);
     yield* tower(0).steps(slice);
-    yield* tower(1).steps(slice);
+    yield* tower(2).steps(slice);
+    yield* tower(3).steps(slice);
+    for (const t of [0, 1]) { yield* pause(slice); emberShaft(t); }
     yield* gatehouse.steps(slice);
     yield* keep.steps(slice);
     yield* keepSpire.steps(slice);
@@ -2337,15 +2289,11 @@
     yield* armoryDock.steps(slice);
     yield* volcanoDock.steps(slice);
     yield* terrain(4).steps(slice);
-    yield* shardsDock.steps(slice);
-    yield* terrain(5).steps(slice);
     for (let i = 4; i < 8; i++) yield* wall(i).steps(slice);
     yield* outpostBridge.steps(slice);
     yield* storjBridge.steps(slice);
     yield* outpostDocks.steps(slice);
     yield* pause(slice);
-    shardsWays();
-    if (BL.repoIslandModels) { yield* pause(slice); shardsCrystals(); }
     bigBtcWall();
     smith(); alchemist(); westPortcullis();
     for (const kind of Object.keys(YARD_PROPS)) { yield* pause(slice); yardProp(kind); }
@@ -2517,7 +2465,7 @@
     "....................................XXXXXXXXX...........................................",
     ".......................................XXXX............................................."
   ];
-  // BIG BTC's mark for its sails and flags, after its logo: BIG over BTC in heavy blocks, each letter nine tall with
+  // BIG BTC's mark for its sails, after its logo: BIG over BTC in heavy blocks, each letter nine tall with
   // strokes two across, the two words a cell apart along a row and two rows apart, each row centred in the widest.
   const BIG_BTC_MARK = (() => {
     const B = ["XXXXXX.", "XXXXXXX", "XX...XX", "XX..XX.", "XXXXX..", "XX..XX.", "XX...XX", "XXXXXXX", "XXXXXX."];
@@ -2530,11 +2478,6 @@
     const pad = (line) => { const l = (n - line.length) >> 1; return ".".repeat(l) + line + ".".repeat(n - line.length - l); };
     return [...top.map(pad), pad(""), pad(""), ...bottom];
   })();
-  // A raider's mark, a skull over crossed bones, a cell a block.
-  const SKULL = [
-    ".......XXXXXXXXX.......", ".....XXXXXXXXXXXXX.....", "....XXXXXXXXXXXXXXX....", "...XXXXXXXXXXXXXXXXX...", "...XXXXXXXXXXXXXXXXX...", "...XX...XXXXXXX...XX...", "...XX...XXXXXXX...XX...",
-    "...XX...XXXXXXX...XX...", "...XXXXXXXX.XXXXXXXX...", "....XXXXXX...XXXXXX....", ".....XXXXXXXXXXXXX.....", "......XX.XX.XX.XX......", "......XX.XX.XX.XX......", ".......XXXXXXXXX.......",
-    "XX...................XX", "XXXX...............XXXX", "..XXXXX.........XXXXX..", ".....XXXXXX.XXXXXX.....", "........XXXXXXX........", ".....XXXXXX.XXXXXX.....", "..XXXXX.........XXXXX..", "XXXX...............XXXX", "XX...................XX"];
   // ---- The ships' kit (`shipKit`): what the fleet is modelled with (keep-longship.js, keep-galleon.js, keep-cursed.js).
   // A colour a shade darker or lighter.
   const tone = (hex, k) => hexToRgb(hex).map((c) => Math.min(255, Math.round(c * k)));
@@ -2917,7 +2860,7 @@
   // The volcano island's dock (keep-layout.js `VOLCANO.dock`), in the land's frame, as the shipyard's: `stone`, the
   // quay along the shore, its faces in the arena's blocks, flagged, iron bollards down its seaward edge; `timber`, the
   // oak pier out from its middle; and `glow`, the dull red light at the back of the cave mouth's cut.
-  // A dock on an island's west shore, as BIG BTC's and Shards' are: the quay `D.quay` with its seaward face down to `low`
+  // A dock on an island's west shore, as BIG BTC's is: the quay `D.quay` with its seaward face down to `low`
   // in `rows` of the arena's blocks, its pier `D.pier` out from its middle at `mid`.
   // With `east` its face to the sea is on the east instead, and with no `D.pier` it has none.
   const westQuay = function* (D, mid, low, rows, seed, flags, slice, east = false) {
@@ -2962,11 +2905,6 @@
     const h = O.inner - CASTLE.wall - 0.2;
     const yard = moved(paved((x, z) => Math.max(Math.abs(x), Math.abs(z)) < h, -h, h, -h, h, 1.6, 9323), O.x, 0, O.z);
     return { stone: merge(...stone), timber: merge(...wood), yard };
-  });
-  // Shards' dock (keep-layout.js `SHARDS.dock`), BIG BTC's own, its quay's face going down into the deep water along it.
-  const shardsDock = cachedSteps(function* (slice = null) {
-    const S = L.SHARDS;
-    return yield* westQuay(S.dock, S.z, S.dock.deep - 0.5, 9, 8609, 8611, slice);
   });
   const HALL_DARK = "#2a1f17", ORANGE = "#d9611a";
   // The shipyard's dressing (keep-layout.js `SHIPYARD.props`), each a part with its foot at the origin: `yardProp(kind)`.
@@ -3096,20 +3034,20 @@
   // edge nearer the pole (the scene hangs each from the one before it and waves them in the wind): black with an orange
   // border, the Ooga Booga logo in white on both faces, each read the right way round.
   const SPIRE_FLAG = { pole: 3.4, top: 3.15, w: 2.4, h: 1.5, cols: 10, border: 0.1 };
-  // Bitcoin's mark, for ShipWars' BITCOIN: its flag here and its sails (keep-longship.js).
+  // Bitcoin's mark, for ShipWars' BITCOIN: its sails (keep-longship.js).
   const BITCOIN_MARK = ["....XX.XX.....", "....XX.XX.....", "XXXXXXXXXXX...", "XXXXXXXXXXXX..", "..XXX...XXXXX.", "..XXX....XXXX.", "..XXX....XXXX.", "..XXX...XXXX..", "..XXXXXXXXX...", "..XXXXXXXXXXX.", "..XXX....XXXXX", "..XXX.....XXXX", "..XXX.....XXXX", "..XXX....XXXXX", "XXXXXXXXXXXXX.", "XXXXXXXXXXXX..", "....XX.XX.....", "....XX.XX....."];
-  const flagOf = variants((skull) => {
-    const bigBtc = skull === "bigbtc", btc = skull === "bitcoin", cursed = skull === "cursed", LOGO = bigBtc ? BIG_BTC_MARK : btc ? BITCOIN_MARK : skull ? SKULL : SAIL_LOGO, EDGE_A = cursed ? "#141216" : skull ? "#cfc9bb" : "#d9611a", EDGE_B = cursed ? "#1f1c22" : skull ? "#e2dccd" : "#e06a1f";
+  const spireFlag = cached(() => {
+    const LOGO = SAIL_LOGO, EDGE_A = "#d9611a", EDGE_B = "#e06a1f";
     const F = SPIRE_FLAG, cw = F.w / F.cols, IRONB = "#1f2024", cols = Array.from({ length: F.cols }, () => []);
     const pole = merge(box({ w: 0.1, h: F.pole, d: 0.1, color: IRONB, offset: { y: F.pole / 2 } }), moved(lathe({ profile: [[0, 0], [0.08, 0], [0.11, 0.08], [0.06, 0.2], [0, 0.3]], segments: 8, color: "#a8873c" }), 0, F.pole, 0));
     const y0 = -F.h / 2;
     for (let k = 0; k < F.cols; k++) {
-      const parts = cols[k], x = cw / 2, edgeX = k === F.cols - 1, tall = cursed ? F.h * (1 - 0.075 * k) : F.h;
-      parts.push(box({ w: cw + 0.004, h: tall - 2 * F.border, d: 0.035, color: btc ? (k & 1 ? "#e88a12" : "#f7931a") : bigBtc ? (k & 1 ? "#a01912" : "#b82117") : k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
-      for (const sy of [-1, 1]) parts.push(box({ w: cw + 0.004, h: F.border, d: 0.045, color: k & 1 ? EDGE_A : EDGE_B, offset: { x, y: y0 + sy * (tall - F.border) / 2 } }));
-      if (edgeX) parts.push(box({ w: F.border, h: tall, d: 0.045, color: EDGE_B, offset: { x: cw - F.border / 2, y: y0 } }));
+      const parts = cols[k], x = cw / 2, edgeX = k === F.cols - 1;
+      parts.push(box({ w: cw + 0.004, h: F.h - 2 * F.border, d: 0.035, color: k & 1 ? "#141216" : "#18151a", offset: { x, y: y0 } }));
+      for (const sy of [-1, 1]) parts.push(box({ w: cw + 0.004, h: F.border, d: 0.045, color: k & 1 ? EDGE_A : EDGE_B, offset: { x, y: y0 + sy * (F.h - F.border) / 2 } }));
+      if (edgeX) parts.push(box({ w: F.border, h: F.h, d: 0.045, color: EDGE_B, offset: { x: cw - F.border / 2, y: y0 } }));
     }
-    const px = Math.min((F.w * (cursed ? 0.4 : 0.66)) / LOGO[0].length, bigBtc || btc ? (F.h - 2 * F.border) * 0.8 / LOGO.length : Infinity), n = LOGO[0].length, x0 = cursed ? 0.2 : (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
+    const n = LOGO[0].length, px = F.w * 0.66 / n, x0 = (F.w - n * px) / 2, ly0 = y0 + LOGO.length * px / 2;
     LOGO.forEach((line, r) => {
       const y = ly0 - (r + 0.5) * px;
       for (const side of [1, -1]) {
@@ -3128,15 +3066,6 @@
     });
     return { pole, cols: cols.map((p) => merge(...p)), col: cw };
   });
-  const spireFlag = () => flagOf(false);
-  // A raider's flag: the same, its mark a skull over crossed bones and its border bone white.
-  const raiderFlag = () => flagOf(true);
-  // The Cursed's pennant: black to its edges, narrowing to the fly, a small skull near the pole.
-  const cursedFlag = () => flagOf("cursed");
-  // BIG BTC's: red under a white border, BIG BTC in white.
-  const bigBtcFlag = () => flagOf("bigbtc");
-  // BITCOIN's (ShipWars): its orange under a pale border, its mark in white.
-  const bitcoinFlag = () => flagOf("bitcoin");
   // The mark over the head of whoever is waiting to hear a quest is done ("?"; one with a quest to give has a `holoWord`, "Quest"): a gold glyph
   // of light a unit tall about its middle, turned to the view by the scene.
   const questMark = variants((glyph) => lightPicture(96, 128, 64, (g, w, h) => {
@@ -3203,18 +3132,7 @@
   // or laid on the ground by the scene.
   const BEAM_GLOW = [255, 140, 30], BEAM_CORE = [255, 236, 190];
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-  // A canvas `w` by `h` painted by `paint` when it is first drawn, let go once its texture is up (gl-renderer.js
-  // `drawImageSurface`) and painted again for another; Canvas 2D, which draws from it every frame, keeps it.
-  const painted = (w, h, paint) => {
-    let canvas = null;
-    return {
-      fallback: () => {
-        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; paint(canvas.getContext("2d"), w, h); }
-        return canvas;
-      },
-      dropPicture: () => { if (canvas) canvas.width = canvas.height = 0; canvas = null; }
-    };
-  };
+  const painted = BL.models.painted;
   const lightPicture = (w, h, foot, paint) => {
     const unit = 1 / h, W = w * unit, x0 = -W / 2, y0 = -foot * unit;
     const geo = { verts: [x0, y0, 0, x0 + W, y0, 0, x0 + W, y0 + 1, 0, x0, y0 + 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
@@ -3686,6 +3604,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { SHARD_HEX, holoLight, windWisp, WISP, DIE_HELD, citadelDie, citadelDiePips, questWord, portalWord, portalSheet, eyeFlare, iceShard, ICE_SHARDS, archBridge, shipKit: { cord, ribbon, tone, faceN, quadN, turnAt, baluster, BIG_BTC_MARK, BITCOIN_MARK, LOGO_MARK: SAIL_LOGO }, blockFace, candleGlow, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjCave, storjGate, storjMouth, storjSign, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, questMark, holoWord, raiderFlag, cursedFlag, bigBtcFlag, bigBtcWall, mallet, helm, HELM, fireGlow, ashPuff, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, bitcoinFlag, shard, shardGlow, SHARD_HEX, shieldWall, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, CANNON, fireball, blueFireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, smash, waterCandle, CANDLE, hangChain, balcony, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, whiteBeam, lavaFlame, blueFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { SHARD_HEX, holoLight, windWisp, WISP, DIE_HELD, citadelDie, citadelDiePips, questWord, portalWord, portalSheet, eyeFlare, iceShard, ICE_SHARDS, archBridge, shipKit: { cord, ribbon, tone, faceN, quadN, turnAt, baluster, BIG_BTC_MARK, BITCOIN_MARK, LOGO_MARK: SAIL_LOGO }, blockFace, candleGlow, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjWays, storjGate, storjMouth, storjSign, storjDock, storjShards, storjDice, iceDie, iceDiePips, storjBridge, storjSteps, snowFlake, questMark, holoWord, bigBtcWall, mallet, helm, HELM, fireGlow, ashPuff, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, outpostBridge, outpostDocks, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, shard, shardGlow, SHARD_HEX, shieldWall, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, CANNON, fireball, blueFireball, aimDot, questCrystal, keepWeapon, heldWeapon, HELD, skeleton, SKELETON, GREEN_SKELETON, smash, waterCandle, CANDLE, hangChain, balcony, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, whiteBeam, lavaFlame, blueFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, westBridge, westPortcullis, shipyard, armoryDock, yardProp, FURNACE, wordSign, smith, alchemist, leaf, chainLink, portcullis, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

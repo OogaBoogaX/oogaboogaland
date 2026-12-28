@@ -806,10 +806,9 @@
     for (const s of [-1, 1]) { const a = A0 + FLOOR_SECTOR / 2 + s * 0.3, r = RI - 0.05; out.push([Math.cos(a) * r, H + 2.4, Math.sin(a) * r, 8, WARM, Math.atan2(-Math.cos(a), -Math.sin(a)), "torch"]); }
     return out.map((l) => [l[0] + t.x, l[1], l[2] + t.z, l[3], l[4], l[5], l[6]]);
   };
-  // Shards' caves': a torch on each of its places (keep-halls-layout.js `SHARDS_CAVE.torches`), reaching down the
-  // tunnel to the next.
-  // And Cold Storj's tunnel's the same (keep-halls-layout.js `STORJ_CAVE.torches`), and its hall's (keep-storj-cave.js).
-  const lamps = cached(() => [...HALL_LAMPS, ...TOWERS.flatMap(towerLamps), ...[HL.SHARDS_CAVE, HL.STORJ_CAVE].flatMap((C) => C.torches.map(([x, y, z, turnBy]) => wall(x, y, z, turnBy, 8.5))), ...BL.keepStorjCave.torches.map((t) => wall(...t))]);
+  // Cold Storj's tunnel's: a torch on each of its places (keep-halls-layout.js `STORJ_CAVE.torches`), reaching down it to
+  // the next; and its hall's (keep-storj-cave.js).
+  const lamps = cached(() => [...HALL_LAMPS, ...TOWERS.flatMap(towerLamps), ...HL.STORJ_CAVE.torches.map(([x, y, z, turnBy]) => wall(x, y, z, turnBy, 8.5)), ...BL.keepStorjCave.torches.map((t) => wall(...t))]);
 
   // ---------- out of the doors ----------
   // What a door shows of the night outside it, a quad facing back in: the yard's flags and the curtain over them with a
@@ -874,27 +873,6 @@
     }
     return geo;
   });
-  // Shards' caves (keep-halls-layout.js `SHARDS_CAVE`), the same way and in the same dark basalt over a cinder floor.
-  const shardsCave = cachedSteps(function* (slice = null) {
-    return yield* carveCave(HL.SHARDS_CAVE, CAVE_RGB, () => 0, () => 6, () => 4, basalt, slice);
-  });
-  // A cluster of Merge Rock's quartz (repo-island-models.js `quartz`) standing in the middle of Shards' chamber and of
-  // each of its caves, lit from within, as the island's own are (keep-models.js `shardsCrystals`); WebGL alone.
-  const shardsCaveCrystals = cached(() => {
-    const RM = BL.repoIslandModels, C = HL.SHARDS_CAVE, H = C.chamber, P = C.tunnel, M = C.room, deep = -C.entry.drop, g = { verts: [], faces: [], lines: [] };
-    const light = [RM.CORE[1], RM.CORE[0], RM.CORE[2], RM.CORE[1]], hues = RM.HUES.map((h) => h.map((c, i) => c.map((v, ch) => v + (light[i][ch] - v) * 0.5)));
-    const sites = [[C.x + H.at, C.z, 1.6], ...C.tunnels.map((a) => { const d = H.r + P.len + M.r - 1; return [C.x + H.at + Math.cos(a) * d, C.z + Math.sin(a) * d, 1.1]; })];
-    sites.forEach(([x, z, size], k) => {
-      const rand = BL.math.mulberry32(BL.math.fnv1a(`shards-cave/${k}`)), hue = hues[k % hues.length], len = 1.4 + 2.2 * size, r = 0.18 + 0.2 * size;
-      RM.quartz(g, x, deep, z, 0, 1, 0, r, len, hue, rand, 6, 0.45);
-      for (let m = 0; m < 7; m++) {
-        const turn = m / 7 * TAU + rand() * 0.5, off = r * (1.2 + rand()), ox = Math.cos(turn), oz = Math.sin(turn), tilt = 0.35 + rand() * 0.5;
-        RM.quartz(g, x + ox * off, deep, z + oz * off, ox * tilt, 1, oz * tilt, r * (0.4 + rand() * 0.3), len * (0.3 + rand() * 0.4), hue, rand, 6, 0.45);
-      }
-    });
-    g.glass = RM.CRYSTAL.glass;
-    return models.noShadow(g);
-  });
   const buildSteps = function* () {
     yield* BL.keepModels.buildSteps();
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }, pack = (value) => BL.keepPack.built(value, slice);
@@ -905,8 +883,6 @@
     yield* pack(yield* towerInside(0).steps(slice));
     yield* pack(yield* towerInside(1).steps(slice));
     yield* pack(yield* cave.steps(slice));
-    yield* pack(yield* shardsCave.steps(slice));
-    if (BL.repoIslandModels) { yield* pause(slice); yield* pack(shardsCaveCrystals()); }
     // The lounge's fireplace.
     yield* BL.keepHearth.steps(slice);
     // The lounge's couch and the top level's high seats.
@@ -923,5 +899,5 @@
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { cave, shardsCave, shardsCaveCrystals, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle, lectern, cauldron, brewWater };
+  BL.keepHallsModels = { cave, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle, lectern, cauldron, brewWater };
 })();

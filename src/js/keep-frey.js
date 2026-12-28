@@ -23,7 +23,7 @@
 // scene's (scene-keep.js `wardensUpdate`). Nothing here allocates after `create`.
 (() => {
   "use strict";
-  const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps } = BL.models, { quat } = BL.math;
+  const BL = window.BL, { createNode, addChild } = BL.scene, { cachedSteps, scopedMap } = BL.models, { quat } = BL.math;
   const { sin, cos, exp, abs, min, max, hypot, floor, sqrt, atan2, PI, TAU, clamp, lerp, ramp, bell, wrap, pause, hash, noise, put, mold, sheet, rod, ball, shade, finish, pack } = BL.keepSculpt;
   const { limb, frame, place, legs, J: BONES, DIMS: GIANT, STRIDE } = BL.keepSpiked, { CH, CUTS } = BL.keepDraugr, DATA = BL.keepFreyData;
   // `BIG` her size against the great one's, `U` the metres to one of her units.
@@ -47,11 +47,11 @@
   // ---------- what is baked of her (keep-frey-data.js) ----------
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out.buffer; };
   // A piece of the picture, laid flat: a letter a point for how light it is, then for each four points two of colour.
-  const pictures = {}, picture = (name) => pictures[name] || (pictures[name] = (() => {
+  const pictures = scopedMap(), picture = (name) => pictures.get(name) || pictures.set(name, (() => {
     const { w, h, d, rag } = DATA.pic[name], code = (i) => { const c = d.charCodeAt(i); return (c > 96 ? c - 71 : c > 64 ? c - 65 : c > 47 ? c + 4 : c === 43 ? 62 : 63) * 255 / 63; }, rgb = new Float32Array(w * h * 3), n = w * h, m = n / 4, light = new Float32Array(n);
     for (let j = 0, i = 0; j < h; j++) for (let k = 0; k < w; k++, i++) { const c = (j >> 1) * (w >> 1) + (k >> 1), y = light[i] = code(i), b = (code(n + c) - 128) / 0.564, r = (code(n + m + c) - 128) / 0.713; rgb[i * 3] = y + r; rgb[i * 3 + 1] = y - 0.509 * r - 0.194 * b; rgb[i * 3 + 2] = y + b; }
     return { w, h, rgb, light, rag };
-  })());
+  })()).get(name);
   const W4 = [0, 0, 0, 0], H4 = [0, 0, 0, 0], cubic = (t, o) => { const a = t * t, b = a * t; o[0] = (-t + 2 * a - b) / 2; o[1] = (2 - 5 * a + 3 * b) / 2; o[2] = (t + 4 * a - 3 * b) / 2; o[3] = (b - a) / 2; };
   /** The picture `P` at (s, t), 0 to 1 across and down, over `out` by `k`. */
   const lay = (P, s, t, out, k = 1) => {
@@ -75,10 +75,10 @@
   const behind = (x, y, out, k = 1) => lay(picture("back"), (REAR[0] - 294.2 * x - REAR[1]) / REAR[3], (down(y) - REAR[2]) / REAR[4], out, k);
   const relief = (x, y, wide) => rise(picture("front"), (AHEAD[0] + 294.2 * x - AHEAD[1]) / AHEAD[3], (down(y) - AHEAD[2]) / AHEAD[4], wide);
   // How far her skin is from an axis down a part of her, `a` round it from her front and `t` along it.
-  const tables = {}, girth = (name) => tables[name] || (tables[name] = (() => {
+  const tables = scopedMap(), girth = (name) => tables.get(name) || tables.set(name, (() => {
     const { na, nt, r } = DATA.table[name], R = new Uint16Array(bytes(r));
     return (a, t) => { const x = ((a / TAU) % 1 + 1) % 1 * na, y = clamp(t, 0, 1) * (nt - 1), i = floor(x) % na, j = min(nt - 2, floor(y)), u = x - floor(x), v = y - j, n = (i + 1) % na; return lerp(lerp(R[j * na + i], R[j * na + n], u), lerp(R[(j + 1) * na + i], R[(j + 1) * na + n], u), v) / 20000; };
-  })());
+  })()).get(name);
 
   // ---------- her paints ----------
   const tint = (out, r, g, b, k) => { out[0] = lerp(out[0], r, k); out[1] = lerp(out[1], g, k); out[2] = lerp(out[2], b, k); };

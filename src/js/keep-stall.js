@@ -12,7 +12,7 @@
 (() => {
   "use strict";
   const BL = window.BL, L = BL.keepLayout, DATA = BL.keepStallData, S = L.STALL, ARMS = L.ARMS, SHIP = BL.keepLongship, KIT = SHIP.kit;
-  const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedZ, noShadow, cached, cachedSteps, beam } = BL.models;
+  const { geometry, pushVert, face, box, bevelBox, lathe, merge, moved, turnedZ, noShadow, cached, cachedSteps, scopedMap, beam } = BL.models;
   const { canvasOf, rgba, line, plait, star, runes, weather, specks, stamp, OOGA, beaker, paintShield, ORANGE, SHIELD } = KIT, { mulberry32 } = BL.math;
   const { sin, cos, abs, min, max, floor, PI, TAU, clamp, lerp, pause, picture, pictured } = BL.keepSculpt, { round, hypot, atan2 } = Math;
   const WHITE = [255, 255, 255], OAK = "#3a281b", OAK_D = "#241811", IRON = "#26262a", INK = rgba(ORANGE), GAP = "rgb(20,16,15)", CLOTH = [30, 27, 28];
@@ -253,7 +253,7 @@
     if (name === "fur") { const n = g.verts.length / 3; g.verts = [...g.verts, ...g.verts]; g.vertexPigment = Uint8Array.from([...c, ...c]); for (const q of [...g.faces]) g.faces.push({ ...q, i: q.i.map((i) => i + n).reverse() }); }
     return g;
   };
-  const made = new Map(), solidOf = (name) => { if (!made.has(name)) made.set(name, noShadow(solid(name))); return made.get(name); };
+  const made = scopedMap(), solidOf = (name) => { if (!made.has(name)) made.set(name, noShadow(solid(name))); return made.get(name); };
   // The light in a lantern hung by its chain's top at 0.
   const GLOW_Y = -1.7;
   const glass = () => noShadow(merge(moved(lathe({ profile: [[0, -0.27], [0.2, -0.27], [0.215, 0], [0.2, 0.27], [0, 0.27]], segments: 6, color: "#ff9a33", emissive: 1 }), 0, GLOW_Y, 0))), pane = cached(glass);
@@ -426,7 +426,7 @@
     ...Object.fromEntries([["sword", 2.5, 2.4], ["sword2", 2.5, 2.2], ["sword4", 2.5, 2.4], ["axe", 2.35, 1.15], ["wand", 2.4, 1.3]].map(([id, size, k]) => [`arm:${id}`, () => lit(BL.keepModels.keepWeapon(id, 1), size, k)])),
     "arm:die": () => diceHolo(BL.keepModels.iceDie(0), BL.keepModels.iceDiePips(0), [10, 34, 62], [120, 176, 214])
   };
-  const holo = (() => { const done = new Map(); return (id) => { if (!done.has(id)) done.set(id, MADE[id]()); return done.get(id); }; })();
+  const holo = (() => { const done = scopedMap(); return (id) => { if (!done.has(id)) done.set(id, MADE[id]()); return done.get(id); }; })();
   const steps = function* (slice = null) { yield* HALLS.ship.steps(slice); yield* HALLS.arms.steps(slice); for (const q of [...S.rings, ...ARMS.rings]) { holo(q.id); yield* pause(slice); } };
   // ---------- Old Gunnar's window ----------
   // What it is built of (scene-keep.js `yard`, style.css `.keep-yard`): the hall's own baked timber as style properties for `el`; its

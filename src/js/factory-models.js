@@ -793,7 +793,7 @@
   // The donations board on the right wall between the study hall and the kiosk, over the walkway, as its concept draws
   // it: a timber frame bolted with iron round a dark board, standing in a niche of the rock, a lantern on a chain from
   // each end of its top beam, candles on the rock ledge under it and ivy over it. The board's face
-  // (`boardFace(note)`) carries its title, icons and labels, painted once for each corner note (simulated, test or
+  // (`boardFace(note)`) carries its title, icons and labels, painted when first drawn, one for each corner note (simulated, test or
   // real tips); its figures (`boardValues`) are a picture of their
   // own laid over its right-hand column, repainted when they change. `BOARD` places the face and the figures in the
   // board's frame and, in the cave's, the lanterns' hooks.

@@ -32,7 +32,7 @@
   // The bananas a ship of each class pays whoever sank her (out at sea: a ShipWars match pays its own, `SHIPWARS_PAY`).
   const SINK_BANANAS = { small: 25, large: 60, galleon: 120 };
   const TOWER_XP = 120;
-  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000, galleons: 5000, citadel: 1000, frost: 1000 };
+  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000, galleons: 5000, citadel: 1000, frost: 1000 };
   const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall", "galleons"];
   // Old Gunnar's quests at his hall in the shipyard, one after another: the ship level each asks before he gives it, and
   // the bananas it pays on top of its experience (the land's purse, paid by the scene when it is done).

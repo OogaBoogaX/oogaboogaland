@@ -56,7 +56,7 @@
   };
   const SHADOW_STEP = 8, SHADOW_RISE = 2;
   // The cave's light: its lava's, and each path's rockfall's; and what lava does to whoever stands in it, every `LAVA_S`.
-  const ICE_TINT = [0.45, 0.8, 1.4], DEEP_ICE_TINT = [0.16, 0.3, 0.52], WINDOW_TINT = [0.1, 0.4, 0.62], ROOF_TINT = [0.31, 0.65, 1.21], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
+  const ICE_TINT = [0.45, 0.8, 1.4], DEEP_ICE_TINT = [0.16, 0.3, 0.52], WINDOW_TINT = [0.1, 0.4, 0.62], ROOF_TINT = [0.31, 0.65, 1.21], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
   const LAVA_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const INDOOR = { direct: 0.05, ambient: 0.4 }, TOWER = { direct: 0.45, ambient: 0.3 }, ROOFTOP = { direct: 0.5, ambient: 0.32 }, TORCH = 0.75;
   // The halls stand about the great door's wall line; the yard's castle stands this far along z from it.
@@ -93,8 +93,6 @@
   const WHEEL = 2 * (L.STAIR.r0 - 0.5), WHEEL_TURN = 0.045, WHEEL_ALPHA = 0.85;
   // The hearth's fire: a clump of flames of their own sizes, each flickering on its own, and sparks flying up off it.
   const HEARTH_FIRE = [[0, 0.15, 0, 1.55], [-0.45, 0.05, 0.1, 1.05], [0.5, 0.05, -0.05, 1.1], [-0.15, 0.3, -0.2, 0.85], [0.2, 0, 0.25, 0.8], [0.75, 0, 0.15, 0.55], [-0.8, 0, -0.05, 0.6]];
-  // The purple and pink dust rising off the crystal in Shards' chamber and caves, a mote every `every` seconds.
-  const SHARD_DUST = { every: 0.06, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.07, 1)) };
   // The pixie dust rising off the top level's fire.
   const FIRE_DUST = ["#ffd27a", "#fff3c4", "#ffb347", "#ff9de6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.06, 1));
   // Cold Storj's circle in its cave (keep-halls-layout.js `STORJ_CAVE.circle`): the great die's cold
@@ -443,7 +441,7 @@
 
   // ---------- the halls for a visit ----------
   const build = () => {
-    const s = { lamps: [], order: null, flames: [], crows: [], pendulums: [], wheels: [], swingers: [], foes: null, lava: 0, brewDust: [], fireDust: 0, shardDust: 0, cave: null, alchemy: null, sparkAt: 0, bubbles: [], portal: null, seats: [], candles: null, candleNodes: [], outside: null };
+    const s = { lamps: [], order: null, flames: [], crows: [], pendulums: [], wheels: [], swingers: [], foes: null, lava: 0, brewDust: [], fireDust: 0, cave: null, alchemy: null, sparkAt: 0, bubbles: [], portal: null, seats: [], candles: null, candleNodes: [], outside: null };
     addChild(root, createNode({ geometry: HM.halls() }), createNode({ geometry: HM.liner() }), createNode({ geometry: HM.floors() }));
     // Outpost Island's towers' insides are drawn only while the visitor is in one (`s.outposts`).
     s.outposts = [];
@@ -462,16 +460,6 @@
       lamp(s, C.x + 12, -2.5, C.z, 13, LAVA_TINT);
       lamp(s, C.x + 1.5, 3, C.z, 10, [0.35, 0.45, 0.8]);
       C.paths.forEach((a, i) => lamp(s, C.x + C.chamber.at + Math.cos(a) * far, -C.entry.drop + 2.4, C.z + Math.sin(a) * far, 10, PATH_TINTS[i]));
-    }
-    // Shards' caves: their amethyst, the night at their mouth, the crystal standing in the chamber and in each cave
-    // where the renderer draws glass, and its glow; the torches down each tunnel are lamps (keep-halls-models.js).
-    {
-      const C = L.SHARDS_CAVE, H = C.chamber, deep = -C.entry.drop, far = H.r + C.tunnel.len + C.room.r - 1;
-      addChild(root, createNode({ geometry: HM.shardsCave() }), createNode({ geometry: BL.models.box({ w: 0.1, h: 8, d: 7, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3, z: C.z }, sightHidden: true }));
-      if (renderer.kind === "webgl2") addChild(root, createNode({ geometry: HM.shardsCaveCrystals(), sightHidden: true }));
-      lamp(s, C.x + H.at, deep + 3, C.z, 14, SHARD_TINT);
-      s.shardSites = [[C.x + H.at, C.z], ...C.tunnels.map((a) => [C.x + H.at + Math.cos(a) * far, C.z + Math.sin(a) * far])];
-      C.tunnels.forEach((a) => lamp(s, C.x + H.at + Math.cos(a) * far, deep + 2.5, C.z + Math.sin(a) * far, 9, SHARD_TINT));
     }
     // Cold Storj's great cave: the night at its tunnel's mouth; the tunnel and the hall (keep-storj-cave.js) and the
     // sea round them, drawn only while the visitor is in the cave, the sea's reef stood the first time they are
@@ -569,9 +557,9 @@
       addChild(p.tag === "keep-top" ? root : s.outside, node);
     }
     addChild(root, s.outside);
-    // The spires' flags, as the yard flies them.
+    // The great spire's flag, as the yard flies it.
     s.flags = [];
-    BL.keepFlags.plant(s.outside, root, YARD_SHIFT, s.flags);
+    BL.keepFlags.plant(root, YARD_SHIFT, s.flags);
     // The lanterns hung under the keep's balconies, and the torches round them, out past its arches.
     // The great cauldron's water, and the dust rising off it.
     addChild(root, createNode({ geometry: HM.brewWater(), position: { x: KC.x, y: UPF + BREW_Y, z: KC.z }, sightHidden: true }));
@@ -871,8 +859,6 @@
     if (place === "drop" && world.keepDrop) { const d = world.keepDrop; world.keepDrop = null; return d; }
     // In at the volcano's cave mouth.
     if (place === "cave") return { ...L.CAVE.arrive, y: L.supportAt(L.CAVE.arrive.x, L.CAVE.arrive.z, 1) };
-    // Down the trench into Shards' caves.
-    if (place === "shards") return { ...L.SHARDS_CAVE.arrive, y: L.supportAt(L.SHARDS_CAVE.arrive.x, L.SHARDS_CAVE.arrive.z, 1) };
     // In at the mouth of Cold Storj's tunnel.
     if (place === L.STORJ_CAVE.id) return { ...L.STORJ_CAVE.arrive, y: L.supportAt(L.STORJ_CAVE.arrive.x, L.STORJ_CAVE.arrive.z, 1) };
     const top = /^towertop-(\d+)$/.exec(place || "");
@@ -1177,12 +1163,6 @@
       s.sparkAt = 0.07 + Math.random() * 0.12;
       fx.spawnParticle(BREW_DUST[(Math.random() * BREW_DUST.length) | 0], (Math.random() - 0.5) * 1.4, 0.5 + Math.random() * 0.6, L.HEARTH_AT.z + 0.4 + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5, 1.2 + Math.random() * 1.4, (Math.random() - 0.3) * 0.4, 0.7 + Math.random() * 0.8, 6, -0.3, -100);
     }
-    // Purple and pink dust rising off the crystal in Shards' chamber and in each of its caves.
-    if (here && (here === L.SHARDS_CAVE || L.SHARDS_CAVE.caves.includes(here)) && (s.shardDust -= dt) <= 0) {
-      s.shardDust = SHARD_DUST.every * (0.5 + Math.random());
-      const [cx, cz] = s.shardSites[(Math.random() * s.shardSites.length) | 0], a = Math.random() * Math.PI * 2, r = 0.2 + Math.random() * 0.6, cs = Math.cos(a), sn = Math.sin(a);
-      fx.spawnParticle(SHARD_DUST.bits[(Math.random() * SHARD_DUST.bits.length) | 0], cx + cs * r, -L.SHARDS_CAVE.entry.drop + Math.random() * 3, cz + sn * r, cs * 0.1, 0.5 + Math.random() * 0.5, sn * 0.1, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
-    }
     // Orange fairy dust rising off the rooftop's fire.
     if (onRoof && (s.fireDust -= dt) <= 0) {
       s.fireDust = 0.04 + Math.random() * 0.05;
@@ -1349,17 +1329,9 @@
         add("village", "Ice village", level.x + LOW.VILLAGE.x, level.z, "core", "A ring of six huts on the far side of the bridge, and the gate to the Frost Warden's arena at its back.");
         add("arena", "The Frost Warden's arena", level.x + LOW.ARENA.x, level.z, "gate", "A fight for as many as go in together. The gate falls behind you, and nobody leaves till he does.");
       } else {
-        const cave = L.SHARDS_CAVE.caves.includes(level) ? L.SHARDS_CAVE : level;
-        add("exit", "Cave entrance", cave.x, cave.z, "exit", "Follow the entrance tunnel back outside.");
-        const x = cave.x + (cave.chamber || cave.hall).at;
-        if (cave === L.SHARDS_CAVE) {
-          const r = cave.chamber.r + cave.tunnel.len + cave.room.r - 1;
-          for (const [i, a] of cave.tunnels.entries()) {
-            const room = cave.caves[i];
-            add(room.id, room.name, x + Math.cos(a) * r, cave.z + Math.sin(a) * r, "core", "At the end of the tunnel from the central chamber.");
-          }
-        } else if (cave.circle) add("hole", "The broken ice", cave.circle.x, cave.circle.z, "core", "The hole under the floating die. Jump in to reach the caves beneath.");
-        else add("lava", "Lava pool", cave.x + cave.lava.at, cave.z + cave.lava.z, "forge", "Keep clear of the lava in the chamber.");
+        add("exit", "Cave entrance", level.x, level.z, "exit", "Follow the entrance tunnel back outside.");
+        if (level.circle) add("hole", "The broken ice", level.circle.x, level.circle.z, "core", "The hole under the floating die. Jump in to reach the caves beneath.");
+        else add("lava", "Lava pool", level.x + level.lava.at, level.z + level.lava.z, "forge", "Keep clear of the lava in the chamber.");
       }
       return points;
     },
