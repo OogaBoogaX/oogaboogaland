@@ -2324,7 +2324,7 @@
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
     const room = level.rooms.find(room => room.index === spec.index);
-    const site = { spec, kind: spec.kind, room, ceiling: room.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
+    const site = { spec, kind: spec.kind, room, source: room, ceiling: room.ceiling, ready: null, den: null, building: null, near: false, inside: false, warming: false, foundUntil: 0 };
     if (!site.room) throw new Error(`No HQ room ${spec.index}`);
     const steps = spec.kind === "office" ? officeSteps : spec.kind === "bedroom" ? bedroomSteps : denSteps;
     site.ready = BL.doorReady.create({ code: spec.code, scope: "hub", steps: (slice) => steps(site, slice) });
@@ -2410,33 +2410,107 @@
     addTarget(poster, { kind: "den-poster", den });
     den.targets = targets.slice(start);
   };
-  // The portable Den uses the claim's own sign and lower mattress. B1 6
-  // remains outside the claim pool even when this design is in storage.
-  const assignRooms = (sites, vacant) => {
-    const site = headquarters.denSite, source = site.source;
-    const active = headquarters.mainRooms.denRoom;
-    const room = active === undefined ? source : active;
-    if (site.room !== room) {
-      site.ready.reset();
-      const den = site.den;
-      if (den) {
-        BL.headquartersDen.liveBoard(false);
-        den.shown = den.group.visible = false;
-        for (const node of den.targets) removeTarget(node);
-        removeChild(root, den.group);
-        drop(placed, den.group);
-        site.den = null;
-      }
-      site.room = room;
-      site.ceiling = room?.ceiling;
-      site.near = site.inside = site.warming = false;
-      site.foundUntil = 0;
-      headquarters.roomSigns.find(sign => sign.room === source).node.visible = room === source;
-      headquarters.mattresses.find(bed => bed.room === source).node.visible = room === source;
+  // All original builds are private layout choices. Move the scene builder
+  // to the selected owner's current ordinary claim, not a historical door.
+  // Old served feeds retain the former three rooms until the new feed arrives.
+  const moveOriginal = (site, room) => {
+    if (site.room === room) return;
+    site.ready.reset();
+    const build = site.den || site.building;
+    if (build) {
+      if (site.kind === "den") BL.headquartersDen.liveBoard(false);
+      build.shown = build.group.visible = false;
+      for (const node of build.targets || build.picks?.map(pick => pick.node) || []) removeTarget(node);
+      removeChild(root, build.group);
+      drop(placed, build.group);
+      site.den = site.building = null;
     }
+    site.room = room;
+    site.ceiling = room?.ceiling;
+    site.near = site.inside = site.warming = false;
+    site.foundUntil = 0;
+  };
+  const originalSigns = unified => {
+    for (const sign of headquarters.roomSigns) {
+      if (!sign.originalRoom || sign.unified === unified) continue;
+      sign.unified = unified;
+      if (unified) {
+        sign.legacyGeometry ||= sign.node.geometry;
+        sign.legacyPosition ||= { ...sign.node.position };
+        sign.ordinaryGeometry ||= headquartersModels.roomSign(sign.room, LAZY_BEDDING);
+        sign.node.geometry = sign.ordinaryGeometry;
+        if (!headquarters.mainRooms.sites.has(sign.room)) sign.node.visible = true;
+        sign.node.position.x = sign.legacyPosition.x - .04 * sign.sr;
+        sign.node.position.y = sign.room.floor + 3.78;
+        sign.node.position.z = sign.legacyPosition.z + .04 * sign.cr;
+        if (!headquarters.hangingSigns.includes(sign)) {
+          headquarters.hangingSigns.push(sign);
+          addTarget(sign.node, { kind: "room-sign", roomSign: sign });
+        }
+        const mattress = headquarters.mattresses.find(bed => bed.room === sign.room && !bed.bunk);
+        if (mattress) {
+          mattress.node.visible = true;
+          const item = headquarters.lazyBeds.find(item => item.bed === mattress);
+          if (item) {
+            item.sign = sign.node;
+            if (item.geometry && !item.stone) item.stone = headquartersModels.roomStone(sign.node, item.geometry.mattress.sheet.pattern);
+            if (item.stone) item.stone.visible = item.near;
+          } else {
+            sign.unifiedStone ||= headquartersModels.roomStone(sign.node, mattress.sheet.pattern);
+            sign.unifiedStone.visible = true;
+          }
+        }
+      } else if (sign.legacyGeometry) {
+        const item = headquarters.lazyBeds.find(item => item.bed.room === sign.room);
+        if (item) { item.sign = null; if (item.stone) { item.stone.parent && removeChild(item.stone.parent, item.stone); item.stone = null; } }
+        if (sign.unifiedStone) sign.unifiedStone.visible = false;
+        sign.node.geometry = sign.legacyGeometry;
+        Object.assign(sign.node.position, sign.legacyPosition);
+        drop(headquarters.hangingSigns, sign);
+        removeTarget(sign.node);
+      }
+    }
+  };
+  const originalHeadboard = (bed, selected) => {
+    // The movable hearth owns its fitted sleep dimensions until it leaves.
+    if (bed.hearth) return;
+    const dimensions = headquartersModels.MATTRESS;
+    const hasHeadboard = selected === "bedroom";
+    if (hasHeadboard) {
+      if (!bed.originalHeadboard) bed.originalHeadboard = bed.legacyOriginalOwner === DEN_ROOMS[2].owner ? dimensions : bed.sleep;
+      bed.sleep = { ...dimensions, wallInset: dimensions.wallInset - .215 };
+    } else if (bed.originalHeadboard) {
+      bed.sleep = bed.originalHeadboard;
+      bed.originalHeadboard = null;
+    } else if (bed.legacyOriginalOwner === DEN_ROOMS[2].owner) bed.sleep = dimensions;
+  };
+  const assignRooms = (sites, vacant) => {
+    const main = headquarters.mainRooms, unified = main.unifiedBedrooms;
+    originalSigns(unified);
+    for (const bed of headquarters.mattresses) if (bed.legacyFixedUpper) bed.oldFixed = !unified;
+    if (unified) {
+      for (const site of headquarters.denSites) moveOriginal(site, main.originalRoom(site.kind) || null);
+      for (const bed of headquarters.mattresses) {
+        if (bed.bunk) continue;
+        const entry = sites.get(bed.room), selected = entry?.builtIn;
+        bed.originalOwner = ["den", "office", "bedroom"].includes(selected) ? entry.owner : null;
+        originalHeadboard(bed, selected);
+      }
+      return crew.assignRooms(sites, vacant);
+    }
+    // Compatibility with a Worker which still exposes the old fixed rooms.
+    const site = headquarters.denSite, source = site.source;
+    const active = main.denRoom;
+    const room = active === undefined ? source : active;
+    moveOriginal(site, room);
+    for (const other of headquarters.denSites) if (other !== site) moveOriginal(other, other.source);
+    for (const bed of headquarters.mattresses) if (!bed.bunk) {
+      bed.originalOwner = bed.legacyOriginalOwner || null;
+      originalHeadboard(bed, bed.legacyOriginalOwner === DEN_ROOMS[2].owner ? "bedroom" : null);
+    }
+    headquarters.roomSigns.find(sign => sign.room === source).node.visible = room === source;
+    headquarters.mattresses.find(bed => bed.room === source).node.visible = room === source;
     if (room === source) return crew.assignRooms(sites, vacant);
-    // Reserve the original bed for nobody. The crew moves a sleeper off
-    // that mattress through the same path it uses for a new claim.
     const reserved = new Map(sites);
     reserved.set(source, { owner: "" });
     crew.assignRooms(reserved, vacant);
@@ -2517,7 +2591,7 @@
     const O = BL.headquartersOffice, { pause } = BL.buildTasks;
     O.fit(site.room);
     const baked = yield* O.build.steps(slice);
-    const office = assembleOffice(baked, site.room);
+    const office = site.building = assembleOffice(baked, site.room);
     const meshes = new Set(), stack = [office.group];
     while (stack.length) {
       const node = stack.pop();
@@ -2529,6 +2603,7 @@
       yield* pause(slice);
     }
     site.den = office;
+    site.building = null;
   };
   // HQ room 4. The wardrobe slides along the right wall and the portrait turns about its window-side edge.
   // The room's own mattress, doorway and sleep routes are unchanged.
@@ -2586,7 +2661,7 @@
     const B = BL.headquartersBedroom, { pause } = BL.buildTasks;
     B.fit(site.room);
     const baked = yield* B.build.steps(slice);
-    const bedroom = assembleBedroom(baked, site.room);
+    const bedroom = site.building = assembleBedroom(baked, site.room);
     const meshes = new Set(), stack = [bedroom.group];
     while (stack.length) {
       const node = stack.pop();
@@ -2598,6 +2673,7 @@
       yield* pause(slice);
     }
     site.den = bedroom;
+    site.building = null;
   };
   // Far from the room this is one distance check a frame. Near it, the room is readied until it is up; once up it is
   // drawn, its board watched and its things moved only while it is in view. The turtle's walk is read from the clock,
@@ -2883,7 +2959,7 @@
         rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.roomSign(cave, LAZY_BEDDING, claim?.owner), matrixSignLiving: true });
       addChild(root, sign);
       placed.push(sign);
-      const plaque = { roomIndex: i, basement: level === basement, room: cave, node: sign, sr: -sx, cr: cx, velocity: 0, hits: 0, contacts: 0 };
+      const plaque = { roomIndex: i, basement: level === basement, room: cave, node: sign, originalRoom: !!claim, unified: false, sr: -sx, cr: cx, velocity: 0, hits: 0, contacts: 0 };
       roomSigns.push(plaque);
       if (!claim) {
         hangingSigns.push(plaque);
@@ -2905,11 +2981,9 @@
       const lower = mattresses[mattresses.length - 1];
       if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
       else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
-      // The three original bedrooms have a fixed nameplate and a single bed.
-      if (claim) {
-        lower.originalOwner = claim.owner;
-        continue;
-      }
+      // Preserve the old owner metadata and every existing rest ID.
+      // The former fixed rooms have ordinary fold-away bunks now as well.
+      if (claim) lower.originalOwner = lower.legacyOriginalOwner = claim.owner;
       // Personal rooms fold the top away at runtime. Its seat number
       // stays in the network table even when the bunk is put away.
       const bunk = headquartersModels.BUNK;
@@ -2923,8 +2997,9 @@
       ladders.push({ x: lower.x + cx * ladder.x - sx * ladder.z, z: lower.z + sx * ladder.x + cx * ladder.z,
         nx: cx, nz: sx, bottom: lower.y, top: top.position.y + dimensions.surface, bunk: frame,
         width: ladder.width, gap: PLAYER_RADIUS - lip + 0.04, inset: lip + PLAYER_RADIUS });
-      mattresses.push({ ...lower, restId: lower.restId + 1, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
-        weaponsY: cave.floor, weaponsX: bunk.weaponsX });
+      mattresses.push({ ...lower, restId: ({5:99,26:100,29:101})[lower.restId] ?? lower.restId + 1, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
+        weaponsY: cave.floor, weaponsX: bunk.weaponsX, originalOwner: null, legacyOriginalOwner: null, legacyFixedUpper: !!claim, oldFixed: !!claim });
+      if (claim) { top.visible = false; frame.visible = false; }
       // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
       lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds[lazyBeds.length - 1].top = mattresses[mattresses.length - 1];
@@ -13410,8 +13485,11 @@
         // A fixed room's owner can be a player with no NPC on this page.
         // When present, the NPC's assignment also rules out the old bed of a moved Den.
         const owner = bed?.originalOwner && crew.cavemen.get(bed.originalOwner);
+        const direct = bed?.directOwner;
+        const directRest = direct && rec.login?.toLowerCase() === direct.toLowerCase() &&
+          BL.characters.ownerOf(cave.traits.name).toLowerCase() === direct.toLowerCase();
         const resting = bed && (!bed.privateRoom || bed.sleeper?.homeBed !== bed &&
-          (bed.originalOwner ? bed.originalOwner === cave.traits.name && (!owner || owner.homeBed === bed) : bed.interior?.occupies(bed, rec.id)));
+          (direct ? directRest : bed.originalOwner ? bed.originalOwner === cave.traits.name && (!owner || owner.homeBed === bed) : bed.interior?.occupies(bed, rec.id)));
         const bag = cave.remoteSeated && !rec.rest && headquarters.mainRooms.beanbagFor(rec.id);
         if (!bag && cave.restEquipment?.beanbag) cave.restEquipment.release(cave);
         if (!resting) crew.wakeSleeper(cave);
@@ -14460,9 +14538,9 @@
           { x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius }, "Landmarks", "lookout", "Open viewing platform on the " + tier.toLowerCase() + " level.");
       }
       for (const sign of headquarters.roomSigns) {
-        if (sign.basement !== lower || sign.room === headquarters.denSite.source && sign.room !== headquarters.denSite.room) continue;
+        if (sign.basement !== lower || !headquarters.mainRooms.unifiedBedrooms && sign.room === headquarters.denSite.source && sign.room !== headquarters.denSite.room) continue;
         const code = sign.node.geometry.roomLifehashSign.lines[0];
-        const claimed = headquarters.denSites.find(site => site.room === sign.room && (!site.source || site.room === site.source));
+        const claimed = !headquarters.mainRooms.unifiedBedrooms && headquarters.denSites.find(site => site.room === sign.room && site.room === site.source);
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else {
           const site = headquarters.mainRooms.sites.get(sign.room);

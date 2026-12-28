@@ -18,13 +18,11 @@ who owns them.
   account when you move or swap bedrooms. It does not create another room or
   give you the right to claim someone's door.
 
-The current personal room format accepts predefined settings and layouts,
-not arbitrary 3D room models. You may prepare a completely custom design,
-including a builder, in your own repo, but keep it disconnected from the live
-room manifest until the shared format accepts it. The rules below are the
-requirements for that future support, not a claim that it is available today.
-
-For a local prototype, see the [draft interior format and checker](personal-room-format.md).
+On a Worker with personal artwork enabled, you can publish validated custom
+interior data from your own Ooga repository and choose it in My Room, including
+the former fixed bedrooms. Use the [interior format and checker](personal-room-format.md).
+Your builder stays in your repository; only the validated data is read.
+Do not add the artwork reference on an older or disabled Worker.
 
 ## Keep the existing footprint
 

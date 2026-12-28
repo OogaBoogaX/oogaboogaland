@@ -1,5 +1,5 @@
 // Cold Storj - Beneath, drawn from keep-beneath-layout.js: the shaft through the cracked ice, the pool cavern, the
-// tunnel, the stone halls, the bridge over the abyss and the ice village, with the Frost Warden's round black arena, roofed in ice, behind its last gate. Dark rock broken by veins
+// tunnel, the stone halls, the bridge over the abyss with black rock and ice far under it (`under`, its light painted in) and the ice village, with the Frost Warden's round black arena, roofed in ice, behind its last gate. Dark rock broken by veins
 // of lit ice, ice hung from the crown and standing up from the floors, and snow lying over old flagstones and fallen
 // masonry. All in the caves' own frame (the layout's), stood by scene-keep-halls.js.
 //
@@ -344,16 +344,19 @@
 
   // ---------- the passage ----------
   // The abyss: how deep its walls are drawn, and the dark over it. `gloom` takes a geometry's faces down to `lit` of their
-  // light, and below the bridge fades them to pure black by `BLACK[1]`, well over where any of it ends.
+  // light and below the bridge fades that out by `BLACK[1]`, the frozen river's own blue light coming up on them under it (`icelight`, from `BED`).
   const PIT = -72, BLACK = [Y.base - 3, Y.base - 21];
+  const BED = -60, COLD = [0.4, 1.15, 1.6], c1 = [0, 0, 0], icelight = (y) => Math.exp(-max(0, y - BED) / 7) * 0.62;
   const gloom = (g, lit) => {
     const v = g.verts;
     for (const f of g.faces) {
       let y = 0;
       for (const i of f.i) y += v[i * 3 + 1];
       const k = lit * ease((y / f.i.length - BLACK[1]) / (BLACK[0] - BLACK[1])), c = typeof f.color === "string" ? rgb(f.color) : f.color;
-      f.color = [c[0] * k, c[1] * k, c[2] * k];
-      f.emissive = (f.emissive || 0) * k;
+      const w = icelight(y / f.i.length);
+      for (let j = 0; j < 3; j++) c1[j] = min(255, c[j] * k + (c[j] + 12) * COLD[j] * w);
+      f.color = [c1[0], c1[1], c1[2]];
+      f.emissive = min(1, (f.emissive || 0) * k + 0.55 * w);
     }
     return g;
   };
@@ -516,7 +519,7 @@
     const S = L.STAIRS, out = [], dark = geometry(), w = S.half + S.side, put = (x0, x1, y0, y1, z0, z1, color = STONE[floor(rand() * 4)], bevel = 0.07) => out.push(bevelBox({ w: x1 - x0 - 0.02, h: y1 - y0 - 0.02, d: z1 - z0 - 0.02, color, bevel, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } }));
     flightOver(out, S, rand);
     // Its masonry: courses a metre high between two piers' arches, as wide as the flight, and the piers on down.
-    const spans = [[S.z0 + 0.4, S.z0 + 8], [S.z0 + 9.6, S.z1 + 0.4]], low = -56, under = (z) => z < S.z1 ? L.stairsAt(S.x, z) - 0.5 : S.y1 - 0.3;
+    const spans = [[S.z0 + 0.4, S.z0 + 8], [S.z0 + 9.6, S.z1 + 0.4]], low = -64, under = (z) => z < S.z1 ? L.stairsAt(S.x, z) - 0.5 : S.y1 - 0.3;
     const soffit = (z) => { for (const [a, b] of spans) if (z > a && z < b) { const h = (b - a) / 2, R = 2 * h; return under(a + 0.1) - 0.5 - (R * sin(PI / 3)) * 0.55 + (Math.sqrt(max(0, R * R - (abs(z - (a + b) / 2) + h) ** 2))) * 0.75; } return -Infinity; };
     for (let z = S.z0; z < S.z1 - 0.01; z += 0.9) {
       const top = under(z + 0.45) + 0.1, foot = max(low, soffit(z + 0.45));
@@ -567,6 +570,46 @@
     }
   };
 
+  // ---------- under the bridge ----------
+  // The abyss's floor, far under the deck and never walked: a frozen river winding below the bridge (`BED` its height),
+  // black rock going up from it in shelves to either wall. `bedAt` is its height, where whoever falls is caught.
+  const river = (x, z) => abs(z - 6 * sin(x * 0.1 + 1));
+  const bedAt = (x, z) => {
+    const u = river(x, z), up = max(0, 24 * ease((u - 3) / 46) + (noise(x * 0.09 + 11, z * 0.09 + 60) - 0.5) * 15 * min(1, u / 12)) / 5.5, k = floor(up);
+    return BED + (k + ease((up - k - 0.5) * 2)) * 5.5;
+  };
+  const BLACKROCK = ["#15171b", "#1b1e23", "#101215"].map(rgb);
+  // It and what stands on it, put in with the cavern's own rock and ice (`at`), so it is no more to draw than its few
+  // faces. The scene's lamps stay by the visitor, so its light is painted in: up off the river, and a little from above.
+  const under = (at, lite) => {
+    const g = geometry(), frozen = geometry(), rand = BL.math.mulberry32(8821), wide = BRIDGE.x1 - BRIDGE.x0 + 1, n = lite ? 14 : 36, m = lite ? 28 : 72, dx = wide / n, dz = 152 / m, pts = [];
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const x = BRIDGE.x0 - 0.5 + i * dx + (i && i < n ? (rand() - 0.5) * dx * 0.6 : 0), z = -76 + (j + (rand() - 0.5) * 0.6) * dz, y = bedAt(x, z) + (rand() - 0.5) * 0.5; pushVert(frozen, x, y, z); pts.push(pushVert(g, x, y, z)); }
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+      const a = pts[i * (m + 1) + j], b = pts[i * (m + 1) + j + 1], c = pts[(i + 1) * (m + 1) + j + 1], d = pts[(i + 1) * (m + 1) + j];
+      for (const t of (i + j) % 2 ? [[a, b, c], [a, c, d]] : [[a, b, d], [b, c, d]]) {
+        let x = 0, y = 0, z = 0, lo = Infinity, hi = -Infinity;
+        for (const p of t) { const h = g.verts[p * 3 + 1]; x += g.verts[p * 3] / 3; y += h / 3; z += g.verts[p * 3 + 2] / 3; lo = min(lo, h); hi = max(hi, h); }
+        // Ice on the river and lying on the shelves; the steps between them bare rock.
+        const flat = 1 - min(1, (hi - lo) / 2.2), ice = y < BED + 0.9 ? 1 : flat * ease((icy(x, y, z) - 0.42) * 6);
+        if (ice > 0.4) toward(frozen, t, mix(ICE[0], ICE[1 + floor(rand() * 4)], ice), 0, 0, 1, 0); else toward(g, t, BLACKROCK[floor(rand() * 3)], 0, 0, 1, 0);
+      }
+    }
+    // Black rock standing up out of it, and ice; clear of the river's middle, where the bridge's piers come down.
+    for (let i = 0, k = lite ? 16 : 54; i < k; i++) {
+      const x = BRIDGE.x0 + 2 + rand() * (wide - 5), z = (rand() < 0.5 ? -1 : 1) * (7 + rand() * 52), y = bedAt(x, z) - 0.6, rock = i % 3 > 0, h = rock ? 4 + rand() * rand() * 15 : 2 + rand() * rand() * 8;
+      if (rock) spike(g, x, y, z, 1 + h * 0.13, h, rand, lite, true); else crystal(frozen, x, y, z, 0.5 + h * 0.09, h, rand, true);
+    }
+    for (const [s, ice] of [[g, 0], [frozen, 1]]) for (const f of s.faces) {
+      const v = s.verts, a = f.i[0] * 3, b = f.i[1] * 3, c = f.i[2] * 3, y = (v[a + 1] + v[b + 1] + v[c + 1]) / 3;
+      const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], wx = v[c] - v[a], wy = v[c + 1] - v[a + 1], wz = v[c + 2] - v[a + 2];
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, len = hypot(nx, ny, nz) || 1, w = icelight(y), sky = 0.5 + 0.3 * ny / len + 0.4 * nx / len, col = f.color;
+      f.color = ice ? tint(col, 0.5 + 0.35 * sky + 0.5 * w) : [0.88, 1, 1.16].map((k, j) => col[1] * k * (0.25 + 1.1 * sky + COLD[j] * w * 0.9));
+      f.emissive = ice ? 0.3 + 0.25 * w : 0.5;
+    }
+    at.ice = merge(at.ice, frozen);
+    at.rock = merge(at.rock, g);
+  };
+
   const abyss = function* (lite, pause) {
     const A = area(BRIDGE.x0, BRIDGE.x1), rand = BL.math.mulberry32(8513), B = BRIDGE;
     yield* cavern(lite, B.x0, B.x1, 1.4, 3, A.at, rand, pause);
@@ -578,7 +621,7 @@
     }
     // A floor of nothing under it all, so no sky shows.
     const v = (a, b, c) => pushVert(A.at.rock, a, b, c), z = 82;
-    toward(A.at.rock, [v(B.x0 - 1, PIT, -z), v(B.x0 - 1, PIT, z), v(B.x1 + 1, PIT, z), v(B.x1 + 1, PIT, -z)], [0, 0, 0], 0, 0, 1, 0);
+    toward(A.at.rock, [v(B.x0 - 1, PIT, -z), v(B.x0 - 1, PIT, z), v(B.x1 + 1, PIT, z), v(B.x1 + 1, PIT, -z)], [1, 5, 9], 0.3, 0, 1, 0);
     gloom(A.at.rock, 0.3); gloom(A.at.ice, 0.22);
     yield* pause();
     // The bridge, Cold Storj's own from its dock over again (keep-models.js `archBridge`), turned onto the caves' x.
@@ -588,6 +631,7 @@
     const up = sideStairs(rand);
     A.stone.push(gloom(up.stone, 0.75)); A.glow.push(up.dark);
     for (const g of up.ice) g(A.at.ice, lite);
+    under(A.at, lite);
     return finish(A, lite);
   };
 
@@ -773,5 +817,5 @@
     return out;
   };
   const parts = (lite) => { const s = steps(lite); let r = s.next(); while (!r.done) r = s.next(); return r.value; };
-  BL.keepBeneath = Object.freeze({ steps, parts, numeral, bowl, BOWL_FIRE, torch, TORCH_FIRE, ARENA_TORCHES, water, coldDust, dieDust, risingDust, iceVault });
+  BL.keepBeneath = Object.freeze({ steps, parts, numeral, bowl, BOWL_FIRE, torch, TORCH_FIRE, ARENA_TORCHES, water, bedAt, coldDust, dieDust, risingDust, iceVault });
 })();

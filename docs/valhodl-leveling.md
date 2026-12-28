@@ -11,7 +11,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
 | Ship sunk: small raider, great raider or Cursed ship, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
-| Quest done, once each on any device | Frey's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000 |
+| Quest done, once each on any device | Frey's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000, The Citadel Dice 1,000, The Blue Dice 1,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
 | Battle survived at sea, by the largest raider fought | small 100, great 200, galleon 300 |
 
@@ -41,8 +41,8 @@ What a level gives:
 | Wand | 9 | 11 | 18 |
 
   Tiers 2 and 3 also need 100 and 1,200 mastery of that weapon (+1 a hit, +5 a kill with it in hand, only on enemies that still pay XP), besides their bananas. A weapon's damage (1, 2 and 8 times its own at levels 1 to 3) is what its shop and picker show; raising one costs its price (to level 2) and three times its price (to level 3). Every weapon swings three strikes at levels 1 and 2 and a fourth at level 3 (the sword's charge casting a path of fire along the ground, the maul's slam, the wand's charge and rune); the wand's loadup, a held strike, comes at every level, and the maul's and the sword's at level 3; every loadup fires as it is let go, at full power once held 1 s: the maul slams with a red pulse, and five of the wand's and the sword's fireballs come down before the Ooga whether or not an enemy stands there, the wand's in a star 11 m out (lightning at level 3), the sword's in two rows from 7 m out, left then right, each further away. There are three weapons: the sword, the maul and the wand (the staff is gone, and a save holding it lets it go). From level 2 the wand's second strike throws three fireballs in a V, and its third lobs one in an arc that bursts 10 m ahead, each throwing a fire swoosh larger than the level 3 sword's, as its slash and backhand do at level 1. Otherwise level 2 changes only damage and the look: the sword becomes the frost blade's shape in grey and black, sweeping fire with no flames or embers of its own; embers off the maul; a brighter gem on the wand. The maul's slam's pulse spreads 10 m. A save from before the dagger went is read with the sword in its place, its old level 4 as level 3 and its old level 3 as level 2.
-- **The ice die** (key 4, which the two dice share: which opens them and pressed again takes the next one owned) is no weapon: won from the Frost Warden in his arena beneath Cold Storj, one for each player in there who has none, and kept for good, it is not sold and has no price, level gate, tiers, damage or mastery. Thrown, it opens a portal to Cold Storj's dock (`keep-die.js`).
-- **The Citadel Dice** (key 4 too, `cdie`) are no weapon either: won in the Alchemy Room's Twelve Words quest (`keep-alchemy.js`) at any player level, kept for good, not sold, with no price, tiers, damage or mastery, and the quest gives no XP. Thrown, they open a portal to Citadel Island. Only owning them is saved; the quest's words and progress are not.
+- **The ice die** (key 4, which the two dice share: which opens them and pressed again takes the next one owned) is no weapon: opened by the Blue Mage's quest (below) and won from the Frost Warden in his arena beneath Cold Storj, one for each player in there who has none, and kept for good, it is not sold and has no price, level gate, tiers, damage or mastery. Thrown, it opens a portal to Cold Storj's dock (`keep-die.js`).
+- **The Citadel Dice** (key 4 too, `cdie`) are no weapon either: won in the Alchemy Room's Twelve Words quest (`keep-alchemy.js`), which Frey's quest opens (below), at any player level, kept for good, not sold, with no price, tiers, damage or mastery. Thrown, they open a portal to Citadel Island. Only owning them is saved; the quest's words and progress are not.
 - **The Large Spiked Skeleton in the Frost Warden's arena** gives a level 3 enemy's experience and bananas, once a fight, and takes 6 plain blows at any level.
 - **The Skull Ogre** on Cold Storj's bridge is level 3 and gives and takes what a Draugr does: the Large Spiked Skeleton's health, experience and bananas.
 - **The Frost Warden** goes by who fights him, not by level: he takes the same plain blows at any level (9) for each player in his arena as he comes out, and each of his blows takes 15% of that player's full health, what is left of a whole point added to the next (`keep-boss.js`; `blowOn`, `blowOf` in `scene-keep.js`). His experience and bananas go to whoever lands the last blow, as every shared enemy's do.
@@ -115,6 +115,17 @@ Given at the counter in his hall in the shipyard, one after another. Only the pl
 Siege of Outpost starts as the player comes within 260 m of Outpost Island. Each longship goes for the nearest tower still standing, but turns on the player when they sail within 130 m of it. They fire from range: none comes within 140 m of the island's middle. A tower takes 6 hits, then its spire catches fire and its cannon is wrecked; every tower is whole again once the siege ends, won or lost. If every tower falls, the player is told they failed and the siege restarts 8 s later while they are still near (on the next approach otherwise); if they leave the island's waters for 10 s, the quest goes back to its start, to try again on the next approach. Every longship that sinks counts toward the siege; the player's own sinkings also count for Clear the Lanes and their XP.
 
 How far along each is stays in this browser (`ooga-keep-wright`); the quests' steps follow the account.
+
+## The dice quests
+
+One opens each of the two dice, once Clear the Lanes is done (`diceOffer` in `scene-keep.js`). Neither asks a level, and each is finished as its dice is taken. They pay player XP and bananas, and no ship XP.
+
+| Quest | Given by | Needs | Opens | Pays |
+|---|---|---|---|---|
+| The Citadel Dice (`citadel`) | Frey, before the drawbridge | Frey's Crystal and Clear the Lanes | The Twelve Words at the Alchemy Room's cauldron | 1,000 XP, 400 bananas, the Citadel Dice |
+| The Blue Dice (`frost`) | The Blue Mage, on Cold Storj's dock | Clear the Lanes | The gate of the Frost Warden's arena | 1,000 XP, 400 bananas, the Teleportation Dice |
+
+Until its quest is taken the cauldron begins nothing, and the arena's gate stays down on that player's page alone: others with the quest go in and fight as ever. Whoever has a dice already is not offered its quest and is shut out of neither.
 
 ## What the player sees
 

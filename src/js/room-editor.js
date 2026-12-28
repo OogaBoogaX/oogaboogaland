@@ -40,6 +40,51 @@
       animate(0, eye);
     };
   };
+  // The two other historic interiors are saved choices, just like The
+  // Den. Draw their existing assets in the detached room frame: no pick
+  // targets, audio or scene state are installed in the owner's preview.
+  const original = async (root, room, signal, kind) => {
+    await BL.deferred.load(kind === "office" ? "hq-office" : "hq-bedroom");
+    signal.throwIfAborted();
+    const model = kind === "office" ? BL.headquartersOffice : BL.headquartersBedroom;
+    const local = { ...room, x: 0, z: 0, floor: 0, ceiling: room.height, angle: Math.PI };
+    model.fit(local);
+    const baked = await BL.buildTasks.run(model.build.steps({ work: 0, budget: 4, until: 0 }), "hub", signal);
+    signal.throwIfAborted();
+    const part = (geometry, at, rotation = { x: 0, y: 0, z: 0 }, parent = root) => {
+      if (!geometry) return null;
+      const node = createNode({ geometry, position: at ? { ...at } : { x: 0, y: 0, z: 0 }, rotation, sightHidden: true });
+      addChild(parent, node);
+      return node;
+    };
+    const yaw = y => ({ x: 0, y: y || 0, z: 0 });
+    const walls = baked.walls.map(wall => part(wall.geometry, null, wall.rotation));
+    part(baked.floor.geometry, null, baked.floor.rotation);
+    part(baked.furniture);
+    const bed = part(BL.headquartersModels.mattress(room), { x: home.bed.x, y: 0, z: home.bed.z }, yaw(Math.PI));
+    if (kind === "office") {
+      part(baked.glass);
+      part(baked.art.geometry, baked.art.at, yaw(baked.art.yaw));
+      for (const at of baked.lampAt) part(baked.shade, at);
+      const phone = part(baked.phone, baked.phoneAt);
+      part(baked.dial, baked.dialAt, yaw(0), phone);
+      part(baked.handset, baked.handsetAt, yaw(0), phone);
+    } else {
+      part(baked.fine);
+      for (const pic of baked.canvases) part(pic.geometry, pic.at, yaw(pic.yaw));
+      part(baked.wardrobeDoor, baked.wardrobeAt, yaw(baked.wardrobeYaw));
+      const portrait = part(baked.portrait, baked.portraitAt, yaw(baked.portraitYaw));
+      part(baked.portraitArt, null, yaw(0), portrait);
+      part(baked.flap.geometry, baked.flap.at, yaw(baked.flap.yaw));
+    }
+    root.visible = true;
+    return (c, s) => {
+      walls[0].visible = s < 0;
+      walls[1].visible = s > 0;
+      walls[2].visible = c >= 0;
+      walls[3].visible = c < 0;
+    };
+  };
   const shell = (room, row, pieces, camera, size, opts) => {
     const backWall = pieces.backWall = createNode();
     const wood = "#633c2b", beam = "#382726", trim = "#df9954";
@@ -234,10 +279,10 @@
       redraw();
     };
     const loadBuild = async (kind, signal) => {
-      const title = kind === "den" ? "The Den" : kind === "stone" ? "Stone room" : "Fireside room";
+      const title = ({den:"The Den", stone:"Stone room", office:"The Office", bedroom:"Original bedroom", hearth:"Fireside room"})[kind] || "Original room";
       caption.textContent = "Loading " + title.toLowerCase() + "…";
       try {
-        const build = kind === "den" ? den : kind === "stone" ? stone : BL.hq21.preview;
+        const build = kind === "den" ? den : kind === "stone" ? stone : kind === "office" || kind === "bedroom" ? (root, room, signal) => original(root, room, signal, kind) : BL.hq21.preview;
         const view = await build(root, room, signal);
         if (signal.aborted) return;
         pieces.view = view;
@@ -461,9 +506,9 @@
       for (const button of [name, rename, duplicate, remove, restore]) button.disabled = busy || !!action;
       duplicate.disabled ||= state.slots.length >= 3;
       rename.disabled ||= name.value.trim() === state.slots[index].name;
-      const slot = state.slots[index], fixed = slot.base.builtIn === "den";
+      const slot = state.slots[index], fixed = !!slot.base.builtIn;
       duplicate.hidden = fixed || !!slot.base.interior;
-      remove.hidden = active() || fixed || state.denOwner && slot.repository === "";
+      remove.hidden = active() || fixed || (state.denOwner || state.original) && slot.repository === "";
       restore.hidden = !active() || fixed || !!slot.base.interior;
       confirm.parentNode.hidden = !action && !editing && active();
       cancel.textContent = discarding ? "Keep editing" : "Cancel";
@@ -474,7 +519,7 @@
       confirm.disabled = locked || (!!slot.base.interior && !slot.art && !action) || repair || !!reason || editing && !dirty || !action && !editing && active();
       note.textContent = busy ? "Saving…" : discarding ? "Discard all unsaved furniture changes?" : reason || message || (repair ? "Visit your room to review this update." :
         profile && active() ? "Active layout · Drag to look around." :
-        managing && state.denOwner && !state.slots.some(s => s.base.builtIn === "den") ? "Free a slot to add The Den." :
+        managing && state.original && !state.slots.some(s => s.base.builtIn === state.original.kind) ? "Free a slot to add " + state.original.name + "." :
         reviewing && state.conflict.relocation ? "Position clear · Saves this layout only." :
         reviewing ? "Adjust the item to accept the update." :
         dirty ? changed.length + (changed.length === 1 ? " unsaved item" : " unsaved items") +

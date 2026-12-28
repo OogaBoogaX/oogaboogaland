@@ -10,8 +10,10 @@ export { enabled };
 
 // Permanent lower rest IDs in main-room terrain order. Upper beds follow.
 const lower = [1,3,8,10,12,32,34,36,38,40,46,48,50,52,54,56,58,60,66,68,70,72,74,76,78,
-  14,16,18,20,22,24,27,30,82,84,86,88,94,96];
+  14,16,18,20,22,24,27,30,82,84,86,88,94,96,5,26,29];
 const bedId = key => lower[roomKeys.indexOf(key)];
+// Appended upper IDs preserve every existing lower and retired ID.
+const upperId = key => ({5:99,26:100,29:101})[bedId(key)] ?? bedId(key) + 1;
 const atHome = (room, key) => {
   const reporter = room.hq ? room.bedReporter : room.players.get(room.hostId);
   // Unknown holds the bunk for new reservations and edits. A poll must
@@ -288,7 +290,7 @@ export const command = async (room, p, m) => {
       }
       if (!live()) return;
     } else if (granted) {
-      const rest = i >= 20 ? bedId(m.key) + i - 20 : 0;
+      const rest = i === 21 ? upperId(m.key) : i === 20 ? bedId(m.key) : 0;
       const bagSeat = bag && i === 18;
       const shared = bag && (i === 20 || bagSeat);
       const reserved = (i === 20 || bagSeat) && atHome(room, m.key) !== false;

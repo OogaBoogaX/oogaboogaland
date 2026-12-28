@@ -34,7 +34,7 @@ retires rejected MIDs. A five-second check of active remote subscriptions groups
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
 The receiver records the current source Room and generation in memory for each remote MID.
-A replacement, crossing or loss of that proof on wake forces the old MID through cleanup before
+A replacement or loss of that proof on wake forces the old MID through cleanup before
 reauthorization. Account deletion asks the roster to refresh all occupied Rooms without forwarding
 partner IDs. This also works when the canonical island holds no player sockets.
 
@@ -108,6 +108,34 @@ The welcome confirms whether the microphone travelled and lists the receiver's
 retained MIDs. A missing microphone goes through normal recovery. The page
 requests closed tracks again when the destination authorizes them, even if
 the speaker crossed with the same publication generation.
+
+In the Ember Den lift, the listener staying on either floor can keep an
+already playing mutual link during the move. The Room tracks the receiver,
+MID and publication generation until the new owner takes over or the
+handoff expires. The old Room also keeps the traveller's existing linked
+tracks while it holds their seat for the transfer. A listen-only traveller
+still counts as a listener so the other microphone stays on. A new pull
+needs a live source. Pauses, unlinking and a replacement publication
+end continuity. The travelling page keeps linked volume through the gap
+between rosters. Nearby floor audio stops on departure.
+
+The old floor can report the travel hold before the new socket arrives.
+The directory passes the deadline privately to the other floor in the
+same update that withdraws the old route, including its first snapshot
+after waking with no previous rows. A liveness check that runs first can
+carry the same notice. The receiving floor matches its own old route and
+publication before removing them from the plan for new pulls.
+An ordinary disconnect gives no such notice. During admission both forms
+of voice announcement wait for welcome so a temporary empty list cannot
+silence transferred tracks. A speaker whose partners only listen can
+keep an untouched receiver alongside the connected microphone. With no
+receive tracks, the floors wait for a listener count only if the Commons
+snapshot shows a mutual link.
+
+The HQ boundary still requires fresh media sessions. The browser can gather
+connection candidates during admission without attaching a microphone.
+After welcome the new receiver starts alongside microphone negotiation.
+HQ checks the first accepted pose before allowing linked audio.
 
 A live microphone can travel once publication succeeds. A receiver awaiting an answer stays in its Room until the provider accepts the answer, even if the Room sleeps in the meantime.
 

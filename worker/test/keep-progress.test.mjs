@@ -102,6 +102,27 @@ test("regression: the pool cut Old Gunnar's last quest (4,000 ship XP) for good;
   assert.equal(three.cut, true, "the same quest claimed again is cut back to what time allows");
 });
 
+test("rule: the two dice quests pay their experience and bananas on top of the pool, no ship experience, and once", async () => {
+  const { call, wait } = setup();
+  const start = { ...record(5000, 100), p: { ...record(5000).p, done: ["crystal", "cannon", "lanes"] } };
+  let r = await (await call("PUT", { revision: 0, data: start })).json();
+  // The pool spent whole, so nothing but each quest's own reward can carry it.
+  r = await (await call("PUT", { revision: r.revision, data: { ...r.data, p: { ...r.data.p, xp: r.data.p.xp + P.POOL.xp }, purse: { ...r.data.purse, bananas: r.data.purse.bananas + P.POOL.bananas } } })).json();
+  assert.equal(r.cut, false);
+  for (const [id, ware] of [["citadel", "cdie"], ["frost", "die"]]) {
+    wait(2);
+    const d = r.data, next = { ...d, p: { ...d.p, xp: d.p.xp + 1000, done: [...d.p.done, id] }, purse: { ...d.purse, bananas: d.purse.bananas + 400, owned: [...d.purse.owned, ware] }, quests: { ...d.quests, [id]: "done" } };
+    const two = await (await call("PUT", { revision: r.revision, data: next })).json();
+    assert.equal(two.cut, false, `${id} is kept whole`);
+    assert.deepEqual([two.data.p.xp - d.p.xp, two.data.purse.bananas - d.purse.bananas, two.data.p.shipXp - d.p.shipXp, two.data.quests[id]], [1000, 400, 0, "done"]);
+    r = two;
+  }
+  // Written again without being newly done, neither pays.
+  const d = r.data, again = await (await call("PUT", { revision: r.revision, data: { ...d, p: { ...d.p, xp: d.p.xp + 1000 }, purse: { ...d.purse, bananas: d.purse.bananas + 400 } } })).json();
+  assert.equal(again.cut, true);
+  assert.ok(again.data.p.xp < d.p.xp + 1000 && again.data.purse.bananas < d.purse.bananas + 400);
+});
+
 test("rule: the server answers each record's level, rank, ship level and ship rank from what it stored", async () => {
   const { call, wait } = setup();
   const one = await (await call("PUT", { revision: 0, data: { ...record(1000), p: { ...record(1000).p, shipXp: 700 } } })).json();

@@ -88,7 +88,9 @@
   const VISITED_KEY = "ooga-keep-visited", NAME_AFTER = 0.6, GUIDE = { lift: 0.3, height: 3 };
   // `castle=islet` on a debug page makes every load a first one.
   const FIRST_TEST = (() => { const q = new URLSearchParams(location.search); return q.get("debug") === "1" && q.get("castle") === "islet"; })();
-  const firstVisit = () => { if (FIRST_TEST) return true; try { return localStorage.getItem(VISITED_KEY) !== "1"; } catch { return false; } };
+  // `castle=lanes` on one: every load has Clear the Lanes done and the two dice quests yet to be given, and is never a first one.
+  const LANES_TEST = (() => { const q = new URLSearchParams(location.search); return q.get("debug") === "1" && q.get("castle") === "lanes"; })();
+  const firstVisit = () => { if (FIRST_TEST) return true; if (LANES_TEST) return false; try { return localStorage.getItem(VISITED_KEY) !== "1"; } catch { return false; } };
   const markVisited = () => { try { localStorage.setItem(VISITED_KEY, "1"); } catch { /* A browser without storage asks again next visit. */ } };
   // How far off Outpost Island its stone is drawn at all; the haze has it well before.
   const OUTPOST_SEEN = 520;
@@ -499,6 +501,11 @@
       targets.push(node);
       s.guards.push({ node, at, line: 0, marks: null });
     }
+    // And the blue mage on Cold Storj's dock, who drifts: `at` follows him (`storjMageUpdate`).
+    { const W = L.STORJ.mage, hit = createNode({ position: { x: 0, y: 1.8, z: 0 } });
+      addChild(s.storjStand, hit); input.add(hit, { kind: "keep-guard", who: "bluemage" }, { radius: 1.5 }); targets.push(hit);
+      s.blueMage = { node: s.storjMage.node, at: { kind: "bluemage", name: "The Blue Mage", x: W.x, y: W.y, z: W.z, talk: 4.6 }, line: 0, marks: null };
+      s.guards.push(s.blueMage); }
     buildMarks(s);
     // The sign by the keep's great door naming its levels (keep-halls-models.js `levelSign`).
     addChild(root, createNode({ geometry: BL.keepHallsModels.prop({ k: "levelSign" }), position: { x: L.LEVEL_SIGN.x, y: 0, z: L.LEVEL_SIGN.z }, rotation: { x: 0, y: L.LEVEL_SIGN.yaw, z: 0 } }));
@@ -1688,8 +1695,8 @@
     { id: "wand", name: "Wand", damage: 3, price: 1000, levels: true, upgrades: [
       ["Recut gem", "Ylva recuts the gem to a finer point: its fire burns twice as hot and the gem glows brighter. Its second strike throws three fireballs in a V, and its third lobs one in an arc ten metres to burst where it lands, each with a great sweep of fire."],
       ["Star-fire", "Starlight caught in the gem: eight times the damage, and a fourth strike raised to the sky that lays a rune of light."]], about: "A slender black wand with a glowing orange gem: a ball of fire, then two cuts sweeping great arcs of fire. Held, it calls a rain of fire." },
-    { id: "die", name: "Teleportation Dice", short: "Cold Storj", damage: 0, price: 0, found: "Beat the Frost Warden in his arena beneath Cold Storj to win the Teleportation Dice", about: "A blue die of the ice of Cold Storj. Throw it at a wall or the ground and eight more ring it round: a portal to Cold Storj's dock, for ten seconds and for you alone." },
-    { id: "cdie", name: "Citadel Dice", short: "Citadel", damage: 0, price: 0, found: "Brew the Twelve Words in the keep's Alchemy Room to earn the Citadel Dice", won: "Quest reward", about: "An orange die, brewed out of twelve words. Throw it at a wall or the ground and eight more ring it round: a portal to Citadel Island, for ten seconds and for you alone." }
+    { id: "die", name: "Teleportation Dice", short: "Cold Storj", damage: 0, price: 0, found: "Take the Blue Mage's quest on Cold Storj's dock and beat the Frost Warden to win the Teleportation Dice", about: "A blue die of the ice of Cold Storj. Throw it at a wall or the ground and eight more ring it round: a portal to Cold Storj's dock, for ten seconds and for you alone." },
+    { id: "cdie", name: "Citadel Dice", short: "Citadel", damage: 0, price: 0, found: "Take Frey's quest and brew the Twelve Words in the keep's Alchemy Room to earn the Citadel Dice", won: "Quest reward", about: "An orange die, brewed out of twelve words. Throw it at a wall or the ground and eight more ring it round: a portal to Citadel Island, for ten seconds and for you alone." }
   ];
   const HOLD = { rest: { x: 0.95, z: 0 }, carry: { x: 0.95, z: 0 }, swing: "back" };
   // A loadup (the wand's, the top maul's and sword's) fires as it is let go, at full power once held `LOAD_FULL` s from
@@ -2318,6 +2325,21 @@
       report: "Six galleons are on the bottom. Go back to Old Gunnar in his hall by the bridge and hand it in.",
       done: "Three red galleons and three black ones sunk. Old Gunnar paid you the best he has."
     }
+  }, {
+    // The two that open the dice (`ware`), each once Clear the Lanes is done (`diceOffer`) and finished as its dice is taken
+    // (`diceWon`). Frey's opens the Alchemy Room's cauldron (keep-alchemy.js), the blue mage's the Frost Warden's arena
+    // (scene-keep-halls.js `arenaLife`).
+    id: "citadel", title: "The Citadel Dice", giver: "Frey", ware: "cdie", steps: ["active", "done"],
+    text: {
+      active: "Go to the great cauldron in the Alchemy Room, on the keep's third level, and begin the Twelve Words. Brew them right to win the Citadel Dice.",
+      done: "The Citadel Dice is yours. Throw it anywhere in Valhodl to open a portal back to Citadel Island."
+    }
+  }, {
+    id: "frost", title: "The Blue Dice", giver: "The Blue Mage", ware: "die", steps: ["active", "done"],
+    text: {
+      active: "Go into Cold Storj's great cave and down into the caves beneath it. Cross the bridge, pass the ice village and beat the Frost Warden in his arena to win the Teleportation Dice.",
+      done: "The Teleportation Dice is yours. Throw it anywhere in Valhodl to open a portal to Cold Storj's dock."
+    }
   }];
   const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
   const quests = (() => {
@@ -2367,6 +2389,28 @@
       subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
     };
   })();
+  // The quests that open a dice (`QUESTS`' `ware`). `diceOffer`: "done" or "active" as the quest stands, "owned" for one who has
+  // the dice without it, "locked" till Clear the Lanes is done (`lanes`) or, for Frey's, her crystal is hers, else "open".
+  const ownsDice = (id) => purse.snapshot().owned.includes(QUEST_BY_ID.get(id).ware);
+  quests.diceOffer = (id) => quests.stage(id) || (ownsDice(id) ? "owned" : quests.stage("lanes") !== "done" || id === "citadel" && quests.stage("crystal") !== "done" ? "locked" : "open");
+  /** Whether what the quest opens is open to this visitor: it is taken, done, or its dice already theirs. */
+  quests.diceOpen = (id) => !!quests.stage(id) || purse.owns(QUEST_BY_ID.get(id).ware);
+  /** What a visitor shut out of it is told. */
+  quests.diceTurned = (id) => {
+    const lanes = quests.stage("lanes") !== "done";
+    if (id === "frost") return lanes ? "Finish Clear the Lanes for Old Gunnar, then see the Blue Mage on Cold Storj's dock" : "See the Blue Mage on Cold Storj's dock first";
+    return lanes ? "Finish Clear the Lanes for Old Gunnar, then see Frey before the drawbridge" : "See Frey before the drawbridge first";
+  };
+  /** Its dice taken: the quest done and its bananas paid (its experience by `payQuests`), once. Answers what `diceTell` says, or null. */
+  quests.diceWon = (id) => {
+    if (!quests.advance(id, "done")) return null;
+    const pay = PROG.QUEST_BANANAS[id];
+    purse.add(pay);
+    return { title: QUEST_BY_ID.get(id).title, pay };
+  };
+  quests.diceTell = (won, sound, toast) => { banner("Quest complete", won.title); if (sound) sound.quest(); toast(`${won.pay} bananas for the quest.`); };
+  // One under way whose dice was won on another device is done; after the account's copy has been taken in whole.
+  quests.subscribe(() => queueMicrotask(() => { for (const q of QUESTS) if (q.ware && quests.stage(q.id) === "active" && ownsDice(q.id)) quests.diceWon(q.id); }));
   // Bones of Shards' progress (`shards` at its `hunt` step): how many of Shards' skeletons have fallen and whether a
   // great raider has been sunk since it was taken on, kept in localStorage `ooga-keep-trial` (checked on load). Each
   // counts only while the quest is at `hunt`, and the two met it moves on to `report`.
@@ -2599,7 +2643,9 @@
       if (GUNNAR.some((G) => G.id === id)) haul.start(id);
       if (scene && GUNNAR.some((G) => G.id === id)) { scene.gunnarMet = false; scene.gunnarTold = null; }
       let took = false;
-      for (const w of WARES) if (w.quest === id && purse.forget(w.id)) took = true;
+      const Q = QUEST_BY_ID.get(id);
+      if (id === "citadel") BL.keepAlchemy.drop(land);
+      for (const w of WARES) if ((w.quest === id || w.id === Q.ware) && purse.forget(w.id)) took = true;
       if (took) arms.rearm();
       progress.unpay(id);
       note.textContent = `${QUEST_BY_ID.get(id).title} reset.`;
@@ -2619,10 +2665,11 @@
         item.append(head, text); list.append(item);
       };
       // The Alchemy Room's (keep-alchemy.js), which lives with the page and is kept nowhere.
-      const brew = BL.keepAlchemy.book(land);
-      if (brew && !brew.done) put(brew.id, brew.title, false, brew.text);
-      for (const q of QUESTS) { const at = quests.stage(q.id); if (at) put(q.id, q.title, at === q.steps[q.steps.length - 1], q.text[at]); }
-      if (brew && brew.done) put(brew.id, brew.title, true, brew.text);
+      // Frey's quest speaks for it while that is under way or done.
+      const brew = BL.keepAlchemy.book(land), hers = quests.stage("citadel");
+      if (brew && !brew.done && hers !== "active") put(brew.id, brew.title, false, brew.text);
+      for (const q of QUESTS) { const at = quests.stage(q.id); if (at) put(q.id, q.title, at === q.steps[q.steps.length - 1], q.id === "citadel" && at === "active" && brew && !brew.done ? brew.text : q.text[at]); }
+      if (brew && brew.done && !hers) put(brew.id, brew.title, true, brew.text);
       if (!list.children.length) {
         const item = document.createElement("li");
         item.textContent = "No quests yet. Speak with Frey, before the drawbridge on Citadel Island.";
@@ -2672,6 +2719,14 @@
   const payQuests = () => { for (const q of QUESTS) if (quests.stage(q.id) === q.steps[q.steps.length - 1]) progress.quest(q.id); };
   quests.subscribe(payQuests);
   payQuests();
+  // `castle=lanes`: the quests set so, and the dice taken back.
+  if (LANES_TEST) {
+    const { citadel, frost, ...rest } = quests.snapshot();
+    purse.forget("cdie"); purse.forget("die");
+    progress.unpay("citadel"); progress.unpay("frost");
+    quests.replace({ ...rest, crystal: "done", cannon: "done", sails: "done", lanes: "done" });
+    purse.grant("sword");
+  }
   // A weapon newly gained, announced once the armory's menu has closed (scene-keep-halls.js `shop`): "New weapon", its
   // name, its picture and its line (`WARES`' `about`) in the middle of the view, swelling in, holding and fading away,
   // with the quest's chime (keep-audio.js `quest`); several gained at once are shown one after another. `stop` in each
@@ -7063,12 +7118,14 @@
   const GUARD_LINES = {
     shipwright: ["Mind the wet tar.", "Forty winters at this bench, and she still leaks.", "Oak, iron and patience. And bananas.", "Ships on your left, guns on your right, work at my counter.", "Red sails in the west. I don't like it.", "A ship is only as good as the hand on her wheel."],
     armorer: ["Sword on your left, wand on your right.", "A blade is only as good as the arm that swings it.", "Bananas for steel. A fair trade.", "Mind the maul. It minds nobody."],
+    bluemage: ["Come closer, traveller.", "Cold keeps what fire forgets.", "Mind the ice."],
     smith: ["Mind the sparks.", "Hot iron doesn't wait.", "A blade is only as good as its quench."],
     alchemist: ["Don't touch the green one.", "Every star has its herb.", "Mind the fumes, dear."]
   };
   // What each says of themselves as the pointer passes over them.
   const GUARD_TIPS = {
     frey: "Frey, the shieldmaiden · speak with her", shipwright: "Old Gunnar, the shipwright · ships, upgrades and work", armorer: "Aras-Son, the armorer · weapons for bananas",
+    bluemage: "The Blue Mage · speak with him",
     smith: "Thorvald, the swordsmith · talk to him", alchemist: "Ylva, the alchemist · talk to her"
   };
   // Whoever is near enough to talk to; Frey only at the castle, and not while she warns them off.
@@ -7092,6 +7149,37 @@
     ],
     reward: [{ text: "Aras-Son keeps the Armory at the shipyard: over the drawbridge, through the courtyard, over the west bridge, down the stairs and on your left. Tell him Frey sent you." }],
     done: [{ text: "That sword suits you. The skeletons on the small island pay in bananas, and Aras-Son will raise your blade for them, or sell you a heavier one." }]
+  };
+  // Her second, once Clear the Lanes is done, and the blue mage's, in the same words' places.
+  const YES_NO = [{ label: "Accept", value: "accept", main: true }, { label: "Decline", value: "decline" }];
+  const DICE_TALK = {
+    citadel: {
+      open: [
+        { text: "Old Gunnar tells me you cleared the lanes. Then you're ready for something older than his ships." },
+        { text: "In the Alchemy Room, on the keep's third level, stands a great cauldron. Brew twelve words in it, in their right order, and it gives up the Citadel Dice: thrown anywhere in Valhodl, it opens a portal back to this island." },
+        { text: "The words are hidden in the ice of Cold Storj. The cauldron will tell you how to find them. Will you go?", choices: YES_NO }
+      ],
+      active: [{ text: "The cauldron stands in the Alchemy Room, on the keep's third level. Begin the Twelve Words there, and win the Citadel Dice." }]
+    },
+    frost: {
+      locked: [{ text: "See me after you complete the Clear the Lanes quest." }],
+      open: [
+        { text: "So you are the one who cleared the lanes. I have watched your sails from this dock." },
+        { text: "Beneath Cold Storj, past the bridge and the village of ice, the Frost Warden keeps a blue die. Thrown anywhere in Valhodl, it opens a portal back to this dock." },
+        { text: "His gate has been shut to you. Say the word and it will open. Will you face him?", choices: YES_NO }
+      ],
+      active: [{ text: "His gate stands open to you now. Go in by the great cave, down into the dark and over the bridge. Beat the Frost Warden, and the blue die is yours." }],
+      done: [{ text: "You have the blue die, and the Frost Warden has a sore head. Throw it whenever you want this dock under your feet." }]
+    }
+  };
+  const DICE_HINT = { citadel: "Go to the cauldron in the Alchemy Room, on the keep's third level", frost: "Go down into the caves beneath Cold Storj" };
+  // The quest `id` that opens a dice, spoken of by whoever gives it.
+  const talkDice = (g, id, onDecline, onClose) => {
+    const at = quests.diceOffer(id);
+    return talk.show(g.at.name, DICE_TALK[id][at === "owned" ? "done" : at], (answer) => {
+      if (answer === "accept" && quests.diceOffer(id) === "open" && quests.accept(id)) { questStarted(id); hud.hint(DICE_HINT[id], 7000); }
+      else if (answer === "decline") onDecline();
+    }, () => { onClose(); if (pilot) pilot.setMenuOpen(false); });
   };
   // Old Gunnar's two lessons, Cannon Basics and then Red Sails: his pitch for each (`ask`) and what he says as it is handed
   // in (`report`). Under way, his Quests tab says what to do.
@@ -7434,17 +7522,18 @@
     }
     return openStation(tab);
   };
-  // The mark over a quest giver's head: "!" while they have a quest to give, "?" while they wait to hear it is done,
+  // The mark over a quest giver's head: "Quest", in the docks' "Board"'s lettering and orange (`holoWord`), while they have a quest to give, "?" while they wait to hear it is done,
   // nothing otherwise; bobbing, turned to the view (`questMarks`, after the view is final).
-  // Old Gunnar's: "?" while one of his quests waits to be handed in, "!" while one is his to give, else none.
-  const MARKS = { frey: { lift: 4.6, show: () => { const at = quests.stage("crystal"); return !freyAtCourt(scene) ? -1 : at === null ? 0 : at === "carrying" ? 1 : -1; } },
+  // Old Gunnar's: "?" while one of his quests waits to be handed in, "Quest" while one is his to give, else none.
+  const MARKS = { frey: { lift: 4.6, show: () => { const at = quests.stage("crystal"); return !freyAtCourt(scene) ? -1 : at === null ? 0 : at === "carrying" ? 1 : quests.diceOffer("citadel") === "open" ? 0 : -1; } },
+    bluemage: { lift: 4.2, show: () => scene.storjStand.visible && quests.diceOffer("frost") === "open" ? 0 : -1 },
     shipwright: { lift: 3.7, show: () => GUNNAR.some((G) => quests.stage(G.id) === "report") ? 1 : GUNNAR.some((G) => gunnarOffer(G.id) === "open") ? 0 : -1 },
     armorer: { lift: 3.7, show: () => arasMark() } };
   const buildMarks = (s) => {
     for (const g of s.guards) {
       const M = MARKS[g.at.kind];
       if (!M) continue;
-      g.marks = ["!", "?"].map((glyph) => { const n = createNode({ geometry: KM.questMark(glyph), visible: false, sightHidden: true, scale: { x: 1.25, y: 1.25, z: 1 } }); addChild(root, n); return n; });
+      g.marks = ["Quest", "?"].map((glyph, i) => { const tall = i ? 1.25 : 0.4, n = createNode({ geometry: i ? KM.questMark(glyph) : KM.holoWord(`${glyph}|bitcoin`), visible: false, sightHidden: true, scale: { x: tall, y: tall, z: 1 } }); addChild(root, n); return n; });
     }
   };
   const questMarks = (s, elapsed) => {
@@ -7680,18 +7769,20 @@
     });
     return true;
   };
-  // Which mark stands over Aras-Son: 0 "!" with Bones of Shards to give, 1 "?" once it is met, -1 none.
+  // Which mark stands over Aras-Son: 0 "Quest" with Bones of Shards to give, 1 "?" once it is met, -1 none.
   const arasMark = () => { const at = quests.stage("shards"); return at === null ? (quests.stage("sails") === "done" ? 0 : -1) : at === "report" ? 1 : -1; };
   const talkTo = (g) => {
     if (!pilot || talk.open) return false;
     if (g.at.kind === "shipwright") return talkGunnar(g);
     if (g.at.kind === "armorer") return trade();
+    if (g.at.kind === "bluemage") { pilot.setMenuOpen(true); return talkDice(g, "frost", () => guardSay(g, "The ice is patient. So am I."), () => {}); }
     const at = quests.stage("crystal");
     // The crystal is hers the moment she sees it.
     if (at === "carrying") { quests.advance("crystal", "reward"); hud.toast("Quest updated: Frey's Crystal"); }
     pilot.setMenuOpen(true);
     const frey = scene.frey;
     frey.attend(true);
+    { const dice = quests.diceOffer("citadel"); if (dice === "open" || dice === "active") return talkDice(g, "citadel", () => freySays(scene, FREY_LINES.decline), () => frey.attend(false)); }
     return talk.show(g.at.name, FREY_TALK[at || "ask"], (answer) => {
       if (answer === "accept" && quests.accept("crystal")) questStarted("crystal");
       else if (answer === "decline") freySays(scene, FREY_LINES.decline);
@@ -7804,6 +7895,9 @@
     const brew = BL.keepAlchemy.goal(world);
     if (brew === "ice") { if (s.area === "storj") put(L.STORJ.door.x + 2, L.STORJ.mouth.y, L.STORJ.mouth.z, "storj-door"); else put(L.STORJ.peak.x, L.STORJ.peak.top - 4, L.STORJ.peak.z, "storj"); }
     else if (brew === "room") put(L.KEEP.x, 0, L.KEEP.front + 2, "keep");
+    // Frey's, until the cauldron's is begun, at the keep's door too; the blue mage's, on Cold Storj as the words are.
+    else if (quests.stage("citadel") === "active") put(L.KEEP.x, 0, L.KEEP.front + 2, "keep");
+    if (brew !== "ice" && quests.stage("frost") === "active") { if (s.area === "storj") put(L.STORJ.door.x + 2, L.STORJ.mouth.y, L.STORJ.mouth.z, "storj-door"); else put(L.STORJ.peak.x, L.STORJ.peak.top - 4, L.STORJ.peak.z, "storj"); }
     // One of Old Gunnar's quests met: over him until it is handed in; and, the sword in hand, until his first is taken.
     if ((crystal === "done" && gun === null) || GUNNAR.some((G) => quests.stage(G.id) === "report")) { const g = guard("shipwright"); if (g) put(g.at.x, g.at.y || 0, g.at.z, "gunnar"); }
     if (crystal === "active") put(L.CRYSTAL.x, s.crystalY, L.CRYSTAL.z, "crystal");
@@ -7967,6 +8061,7 @@
     m.update(dt, away);
     BL.keepRing.step(s.storjMageRing, dt, m.at.x, 0, m.at.z, away);
     const x = W.x + m.at.x * cs + m.at.z * sn, z = W.z - m.at.x * sn + m.at.z * cs;
+    s.blueMage.at.x = x; s.blueMage.at.z = z;
     if (!p || Math.hypot(p.x - x, p.z - z) > W.r + 0.5) L.standStorjMage(x, z);
     rises(s.rising.storj, camera, x, W.y, z, WARDEN_RING * 0.95, away < RISING.ring.near, elapsed);
     staffDust(s.rising.storjStaff, camera, m, x, z, away, elapsed);
@@ -8608,16 +8703,16 @@
     el.hidden = !say;
     if (say) { el.firstElementChild.textContent = say; el.lastChild.textContent = COARSE ? " here: exit to dock" : ": exit to dock"; }
   };
-  // The line that offers a word with Frey (`#keep-speak-note`), up while the visitor is near enough to her and not too near
-  // (`nearGuard`) and no window is open; a tap on it speaks with her too.
-  let speakNote = false;
-  const noteSpeak = (on) => {
-    const show = on && !document.querySelector("dialog[open]");
+  // The line that offers a word with Frey or the blue mage (`#keep-speak-note`), up while the visitor is near enough to them and
+  // not too near (`nearGuard`) and no window is open; a tap on it speaks with them too. `who` is what they are called, or "" for nobody.
+  let speakNote = "";
+  const noteSpeak = (who) => {
+    const show = who && !document.querySelector("dialog[open]") ? who : "";
     if (show === speakNote) return;
     speakNote = show;
     const el = document.getElementById("keep-speak-note");
     el.hidden = !show;
-    if (show) { el.firstElementChild.textContent = COARSE ? "Tap" : "Space"; el.lastChild.textContent = COARSE ? " here: speak with Frey" : ": Speak with Frey"; }
+    if (show) { el.firstElementChild.textContent = COARSE ? "Tap" : "Space"; el.lastChild.textContent = `${COARSE ? " here: speak" : ": Speak"} with ${show}`; }
   };
   // A crewmate on another page mended a point of this visitor's own ship (`mend`): taken here, whose word her hull is,
   // off the ring they mended at (`i`: the i-th ring still to mend, in the order `mendTold` sends them, which is how the
@@ -11376,6 +11471,7 @@
     if (boot) {
       const q = new URLSearchParams(location.search);
       if (q.get("debug") === "1" && q.get("castle") === "shipyard") return { x: L.SHIPYARD.quay.x1 - 3, y: L.SHIPYARD.y, z: L.WEST.z, yaw: -Math.PI / 2 };
+      if (LANES_TEST) return L.CITADEL_ARRIVE;
       if (q.get("debug") === "1" && q.get("castle") === "shipwars") return { x: L.ARMORY.quay.x0 + 3, y: L.ARMORY.y, z: L.WEST.z, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "storj") return { x: L.STORJ.dock.quay.x1 - 3, y: L.STORJ.dock.y, z: L.STORJ.z + 6, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "outpost") { const P = L.OUTPOST.arms[1].pier; return { x: P.x1 - 2, y: L.OUTPOST.dock.y, z: (P.z0 + P.z1) / 2, yaw: -Math.PI / 2 }; }
@@ -12184,7 +12280,7 @@
       s.snow.near = L.storjCoast(p.x, p.z) > -SNOW.near;
       const guard = grounded && nearGuard(p.x, p.z, feet), crystal = grounded && s.crystal.visible ? Math.hypot(p.x - L.CRYSTAL.x, p.z - L.CRYSTAL.z) : Infinity;
       const station = grounded && !guard && atStation(p.x, p.z, feet);
-      noteSpeak(!!guard && guard.at === L.FREY);
+      noteSpeak(!guard ? "" : guard.at === L.FREY ? "Frey" : guard === s.blueMage ? "the Blue Mage" : "");
       // Walked into, the crystal is taken.
       if (crystal < L.CRYSTAL.take) takeCrystal();
       // At a ship's helm Space or Escape leaves it: onto a dock or a shore alongside (`shoreSpot`, asked a few times a
@@ -12252,7 +12348,7 @@
       // Home through either arch, walked or flown into from its front.
       if (feet < L.LOW && (L.archCross(ARCH, s.archX, s.archZ, p.x, p.z, r) || L.archCross(L.CITADEL_ARCH, s.archX, s.archZ, p.x, p.z, r))) leaveKeep();
       s.archX = p.x; s.archZ = p.z;
-    } else noteSpeak(false);
+    } else noteSpeak("");
     stepTweens(dt);
     fx.update(dt, elapsed);
   };
@@ -12358,7 +12454,7 @@
     BL.keepLink.stand(0, null);
     if (unRelay) unRelay();
     unRelay = null;
-    noteDock(false); noteSpeak(false);
+    noteDock(false); noteSpeak("");
     decks.clear(); crewSeen.clear(); DECK_SENT.on = false; DECK_SENT.w = null;
     remoteArms.clear();
     // The red towers stand whole in the layout again for the next visit.

@@ -79,7 +79,7 @@
   // the same `spanY`, `spanSoffit` and `spanRail`; keep-models.js `archBridge`), in a frame of its own: -z on along it
   // from `x0`, x across it, y the caves' own. Its deck runs `half` either side between whole parapets, rising a little
   // over its middle, on pointed arches over piers that go down into the dark, a cresset's pillar at each.
-  const BRIDGE = { x0: NEAR, x1: FAR, x: 0, half: 3.5, halfW: 4.2, rail: 1.1, thick: 0.9, z0: 0, z1: NEAR - FAR, peak: Y.base + 1.6, low: -62,
+  const BRIDGE = { x0: NEAR, x1: FAR, x: 0, half: 3.5, halfW: 4.2, rail: 1.1, thick: 0.9, z0: 0, z1: NEAR - FAR, peak: Y.base + 1.6, low: -64,
     profile: [[0, Y.base], [-3, Y.base], [-21, Y.base + 1.6], [NEAR - FAR + 21, Y.base + 1.6], [NEAR - FAR + 3, Y.base], [NEAR - FAR, Y.base]],
     arches: [], pillars: [-1.3], pillar: 2.6, pillarZ: 4.5, pillarR: 0.7, spans: [], cressets: [], gaps: [], dice: [], die: 1.2 };
   for (let i = 0; i < 5; i++) { const bay = (FAR - NEAR) / 5, e = -i * bay; BRIDGE.arches.push([e - 1.7, e - bay + 1.7]); BRIDGE.pillars.push(i < 4 ? e - bay : NEAR - FAR + 1.3); }
@@ -117,7 +117,7 @@
       D.push({ x, z, y: deckAt(x), turn: (rand() - 0.5) * 1.2, tilt: atan2(deckAt(x + 0.5) - deckAt(x - 0.5), 1), n: nums[D.length] });
     }
   }
-  // Below this a body in the abyss is gone, and wakes on the bank it came from (`banks`).
+  // Below this a body off the broken hallway behind the arena is gone; off the bridge, at the rock and ice far under it (keep-beneath.js `bedAt`), waking on the bank it came from (`banks`).
   const LOST = -66;
   BRIDGE.banks = [{ x: BRIDGE.x0 - 3, z: 0, y: Y.base, yaw: PI / 2 }, { x: BRIDGE.x1 + 3, z: 0, y: Y.base, yaw: -PI / 2 }];
 

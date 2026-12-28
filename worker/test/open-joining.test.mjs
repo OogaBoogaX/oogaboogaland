@@ -971,7 +971,9 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   assert.equal((await reserve("HQ-13")).status, 409);
   env.DB.raw.exec("INSERT INTO character_published (handle,player_id,digest,body,commit_sha,data,published_at) VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
   assert.equal((await call(who, env, path)).body.custom, true);
-  for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,14.922676", "HQ-99"])
+  for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"])
+    assert.equal((await reserve(key)).status, 409, "pending owner reservation remains protected");
+  for (const key of ["-3.434562,-12.5,14.922676", "HQ-99"])
     assert.equal((await reserve(key)).status, 400);
   assert.equal((await reserve("HQ-13")).status, 200);
   assert.equal((await reserve("HQ-14")).status, 409);

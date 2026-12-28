@@ -149,10 +149,10 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
     assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
   const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
-  assert.throws(() => inspectInterior(text, reserved), /destination/);
-  assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
+  assert.equal(inspectInterior(text, reserved).preview, true);
+  assert.deepEqual(parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })), { format: 1, room: reserved.roomKey });
   const result = migrationReview(text, reserved, false, door);
-  assert.equal(result.reserved, true);
+  assert.equal(result.reserved, false);
   assert.equal(result.portable, true);
   assert.equal(result.comparison.reserved, false);
   assert.equal(result.preview, true);
@@ -167,7 +167,7 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   assert.deepEqual(paired.comparison.primaryOnly, []);
   assert.equal(paired.comparison.examples[0].issue, "screen: entrance");
   assert.equal(result.activation, false);
-  assert.match(result.blockers[0], /Reserved door/);
+  assert.deepEqual(result.blockers, []);
   assert.deepEqual(migrationReview(text, door).blockers, []);
   assert.throws(() => migrationReview(text, { ...reserved, floor: -7 }), /destination/);
   panel.visible = false;

@@ -14,11 +14,10 @@ const eligible = `p.banned_at IS NULL
 const active = `${eligible} AND p.last_login_at > 0`;
 const homes = `SELECT b.room_key, b.player_id, p.login, p.display
   FROM bedroom_owners b JOIN players p ON p.id = b.player_id WHERE ${eligible}`;
-// Detached claims keep private ownership. Match roomRows' live repository
-// link at the door, except for the built-in bedrooms outside the claim pool.
-const doors = `${homes} AND (EXISTS (SELECT 1 FROM bedroom_legacy l WHERE l.player_id = b.player_id AND l.room_key = b.room_key)
-  OR EXISTS (SELECT 1 FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
-    WHERE m.player_id = b.player_id AND m.room_key = b.room_key))`;
+// Detached claims keep private ownership. Every published door uses the same
+// verified repository relationship. A pending import cannot publish a room.
+const doors = `${homes} AND EXISTS (SELECT 1 FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
+    WHERE m.player_id = b.player_id AND m.room_key = b.room_key)`;
 export const bedroomOf = (db, id) => db.prepare(`${homes} AND b.player_id = ?`).bind(id).first();
 
 // The common server-side read for doors, interiors and editing. Never send

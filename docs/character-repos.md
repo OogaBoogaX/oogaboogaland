@@ -1359,26 +1359,34 @@ plain layout then. Later claims at those doors grant neither build. On the
 island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
-For the original owner of The Den with an existing permanent claim,
-the claimed room stays active and The Den joins the library as a fixed
-design. HQ 13 and The Den share one door and one guest list. B1 6 stays
-reserved with its old sign and bed hidden while that claim exists. The
-owner can rename both original designs and switch between them. Neither
-can be deleted. If all slots are already full, **Manage** lets the owner
-free a slot before adding The Den. The Den travels with the owner and
-fits its curtain and folded doors to the destination.
+The original Den, Office and HQ4 bedroom are private fixed designs in
+their respective owners' ordinary room libraries. Migration 0057 moves
+existing legacy owner/door pairs to normal claims, keeps existing ordinary
+claims (including a moved Den owner), and preserves account access, guest
+grants and locks. An account that has not yet signed in has a protected
+migration reservation, not a fabricated login or linked repository; it
+becomes the ordinary claim at sign-in. The original door is not a second
+home. Once no longer claimed, it becomes an ordinary open bedroom.
 
-On WebGL, **Edit room** and **Preview my room here** show the owner's
-fireside or stone room when the selected design has no preset. Orbit, zoom
-and pan work as usual. The custom furniture stays fixed. The preview does
-not run the desk, seats or door. If WebGL or the artwork is unavailable,
-the caption identifies the standard room shown instead. Switching designs
-or restoring a layout sends everyone in the room back to the hall.
+The original design and repository Home are separate choices. Owners can
+rename and select the protected original but cannot delete it or replace it
+with repository artwork. If slots are full, **Manage** lets the owner free
+a slot before adding the original. These builds follow the owner and fit the
+destination; the next owner of a door does not inherit them.
 
-A separately gated [interior pilot](personal-room-format.md#publication-pilot)
-can reserve one variation for fixed artwork on an existing claim. Leave
-that variation out on ordinary Workers. The following rules describe the
-standard preset variations.
+On WebGL, **Edit room** and **Preview my room here** show the selected
+built-in design, on the same room card as every other owner. Orbit, zoom
+and pan work as usual. The built-in furniture stays fixed. The preview does
+not run the desk, seats or door. If WebGL or artwork is unavailable, the
+caption identifies the standard room shown instead. Switching designs or
+restoring a layout sends everyone in the room back to the hall.
+
+On a Worker with [personal interior publication](personal-room-format.md#publication-pilot)
+enabled, one variation can reference validated artwork on any existing personal
+claim. Publish both files to your own Ooga repo and choose the new design in My
+Room. Subsequent valid pushes update the selected artwork through the normal
+room feed; no upstream pull request is needed. Leave that reference out on an
+older or disabled Worker. The following rules describe the standard preset variations.
 
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a

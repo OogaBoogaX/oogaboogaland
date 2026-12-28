@@ -6,8 +6,14 @@ until the pilot is enabled. Existing settings, door assignments and the
 
 ## Publication pilot
 
-The Worker switch `PERSONAL_ROOM_ART=1` is off by default. It requires
-bedroom editing, access, privacy and interiors. No deployment sets it here.
+The Worker switch `PERSONAL_ROOM_ART=1` requires bedroom editing, access,
+privacy and interiors. Staging requests it for the hosted pilot; production remains off until a
+separately verified activation. The migration or a merge alone does not activate it. Use an isolated staging window and verify the matched Worker,
+client and hosted acceptance before the first production rollout. Setting it
+to 0 disables artwork without taking away a bedroom claim or private layouts.
+Imported historical assignments retain their previous tenure until relinquished;
+new claims follow the normal inactivity rule. Existing open tabs retain the
+39-door reading; reload to see all 42 doors.
 For a disposable pilot account on an enabled Worker, use the following steps.
 
 1. Claim a permanent eligible bedroom with the existing standard 2
@@ -113,7 +119,7 @@ art before trying rollback. Check a physical phone while approaching the
 door, entering, walking to the bed and exiting with reduced motion on and off.
 Compare the actual floor with the intended artwork. Check the owner's
 SLEEP and wake with the bed available; verify that visitors follow the
-shared bed rules (in reserved HQ 4, only the owner's Ooga may sleep).
+shared bed rules (only the owner's Ooga may sleep in their claimed room).
 Have two admitted players try SIT on the same low seat. Only one should
 sit. Check the pose from both pages, delete an earlier saved layout and
 confirm the sitter stays. Stand, switch places and check that replacing
@@ -157,9 +163,9 @@ These checks grant no live activation.
 The current schema and clearance checks remain the contract for submitted
 data until these capabilities are implemented and reviewed. Use the
 existing checks to prepare a detached preview. Do not weaken a check or
-publish a new asset just to make a prototype pass. Keep reserved rooms
-out of ordinary claims; a successful preview in a different shell is not
-proof of fit in a reserved room or permission to claim it. Check the
+publish a new asset just to make a prototype pass. A successful preview in
+a different shell is not proof of fit in your assigned room or permission
+to claim someone else's door. Check the
 actual destination and test walking and occupancy separately from render
 success.
 
@@ -413,8 +419,8 @@ Anchors and unused vertices need no corresponding face. A clear destination may
 still exceed the portable budget. `portable` means that the file passed the
 shared artwork reader, including the shortest entrance. It says nothing
 about the owner's assignment or whether publication is enabled.
-Only detached review accepts reserved
-keys, including HQ 4 (`0,-7,23.25`). This grants no claim or activation.
+All personal door keys, including HQ 4 (`0,-7,23.25`), use the same
+reader and preview. Passing a check grants no claim or activation.
 For an older draft 0 file, use `--pilot` for diagnostics only.
 
 Keep the owner's source intact. Correct the export with the owner and
@@ -455,8 +461,9 @@ builder and the published room alone until the owner approves the result.
   decorative motion and flat floor art. Keep it offline until the hosted
   acceptance checks pass, including the owner's bed, two-player seating
   and physical phone. A painted picture supplies no media capability.
-  HQ 4 remains excluded from ordinary claims; its assignment requires
-  separate review before activation.
+  The existing HQ 4 owner uses the same permanent claim and private
+  library after the ownership migration. Publish only the approved format
+  and select it through My Room when publication is enabled.
 
 Before any publication, follow the [bedroom rules](personal-bedroom-rules.md).
 Validate every transformed vertex, swept motion, occupancy and collision

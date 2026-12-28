@@ -588,3 +588,50 @@ test("contract: The Den and a linked design share one door and only the owner se
   assert.equal((await profile(id)).saved, undefined);
   assert.equal((await feed()).denReserved, undefined);
 });
+
+test("missing room file or repository relink retains an imported original", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const id=289396684, room="0,-7,23.25";
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(${id},'Cabin',1,1);
+    UPDATE character_repos SET repo_id=101 WHERE player_id=${id}`);
+  const initial = await ownerLayouts(DB,id);
+  assert.equal(initial.slots[initial.active].base.builtIn,"bedroom");
+  await DB.batch(publishRoom(DB,id,101,null));
+  assert.equal(JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id=?").get(id).layout).builtIn,"bedroom");
+  DB.raw.prepare("UPDATE character_repos SET repo_id=102 WHERE player_id=?").run(id);
+  const after=await ownerLayouts(DB,id);
+  assert.equal(after.slots[after.active].base.builtIn,"bedroom");
+  assert.ok(await editLayout(DB,id,{action:"select",room,index:after.active,version:after.version}));
+});
+
+test("withdrawal deletes original owner's stored room rollback and retains ordinary source", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const {withdrawAll}=await import("../src/character-repos.js");
+  const id=289396684, room="0,-7,23.25";
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(${id},'Cabin',1,1);
+    UPDATE character_repos SET repo_id=101 WHERE player_id=${id}`);
+  const insert=()=>DB.raw.prepare("INSERT INTO appearance_previous(kind,subject,player_id,layout,expires) VALUES('room',?,?,?,unixepoch()+604800)").run(room,id,JSON.stringify({format:1,room,interior:"a".repeat(64)}));
+  const previous=()=>DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous WHERE kind='room' AND subject=?").get(room).n;
+  DB.raw.prepare("DELETE FROM appearance_previous WHERE kind='room' AND subject=?").run(room);
+  insert();
+  await DB.batch(publishRoom(DB,id,101,null));
+  assert.equal(previous(),0);
+  assert.equal(JSON.parse(DB.raw.prepare("SELECT layout FROM main_room_claims WHERE player_id=?").get(id).layout).builtIn,"bedroom");
+  insert();
+  await withdrawAll({DB},id);
+  assert.equal(previous(),0);
+  DB.raw.prepare("UPDATE character_repos SET repo_id=102 WHERE player_id=?").run(id);
+  const act=async(action,index,extra={})=>{
+    const state=await ownerLayouts(DB,id);
+    return editLayout(DB,id,{action,index,room,version:state.version,...extra});
+  };
+  assert.ok(await act("select",0));
+  assert.ok(await act("duplicate",0,{name:"Copy"}));
+  assert.ok(await act("select",2));
+  assert.ok(await act("restore",2));
+  assert.equal((await ownerLayouts(DB,id)).slots[2].base.builtIn,undefined);
+  assert.ok(await act("select",1));
+  assert.ok(await act("delete",2));
+});

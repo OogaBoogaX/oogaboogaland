@@ -7,14 +7,20 @@ import { revisionOf } from "./appearance-revisions.js";
 
 const { present, arrange, conflict } = globalThis.BL.roomPlacement;
 export { editing } from "./bedroom-features.js";
-// The same permanent account as B1 6 in 0048. The Den is a design,
-// never a second claim. Only the island can author this built-in marker.
+// Original code-built interiors are owner-specific choices in the ordinary
+// library. They are never inherited by the next owner of the original door.
 export const DEN_OWNER = 185141343;
-const addDen = (library, id) => {
-  if (id !== DEN_OWNER || library.slots.some(slot => slot.base.builtIn === "den")) return;
-  if (library.slots.length === 3) return;
-  const name = ["The Den", "The Den · B1", "The Den · B1 6"].find(n => !library.slots.some(slot => slot.name === n));
-  library.slots.push({ name, base: { format: 1, room: null, builtIn: "den" }, placements: {} });
+export const originalBuild = id => ({
+  [DEN_OWNER]: { kind: "den", name: "The Den" },
+  85768073: { kind: "office", name: "The Office" },
+  289396684: { kind: "bedroom", name: "Original bedroom" }
+})[id];
+const addOriginal = (library, id) => {
+  const original = originalBuild(id);
+  if (!original || library.slots.length === 3 || library.slots.some(slot => slot.base.builtIn === original.kind)) return;
+  const name = [original.name, original.name + " · original", original.name + " · saved"].find(n => !library.slots.some(slot => slot.name === n));
+  if (!name) return;
+  library.slots.push({ name, base: { format: 1, room: null, builtIn: original.kind }, placements: {} });
 };
 const split = layout => {
   const { placements = {}, ...base } = layout;
@@ -106,7 +112,7 @@ const slotConflict = MAIN_ROOM_PATH + ": check the current claim, keep the inter
 // permanent claim. Never write slot names or alternatives into the room feed.
 export const provision = (db, id, repo, layout, alternatives, generation) => {
   const library = initial(layout);
-  addDen(library, id);
+  addOriginal(library, id);
   for (const slot of alternatives)
     if (library.slots.length < 3 && !library.slots.some(other => other.name === slot.name)) library.slots.push(slot);
   const winner = `SELECT m.player_id FROM main_room_claims m JOIN character_repos r USING(player_id)
@@ -149,7 +155,7 @@ const read = async (db, id) => {
   if (!row) return null;
   row.revision = row.layout && await revisionOf({ ...row, kind: "room", subject: row.room_key });
   row.library = row.designs ? JSON.parse(row.designs) : row.layout && initial(JSON.parse(row.layout));
-  if (row.library) addDen(row.library, id);
+  if (row.library) addOriginal(row.library, id);
   return row;
 };
 // Only the active design has to fit before a move. Derive any repairs to
@@ -164,6 +170,7 @@ const adjustment = ({ library, room_key }) => {
 };
 const privateView = row => ({ ...row.library, conflict: adjustment(row), room: row.room_key, version: row.version || row.revision,
   ...(row.player_id === DEN_OWNER ? { denOwner: true } : {}),
+  ...(originalBuild(row.player_id) ? { original: originalBuild(row.player_id) } : {}),
   ...(row.kind ? { builtIn: row.kind } : {}) });
 const quarantined = (db, revision) => db.prepare("SELECT 1 FROM appearance_quarantine WHERE revision = ?").bind(revision).first();
 export const ownerLayouts = async (db, id, art = false) => {
@@ -254,7 +261,7 @@ export const publication = async (db, id, repo, key, layout, generation, alterna
   if (!row || row.room_key !== key || row.repo_id !== repo) return null;
   const source = split(layout).base;
   const library = row.library ||= initial(layout);
-  addDen(library, id);
+  addOriginal(library, id);
   library.source = source;
   const { slots } = library;
   const update = (slot, base) => {
@@ -335,8 +342,8 @@ export const editLayout = async (db, id, body, laptop = false, art = false) => {
   if (library.retained && action !== "select" && action !== "resolve") return null;
   const slot = slots[index];
   if (slot.art && (!art || !["select", "rename", "delete"].includes(action))) return null;
-  if (slot.base.builtIn === "den" && action !== "select" && action !== "rename") return null;
-  if (id === DEN_OWNER && slot.repository === "" && action === "delete") return null;
+  if (slot.base.builtIn && action !== "select" && action !== "rename") return null;
+  if (originalBuild(id) && slot.repository === "" && action === "delete") return null;
   if (action === "duplicate" || action === "rename") {
     if (!named(name) || slots.some(entry => entry.name === name)) return null;
     if (action === "rename") slot.name = name;
@@ -353,7 +360,8 @@ export const editLayout = async (db, id, body, laptop = false, art = false) => {
   } else if (action === "select") {
     if (conflict(slot.base, slot.placements, row.room_key)) return null;
     if (library.retained) {
-      library.source = split(JSON.parse(row.layout)).base;
+      const current = split(JSON.parse(row.layout)).base;
+      if (!current.builtIn) library.source = current;
       delete library.retained;
       review(library);
     }

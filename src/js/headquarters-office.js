@@ -121,12 +121,15 @@
   };
 
   const fit = (room) => {
-    const id = room.index + (room.basement ? 11 : 0);
+    // The model is cached by its actual shell dimensions, not a door
+    // number. All supported bedrooms share this frame; moving the owner
+    // or opening a detached preview must not refit an identical mesh.
+    const frame = [room.width, room.depth, room.corridorWidth ?? room.width - 1.3].join(":");
     if (FIT.room !== null) {
-      if (FIT.room !== id) throw new Error("The office is fitted to one room per page");
+      if (FIT.room !== frame) throw new Error("The original office does not fit this bedroom frame");
       return;
     }
-    FIT.room = id;
+    FIT.room = frame;
     FIT.dw = room.width / 2 - 2.5;
     FIT.width = room.width;
     FIT.depth = room.depth;

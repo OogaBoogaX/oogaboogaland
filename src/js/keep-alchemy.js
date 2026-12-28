@@ -12,6 +12,9 @@
 // signed in, and gone with the page. Only having the dice is saved (the purse's). The twelve drawn are never a wallet's
 // phrase: their checksum is always wrong (`draw`).
 //
+// It is Frey's to open (scene-keep.js `QUESTS`' `citadel`): nobody begins a run till they have taken her quest or have the dice, and
+// taking the dice finishes it (`BL.keepQuests` `diceOpen`, `diceWon`).
+//
 // For the land's other scene: `goal(world)` where the quest's next step is (`"ice"`, `"room"` or null) and `book(world)` its line
 // in the quest log, or null; `drop(world)` ends it.
 //
@@ -152,6 +155,11 @@
     // ---------- the cauldron ----------
     const speak = () => {
       if (busy() || env.leaving()) return false;
+      if (!run(env.world) && !BL.keepQuests.diceOpen("citadel")) {
+        if (!BL.keepTalk.show(QUESTS[0].name, [{ text: `The brew lies still. ${BL.keepQuests.diceTurned("citadel")}.` }], null, () => env.menu(false))) return false;
+        env.menu(true);
+        return true;
+      }
       const r = run(env.world), set = r ? count(r.set) : 0, choice = (label, value, main) => ({ label, value, main });
       const lead = { title: "Quest: win the Citadel Dice", about: "Throw it anywhere in Valhodl to open a portal back to Citadel Island." };
       const test = TEST ? [choice("Test: fill in all twelve words", "test")] : [];
@@ -173,7 +181,7 @@
     const ask = (k) => {
       const r = run(env.world);
       if (busy() || env.leaving()) return false;
-      if (!r) { env.toast("The cauldron in the middle sets the quest"); return false; }
+      if (!r) { env.toast(BL.keepQuests.diceOpen("citadel") ? "The cauldron in the middle sets the quest" : BL.keepQuests.diceTurned("citadel")); return false; }
       if (!wordWindow.show(k, r.set[k], (word) => {
         if (run(env.world) !== r || busy()) return;
         r.set[k] = word; sync(); BL.keepQuests.book.refresh(); env.audio().pling(Math.min(7, count(r.set) - 1));
@@ -194,7 +202,7 @@
       const won = brew.right === COUNT, n = brew.right;
       brew = null; drop(env.world); sync(); BL.keepQuests.book.refresh();
       if (!won) { blackT = BREW.black; env.audio().plunge(X, F + 1, Z); spray(BAD, X, F + 1.3, Z, 40, 1.8, 2.6); env.toast(`${n} of 12 right. The brew is spoiled, and the ice has new words`); return; }
-      env.audio().erupt(X, F + 1, Z, 1.2); env.jolt(0.5); fountain = 1.6; told("Quest complete");
+      env.audio().erupt(X, F + 1, Z, 1.2); env.jolt(0.5); fountain = 1.6; told("Every word right");
       if (BL.keepPurse.owns(r.quest.ware) && !r.again) { env.toast("Every word right! The Citadel Dice is already yours"); return; }
       diceT = 0; owner = r.who; again = !!r.again;
     };
@@ -204,7 +212,9 @@
       if (again) BL.keepArms.unsee();
       const p = cave.root.position, M = BL.net.state.me;
       BL.keepArms.rearm(); BL.keepQuests.book.refresh(); env.audio().item(); env.audio().portalOpen(p.x, p.y, p.z); env.beams(cave);
-      BL.keepDieTold.brewed(env.menu, M ? M.display || M.login || "" : "");
+      // Frey's quest is done with it, said once the dice's own window has closed.
+      let won = BL.keepQuests.diceWon("citadel");
+      BL.keepDieTold.brewed((on) => { env.menu(on); if (!on && won && env.audio() && !env.leaving()) { BL.keepQuests.diceTell(won, env.audio(), env.toast); won = null; } }, M ? M.display || M.login || "" : "");
     };
 
     const near = (x, z, feet) => !busy() && Math.abs(feet - F) < 0.5 && Math.hypot(x - X, z - Z) < REACH;
@@ -288,7 +298,7 @@
       BL.keepTalk.shut(); wordWindow.shut();
       { const el = document.getElementById("keep-quest-banner"); el.hidden = true; el.removeAttribute("data-show"); }
       // Won and not yet taken: theirs all the same.
-      if (diceT >= 0) { diceT = -1; if (owner === meId()) BL.keepPurse.grant(QUESTS[0].ware); }
+      if (diceT >= 0) { diceT = -1; if (owner === meId()) { BL.keepPurse.grant(QUESTS[0].ware); BL.keepQuests.diceWon("citadel"); } }
     };
     sync();
     return { update, want, unaided, bitten, near, speak, ask, stop, sat: (k) => { if (run(env.world)) ask(k); }, get busy() { return busy(); } };

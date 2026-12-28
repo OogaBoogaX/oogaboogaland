@@ -210,11 +210,13 @@ private return point. The Disc below the shaft remains a public zone.
 
 The page crosses from a numbered home to HQ with the usual single-use
 arrival and seat revision. It keeps the same connection between HQ floors.
-Voice starts fresh at the public boundary in either direction. Admission,
-resumption and the first accepted pose precede linked audio in HQ. The
-roster still publishes one account and its public zone. It never contains a
-door key, a guest list or a private position. Bedroom edits and revocations
-reach the same Room. During a drain the original island also refreshes its
+Voice starts fresh at the public boundary in either direction. The browser
+can prepare empty connections during travel and start listening and publishing
+in parallel after welcome. Admission, resumption and the first accepted pose
+precede linked audio in HQ. The roster still publishes one account and its
+public zone. It never contains a door key, a guest list or a private
+position. Bedroom edits and revocations reach the same Room. During a drain
+the original island also refreshes its
 doors for surviving connections. Live lock changes reach both Rooms after the
 writer releases its local gate. A move or accepted swap clears both doors
 in both Rooms before the editor reports success. Both Rooms clear replaced designs

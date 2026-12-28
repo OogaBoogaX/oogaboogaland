@@ -34,6 +34,7 @@ const changed = (room, key) => {
   for (const id of room.bedrooms?.occupants(key) || [])
     room.send(room.players.get(id).ws, { t: "bedroom-changed", key });
   room.feeds?.delete("rooms");
+  room.feeds?.delete("rooms-v2");
 };
 // A different design can have identical public decor. Refresh its circuits
 // and mechanisms even after evacuation has emptied the admitted set.

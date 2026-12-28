@@ -21,7 +21,7 @@ const lowChair = JSON.stringify({
 });
 const install = async (row, response, id) => {
   const B = __ooga, hq = B.headquarters, crew = B.crew, player = crew.player;
-  const room = hq.hangingSigns.find(sign => sign.room.roomKey === row.key).room;
+  const room = hq.roomSigns.find(sign => sign.room.roomKey === row.key).room;
   const site = { ...row, room }, saved = window.fetch;
   window.fetch = async (url, opts) => url === "/api/characters/published?rooms=1&interior=" + row.revision
     ? Response.json(response) : saved(url, opts);
@@ -101,22 +101,31 @@ const rehearse = async (pages, key, DB) => {
     const url = new URL("/api/characters/published?rooms=1&revisions=1" + query, env.SITE_ORIGIN);
     return handleCharacterRepos(new Request(url), env, url);
   };
-  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(1,'Owner',1,1),(2,'First',1,1),(3,'Second',1,1);
-    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(1,101,1)`);
+  const originalOwner = ({ "0,-7,23.25":289396684, "-3.434562,-12.5,17.669289":85768073,
+    "10.065472,-12.5,14.922676":185141343 })[key];
+  const owner = originalOwner || 1;
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(${owner},'Owner',1,1),(2,'First',1,1),(3,'Second',1,1);
+    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(${owner},101,1)
+    ON CONFLICT(player_id) DO UPDATE SET repo_id=101,checked_at=1`);
   const home = { format: 1, room: key };
-  await DB.batch(publishRoom(DB, 1, 101, home));
-  const version = async () => (await ownerLayouts(DB, 1)).version;
-  assert.ok(await editLayout(DB, 1, { version: await version(), room: key, action: "duplicate", index: 0, name: "Spare" }));
+  await DB.batch(publishRoom(DB, owner, 101, home));
+  const library = () => ownerLayouts(DB, owner, true);
+  const version = async () => (await library()).version;
+  if (originalOwner) {
+    const choice = (await library()).slots.findIndex(slot => slot.base.builtIn);
+    assert.ok(choice >= 0, key + " preserved original");
+    assert.ok(await editLayout(DB, owner, { version: await version(), room: key, action: "select", index: choice }));
+  } else assert.ok(await editLayout(DB, owner, { version: await version(), room: key, action: "duplicate", index: 0, name: "Spare" }));
   const art = JSON.stringify(globalThis.BL.roomData.publication(lowChair));
   const base = { format: 1, room: null, interior: await globalThis.BL.roomData.digest(art) };
-  await DB.batch(await publication(DB, 1, 101, key, home, null,
+  await DB.batch(await publication(DB, owner, 101, key, home, null,
     [{ name: "Bench", repository: "Bench", base, art, placements: {} }]));
-  assert.ok(await editLayout(DB, 1, { version: await version(), room: key, action: "select", index: 2 }, false, true));
+  assert.ok(await editLayout(DB, owner, { version: await version(), room: key, action: "select", index: 2 }, false, true));
   const row = (await (await get("")).json()).rooms.find(r => r.key === key);
   const url = "&interior=" + row.revision, response = await (await get(url)).json();
   assert.equal(response.art, art);
 
-  const door = { key, owner: 1, guests: new Set() }, frame = bedroomFrame(key);
+  const door = { key, owner, guests: new Set() }, frame = bedroomFrame(key);
   const players = pages.map((page, i) => ({ page, id: i + 2, bedroom: door, ws: { readyState: 1, frames: [] },
     inHub: true, visible: true, body: "ooga", bedroomPose: true, zone: frame.zone }));
   const island = { env, players: new Map(players.map(p => [p.id, p])), bedrooms: { rooms: new Map([[key, door]]) },
@@ -153,10 +162,15 @@ const rehearse = async (pages, key, DB) => {
   const winner = replies.findIndex(r => r.seated), holder = players[winner], other = players[1 - winner];
   assert.equal(holder.interior.i, 16);
   assert.equal((await exchange("read", [other]))[0].offered, false);
-  assert.ok(await commit(island, 1, { version: await version(), room: key, action: "layout", operation: "delete", index: 1 }));
-  await exchange("read");
-  assert.ok((await exchange("read"))[winner].seated);
-  assert.equal(holder.interior.slot, 1);
+  if (!originalOwner) {
+    assert.ok(await commit(island, owner, { version: await version(), room: key, action: "layout", operation: "delete", index: 1 }));
+    await exchange("read");
+    assert.ok((await exchange("read"))[winner].seated);
+    assert.equal(holder.interior.slot, 1);
+  } else {
+    assert.equal((await library()).slots[1].base.builtIn !== undefined, true);
+    assert.equal(holder.interior.slot, 2);
+  }
   await compare(holder, other, true);
   await exchange("stand", [holder]);
   assert.ok(!holder.interior);
@@ -165,7 +179,7 @@ const rehearse = async (pages, key, DB) => {
   assert.ok((await exchange("read", [other]))[0].seated);
   assert.equal(other.interior.i, 16);
   await compare(other, holder, true);
-  await DB.batch(await publication(DB, 1, 101, key, home, null));
+  await DB.batch(await publication(DB, owner, 101, key, home, null));
   interiors.refreshLayout(island, key);
   assert.ok((await exchange("read")).every(r => !r.seated));
   await compare(other, holder, false);
@@ -193,7 +207,7 @@ try {
       await page.sleep(100);
     }
   }
-  for (const key of ["HQ-13", "B1-10"]) {
+  for (const key of ["HQ-13", "B1-10", "0,-7,23.25", "-3.434562,-12.5,17.669289", "10.065472,-12.5,14.922676"]) {
     const DB = memoryD1(new URL("../worker/migrations/", import.meta.url));
     try { await rehearse(pages, key, DB); }
     finally { DB.raw.close(); }

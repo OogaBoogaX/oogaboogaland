@@ -158,7 +158,7 @@
   // How far a die's top stands over the bridge's flags; how tall the light over the pool is; and the abyss's air: its fog and how dark the
   // light that comes from nowhere is there, eased to and from the caves' over its first `ease` m.
   const DIE_PROUD = 0.07, WAY_OUT = { tall: [19, 23] };
-  const DEEP = { fog: [0, 0, 0.001], ambient: 0.13, ease: 8 }, FOG = RENDER_OPTS.fog.slice();
+  const DEEP = { fog: [0.004, 0.016, 0.03], ambient: 0.13, ease: 8 }, FOG = RENDER_OPTS.fog.slice();
   // The caves' enemies stand out of the dark this near the camera, and are not drawn further off, nor `FOE_LEVEL` above
   // or below it, past the ice between the great ice cave and the caves beneath.
   const FOE_SEEN = 75, FOE_LEVEL = 14;
@@ -227,7 +227,7 @@
         lamp(s, C.x + T.x + Math.sin(T.turn) * 0.8, T.y + 1.2, C.z + T.z + Math.cos(T.turn) * 0.8, 19, [1.9, 0.95, 0.38]);
       }
       for (let i = 0; i < ARENA.spots; i++) spots.push({ x: 0, y: LOW.Y.base + 0.1, z: 0, r: 0.75, on: false });
-      s.beneath.arena = { bars: put(area(LOW.FAR_GATE.x), built.bars), hallBars: put(home, built.hallBars), sealed: false, hallLift: 1, home, dice: [], spots, dust: B.dieDust(home, lite, spots, ARENA.dust, C.x, C.z), rules: null, king: null, guard: null, phase: -1, was: false, up: true, lift: 1, ask: 0, told: false, again: false, look: [], inside: [{ id: 1, own: false }], none: [] };
+      s.beneath.arena = { bars: put(area(LOW.FAR_GATE.x), built.bars), hallBars: put(home, built.hallBars), sealed: false, hallLift: 1, home, dice: [], spots, dust: B.dieDust(home, lite, spots, ARENA.dust, C.x, C.z), rules: null, king: null, guard: null, phase: -1, was: false, up: true, lift: 1, ask: 0, told: false, again: false, free: false, turned: false, look: [], inside: [{ id: 1, own: false }], none: [] };
       LOW.ARENA.shut = LOW.ARENA.hall.shut = false;
       // A cold light in the middle, and four up under the ice of its roof.
       cold(V.x, LOW.Y.base + 6, 0, 30, 0.8); for (let i = 0; i < 4; i++) { const a = (i + 0.5) / 4 * TAU; cold(V.x + Math.cos(a) * 15, LOW.Y.base + 11, Math.sin(a) * 15, 18, 0.9); }
@@ -240,8 +240,9 @@
   // were more on. The hallway's behind goes the same (`hallRise`), falling once he has come out, and anyone still in there is put out of it.
   // The ice dice a win leaves float there, `size` on a side, till each is taken by whoever comes within
   // `near` m of it and is owed one; taken, it is gone in a flash (`pop` s), and blue beams stand round whoever took it.
+  // One it is shut to (`diceOpen`) is told why within `turn` m of the gate.
   // `warn` s before the arena is cleared (`STAY`) its visitor is told, and then seen out to the dock, given their die first.
-  const BOSS = BL.keepBoss, ARENA = { size: 0.75, near: 1.5, rise: 5.5, hallRise: 9.4, up: 2.6, down: 0.55, pop: 0.45, warn: 30, spots: 8, dust: { count: 130, lite: 40, up: 3.4, slow: 6, far: 60 } };
+  const BOSS = BL.keepBoss, ARENA = { size: 0.75, near: 1.5, rise: 5.5, hallRise: 9.4, up: 2.6, down: 0.55, pop: 0.45, warn: 30, turn: 5, spots: 8, dust: { count: 130, lite: 40, up: 3.4, slow: 6, far: 60 } };
   const DIE_AT = { x: 0, z: 0 };
   // The `i`th die's nodes, made the first time so many are out.
   const arenaDie = (A, i) => {
@@ -302,7 +303,11 @@
       else if (B.p === P.horde) hud.toast("The gate is down. There's no way out");
       else if (B.p === P.won && own) hud.toast("The Frost Warden is beaten. Throw your ice die to leave");
     }
-    const up = B.p < P.horde;
+    // Shut to a visitor who has not taken the blue mage's quest and has no ice die (scene-keep.js `diceOpen`), on their own page
+    // alone; never to one already in.
+    const held = !inside && !A.free && !BL.keepQuests.diceOpen("frost"), up = B.p < P.horde && !held;
+    if (held && driven && !leaving && lx > R.front - ARENA.turn && Math.abs(lz) < R.way.half + 2) { if (!A.turned) { A.turned = true; hud.toast(`The gate stays shut. ${BL.keepQuests.diceTurned("frost")}`); } }
+    else if (!held || lx < R.front - ARENA.turn * 2) A.turned = false;
     // As it is when they come down, without a sound.
     if (was < 0) { A.up = up; A.lift = up ? 1 : 0; }
     if (up !== A.up) {
@@ -353,7 +358,9 @@
     scene.cave.foes.dieBeams(cave);
     const M = BL.net.state.me, others = [];
     for (const w of who) if (Array.isArray(w) && w[0] !== me) others.push(typeof w[1] === "string" && w[1] ? w[1] : "another Ooga");
-    BL.keepDieTold.show((on) => { if (pilot) pilot.setMenuOpen(on); }, M ? M.display || M.login || "" : "", others, i);
+    // The blue mage's quest is done with it, said once the die's own window has closed.
+    let won = BL.keepQuests.diceWon("frost");
+    BL.keepDieTold.show((on) => { if (pilot) pilot.setMenuOpen(on); if (!on && won && hud && !leaving) { BL.keepQuests.diceTell(won, audio, hud.toast); won = null; } }, M ? M.display || M.login || "" : "", others, i);
   };
   // What of them shows this frame, the splash of whoever drops into the water, the cold dust up out of the hole, the mist
   // over the abyss, and whoever falls into it woken on the bank they came from.
@@ -372,18 +379,18 @@
     for (let i = 0; i < B.beams.length; i++) B.beams[i].n.visible = inLow;
     if ((B.mist -= dt) <= 0) {
       B.mist = 0.05 + Math.random() * 0.06;
-      if (cx > LOW.BRIDGE.x0 - 14 && cx < LOW.BRIDGE.x1 + 14) fx.spawnParticle(MIST[(Math.random() * 2) | 0], C.x + LOW.BRIDGE.x0 + Math.random() * (LOW.BRIDGE.x1 - LOW.BRIDGE.x0), LOW.Y.base - 5 + Math.random() * 6, C.z + (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 0.4, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, 4 + Math.random() * 2, 2, -0.05, -100);
+      if (cx > LOW.BRIDGE.x0 - 14 && cx < LOW.BRIDGE.x1 + 14) fx.spawnParticle(MIST[(Math.random() * 2) | 0], C.x + LOW.BRIDGE.x0 + Math.random() * (LOW.BRIDGE.x1 - LOW.BRIDGE.x0), LOW.Y.base - 14 + Math.random() * 11, C.z + (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 0.4, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, 4 + Math.random() * 2, 2, -0.05, -100);
     }
     if (!inLow || !driven) { B.wet = false; return; }
     const water = Math.hypot(lx - LOW.POOL.x, lz) < LOW.POOL.r && LOW.airOver(lx, lz) && LOW.AIR.floor < LOW.Y.water ? LOW.Y.water : LOW.airOver(lx, lz) && LOW.AIR.floor < LOW.HALL.basin.water && lx > LOW.HALL.x0 && lx < LOW.HALL.x1 ? LOW.HALL.basin.water : NaN, wet = feet < water;
     if (wet && !B.wet) splash(who.x, water + 0.05, who.z, 26, 3.4);
     B.wet = wet;
     if (lx < LOW.BRIDGE.x0) B.bank = 0; else if (lx > LOW.BRIDGE.x1) B.bank = 1;
-    if (lx > LOW.BRIDGE.x0 && lx < LOW.BRIDGE.x1 && feet < LOW.LOST) {
+    if (lx > LOW.BRIDGE.x0 && lx < LOW.BRIDGE.x1 && feet < BL.keepBeneath.bedAt(lx, lz)) {
       const at = LOW.BRIDGE.banks[B.bank], p = driven.root.position;
       p.x = C.x + at.x; p.z = C.z + at.z; p.y = driven.baseY + at.y; driven.hop = driven.hopV = 0; driven.root.rotation.y = at.yaw;
       pilot.navigate({ position: { x: p.x, y: at.y, z: p.z }, yaw: at.yaw - Math.PI, pitch: 0.2, dist: 4.5 });
-      hud.toast("The dark gives you back to the bank you came from");
+      hud.toast("The ice gives you back to the bank you came from");
     }
     // Off the broken end of the hallway behind the arena: back in the arena, before its mouth.
     if (lx > LOW.ARENA.hall.x0 && feet < LOW.LOST) {
@@ -853,11 +860,12 @@
   };
   // On a debug page (with `scene=keephalls`): `castle=words`, in by the alchemy room's cauldron with the Citadel Dice taken back
   // and all twelve words set right, to brew them; `castle=die`, the ice die alone taken back, and in at the Frost Warden's arena
-  // with him already beaten, to take it again; `castle=boss`, in before the arena's open gate.
-  const debugStart = (ctx) => { const q = new URLSearchParams(location.search), at = q.get("castle"); return ctx.from === null && q.get("debug") === "1" && (at === "die" || at === "boss" || at === "words") ? at : null; };
+  // with him already beaten, to take it again; `castle=boss`, in before the arena's open gate; `castle=bridge`, on the bridge beneath Cold Storj.
+  const debugStart = (ctx) => { const q = new URLSearchParams(location.search), at = q.get("castle"); return ctx.from === null && q.get("debug") === "1" && (at === "die" || at === "boss" || at === "words" || at === "bridge") ? at : null; };
   const arrivalFor = (place) => {
     if (place === "words") return { x: KC.x, y: UPF, z: KC.z + 4.5, yaw: Math.PI };
     if (place === "die") return { x: L.BENEATH.x + LOW.ARENA.x - 5, y: LOW.Y.base, z: L.BENEATH.z, yaw: Math.PI / 2 };
+    if (place === "bridge") return { x: L.BENEATH.x + LOW.BRIDGE.x0 + 12, y: LOW.deckAt(LOW.BRIDGE.x0 + 12), z: L.BENEATH.z, yaw: Math.PI / 2 };
     if (place === "boss") return { x: L.BENEATH.x + LOW.ARENA.front - 5, y: LOW.Y.base, z: L.BENEATH.z, yaw: Math.PI / 2 };
     // Flown onto the rooftop from the yard: there, as it came down.
     if (place === "drop" && world.keepDrop) { const d = world.keepDrop; world.keepDrop = null; return d; }
@@ -985,6 +993,7 @@
       avatar = people.cavemen.get(playerName);
       const start = debugStart(ctx), at = arrivalFor(start || ctx.place);
       if (start === "die") { BL.keepPurse.forget("die"); scene.beneath.arena.again = true; }
+      if (start === "die" || start === "boss") scene.beneath.arena.free = true;
       if (start === "words") { BL.keepPurse.forget("cdie"); BL.keepAlchemy.filled(world); }
       Object.assign(avatar.root.position, { x: at.x, y: avatar.baseY + (at.y || 0), z: at.z });
       avatar.root.rotation.y = at.yaw;

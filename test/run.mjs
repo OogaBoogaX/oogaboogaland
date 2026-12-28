@@ -24521,10 +24521,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
     const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
     const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
-    const claim = async rooms => {
+    const claim = async (rooms, unified = false) => {
       const saved = window.fetch;
-      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
-        ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
+        ? Promise.resolve(Response.json({ keys: unified ? H.roomSigns.map(s=>s.room.roomKey) : [key], rooms, now: Math.floor(Date.now() / 1000), ...(unified ? {unifiedBedrooms:true,vacant:H.roomSigns.filter(s=>!rooms.some(r=>r.key===s.room.roomKey)).map(s=>s.room.roomKey)} : {}) })) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       B.advance(.1, 1 / 30);
     };
@@ -24649,8 +24649,21 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const weapons = stowed && woke && hidden() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored: released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
-      && B.headquarters.solids.props.stats.nodes === count };
+    const restored = released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+      && B.headquarters.solids.props.stats.nodes === count;
+    // The portable hearth can move to the formerly fixed HQ4. A repeated
+    // accepted feed must retain the wider mattress's fitted sleep geometry.
+    const H=B.headquarters, hq4=H.roomSigns.find(s=>s.room.roomKey==="0,-7,23.25").room;
+    const moved=[{owner:claimed[0].owner,key:hq4.roomKey,layout:{format:1,room:hq4.roomKey},portable:true,builtIn:"hearth"}];
+    await claim(moved,true);
+    B.pilot.navigate({position:{x:hq4.x,y:hq4.floor,z:hq4.z},yaw:-hq4.angle,pitch:.2,dist:3});
+    const fitted=H.bedsById[5];
+    for (let n=0;n<120&&!fitted.hearth;n++) {await new Promise(r=>setTimeout(r,40));B.advance(.025,1/60);}
+    const fitSleep=fitted.sleep, fitBoxes=fitted.collisionBoxes;
+    await claim(moved,true);
+    const movedStable=fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    await claim([],true);
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
@@ -24691,10 +24704,10 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
   const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
-  const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
+  const rooms = await b.evaluate(`__ooga.headquarters.roomSigns.map(({ room: r }) =>
     ({ key: r.roomKey, angle: r.angle, width: r.width, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
   record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
-    roomKeys.length === 39 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
+    roomKeys.length === 42 && roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))) &&
     rooms.every(r => r.width === 7.5 && [-3.8, -3.7, 3.7, 3.8].every(d => insideBedroom(r.key,
       { ...r, x: r.x + d * Math.cos(r.angle), z: r.z + d * Math.sin(r.angle) }) === (Math.abs(d) < 3.75))));
   const outdoor = await b.evaluate(`(async () => {
@@ -24787,7 +24800,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   record("hq office: outdoor owners keep their controls and solo pets stop at the HQ boundary",
     outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
-    const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
+    const keys = ${JSON.stringify(roomKeys.filter(key => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(key)))}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
@@ -24803,7 +24816,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     // would otherwise leave the room and clear focus while a response streams.
     const feed = data => ({ ok: true, json: async () => structuredClone(data) });
     window.fetch = async (path, options) => {
-      if (path === "/api/characters/published?rooms=1") return feed({ keys, now, rooms, denReserved,
+      if (path === "/api/characters/published?rooms=1&unified=1") return feed({ keys, now, rooms, denReserved,
         vacant: vacant.filter(k => !rooms.some(r => r.key === k)) });
       if (path !== "/api/characters/repo/room") return saved(path, options);
       if (!options?.body) return feed({ custom, ...account });
@@ -24969,7 +24982,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const meta = node.geometry.roomLifehashSign, code = meta.hash.slice(0, 8).toUpperCase();
       const beds = H.mattresses.filter((bed) => bed.room === room);
       const hanging = H.hangingSigns.includes(door);
-      const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
+      const mounted = door.originalRoom && !door.unified ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
       return { code, sign: meta.lines[0], count: beds.length, mounted, ids: beds.map(bed => bed.restId),
         match: !!room.roomKey && beds.every((bed) => H.bedsById[bed.restId] === bed && bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
     });
@@ -25030,19 +25043,19 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const dial0 = office.den.dial.rotation.y;
     __ooga.advance(0.25, 1 / 60);
     const poked = { lampOn: office.den.lampOn, glow: office.den.shades[0].glow, ringing: office.den.ringUntil > 0, moved: office.den.dial.rotation.y !== dial0 };
-    return { rooms, doors, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
+    return { rooms, doors, bed8: beds(8).filter(b => b.node.visible).length, bed6: beds(6).filter(b => b.node.visible).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
   // Existing signs must follow their beds across moves and reordering. The three fitted rooms are singles.
   const original = ["9EA934A5", "B0678865", "45431C0C", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
-  const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
+  const doors = new Map(r.doors.map((d) => [d.code, d]));
   // In the original network order, retired rooms leave both slots empty.
   const retired = new Set([6, 7, 42, 43, 44, 45, 62, 63, 64, 65, 80, 81, 90, 91, 92, 93]);
-  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id));
+  const retained = Array.from({ length: 97 }, (_, i) => i + 1).filter(id => !retired.has(id)).flatMap(id => ({5:[5,99],26:[26,100],29:[29,101]})[id] || [id]);
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
     r.doors.flatMap(d => d.ids).join() === retained.join() &&
-    doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 81 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
+    doors.size === 42 && !doors.has("3C857AB8") && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 84 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === 2),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
     office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
@@ -25184,7 +25197,7 @@ const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHas
     BL.scene.updateWorld(BL.scenes.hub.root);
     const board = along(den.group, (x, y, z) => Math.abs(x - bx) < 0.7 && y > 0.3 && y < 1.05 && z > top + 0.02)[0];
     const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && along(n).map((z) => +z.toFixed(3)));
-    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
+    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.filter(b => b.node.visible).length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
       boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
       tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", top: +top.toFixed(3), board: +board.toFixed(3), gear } };
   })()`);
@@ -35344,7 +35357,7 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       });
     try {
       net.characterRepos = true;
-      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1"
+      window.fetch = async (path, options) => path === "/api/characters/published?rooms=1&unified=1"
         ? { ok: true, json: async () => ({ rooms: [], keys: [room.roomKey] }) } : saved(path, options);
       await rooms.refresh();
       rooms.step(-1, room.entrance, room.floor);
@@ -49960,7 +49973,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
       row.layout.study = true;
       row.layout.shelf.fill("none");
-      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1&unified=1"
         ? Promise.resolve(Response.json(feed)) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;
@@ -57054,7 +57067,7 @@ const voiceFailureChecks = async () => {
     const context={window:{BL:{net:{probe(){},state:{room:"live",connectionToken:"synthetic",me:{id:900,login:"listener"},zone:"outside",self:{x:0,y:0,z:0,zone:"outside"},blendTo:null,blendT:0},setMuted(){},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{}},voiceBlend:{}},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearTimeout(){},setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},AudioContext},document:{createElement:()=>({volume:1})},navigator:{userActivation:{hasBeenActive:true},mediaDevices:{getUserMedia:async()=>stream}},localStorage:{getItem:k=>joined&&k.includes("voice-joined")?"1":null,setItem(){},removeItem(){}},fetch,RTCPeerConnection:Pc,MediaStream:class {constructor(t){this.tracks=t||[];}getTracks(){return this.tracks;}},Audio,AudioContext,AbortController,performance,console};
     context.window.navigator=context.navigator;context.window.document=context.document;context.window.localStorage=context.localStorage;
     runInNewContext(source,context);
-    return {V:context.window.BL.voice,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
+    return {V:context.window.BL.voice,state:context.window.BL.net.state,timers,calls,bodies,pcs,failing,holds,track,hold:p=>{holdLeave=p;}};
   };
   const settle=async()=>{for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));};
   // The retry's new receive session is refused, so there is no receiver at all: the next change must open one, or say so.
@@ -57074,6 +57087,31 @@ const voiceFailureChecks = async () => {
   speaker.hold(null);release();await settle();
   const after={publishing:speaker.V.stats.publishing,muted:speaker.V.stats.muted,returning:speaker.V.stats.returning,mic:!speaker.track.stopped};
   record("voice recovery: a room welcome during a connection restart leaves a speaker publishing and unmuted",after.publishing&&!after.muted&&!after.returning,JSON.stringify(after));
+  // HQ requires a fresh join. No old floor, microphone or session requests
+  // during admission. The new receiver need not wait for the mic to go live.
+  const hq = page();
+  await hq.V.enable(); await settle(); hq.V.setMuted(true);
+  const before = hq.pcs.length;
+  hq.state.room = "connecting"; hq.state.changingZone = true; hq.calls.length = hq.bodies.length = 0;
+  await hq.V.restart();
+  const prepared = hq.pcs.slice(before);
+  const quiet = !hq.calls.length && prepared.length === 2 && hq.pcs.slice(0, before).every(pc => pc.connectionState === "closed");
+  let allowMic;
+  hq.holds.set("publish", new Promise(resolve => { allowMic = resolve; }));
+  hq.state.changingZone = false; hq.state.room = "live"; hq.state.zone = "hq";
+  const joiningHq = hq.V.restart(true); await settle();
+  const early = hq.V.stats.enabled && hq.calls.includes("publish") && !hq.calls.includes("live");
+  hq.V.setPeers([], [], 1);
+  const muted = !hq.track.enabled;
+  hq.V.toggle();
+  const speaking = hq.track.enabled;
+  hq.V.toggle();
+  const obeyed = muted && speaking && !hq.track.enabled;
+  allowMic(); await joiningHq; await settle();
+  const fresh = hq.pcs.length === before + 2 && hq.V.stats.publishing && hq.V.stats.muted && !hq.track.enabled;
+  hq.V.dispose();
+  record("regression: HQ prepares fresh connections during admission and restores listening while the muted microphone negotiates",
+    quiet && early && obeyed && fresh && prepared.every(pc => pc.connectionState === "closed"), JSON.stringify({ quiet, early, obeyed, fresh }));
   for (const why of ["failed", "disconnected"]) {
     const recovery=page(); await recovery.V.enable(); recovery.V.setMuted(true); await settle();
     const pc=recovery.pcs.filter(p=>p.connectionState!=="closed").at(-1);
@@ -57270,7 +57308,7 @@ const voiceHearingChecks = async () => {
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
     const state={room:"live",connectionToken:"synthetic",me:{id:71,login:"listener"},zone:"factory",self:{x:0,y:0,z:0,zone:"factory"},tableVoices:new Set()};
     const track={enabled:true,stop(){},clone(){return {enabled:true,stop(){}};}},stream={getAudioTracks:()=>[track],getTracks:()=>[track]};
-    class Pc {constructor(){this.connectionState="connected";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(){}addEventListener(k,fn){if(k==="track")onTrack=fn;}removeEventListener(){}getTransceivers(){return [];}close(){}}
+    class Pc {constructor(){this.connectionState="new";this.iceGatheringState="complete";this.localDescription={sdp:"v=0\r\na=candidate:1 1 udp 2122260223 127.0.0.1 9 typ host\r\n"};}addTransceiver(){return {mid:"0"};}async createOffer(){return {};}async createAnswer(){return {};}async setLocalDescription(){}async setRemoteDescription(sdp){this.remoteDescription=sdp;this.connectionState="connected";}addEventListener(k,fn){if(k==="track")onTrack=e=>{this.connectionState="connected";fn(e);};}removeEventListener(){}getTransceivers(){return [];}close(){this.connectionState="closed";}}
     // A real element throws on a volume outside 0..1 or not a number, and iOS's also ignores any it is given.
     const volume=o=>Object.defineProperty(o,"volume",{get(){return o.level;},set(v){if(!(v>=0&&v<=1))throw new TypeError(`volume ${v}`);if(!ios)o.level=v;}});
     class Audio {constructor(){this.muted=false;this.level=1;this.srcObject=null;volume(this);els.push(this);}pause(){}play(){return Promise.resolve();}}
@@ -57408,6 +57446,39 @@ const voiceHearingChecks = async () => {
   };
   const floor = [await together(3, true), await together(2, false)];
   record("regression: two players crossing into Ember Den together hear each other at 3 m without reopening either mic", floor.every(Boolean), JSON.stringify(floor));
+  const lift = rig(false);
+  lift.state.voiceTransfer = true;
+  lift.state.zone = lift.state.self.zone = "emberden";
+  lift.linked.add(2);
+  lift.remotes.set(3, remote("floor", "emberden", 1, 0));
+  await lift.V.enable(); lift.V.setRadius(2);
+  lift.V.setPeers([2, 3], [7, 4]); await settle(); lift.land([2, 3]);
+  const carrying = lift.levels([2, 3]) === "1,1" && lift.V.crossing(lift.linked);
+  lift.state.room = "connecting"; lift.linked.clear(); lift.remotes.clear();
+  lift.state.zone = lift.state.self.zone = "emberden-aquarium";
+  lift.tick(5);
+  const during = lift.levels([2, 3]);
+  lift.state.room = "live"; lift.V.resumed(["2"], true); lift.linked.add(2);
+  lift.V.setPeers([2], [7]); await settle(); lift.tick();
+  record("regression: a linked speaker stays at full volume across a roster gap in the aquarium lift and the floor falls silent",
+    carrying && during === "1,0" && lift.levels([2]) === "1" && lift.track.enabled &&
+    lift.ops.filter(op => op === "pull").length === 1 && lift.captures === 1, JSON.stringify({ during, ops: lift.ops }));
+  lift.V.dispose();
+  const solo = rig(false);
+  solo.state.voiceTransfer = true;
+  solo.state.zone = "emberden-aquarium";
+  solo.linked.add(2);
+  solo.remotes.get(2).voice = true;
+  await solo.V.enable(); solo.V.setPeers([], [], 1); await settle();
+  const talking = solo.V.inspect().receive === "new" && solo.V.crossing(solo.linked) && solo.track.enabled;
+  solo.V.resumed([], true); await settle();
+  const uninterrupted = solo.V.stats.publishing && solo.track.enabled && !solo.V.stats.reconnecting &&
+    solo.ops.filter(op => op === "publish").length === 1 && solo.ops.filter(op => op === "session").length === 2 && !solo.ops.includes("pull");
+  solo.V.setPeers([], [], 1); solo.linked.clear();
+  const alone = solo.V.crossing(solo.linked) && !solo.track.enabled;
+  record("regression: the only speaker keeps sending to a linked listener in the lift and drops unlinked listeners",
+    talking && uninterrupted && alone && solo.captures === 1, JSON.stringify({ talking, uninterrupted, alone, ops: solo.ops }));
+  solo.V.dispose();
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.

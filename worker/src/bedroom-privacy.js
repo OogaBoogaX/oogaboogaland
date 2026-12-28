@@ -135,6 +135,7 @@ export class BedroomPrivacy {
     // names, guest lists or a design through the socket.
     if (announce) {
       this.room.feeds?.delete("rooms");
+      this.room.feeds?.delete("rooms-v2");
       // A page at the ramp top can be responsible for the entire floor.
       // Invalidate its list before the new claims become usable.
       const reporter = this.room.bedReporter;

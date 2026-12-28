@@ -6,6 +6,7 @@ export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js"
 import * as outlook from "./outlook.js";
 export { outlook };
 export { hqPrivate } from "./hq-fence.js";
+import { roomKeys } from "./main-room.js";
 export { closedBedroomGates } from "./main-room.js";
 export { bedroomHost, access as bedroomsEnabled, privacy as bedroomPrivacy } from "./bedroom-features.js";
 export * as interiors from "./bedroom-interiors.js";
@@ -425,7 +426,7 @@ export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMIT
 // signed quaternion xyz at 1/1000; nonnegative w is reconstructed by the renderer.
 // Seat 0 is the hammock. Seats 1 to BEDS_MAX are the headquarters beds: phase lying down or at rest, then the side
 // lain on (0 left, 1 stomach, 2 back, 3 right) and three zeros.
-export const BEDS_MAX = 98;
+export const BEDS_MAX = 101;
 export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6 && r.every(Number.isInteger) && (r[0] === 0 ? validHammock(r)
   : r[0] >= 1 && r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0);
 const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
@@ -473,7 +474,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "interior") {
-    if (Array.isArray(msg.npc)) return msg.npc.length <= 39 && msg.npc.every(id => Number.isInteger(id) && id > 0 && id <= BEDS_MAX)
+    if (Array.isArray(msg.npc)) return msg.npc.length <= roomKeys.length && msg.npc.every(id => Number.isInteger(id) && id > 0 && id <= BEDS_MAX)
       ? { t: msg.t, npc: msg.npc, ...(Number.isSafeInteger(msg.beds) ? { beds: msg.beds } : {}) } : null;
     const { t, key, revision, seq, i, slot, version, on } = msg;
     if (typeof key !== "string" || key.length > 40) return null;

@@ -4479,7 +4479,7 @@
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
     const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) ||
-      (bed.hearth || bed.originalOwner) && bed === (cave.npc || cave).homeBed;
+      (bed.hearth || bed.originalOwner || bed.directOwner) && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
@@ -4487,17 +4487,23 @@
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
-        const privateRoom = !!site || !!bed.originalOwner || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
+        const privateRoom = !!site || !!bed.originalOwner || !!bed.oldFixed || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;
+        // Standalone art, the stock shell, and protected original designs
+        // all keep the same lower mattress. Only its assigned owner may
+        // manually use it; a guest cannot get a bed through decorative art.
+        const directOwner = site?.owner && !bed.interior && !bed.bunk && !site.expiresAt ? site.owner : null;
+        const directChanged = bed.directOwner !== directOwner;
+        bed.directOwner = directOwner;
         // A single still owns its lower rest ID and walk-up interaction.
         const personalBunk = !!bed.interior && (!bed.bunk || bed.interior.bunk);
-        if (!!bed.privateRoom !== privateRoom || !!bed.personalBunk !== personalBunk) {
+        if (!!bed.privateRoom !== privateRoom || !!bed.personalBunk !== personalBunk || directChanged) {
           bed.personalBunk = personalBunk;
           bed.privateRoom = privateRoom;
           if (bed.bunk) bed.node.visible = bed.bunk.visible = !privateRoom || personalBunk;
-          else bed.standAt = privateRoom && !personalBunk ? null : bed.walkAt;
+          else bed.standAt = privateRoom && !personalBunk && !directOwner ? null : bed.walkAt;
         }
         // A live claim wins over an original room in either floor order. The old bed stays private.
         if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);

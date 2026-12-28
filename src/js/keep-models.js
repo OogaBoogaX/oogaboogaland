@@ -3137,7 +3137,7 @@
   const bigBtcFlag = () => flagOf("bigbtc");
   // BITCOIN's (ShipWars): its orange under a pale border, its mark in white.
   const bitcoinFlag = () => flagOf("bitcoin");
-  // The mark over the head of whoever has a quest to give ("!") or is waiting to hear one is done ("?"): a gold glyph
+  // The mark over the head of whoever is waiting to hear a quest is done ("?"; one with a quest to give has a `holoWord`, "Quest"): a gold glyph
   // of light a unit tall about its middle, turned to the view by the scene.
   const questMark = variants((glyph) => lightPicture(96, 128, 64, (g, w, h) => {
     g.font = "900 112px Georgia, 'Times New Roman', serif"; g.textAlign = "center"; g.textBaseline = "middle";

@@ -39,7 +39,7 @@ const visit = async (key, first, second) => {
   let defer = false, finish, pending, reads = 0;
   const path = "/api/characters/published?rooms=1";
   window.fetch = async (url, options) => {
-    if (url === path) return Response.json(feed);
+    if (url === path + "&unified=1") return Response.json(feed);
     if (!String(url).startsWith(path + "&interior=")) return saved(url, options);
     reads++;
     const version = [first, second].find(v => url.endsWith("=" + v.revision));

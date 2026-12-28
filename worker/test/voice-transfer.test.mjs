@@ -93,8 +93,15 @@ test("rule: stale consent, publisher replacement, stage takeover and lost confir
 
 test("regression: the first linked listener in an empty aquarium waits for its own route and the link snapshot", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const outcome of ["live", "paused", "missing"]) {
+  for (const outcome of ["live", "paused", "missing", "only speaker", "unlinked", "one-way"]) {
     const f = pair(), { room, p } = f.b, routes = new Map();
+    const unlinked = outcome === "unlinked" || outcome === "one-way";
+    if (outcome === "only speaker" || unlinked) {
+      room.aquarium = true;
+      f.a.p.voice.mids = {};
+      if (outcome === "unlinked") room.links.clear();
+      if (outcome === "one-way") room.links.delete(2);
+    }
     const island = room.env.ROOM.getByName("island");
     island.linkRevision = () => 1;
     let requested = false;
@@ -106,16 +113,28 @@ test("regression: the first linked listener in an empty aquarium waits for its o
     f.reserve();
     const arriving = f.accept();
     await new Promise(resolve => setImmediate(resolve));
+    if (unlinked) {
+      assert.equal(requested, false, "no mutual link should delay admission for a roster refresh");
+      assert.equal(p.voice.pub, "tx");
+      await arriving;
+      continue;
+    }
     assert.ok(requested);
     assert.equal(p.voice.sub, undefined);
     if (outcome === "missing") t.mock.timers.tick(1201);
     else {
       routes.set(1, { source: room.ctx.id.name });
-      routes.set(2, { source: f.a.room.ctx.id.name, gen: 4 });
+      routes.set(2, { id: 2, source: f.a.room.ctx.id.name, listener: true, gen: outcome === "only speaker" ? 0 : 4 });
       if (outcome === "paused") p.linksPaused = true;
       bridge.changed();
     }
     await arriving;
+    if (outcome === "only speaker") {
+      assert.equal(p.voice.pub, "tx");
+      assert.equal(bridge.listeners(p), 1);
+      assert.equal(f.a.values.size + f.b.values.size, 0);
+      continue;
+    }
     assert.equal(p.voice.sub, outcome === "live" ? "rx" : undefined);
     assert.equal(f.a.values.size + f.b.values.size, 0);
     if (outcome !== "live") assert.deepEqual(f.retired.slice(1), [["tx", [], true], ["rx", [], true]]);
@@ -173,4 +192,13 @@ test("contract: the browser silences floor tracks synchronously and keeps connec
   assert.ok(context.crossing(new Set()));
   context.resumed([], false);
   assert.equal(restart, true, "a transferred receiver alone cannot stand in for a live microphone");
+  context.subPc.connectionState = "new";
+  restart = false;
+  context.resumed([], true);
+  assert.equal(restart, true, "a receiver with subscriptions cannot be idle");
+  context.subs.clear();
+  context.pubPc.connectionState = "disconnected";
+  restart = false;
+  context.resumed([], true);
+  assert.equal(restart, true, "an idle receiver cannot excuse a disconnected microphone");
 });

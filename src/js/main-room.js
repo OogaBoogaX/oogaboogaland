@@ -329,12 +329,12 @@
 
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
-    const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
+    const doors = new Map(), sites = new Map(), originals = new Map(), originalRooms = new Map(), visible = [], eligible = new Set();
     const studies = [], rugs = new Map();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0, hearthRoom = null, denRoom, laptop = null;
+    let revision = 0, hearthRoom = null, denRoom, laptop = null, unifiedBedrooms = false;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -857,7 +857,8 @@
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
       removeChild(root, site.plate);
-      doors.get(site.room.roomKey).node.visible = true;
+      const door = doors.get(site.room.roomKey);
+      if (door) door.node.visible = true;
     };
     // Update countdown digits once a second, independent of the frame rate.
     let interval = 0, retryAt = 0;
@@ -895,18 +896,20 @@
       try {
         const reporter = BL.net.state.bedReporter;
         readingBeds = reporter;
-        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms", 15000);
+        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms-v2", 15000);
         if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1&unified=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved, feed.unifiedBedrooms]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room" + (editor || previewArt ? "?art=1" : ""))
           .catch(() => editor ? account : null);
-        if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
+        if (stale() || !Array.isArray(rooms) || rooms.length > hq.roomSigns.length) return;
+        const unified = feed.unifiedBedrooms === true;
+        if (unified) for (const door of hq.roomSigns) doors.set(door.room.roomKey, door);
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
         offset = Number.isFinite(now) ? now * 1000 - readAt : 0;
@@ -914,7 +917,7 @@
         let timed = false;
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
-          if (!room) continue;
+          if (!room || !unified && door.originalRoom) continue;
           const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
           const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
           const interior = interiorOf(row);
@@ -929,14 +932,20 @@
           if (row.expiresAt) timed = true;
           seen.set(room, site);
         }
-        let changed = sites.size !== seen.size || eligible.size !== keys?.length;
+        let changed = unifiedBedrooms !== unified || sites.size !== seen.size || eligible.size !== keys?.length;
+        unifiedBedrooms = unified;
         for (const [room, old] of sites) if (seen.get(room) !== old) { changed = true; remove(old); }
         if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
         vacant = Array.isArray(feed.vacant) ? feed.vacant : [];
+        if (!unified) for (const door of hq.roomSigns) if (door.originalRoom) doors.delete(door.room.roomKey);
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
-        for (const site of originals.values()) visible.push(site);
+        for (const site of originals.values()) {
+          if (seen.has(site.room)) { site.gates?.dispose(); site.gates = null; }
+          else visible.push(site);
+        }
+        originalRooms.clear();
         studies.length = 0; rugs.clear();
         hearthRoom = laptop = null;
         denRoom = feed.denReserved ? null : undefined;
@@ -951,6 +960,7 @@
           }
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.portable && site.builtIn === "den") denRoom = room;
+          if (site.portable && ["den", "office", "bedroom"].includes(site.builtIn)) originalRooms.set(site.builtIn, room);
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
@@ -1060,7 +1070,7 @@
       let closest = null, inside = null;
       if (feet < -4) for (let i = 0; i < hq.roomSigns.length; i++) {
         const room = hq.roomSigns[i].room;
-        if (denRoom !== undefined && room === hq.denSite.source) continue;
+        if (!unifiedBedrooms && denRoom !== undefined && room === hq.denSite.source) continue;
         if (!holds(room, p.x, feet, p.z, 1)) continue;
         const dx = p.x - room.x, dz = p.z - room.z, s = Math.sin(room.angle), c = Math.cos(room.angle);
         if (Math.abs(dx * s - dz * c) <= room.depth / 2 && Math.abs(dx * c + dz * s) <= room.width / 2) inside = room;
@@ -1318,6 +1328,8 @@
       petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
       get bedRevision() { return bedRead && Date.now() < bedUntil ? bedRead : 0; },
       get denRoom() { return denRoom; },
+      get unifiedBedrooms() { return unifiedBedrooms; },
+      originalRoom: kind => originalRooms.get(kind),
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed, dress };

@@ -490,7 +490,7 @@
   };
   // A rest (the room's `validRest`): seat 0 the hammock, or 1 and up a headquarters bed (its permanent
   // `restId` in the hub), where the third number is the side lain on (crew.js `SLEEP_POSES`) and the rest are 0.
-  const BEDS_MAX = 98, restSent = new Int16Array(6);
+  const BEDS_MAX = 101, restSent = new Int16Array(6);
   let restKnown = false, restActive = false;
   const validRest = r => {
     if (r === 0) return true;

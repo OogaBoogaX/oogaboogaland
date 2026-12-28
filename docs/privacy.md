@@ -116,8 +116,7 @@ available inactive room shows whole days away after 30 days. Neither the
 exact times nor the activity source appear on the public list. A hold on
 that door keeps the previous owner's ID until the hold is settled.
 
-**Bedroom guests.** The island Worker matches permanent room assignments and the three
-built-in bedrooms by numeric GitHub ID. An owner can search signed-in island accounts
+**Bedroom guests.** The island Worker matches permanent room assignments (including the former built-in bedrooms) by numeric GitHub ID. An owner can search signed-in island accounts
 by login or display name even when they are offline. The owner alone receives the
 private roster with those names and account IDs. D1 keeps each pair of IDs until
 removal or deletion of either account. Grants follow the owner across moves and
@@ -172,9 +171,8 @@ to the owner viewing their own profile. The bell checks the signed-in
 owner’s pending room step through the same private endpoint. It receives
 only a task type and, where applicable, a door key and seconds remaining.
 It keeps the read state in this page only, clears it on sign-out and
-creates no notification record. The room feed marks B1 6 as
-reserved while its original owner holds a standard claim. That marker is
-independent of the selected design. Furniture edits stay on the device
+creates no notification record. The room feed exposes eligible and vacant doors; historical reservations are
+protected until the owner signs in. The selected design does not grant access. Furniture edits stay on the device
 until confirmed. Save layout submits the changed pieces together. The
 island checks the final positions before committing the whole arrangement.
 After a successful save the island sends a refresh notice with the room key
@@ -375,6 +373,12 @@ and per-connection changes live in memory until replaced, disconnected or hibern
 The optional public destination transfer passes existing receiver and microphone session references,
 publication generations, mute status and mutually linked track references privately between
 the two authorized Rooms. The source holds a one-use reservation for at most six seconds.
+During an Ember Den lift trip either Room can match an existing linked track
+to its receiver and publication generation in memory. Each hold expires within
+six seconds. The directory can pass the account ID, floor names, publication
+generation and hold deadline to the other floor as it removes a route.
+The same notice can accompany a private liveness reply. It stays in
+memory and never reaches a page. The roster gets no track or session identifiers.
 During handoff each owner journals only opaque SFU session references under a random key
 for crash cleanup. Acknowledgement removes the source entry. Adoption removes the target
 entry. Abandoned references go through the existing retry queue. No device identifier,

@@ -143,8 +143,9 @@ admission under the current identity, capacity and venue rules.
 
 The browser keeps the key until welcome. If even a responsive socket sends
 no welcome within twelve seconds, it closes and uses the ordinary reconnect
-backoff. A welcome clears the timer, starts fresh destination voice signaling
-and supplies the next crossing key. A normal resume rotates the key as before.
+backoff. A welcome clears the timer, confirms carried media or starts fresh
+destination voice signaling and supplies the next crossing key. A normal
+resume rotates the key as before.
 Deployments without the pilot keep their current behavior.
 This retries admission at the chosen destination. It cannot guarantee a seat
 after a crash with no surviving socket, or automatically restore the old scene.
