@@ -216,7 +216,7 @@
     wood.smooth=true;
     if(!lite && typeof document!=="undefined"){
       const bounds=S.boundsOf(wood);
-      wood.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,
+      wood.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,rests:true,
         atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     }
     leaves.sway=.0018;leaves.castShadow=stars.castShadow=false;
@@ -291,7 +291,7 @@
       rose(3.55,14.65,1.24,8);rose(5.28,12.22,.62,6);c.restore();
     }
     rose(0,17.15,2.64,12);rose(0,20.55,.54,6);
-    return {canvas,rect:[-7,9,14,14],smooth:true,version:1};
+    return {canvas,rect:[-7,9,14,14],smooth:true,version:1,rests:true};
   };
   const gold="#efb953",pearl="#fff0c4",lapis="#233c92",azure="#769cff";
   // Fluted piers shared by neighbouring bays. Each terminates in a faceted hanging jewel.

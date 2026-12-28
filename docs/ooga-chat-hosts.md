@@ -129,7 +129,8 @@ at any time. When a chat ends, everyone in it sees **The chat ended**, its voice
 
 ## Where each control lives
 
-**Start a chat** offers Voice Only first. The standalone app calls a gameplay broadcast **OBL Live Stream**.
+**Start a chat** offers Voice Only first. Both pages use the same icons as Browse chats. A waveform marks
+**Voice Only** and a screen with a play symbol marks **OBL Live Stream** (**Go Live** on the island).
 Choosing it and pressing **Open Ooga Booga Land** opens the island’s **Go Live** setup with the chat name
 filled in. The name travels in the address's fragment, which no server receives, and waits in the tab's
 sessionStorage through a sign-in. Only explicit Start on the island creates a Go Live chat. The directory
@@ -150,8 +151,9 @@ Only Leave chat, End chat or choosing another chat leaves one.
 A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
 Both pages hide Listen only. The island's own Join voice, which otherwise
 leaves a chat for the island's voice, only says so in a toast. Leave chat opens **Choose who hosts
-the chat after you leave**: one button a co-host, "Make <name> host and leave", connected co-hosts first, the
-longest-serving of them amber, and Cancel; the chat is handed over (`handover`) and only then left. A co-host whose
+the chat after you leave** with a "Make <name> host and leave" button for each co-host and a Cancel button.
+Connected co-hosts come first. The longest-serving connected co-host's button is purple in the standalone app
+and amber on the island. The host hands over the chat (`handover`) before leaving. A co-host whose
 connection dropped stays listed but dimmed, "Reconnecting…" under it, since handed the chat they would leave it with no
 host there; the picker follows them as they drop or come back, and with every co-host reconnecting it says to wait for
 them or end the chat. With no co-host, both pages hide Leave chat. End chat remains available. A host's dropped connection
@@ -161,8 +163,8 @@ still waits a minute and passes to a co-host, as below.
 modules, so the two apps never drift. Joining a chat by voice there is like taking a call: the island's proximity voice
 pauses until the visitor leaves the chat, with no mark over their Ooga (the room's `call-v1`, which keeps their island
 voice quiet and their nameplate's voice mark off: the page sends `{ t: "call", on }`, every page hears `call { id, on }`
-and finds `call: true` on such a player in `welcome` and `join`). Online Oogas lists island players by zone, and after
-every zone's group, **Ooga Chats**: every live hosted chat with how many speak and listen in it (below).
+and finds `call: true` on such a player in `welcome` and `join`). Online Oogas groups players by zone, then lists
+app participants under **Ooga Chat**. The island also lists the live rooms under **Active chats** with their speaker and listener counts.
 The same holds across devices: a chat tells the island room when a GitHub account takes or leaves its stage
 (`chatVoice`, kept in the room's storage as `chatVoices`). The room ends that account's island voice (`voice-moved`,
 whose toast says Ooga Chat took it), marks its Ooga in a call on every page, and tells its island page its voice is
@@ -205,9 +207,11 @@ island, each account once however many chats it is in, again whenever a chat rep
 sends it when it moves (`{ t: "chat-online", n }`, the welcome's `chatOnline`; relayed to an Ooga Chat member with `mine`, the welcome's `chatMine`, whether its own account is among the number), and the names behind it: every account in
 chats through the app and not on the island, each once, speaking if it speaks in any chat, by name, at most 200
 (`{ t: "chat-people", people: [{ id, login, display, speaking }] }`, the welcome's `chatPeople`, relayed to Ooga Chat's
-members too), sent when the list changes. The island's Online Oogas (`players.js`) lists them by their chats, in
-Ooga Chats, and names none of them one by one. Ooga Chat, which has no Online Oogas, lists nobody from it. The page (`net.js` `state.chatMembers`,
-chat id to a frozen `{ title, speakers, listeners }`, and `state.chatOnline`, emptied with the socket) lists in Ooga Chats one button a chat (`players.js`): its title, whole and wrapping, and its counts under
+members too), sent when the list changes. In both apps the online count in The Commons opens Online Oogas.
+The **Ooga Chat** group shows each app participant's name and role across all hosted chats. A player on the island
+keeps just their island row. If the count exceeds the names available, the group shows how many more are online.
+The island page (`net.js` `state.chatMembers`,
+chat id to a frozen `{ title, speakers, listeners }`, and `state.chatOnline`, emptied with the socket) lists in Active chats one button a chat (`players.js`): its title, whole and wrapping, and its counts under
 it ("3 speaking · 12 listening", a count of nobody left out: "1 speaking" while nobody listens; a chat always has its
 host as a speaker), "You're in
 this chat" on the one the visitor is in, busiest first and then by title. For "N online", `cloud-panel.js` adds the count of app participants
@@ -292,7 +296,8 @@ toast and the region.
   Every other speaker's menu has a personal volume slider, even when throws are off. Its arrow keys change
   the same level as the slider in their profile. When no actions are available, a press opens the profile
   directly. The Commons always opens profiles directly.
-- Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
+- Each pop-up uses the [shared glass](hud-layout.md#the-look) and joins `pad-focus.js`. Primary actions are
+  purple in the standalone app and amber on the island. Destructive actions stay red.
 
 ## Server
 

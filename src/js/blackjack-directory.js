@@ -8,6 +8,7 @@
     let roof = false;
     const rows = places.map((place, i) => {
       const el = element("details"), title = element("summary"), label = element("b", place.label || "Blackjack " + (i+1));
+      BL.shown.watch("tables", el);
       const note = element("small"), minimum = element("span");
       minimum.className = "bj-minimum";
       const map = element("ol"), dealer = element("div", "Dealer"), preview = element("p");

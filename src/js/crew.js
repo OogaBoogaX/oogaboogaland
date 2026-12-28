@@ -3880,6 +3880,20 @@
     pad.scale.y = lift;
     pad.position.y = -padHip(cave) - lift * .5;
   };
+  const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
+  // Presence sends feet no lower than the floor. The observer has the same
+  // seat as sitPlayer, so it need not infer hip height from standing legs.
+  const posePersonalChair = (cave, seat) => {
+    const p = cave.root.position, parts = cave.parts;
+    p.y = seatHeight(cave, seat);
+    if (cave.legForm) {
+      parts.legR.seatHeight = p.y - seat.floor;
+      poseSeatedLegs(parts, parts.legR.geometry === parts.legR.skins.ground ? "ground" : "seated");
+    } else if (!parts.shinR) {
+      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
+      parts.armL.rotation.x = parts.armR.rotation.x = models.deepBody(cave) ? -.45 : -.75;
+    }
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -3909,7 +3923,8 @@
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
     // Use two spare gait codes. Older pages see a stationary player, with the same position.
-    if (bag) v[17] = 1002;
+    // One-piece legs have no shin skin to report the seated gait below.
+    if (bag || cave.camp?.seat?.personalChair) v[17] = 1002;
     if (cave.parts.shinR && !lying) {
       const leg = cave.parts.legR;
       if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
@@ -4404,7 +4419,7 @@
     const atPile = (cave) => cave.act.kind === "eat" || cave.act.kind === "rush";
     const sleepPriority = (a, b) => (b.contributor.lastContributionAt || b.contributor.lastCommitAt) -
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
-    // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
+    // Shared beds are reserved only for this nap. A home stays private while its owner is awake.
     const claimBedroll = (cave) => {
       // A returning owner has priority over the local visitor in the
       // designated lower bed. Wake through the ordinary gear/pose path.
@@ -4426,6 +4441,8 @@
         cave.bedroll.sleeper = cave;
         return true;
       }
+      // A puppet can come back with a bed that changed hands while the host posed it.
+      if (cave.bedroll?.privateRoom) releaseBedroll(cave);
       if (cave.bedroll && !cave.bedroll.outdoor) return true;
       if (ctx.bedRoute) {
         let available = 0;
@@ -4461,26 +4478,39 @@
       cave.bedroll = null;
     };
     // A visitor drives a separate body. Its roster Ooga keeps the assignment.
-    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) || bed.hearth && bed === (cave.npc || cave).homeBed;
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.personalBunk && cave === player && bed.interior.canSleep(bed) ||
+      (bed.hearth || bed.originalOwner || bed.directOwner) && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
-    const assignRooms = sites => {
+    const assignRooms = (sites, vacant) => {
       const homes = new Map(), displaced = [];
       for (const bed of bedrolls) {
         const site = sites.get(bed.room);
+        const privateRoom = !!site || !!bed.originalOwner || !!bed.oldFixed || Array.isArray(vacant) && !vacant.includes(bed.roomKey);
         // Keep the two stock anchors private even when the ladder is
         // unfolded. Only the lower one is ever in the NPC home map.
         bed.interior = site?.group?.interiors;
+        // Standalone art, the stock shell, and protected original designs
+        // all keep the same lower mattress. Only its assigned owner may
+        // manually use it; a guest cannot get a bed through decorative art.
+        const directOwner = site?.owner && !bed.interior && !bed.bunk && !site.expiresAt ? site.owner : null;
+        const directChanged = bed.directOwner !== directOwner;
+        bed.directOwner = directOwner;
         // A single still owns its lower rest ID and walk-up interaction.
         const personalBunk = !!bed.interior && (!bed.bunk || bed.interior.bunk);
-        if (!!bed.privateRoom !== !!site || !!bed.personalBunk !== personalBunk) {
+        if (!!bed.privateRoom !== privateRoom || !!bed.personalBunk !== personalBunk || directChanged) {
           bed.personalBunk = personalBunk;
-          bed.privateRoom = !!site;
-          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site || personalBunk;
-          else bed.standAt = site && !personalBunk ? null : bed.walkAt;
+          bed.privateRoom = privateRoom;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !privateRoom || personalBunk;
+          else bed.standAt = privateRoom && !personalBunk && !directOwner ? null : bed.walkAt;
         }
+        // A live claim wins over an original room in either floor order. The old bed stays private.
         if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
+        else if (bed.originalOwner) {
+          const owner = BL.characters.ownerOf(bed.originalOwner);
+          if (!homes.has(owner)) homes.set(owner, bed);
+        }
       }
       for (const cave of crewList) {
         cave.homeBed = homes.get(BL.characters.ownerOf(cave.traits.name));
@@ -4644,7 +4674,6 @@
       p.torso.poseYaw = p.armL.poseYaw = p.armR.poseYaw = 0;
     };
     const BAG_GEAR = { beanbag: true, release: leaveBeanbag };
-    const seatHeight = (cave, seat) => seat.y + cave.traits.height * (seat.hipLift ?? .08);
     const poseBeanbag = (cave, seat) => {
       // The wire carries floor-clamped feet, so remote sitters need the
       // same hip height as sitPlayer, independent of standing leg length.
@@ -10796,5 +10825,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

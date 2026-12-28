@@ -22,7 +22,14 @@
   <link rel="stylesheet" href="hq21.css">
   <link rel="stylesheet" href="room-editor.css">
   <link rel="stylesheet" href="bedroom-media.css">
+  <link rel="stylesheet" href="arcade.css" data-defer="arcade">
+  <link rel="stylesheet" href="block.css" data-defer="block">
+  <link rel="stylesheet" href="cloud-hopper.css" data-defer="cloud-hopper">
+  <link rel="stylesheet" href="keep.css" data-defer="keep-scene">
+  <link rel="stylesheet" href="timechain.css" data-defer="timechain">
+  <link rel="stylesheet" href="dsb.css" data-defer="dsb">
   <link rel="stylesheet" href="maxis.css" data-defer="dsb">
+  <link rel="stylesheet" href="poker.css" data-defer="poker">
   <link rel="stylesheet" href="poker-panel.css" data-defer="poker">
   <link rel="stylesheet" href="chat-hosts.css">
 </head>
@@ -586,7 +593,7 @@
       <section class="panel" data-panel="players" id="players-panel" role="region" aria-label="Online Oogas" hidden>
         <header class="panel-title">
           <h2><span data-sign>Online Oogas</span></h2>
-          <span class="panel-chip" id="players-count" data-tone="idle">Offline</span>
+          <button type="button" class="panel-chip online-count" id="players-count" aria-controls="players-list" data-tone="idle" disabled>Offline</button>
         </header>
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
@@ -615,7 +622,7 @@
             </div>
           </div>
         </details>
-        <div class="players slab" id="players-list">
+        <div class="players slab" id="players-list" role="region" aria-label="Online players by location" tabindex="-1">
           <button type="button" class="foot-button" id="players-pause-links" hidden></button>
         </div>
         <p class="help players-status" id="players-status" hidden></p>
@@ -628,8 +635,7 @@
             <summary aria-label="About The Commons" title="About The Commons">?</summary>
             <p class="chat-retention">Shared while the room is awake. Your page keeps up to 100 lines until reload or sign-out. No chat database.</p>
           </details>
-          <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
-          <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
+          <button type="button" class="panel-chip online-count" id="chat-room" aria-controls="players-panel" title="Show Online Oogas" data-tone="idle" disabled>Offline</button>
           <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
@@ -686,21 +692,12 @@
             <button type="submit" class="chat-send" id="pm-send" disabled>Send</button>
           </form>
         </section>
-        <div class="chat-identity" id="chat-identity" hidden>
-          <form class="chat-display-form" id="chat-display-form" autocomplete="off">
-            <label for="chat-display">Name</label>
-            <input id="chat-display" type="text" minlength="3" maxlength="24" aria-describedby="chat-display-status">
-            <button type="submit" class="chat-display-save" id="chat-display-save">Save</button>
-            <button type="button" class="link" id="chat-display-cancel">Cancel</button>
-          </form>
-          <p class="chat-display-status" id="chat-display-status" role="status" aria-live="polite"></p>
-        </div>
         <ol class="chat-log slab" id="chat-log" role="log" aria-live="off" aria-label="Island chat" tabindex="0"></ol>
         <p class="help chat-status" id="chat-status"><span id="chat-status-text"></span></p>
         <span class="chat-announcement" id="chat-announcement" role="status" aria-live="polite" aria-atomic="true"></span>
         <form class="chat-form" id="chat-form" autocomplete="off">
           <span class="chat-field">
-            <input type="text" id="chat-input" aria-label="Say something to everyone on the island" aria-describedby="chat-left chat-status-text" maxlength="320" enterkeyhint="send" spellcheck="true" disabled>
+            <input type="text" id="chat-input" aria-label="Say something to everyone" aria-describedby="chat-left chat-status-text" maxlength="320" enterkeyhint="send" spellcheck="true" disabled>
             <span class="chat-left" id="chat-left" title="Characters left">160</span>
           </span>
           <button type="button" class="commons-emoji" id="chat-emoji" aria-haspopup="dialog" aria-expanded="false" aria-label="Insert emoji" title="Insert emoji" disabled><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button>
@@ -1229,13 +1226,13 @@
       </div>
  <section class="block-help" id="block-help-box" hidden aria-label="How to play">
         <h3>How to play</h3>
-        <p>Steal the rivals' Bitcoin block and carry it to your stand, or throw it into your zone. Scoring is the round's pick on the board: block must be home (classic), where yours has to be on its stand to score, or block doesn't need to be home. Every block you mine wins a pair of Golden AKs, for you or a teammate. Only the two special weapons take each other: hook a rival holding the Golden AKs out to take them, or splat a rival holding the hook out with Golden AK fire to take it. Gorillas drag you to the edge: mash Space to fill the meter and break free. The rivals' zipline only carries you while your own block is home: grab it with yours gone and a trap door throws you off the island (the lamp on its handle shows red). Fall off and you fly back, or respawn at home.</p>
+        <p>Steal the rivals' Bitcoin block and carry it to your stand, or throw it into your zone. Scoring is the round's pick on the board: block must be home (classic), where yours has to be on its stand to score, or block doesn't need to be home. Every block you mine wins a pair of Golden AKs, for you or a teammate. Only the two special weapons take each other: hook a rival holding the Golden AKs out to take them, or splat a rival holding the hook out with Golden AK fire to take it. Gorillas drag you to the edge: mash Space (on a phone, tap Jump fast) to fill the meter and break free. The rivals' zipline only carries you while your own block is home: grab it with yours gone and a trap door throws you off the island (the lamp on its handle shows red). Fall off and you fly back, or respawn at home.</p>
         <div class="block-keys" id="block-help-keys"></div>
         <button type="button" data-action="block-help">Close</button>
       </section>
       <canvas class="block-map" id="block-map" width="88" height="148" hidden aria-label="Map: both blocks and every Ooga"></canvas>
       <ol class="block-feed" id="block-feed" hidden aria-live="off"><li></li><li></li><li></li><li></li></ol>
-      <button type="button" class="act block-paint" id="block-paint" hidden>Throw!</button>
+      <button type="button" class="act block-paint" id="block-paint" hidden>Fire</button>
       <div class="block-tools" id="block-tools" hidden role="toolbar" aria-label="Weapons">
         <div class="block-tool-name" id="block-tool-name" aria-hidden="true"></div>
         <div class="block-bar-tabs">
@@ -1279,15 +1276,15 @@
         <p class="game-intro-kicker">Capture the block</p>
         <h2 class="game-intro-title"><span data-sign>Block Frenzy</span></h2>
         <svg class="game-intro-coin" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#b8650a" d="M2 2h12v12H2z" /><path fill="#f7931a" d="M3 3h10v10H3z" /><path fill="#fff3d6" d="M6 4h1v1H6zM8 4h1v1H8zM5 5h5v1H5zM6 6h1v1H6zM10 6h1v1H10zM6 7h4v1H6zM6 8h1v1H6zM10 8h1v1H10zM5 9h5v1H5zM6 10h1v1H6zM8 10h1v1H8z" /></svg>
-        <p class="game-intro-goal">Carry or throw the rivals' <b>Bitcoin block</b> home three times. Nobody gets hurt: paint wears off.</p>
+        <p class="game-intro-goal">Carry or throw the rivals' <b>Bitcoin block</b> home until your side reaches the target. Nobody gets hurt: paint wears off.</p>
         <p class="help block-tip" id="block-intro-tip"></p>
         <ul class="game-rules">
-          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#b8650a" d="M1 1h7v7H1z" /><path fill="#f7931a" d="M2 2h5v5H2z" /><path fill="#fff3d6" d="M4 3h1v3H4z" /></svg><b>Grab their block</b><small>Touch the block in their colour in their fort. Tab throws it to a friend, or into your zone to score.</small></li>
+          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#b8650a" d="M1 1h7v7H1z" /><path fill="#f7931a" d="M2 2h5v5H2z" /><path fill="#fff3d6" d="M4 3h1v3H4z" /></svg><b>Grab their block</b><small data-coarse="Touch the block in their colour in their fort. Throw throws it to a friend, or into your zone to score.">Touch the block in their colour in their fort. Tab throws it to a friend, or into your zone to score.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3dff7a" d="M0 0h9v1H0zM0 8h9v1H0zM0 1h1v7H0zM8 1h1v7H8z" /><path fill="#b8ffcf" d="M3 2h3v1H3zM6 3h1v1H6zM5 4h1v1H5zM4 5h1v1H4zM4 7h1v1H4z" /></svg><b>Quiz traps</b><small>Green pads trap you. Answer a Bitcoin question to break out.</small></li>
-          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3a8dff" d="M4 0h1v1H4zM3 1h3v1H3zM2 2h5v1H2zM1 3h7v1H1z" /><path fill="#8a8178" d="M2 4h5v5H2z" /><path fill="#f7931a" d="M4 6h1v3H4z" /></svg><b>Yours must be home</b><small>You only score while your own block sits on its stand.</small></li>
-          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff4a3a" d="M3 1h3v1H3zM2 2h5v4H2zM3 6h3v1H3zM1 4h1v1H1zM7 3h1v1H7zM4 7h1v2H4z" /></svg><b>Paint stops a runner</b><small data-coarse="Paint! throws. A splatted carrier drops the block.">Click or Enter throws. A splatted carrier drops the block.</small></li>
+          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3a8dff" d="M4 0h1v1H4zM3 1h3v1H3zM2 2h5v1H2zM1 3h7v1H1z" /><path fill="#8a8178" d="M2 4h5v5H2z" /><path fill="#f7931a" d="M4 6h1v3H4z" /></svg><b>Mind your own block</b><small>With Classic scoring you only score while it sits on its stand.</small></li>
+          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff4a3a" d="M3 1h3v1H3zM2 2h5v4H2zM3 6h3v1H3zM1 4h1v1H1zM7 3h1v1H7zM4 7h1v2H4z" /></svg><b>Paint stops a runner</b><small data-coarse="Fire shoots it. A splatted carrier drops the block.">Click or Enter fires it. A splatted carrier drops the block.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f7931a" d="M3 0h3v3H3z" /><path fill="#f3efe4" d="M4 4h1v1H4zM4 6h1v1H4z" /><path fill="#9aa3ad" d="M2 8h5v1H2z" /></svg><b>Double jump</b><small data-coarse="Jump twice to reach rooftops, huts and the fort walls.">Space twice reaches rooftops, huts and the fort walls.</small></li>
-          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#22c55e" d="M1 4h1v1H1zM2 5h1v1H2zM3 6h1v1H3zM4 5h1v1H4zM5 4h1v1H5zM6 3h1v1H6zM7 2h1v1H7z" /></svg><b>Tools and crates</b><small data-coarse="Grenades, rockets and nets refill on your stand. Crates wall your fort.">Grenades, rockets and nets refill on your stand. B drops crates to wall your fort.</small></li>
+          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#22c55e" d="M1 4h1v1H1zM2 5h1v1H2zM3 6h1v1H3zM4 5h1v1H4zM5 4h1v1H5zM6 3h1v1H6zM7 2h1v1H7z" /></svg><b>Tools and crates</b><small data-coarse="Grenades, rockets and nets refill on your stand. Crates wall your fort.">Grenades, rockets and nets refill on your stand. B places crates to wall your fort.</small></li>
         </ul>
         <div class="actions">
           <button type="button" class="game-intro-go" data-action="intro-go">Play!</button>
@@ -2718,7 +2715,7 @@
     </dialog>
     <div class="bottom-hud">
       <div class="keep-status" id="keep-status" hidden>
-        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-arc" viewBox="0 0 80 46" aria-hidden="true"><defs><linearGradient id="keep-hull-grad" x1="8" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d8432f"/><stop offset="0.5" stop-color="#f0a830"/><stop offset="1" stop-color="#4caf50"/></linearGradient></defs><path class="keep-hull-track" d="M8 40 A32 32 0 0 1 72 40"/><path class="keep-hull-fill" d="M8 40 A32 32 0 0 1 72 40" pathLength="100" stroke-dasharray="100 100"/><text class="keep-hull-text" x="40" y="38" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
+        <div class="keep-health keep-boat" id="keep-boat" role="meter" aria-label="Boat hull" aria-valuemin="0" aria-valuemax="3" aria-valuenow="3" hidden><svg viewBox="0 0 16 10" aria-hidden="true" shape-rendering="crispEdges"><path fill="#8a5a2c" d="M0 3h16v2h-1v2h-1v2H2V7H1V5H0z"/><path fill="#5a3a20" d="M1 5h14v1H1z"/></svg><svg class="keep-hull-ship" viewBox="0 0 184 92" aria-hidden="true"><defs><linearGradient id="keep-hull-ember" x1="0" y1="50" x2="0" y2="84" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffc163"/><stop offset="0.45" stop-color="#f27c1e"/><stop offset="1" stop-color="#a83a0b"/></linearGradient><linearGradient id="keep-hull-blood" x1="0" y1="50" x2="0" y2="84" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff7a5a"/><stop offset="0.45" stop-color="#d42a18"/><stop offset="1" stop-color="#6d0d08"/></linearGradient><clipPath id="keep-hull-clip"><path d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/></clipPath></defs><path class="keep-hull-wood" d="M36 62C20 52 12 36 17 24C21 15 33 17 32 26C31 32 24 31 25 26C21 34 28 46 40 54ZM150 60C158 50 159 36 154 27C150 18 156 9 166 8L163 3L171 8L181 13L171 16L180 20L168 22C164 24 166 30 168 37C171 50 162 64 152 70Z"/><circle class="keep-hull-eye" cx="167" cy="12" r="1.6"/><path class="keep-hull-dark" d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/><g clip-path="url(#keep-hull-clip)"><rect class="keep-hull-fill" x="24" y="40" width="136" height="50"/><path class="keep-hull-plank" d="M20 56C40 68 66 71 94 71C122 71 146 67 164 52M22 64C40 75 66 77 94 77C122 77 146 74 164 60M60 60V72M88 70V78M116 62V72M140 66V80M44 70V84M74 76V88M104 76V88M128 74V86"/></g><path class="keep-hull-rim" d="M24 48C36 60 62 65 94 65C124 65 146 60 160 44C160 60 150 78 130 82C106 86 68 86 50 82C34 78 25 66 24 48Z"/><path class="keep-hull-mast" d="M94 2V64M48 8H140"/><path class="keep-hull-sail" d="M52 9Q94 5 136 9C131 22 131 36 138 50Q94 60 50 50C57 36 57 22 52 9Z"/><path class="keep-hull-knot" d="M57 13Q94 9 131 13C127 24 127 36 132 47Q94 55 56 47C61 36 61 24 57 13Z"/><path class="keep-hull-gem" d="M94 11L97 14L94 17L91 14ZM94 44L97 47L94 50L91 47Z"/><g class="keep-hull-shield"><circle cx="46" cy="62" r="5"/><circle cx="64" cy="65" r="5"/><circle cx="124" cy="65" r="5"/><circle cx="142" cy="60" r="5"/></g><path class="keep-hull-gem" d="M46 60A2 2 0 1 0 46.1 60ZM64 63A2 2 0 1 0 64.1 63ZM124 63A2 2 0 1 0 124.1 63ZM142 58A2 2 0 1 0 142.1 58Z"/><text class="keep-hull-text" x="94" y="37" text-anchor="middle">0/0</text></svg><i></i><i></i><i></i></div>
       </div>
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
@@ -2728,6 +2725,8 @@
     </div>
     <div class="message-feed" id="message-feed">
       <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+      <button type="button" class="message-line keep-dock-note" id="keep-dock-note" hidden><i></i> </button>
+      <button type="button" class="message-line keep-dock-note" id="keep-speak-note" hidden><i></i> </button>
     </div>
     <button type="button" class="mic-note" id="mic-note" data-action="rail-mic" data-muted="false" aria-live="polite" disabled hidden></button>
     <button type="button" class="pet-note" id="pet-note" hidden><span>P · </span><span></span></button>
@@ -2795,82 +2794,135 @@
       </div>
     </section>
     <canvas class="ghost-minimap" id="ghost-minimap" aria-hidden="true" hidden></canvas>
-    <dialog class="modal keep-shop" id="keep-shop" aria-labelledby="keep-shop-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-shop-title">Aras-Son's armory</h3>
-        <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">×</button>
-      </div>
-      <p class="keep-shop-purse" id="keep-shop-purse"></p>
-      <ul class="keep-shop-list slab" id="keep-shop-list"></ul>
-      <p class="keep-shop-note">Bananas here are the Keep's own.</p>
-    </dialog>
-    <dialog class="modal keep-map" id="keep-map" aria-labelledby="keep-map-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-map-title">Map of Valhodl</h3>
-        <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">×</button>
-      </div>
-      <div class="keep-map-view">
-        <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
-      </div>
-      <div class="keep-map-tools">
-        <button type="button" id="keep-map-in">Zoom in</button>
-        <button type="button" id="keep-map-out">Zoom out</button>
-        <button type="button" id="keep-map-me">Locate me</button>
-      </div>
-      <p class="keep-shop-note">Drag to pan · Scroll or pinch to zoom</p>
-    </dialog>
-    <dialog class="modal keep-shop keep-player" id="keep-player" aria-labelledby="keep-player-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-player-title">Your player</h3>
-        <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">×</button>
-      </div>
-      <div class="keep-player-top">
-        <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
-        <div class="keep-player-who">
-          <span class="keep-player-name" id="keep-player-name"></span>
-          <span class="keep-player-saved" id="keep-player-saved"></span>
+    <dialog class="modal keep-yard" id="keep-shop" aria-labelledby="keep-shop-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-shop-title">Aras-Son's Armory</h3>
+          <button type="button" class="modal-close" id="keep-shop-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-wright-purse" id="keep-shop-purse" role="status"></p>
+          <p class="keep-wright-note">Bananas here are the Keep's own.</p>
+          <ul class="keep-wright-list" id="keep-shop-list"></ul>
         </div>
       </div>
-      <ul class="keep-shop-list keep-player-list slab" id="keep-player-list"></ul>
     </dialog>
-    <dialog class="modal keep-shop keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-yard-title">Old Gunnar's Shipwright's Hall</h3>
-        <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-map" id="keep-map" aria-labelledby="keep-map-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-map-title">Map of Valhodl</h3>
+          <button type="button" class="modal-close" id="keep-map-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-map-view">
+            <canvas class="keep-map-canvas" id="keep-map-canvas" aria-label="A map of Valhodl's islands, your place marked. Drag to pan, scroll or pinch to zoom." role="img"></canvas>
+          </div>
+          <div class="keep-map-tools">
+            <button type="button" id="keep-map-in">Zoom in</button>
+            <button type="button" id="keep-map-out">Zoom out</button>
+            <button type="button" id="keep-map-me">Locate me</button>
+          </div>
+          <p class="keep-wright-note">Drag to pan · Scroll or pinch to zoom</p>
+        </div>
       </div>
-      <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
-        <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
-        <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
-        <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
-      </div>
-      <p class="keep-shop-purse" id="keep-yard-purse"></p>
-      <ul class="keep-shop-list keep-yard-list slab" id="keep-yard-list" role="tabpanel"></ul>
-      <p class="keep-shop-note" id="keep-yard-note"></p>
     </dialog>
-    <dialog class="modal keep-shop keep-boats" id="keep-boats" aria-labelledby="keep-boats-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-boats-title">Choose a boat</h3>
-        <button type="button" class="modal-close" id="keep-boats-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-player" id="keep-player" aria-labelledby="keep-player-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-player-title">Your player</h3>
+          <button type="button" class="modal-close" id="keep-player-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-player-top">
+            <canvas class="keep-player-face" id="keep-player-face" width="128" height="128" aria-hidden="true"></canvas>
+            <div class="keep-player-who">
+              <span class="keep-player-name" id="keep-player-name"></span>
+              <span class="keep-player-saved" id="keep-player-saved"></span>
+            </div>
+          </div>
+          <ul class="keep-wright-list" id="keep-player-list"></ul>
+        </div>
       </div>
-      <ul class="keep-shop-list keep-boats-list slab" id="keep-boats-list"></ul>
     </dialog>
-    <dialog class="modal keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
-      <div class="keep-shop-head">
-        <h3 id="keep-talk-name">Eryk</h3>
-        <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard" id="keep-yard" aria-labelledby="keep-yard-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-yard-title">Old Gunnar the Shipwright</h3>
+          <button type="button" class="modal-close" id="keep-yard-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-wright-tabs" role="tablist" aria-label="Old Gunnar's stations">
+            <button type="button" role="tab" data-station="ships" aria-selected="true">Ships</button>
+            <button type="button" role="tab" data-station="upgrades" aria-selected="false">Upgrades</button>
+            <button type="button" role="tab" data-station="quests" aria-selected="false">Quests</button>
+          </div>
+          <p class="keep-wright-purse" id="keep-yard-purse"></p>
+          <ul class="keep-wright-list" id="keep-yard-list" role="tabpanel"></ul>
+          <p class="keep-wright-note" id="keep-yard-note"></p>
+        </div>
       </div>
-      <p class="keep-talk-line slab" id="keep-talk-line" aria-live="polite"></p>
-      <div class="keep-talk-actions" id="keep-talk-actions"></div>
     </dialog>
-    <dialog class="modal keep-quests" id="keep-quests" aria-labelledby="keep-quests-title">
-      <div class="keep-shop-head">
-        <h3 id="keep-quests-title">Quests</h3>
-        <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">×</button>
+    <dialog class="modal keep-yard keep-boats" id="keep-boats" aria-labelledby="keep-boats-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-boats-title">Board a ship</h3>
+          <button type="button" class="modal-close" id="keep-boats-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <ul class="keep-wright-list" id="keep-boats-list"></ul>
+        </div>
       </div>
-      <ul class="keep-quests-list slab" id="keep-quests-list"></ul>
-      <div class="keep-quests-foot">
-        <p class="keep-quests-note" id="keep-quests-note" role="status"></p>
-        <button type="button" class="keep-quests-reset" id="keep-quests-reset" hidden>Reset quests</button>
+    </dialog>
+    <dialog class="modal keep-yard keep-talk" id="keep-talk" aria-labelledby="keep-talk-name">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-talk-name">Frey</h3>
+          <button type="button" class="modal-close" id="keep-talk-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-talk-lead" id="keep-talk-lead" hidden><strong></strong><span></span></p>
+          <p class="keep-talk-line" id="keep-talk-line" aria-live="polite"></p>
+          <div class="keep-wright-act keep-talk-actions" id="keep-talk-actions"></div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-word" id="keep-word" aria-labelledby="keep-word-name">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-word-name">Station I</h3>
+          <button type="button" class="modal-close" aria-label="Close">×</button>
+        </div>
+        <form class="keep-wright-room" id="keep-word-form">
+          <label class="keep-word-say" id="keep-word-say" for="keep-word-text"></label>
+          <input type="text" class="keep-word-text" id="keep-word-text" maxlength="8" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-describedby="keep-word-tell keep-word-safe">
+          <div class="keep-word-list" id="keep-word-list" role="group" aria-label="Words that fit"></div>
+          <p class="keep-word-tell" id="keep-word-tell" role="status"></p>
+          <p class="keep-word-safe" id="keep-word-safe">These are game words. Never type your wallet's real words into any website.</p>
+          <div class="keep-wright-act keep-talk-actions"><button type="submit" data-main="1">Set the word</button></div>
+        </form>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-quests" id="keep-quests" aria-labelledby="keep-quests-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-quests-title">Quests</h3>
+          <button type="button" class="modal-close" id="keep-quests-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <ul class="keep-wright-list" id="keep-quests-list"></ul>
+          <div class="keep-quests-foot">
+            <p class="keep-wright-note" id="keep-quests-note" role="status"></p>
+            <button type="button" class="keep-wright-small" id="keep-quests-reset" hidden>Reset quests</button>
+          </div>
+        </div>
       </div>
     </dialog>
     <div class="poker-now" id="keep-now" role="group" aria-label="Now playing" hidden>
@@ -2883,10 +2935,83 @@
           <path class="poker-silent" d="m16 9 6 6m0-6-6 6"/>
         </svg>
       </button>
+      <button type="button" class="keep-now-next" id="keep-now-next" title="Next song" aria-label="Next song" disabled>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 5 10 7-10 7zM19 5v14"/>
+        </svg>
+      </button>
     </div>
     <div class="keep-hurt" id="keep-hurt" aria-hidden="true" hidden></div>
     <div class="keep-area" id="keep-area" role="status" aria-live="polite" hidden></div>
-    <div class="keep-shipwars" id="keep-shipwars" role="status" aria-live="polite" hidden></div>
+    <canvas class="keep-sw-map" id="keep-shipwars-map" width="400" height="400" role="img" aria-label="Map of the battle: islands, ships, currents and safe water" hidden></canvas>
+    <div class="keep-shipwars" id="keep-shipwars" role="group" aria-label="ShipWars" hidden>
+      <div class="keep-sw-scroll">
+        <span id="keep-shipwars-line"></span>
+        <div class="keep-sw-score" id="keep-shipwars-score" hidden>
+          <span class="keep-sw-side-0">FIAT <b id="keep-shipwars-n-0">0</b></span>
+          <span class="keep-sw-clock"><b id="keep-shipwars-clock">0:00</b><span id="keep-shipwars-next"></span></span>
+          <span class="keep-sw-side-1"><b id="keep-shipwars-n-1">0</b> BITCOIN</span>
+        </div>
+        <button type="button" id="keep-shipwars-go" hidden>Start now</button>
+        <button type="button" id="keep-shipwars-out" hidden>Give up my place</button>
+      </div>
+    </div>
+    <dialog class="modal keep-yard keep-boats keep-sw" id="keep-sw" aria-labelledby="keep-sw-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-sw-title">ShipWars</h3>
+          <button type="button" class="modal-close" id="keep-sw-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <p class="keep-sw-story">Two kinds of money meet at sea. People decide how much fiat there is, and can make more. Bitcoin's supply follows rules anyone can check: just under 21 million, ever.</p>
+          <ul class="keep-wright-list">
+            <li class="keep-sw-fiat">
+              <div class="keep-wright-info"><span class="keep-wright-name">FIAT</span><span class="keep-wright-about">The banknote ship, under black and green sails.</span><span class="keep-wright-needs" id="keep-sw-who-0"></span></div>
+              <div class="keep-wright-act"><button type="button" id="keep-sw-join-0" data-side="0" aria-describedby="keep-sw-who-0">Join</button></div>
+            </li>
+            <li class="keep-sw-bitcoin">
+              <div class="keep-wright-info"><span class="keep-wright-name">BITCOIN</span><span class="keep-wright-about">The galleon, under orange sails.</span><span class="keep-wright-needs" id="keep-sw-who-1"></span></div>
+              <div class="keep-wright-act"><button type="button" id="keep-sw-join-1" data-side="1" aria-describedby="keep-sw-who-1">Join</button></div>
+            </li>
+          </ul>
+          <p class="keep-wright-note" id="keep-sw-note" role="status"></p>
+          <div class="keep-wright-act keep-sw-foot">
+            <button type="button" id="keep-sw-any" data-side="-1">Either side</button>
+            <button type="button" id="keep-sw-go" hidden>Start now</button>
+            <button type="button" id="keep-sw-out" hidden>Give up my place</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="modal keep-yard keep-boats keep-swb" id="keep-swb" aria-labelledby="keep-swb-title">
+      <div class="keep-wright-hall">
+        <div class="keep-wright-head">
+          <canvas class="keep-wright-awning" aria-hidden="true"></canvas>
+          <h3 id="keep-swb-title">ShipWars leaderboard</h3>
+          <button type="button" class="modal-close" id="keep-swb-close" aria-label="Close">×</button>
+        </div>
+        <div class="keep-wright-room">
+          <div class="keep-swb-sides"><canvas id="keep-swb-0" role="img"></canvas><canvas id="keep-swb-1" role="img"></canvas></div>
+          <p class="keep-sw-story">Matches with players on both sides count here. Everyone on the winning side gets the win, captains and crew.</p>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="keep-die-told" id="keep-die-told" aria-labelledby="keep-die-told-name">
+      <span class="keep-die-told-kicker">New item</span>
+      <div class="keep-die-told-picture" id="keep-die-told-picture"></div>
+      <h3 class="keep-die-told-name" id="keep-die-told-name">The Teleportation Dice</h3>
+      <p class="keep-die-told-hail" id="keep-die-told-hail"></p>
+      <p class="keep-die-told-won" id="keep-die-told-won"></p>
+      <p class="keep-die-told-about" id="keep-die-told-about"></p>
+      <ol class="keep-die-told-steps">
+        <li id="keep-die-told-hold"></li>
+        <li id="keep-die-told-throw"></li>
+        <li id="keep-die-told-walk"></li>
+      </ol>
+      <p class="keep-die-told-keep">It's yours to keep, and comes back to your hand after every throw.</p>
+      <button type="button" class="keep-die-told-close" id="keep-die-told-close">Got it</button>
+    </dialog>
     <div class="keep-weapon-reveal" id="keep-weapon-reveal" role="status" aria-live="polite" hidden>
       <span class="keep-weapon-reveal-kicker" id="keep-weapon-reveal-kicker">New weapon</span>
       <div class="keep-weapon-reveal-picture" id="keep-weapon-reveal-picture"></div>
@@ -2908,6 +3033,11 @@
       <nav class="keep-arms" id="keep-arms" aria-label="Weapons" hidden>
         <button type="button" class="keep-arm keep-arms-open" id="keep-arms-open" aria-expanded="false" aria-controls="keep-arms-fan"></button>
         <div class="keep-arms-fan" id="keep-arms-fan" role="group" aria-label="Choose a weapon"></div>
+      </nav>
+      <nav class="keep-arms" id="keep-dice" aria-label="Teleport dice" hidden>
+        <button type="button" class="keep-arm keep-arms-open" id="keep-dice-open" aria-expanded="false" aria-controls="keep-dice-fan"></button>
+        <div class="keep-arms-fan" id="keep-dice-fan" role="group" aria-label="Choose a die"></div>
+        <div class="keep-dice-cue" id="keep-dice-cue" role="status" hidden>Your dice are here<b id="keep-dice-cue-how"></b></div>
       </nav>
       <nav class="keep-arms keep-ship" id="keep-ship" aria-label="Ship" hidden>
         <button type="button" class="keep-arm keep-ship-act" data-act="0" data-state="ready" title="Full sail: faster for a few seconds"><span class="keep-arm-picture"><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="#7a4a26" d="M7 1h1v12H7zM3 13h10v1H4v1h8v-1"/><path fill="#e8dcc0" d="M8 2h4v2h1v5h-1v2H8z"/><path fill="#c9bda0" d="M3 5h4v6H4V9H3z"/></svg></span><span>Full sail · 1</span><b></b></button>
@@ -2976,8 +3106,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
           <span>Sound</span><small id="game-menu-sound-note">Levels for music, the world and voices</small>
         </button>
-        <button type="button" data-menu="microphone" id="game-menu-microphone" aria-label="Choose microphone" aria-haspopup="dialog" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg>
+        <button type="button" data-menu="microphone" id="game-menu-microphone" data-native-icon="sliders" aria-label="Choose microphone" aria-haspopup="dialog" hidden>
           <span>Mic</span>
         </button>
       </div>
@@ -2986,7 +3115,7 @@
         <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="roster" aria-controls="roster-panel"><i class="game-menu-panel-icon" data-native-icon="roster" aria-hidden="true"></i></button>
         <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="players" aria-controls="players-panel"><i class="game-menu-panel-icon" data-native-icon="players" aria-hidden="true"></i></button>
         <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="chat" aria-controls="chat-panel"><i class="game-menu-panel-icon" data-native-icon="chat" aria-hidden="true"></i></button>
-        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="cloud" aria-controls="cloud-panel"><i class="game-menu-panel-icon" data-native-icon="cloud" aria-hidden="true"></i></button>
+        <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="cloud" aria-controls="cloud-panel"><i class="game-menu-panel-icon" data-native-icon="offbeat" aria-hidden="true"></i></button>
         <button type="button" class="game-menu-panel" data-menu="panel" data-panel-name="poker" aria-controls="poker-panel"><i class="game-menu-panel-icon" data-native-icon="poker" aria-hidden="true"></i></button>
       </div>
       <button type="button" class="game-menu-leave" data-menu="leave" id="game-menu-leave" hidden></button>
@@ -3108,6 +3237,7 @@
   <script src="js/mirror-body.js"></script>
   <script src="js/character-visibility.js"></script>
   <script src="js/dsb-water.js"></script>
+  <script src="js/picture-rest.js"></script>
   <script src="js/gl-renderer.js"></script>
   <script src="js/icon-renderer.js"></script>
   <script src="js/canvas-renderer.js" data-defer="canvas"></script>
@@ -3225,6 +3355,7 @@
   <script src="js/cloud-hopper-replay-codec.js"></script>
   <script src="js/format-large.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/shown.js"></script>
   <script src="js/sheet.js"></script>
   <script src="js/zone-map.js"></script>
   <script src="js/banana-panel.js"></script>
@@ -3316,9 +3447,9 @@
   <script src="js/mirror-guides.js"></script>
   <script src="js/critters.js"></script>
   <script src="js/weather.js"></script>
-  <script src="js/race-models.js"></script>
-  <script src="js/drop-models.js"></script>
-  <script src="js/rocket.js"></script>
+  <script src="js/race-models.js" data-defer="game-kits"></script>
+  <script src="js/drop-models.js" data-defer="game-kits"></script>
+  <script src="js/rocket.js" data-defer="orbit"></script>
   <script src="js/rocket-models.js" data-defer="orbit"></script>
   <script src="js/pool-layout.js"></script>
   <script src="js/pool-models.js"></script>
@@ -3386,6 +3517,7 @@
   <script src="js/observatory-detail.js"></script>
   <script src="js/observatory-cameras.js"></script>
   <script src="js/architect-cave.js"></script>
+  <script src="js/new-year.js" data-defer="new-year"></script>
   <script src="js/scene-hub.js"></script>
   <script src="js/factory-feed.js"></script>
   <script src="js/factory-mock.js"></script>
@@ -3457,7 +3589,7 @@
   <script src="js/race-audio.js" data-defer="race"></script>
   <script src="js/scene-race.js" data-defer="race-scene"></script>
   <script src="js/skydiver.js" data-defer="drop"></script>
-  <script src="js/drop-hud.js"></script>
+  <script src="js/drop-hud.js" data-defer="game-kits"></script>
   <script src="js/drop-audio.js" data-defer="drop"></script>
   <script src="js/scene-drop.js" data-defer="drop-scene"></script>
   <script src="js/deep-models.js" data-defer="deep-scene"></script>
@@ -3481,7 +3613,7 @@
   <script src="js/block-models.js" data-defer="block"></script>
   <script src="js/block-audio.js" data-defer="block-scene"></script>
   <script src="js/scene-block.js" data-defer="block-scene"></script>
-  <script src="js/mine-models.js"></script>
+  <script src="js/mine-models.js" data-defer="game-kits"></script>
   <script src="js/mine-sim.js" data-defer="mine"></script>
   <script src="js/mine-hud.js" data-defer="mine"></script>
   <script src="js/mine-audio.js" data-defer="mine"></script>
@@ -3831,27 +3963,54 @@
   <script src="js/keep-progress.js" data-defer="keep-scene"></script>
   <script src="js/keep-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-foes-sim.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud-stages.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud.js" data-defer="keep-scene"></script>
   <script src="js/keep-shipwars.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars-hud.js" data-defer="keep-scene"></script>
   <script src="js/keep-font-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-text-font-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-snapshot.js" data-defer="keep-scene"></script>
   <script src="js/keep-pack.js" data-defer="keep-scene"></script>
   <script src="js/keep-models.js" data-defer="keep-scene"></script>
+  <script src="js/keep-speech.js" data-defer="keep-scene"></script>
   <script src="js/keep-sculpt.js" data-defer="keep-scene"></script>
+  <script src="js/keep-cannon.js" data-defer="keep-scene"></script>
+  <script src="js/keep-ring.js" data-defer="keep-scene"></script>
   <script src="js/keep-cursed.js" data-defer="keep-scene"></script>
-  <script src="js/keep-knight.js" data-defer="keep-scene"></script>
+  <script src="js/keep-longship-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-longship.js" data-defer="keep-scene"></script>
+  <script src="js/keep-galleon.js" data-defer="keep-scene"></script>
   <script src="js/keep-mage.js" data-defer="keep-scene"></script>
+  <script src="js/keep-spiked.js" data-defer="keep-scene"></script>
+  <script src="js/keep-draugr.js" data-defer="keep-scene"></script>
+  <script src="js/keep-stall-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-stall.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shipwars-models.js" data-defer="keep-scene"></script>
+  <script src="js/keep-frey-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-frey.js" data-defer="keep-scene"></script>
+  <script src="js/keep-gunnar-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-gunnar.js" data-defer="keep-scene"></script>
+  <script src="js/keep-ogre.js" data-defer="keep-scene"></script>
+  <script src="js/keep-warden.js" data-defer="keep-scene"></script>
   <script src="js/keep-storj-mountain.js" data-defer="keep-scene"></script>
   <script src="js/keep-audio-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-music-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-audio.js" data-defer="keep-scene"></script>
   <script src="js/keep-now.js" data-defer="keep-scene"></script>
   <script src="js/keep-icon-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-dice-pictures.js" data-defer="keep-scene"></script>
+  <script src="js/keep-die.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep.js" data-defer="keep-scene"></script>
-  <script src="js/keep-fud-run.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-layout.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath-foes.js" data-defer="keep-scene"></script>
+  <script src="js/keep-boss.js" data-defer="keep-scene"></script>
+  <script src="js/keep-shark.js" data-defer="keep-scene"></script>
   <script src="js/keep-storj-cave.js" data-defer="keep-scene"></script>
+  <script src="js/keep-bip39-data.js" data-defer="keep-scene"></script>
+  <script src="js/keep-alchemy.js" data-defer="keep-scene"></script>
+  <script src="js/keep-graves.js" data-defer="keep-scene"></script>
+  <script src="js/keep-beneath.js" data-defer="keep-scene"></script>
+  <script src="js/keep-couch.js" data-defer="keep-scene"></script>
+  <script src="js/keep-hearth.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-models.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep-halls.js" data-defer="keep-scene"></script>
   <!-- HALLOWEEN: only the herald is present at entry; the hunt loads when a player starts or joins. -->

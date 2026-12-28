@@ -44,6 +44,7 @@
     const box = make("section", "hc-gameplay", screen, row, reminder);
     screen.append(note);
     box.hidden = screen.hidden = true;
+    if (island) BL.shown.watch("gameplay", box);
     box.setAttribute("aria-label", island ? "Gameplay" : OC_MODES.live);
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });

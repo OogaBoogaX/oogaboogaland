@@ -465,3 +465,10 @@ test("chair invitations name one recipient, table, chair, sitting and table mini
   for (const table of [7,8]) assert.deepEqual(parse({table,min:2500}), {...message,table,min:2500});
   for (const change of [{ to: 0 }, { seat: -1 }, { table: 9, min:500 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
 });
+
+test("bedroom NPC reports accept one lower bed for every eligible door", async () => {
+  const {roomKeys} = await import("../src/main-room.js");
+  const npc = Array.from({length:roomKeys.length},(_,i)=>i+1);
+  assert.deepEqual(parseClientMessage(JSON.stringify({t:"interior",npc})),{t:"interior",npc});
+  assert.equal(parseClientMessage(JSON.stringify({t:"interior",npc:[...npc,43]})),null);
+});

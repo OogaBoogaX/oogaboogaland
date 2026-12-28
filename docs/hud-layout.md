@@ -33,6 +33,8 @@ The game, the studio and browser regression checks use the same layout.
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
   needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
+  In Valhodl, where the menu runs along the foot of the view with a mouse, the stack stands over that menu and the
+  boat's hull.
 - **Top right**, the rail, left to right:
   - Sign in, a primary button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone
@@ -128,9 +130,13 @@ On the mainland, the controls and controller guides, Tess's choices, map, donati
 voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies
 selected tools, tabs, enabled settings and slider levels. Green still signals presence, a live microphone
 or success. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders and focus rings
-use its deeper orange. Standalone Ooga Chat uses the same colours on a plain near-black page. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
+use its deeper orange. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
 The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
 portraits keep their own artwork.
+
+Standalone [Ooga Chat](ooga-chat-app.md) keeps its near-black page and the shared glass. Its waveform purple
+(`#b18aff`) marks primary actions, keyboard focus, selections and slider levels. The island's Ooga Chat panel
+keeps the island colours.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
 the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, both pages keep the live controller diagram. Button mapping also shows the layout picker. Selecting a map destination

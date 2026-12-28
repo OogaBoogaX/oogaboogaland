@@ -79,6 +79,10 @@
     { name: "mempool.space", url: "https://mempool.space/api/v1/prices", read: (d) => Number(d && d.USD) }
   ];
 
+  // Allow a silent socket, the next scheduled poll, and one full REST walk including the day's open.
+  // Prolonged outages and provider backoff must still age out the last observation.
+  const PRICE_STALE_MS = PRICE_STALL + PRICE_MS + (1 + PRICE_SOURCES.length) * TIMEOUT_MS;
+
   // The fee ladder, downsampled from an unbounded histogram into fixed rungs: sat/vB on a log scale
   // against the vsize waiting at or above that rate, normalized to the fullest rung.
   const ladder = new Float32Array(LADDER);
@@ -744,6 +748,6 @@
     MEMPOOL, ESPLORA, LADDER, TARGET_BLOCK, PAY_DRY, PAY_FULL, snapshot, start, setHidden, subscribe, dispose, derive,
     paySoak, noteHeaders, blockPage, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
     get extended() { return extended(); }, get backoff() { return backoff; }, get base() { return base; }, recover,
-    PRICE_SOURCES, pollPrice, ingest: onFeedEvent
+    PRICE_SOURCES, PRICE_STALE_MS, pollPrice, ingest: onFeedEvent
   };
 })();

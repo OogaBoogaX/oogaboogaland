@@ -301,7 +301,7 @@
     if(!lite && typeof document!=="undefined"){
       for(const g of [trunk,wood,cavity]){
         const bounds=BL.scene.boundsOf(g);
-        g.imageSurface={canvas:barkAtlas(),version:1,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
+        g.imageSurface={canvas:barkAtlas(),version:1,rests:true,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
       }
     }
     if(trunk.imageSurface)roots.imageSurface=trunk.imageSurface;

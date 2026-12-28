@@ -205,6 +205,11 @@
       } else if (Array.isArray(snapshot.contributors)) {
         intakes.push({ repo: ENTROPY, contributors: snapshot.contributors });
       }
+      // Fork work follows the same clock and cave as OBL. Keep it out of
+      // repos[].contributors, which also decides the strip's repository chips.
+      if (version === 3 && Array.isArray(snapshot.obl_fork_activity)) {
+        intakes.push({ repo: "oogaboogax/oogaboogaland", contributors: snapshot.obl_fork_activity });
+      }
     }
     for (const { repo, contributors: list } of intakes) {
       const firstSnapshot = !snapshotRepos.has(repo), accepted = [];

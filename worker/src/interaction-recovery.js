@@ -88,7 +88,7 @@ export function recoverInteractions(room, p, assignment) {
   if (same(old?.key, key) && old.ws === p.ws && old.busy && old.started + 5000 > Date.now()) return;
   if (same(p.actionPending?.key, key) && p.actionPending.ws === p.ws) return;
   const first = !room.actionQueue, queued = room.actionQueue ||= new Map();
-  if (queued.size >= 32 && !queued.has(id)) return;
+  if (queued.size >= 64 && !queued.has(id)) return;
   const entry = p.actionPending = { key, ws: p.ws };
   queued.set(id, { p, entry });
   // A practice action or isolated membership notification can arrive outside

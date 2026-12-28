@@ -1,6 +1,6 @@
 // Random tokens and hashes on Web Crypto, which Workers and Node 22 both provide.
 
-const toBase64Url = (bytes) => {
+export const toBase64Url = (bytes) => {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

@@ -32,7 +32,7 @@ There are two surfaces with two lists, and both are fixed in code:
 | Order | Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat | Ooga Chat, Bananas, Contributing Oogas, Online Oogas, The Commons |
 | Defined by | `NAMES` in `sheet.js` and the buttons in `#game-menu-panels` | the `tabs` array passed to `BL.oogaChatShell.create` (`docs/ooga-chat-app.md`, Shell) |
 | Shown when | `available(name)`: Online Oogas and The Commons signed in, Ooga Chat where the room speaks `audience-v1` | `visible(state)`: Online Oogas and The Commons only while `gates` says `contributor` |
-| Icons | `native-icons.js` (`bananas`, `roster`, `players`, `chat`, `cloud`) | the same module |
+| Icons | `native-icons.js` (`bananas`, `roster`, `players`, `chat`, `offbeat`) | the same module |
 | Saved | `oogaboogaland.sheet.v1`: the open tab, folds, docks and floating windows | `ooga-chat.v1.tab`: the chosen tab |
 | Unread | `sheet.setBadge`, `note`, `unnote` for `players` and `chat`; the bell lists them | none |
 

@@ -568,7 +568,7 @@
   }));
   BL.sheet.watchViews(panel, () => { if (unread) { unread = 0; BL.sheet.setBadge("cloud", 0); } });
 
-  // --- a chat previewed from Online Oogas' Ooga Chats (players.js) ---
+  // --- a chat previewed from Online Oogas' Active chats (players.js) ---
   // `preview(id, from)`: the chat as the live list has it now (one no longer listed is said to have ended) in the chat's
   // preview (chat-hosts.js), whose Join as listener or Join as speaker opens it here (`openChat`) and shows the Ooga Chat
   // tab; the chat the visitor is in already only shows the tab. A visitor in another chat is asked first (`Change

@@ -1,111 +1,68 @@
-// Live estimates only. The server independently prices each full receipt; the browser never
-// submits a price. One socket is shared by open kiosks and the Bananas panel, and closed when
-// hidden or unused: Coinbase Exchange's BTC-USD `ticker_batch`, the price chain.js reads too, and
-// 2140data's weighted price only while Coinbase is not delivering.
+// Live estimates only. The server prices receipts independently. Visible kiosks, the Bananas
+// panel and the pile share one chain subscription. Only a price observation refreshes the
+// estimate. A block or fee update can arrive while the price has gone quiet.
 (() => {
   "use strict";
   const BL = window.BL;
-  const STALL = 30000, RETRY_MAX = 30000;
-  // Coinbase drops a socket not subscribed within five seconds and then pushes a ticker every five
-  // seconds while BTC-USD trades; a refused subscription leaves the socket open, so an error or an
-  // empty channel list counts as a failure. 2140data pushes its price unasked, once a second.
-  const SOURCES = [
-    { name: "coinbase", url: "wss://ws-feed.exchange.coinbase.com",
-      hello: JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker_batch"] }),
-      refused: (data) => data.type === "error" || data.type === "subscriptions" && !(Array.isArray(data.channels) && data.channels.length),
-      read: (data) => data.type === "ticker" && data.product_id === "BTC-USD" ? data.price : null },
-    { name: "2140data", url: "wss://2140data.io/", hello: null, refused: () => false, read: (data) => data.weightedPrice }
-  ];
-  let users = 0, socket = null, source = 0, heard = false, retry = 0, watchTimer = 0, backoff = 1000, rate = null, off = false;
   const listeners = new Set();
+  let users = 0, unsubscribe = null, timer = 0, rate = null, off = false;
+  // A first watch can restore an older chain reading than the server has already sent.
+  const current = () => {
+    const saved = BL.donations.state.tally?.rate;
+    return rate && (!saved || rate.at >= saved.at) ? rate : saved || null;
+  };
   const emit = () => { for (const listener of listeners) listener(); };
-  const drop = (immediate = false) => {
-    window.clearTimeout(watchTimer); watchTimer = 0;
-    if (rate && !rate.stale) { rate.stale = true; emit(); }
-    if (!socket) return;
-    // Closing during the handshake makes Chrome report a failed connection. Keep
-    // one pending socket for a returning watcher, or close it as soon as it opens.
-    if (!immediate && socket.readyState === 0) return;
-    const ws = socket; socket = null;
-    ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
-    try { ws.close(); } catch { /* The connection may still be opening. */ }
+  const expire = () => {
+    if (!rate || rate.stale) return;
+    rate.stale = true;
+    rate.live = false;
+    emit();
   };
-  // Coinbase is asked again after a drop once it has delivered. Otherwise a failed source hands
-  // over to the next at once, and the last back to Coinbase after a wait.
-  const reconnect = () => {
-    drop(true);
-    if (!users || document.hidden || retry) return;
-    if (source || !heard) source = (source + 1) % SOURCES.length;
-    if (source) return connect();
-    retry = window.setTimeout(connect, backoff);
-    backoff = Math.min(RETRY_MAX, backoff * 2);
+  const update = ({ priceUsd, priceAt, priceSource }) => {
+    // Restored prices have no observation time. Leave the server's tally available instead.
+    const now = Date.now();
+    if (!(priceAt > 0 && priceAt <= now && priceUsd > 0 && priceUsd < 1e12)) return;
+    const cents = Math.round(priceUsd * 100);
+    if (!cents) return;
+    const remaining = BL.chain.PRICE_STALE_MS - (now - priceAt), stale = remaining <= 0;
+    const source = priceSource === "coinbase live" ? "coinbase" : priceSource;
+    if (rate && rate.at === priceAt && rate.usdPerBtc === cents / 100 && rate.source === source && rate.stale === stale) return;
+    window.clearTimeout(timer);
+    timer = stale ? 0 : window.setTimeout(expire, remaining);
+    rate = { usdPerBtc: cents / 100, satsPerBanana: 1e10 / cents, at: priceAt, stale, live: !stale, source };
+    emit();
   };
-  const watchdog = () => {
-    window.clearTimeout(watchTimer);
-    watchTimer = window.setTimeout(reconnect, STALL);
+  const pause = () => {
+    if (unsubscribe) unsubscribe();
+    unsubscribe = null;
+    window.clearTimeout(timer); timer = 0;
+    expire();
   };
-  const connect = () => {
-    retry = 0;
-    if (off || !users || document.hidden || typeof WebSocket === "undefined") return;
-    if (socket) { watchdog(); return; }
-    const from = SOURCES[source];
-    heard = false;
-    try { socket = new WebSocket(from.url); } catch { return reconnect(); }
-    const ws = socket;
-    watchdog();
-    ws.onopen = () => {
-      if (socket !== ws) return;
-      if (!users || document.hidden) drop();
-      else if (from.hello) ws.send(from.hello);
-    };
-    ws.onmessage = (event) => {
-      if (socket !== ws || !users || document.hidden || typeof event.data !== "string" || event.data.length > 8192) return;
-      let data;
-      try { data = JSON.parse(event.data); } catch { return; }
-      if (!data || typeof data !== "object") return;
-      if (from.refused(data)) return reconnect();
-      const text = String(from.read(data) ?? "");
-      if (!/^\d{1,12}(?:\.\d{1,8})?$/.test(text)) return;
-      const cents = Math.round(Number(text) * 100);
-      if (!(cents > 0)) return;
-      rate = { usdPerBtc: cents / 100, satsPerBanana: 1e10 / cents, at: Date.now(), stale: false, live: true, source: from.name };
-      heard = true;
-      backoff = 1000;
-      watchdog();
-      emit();
-    };
-    ws.onclose = ws.onerror = reconnect;
-  };
-  // A socket still pending keeps its source; a fresh one starts with Coinbase again.
   const visibility = () => {
-    window.clearTimeout(retry); retry = 0;
-    if (document.hidden) drop();
-    else {
-      if (!socket) source = 0;
-      connect();
-    }
+    if (document.hidden) return pause();
+    if (!unsubscribe) unsubscribe = BL.chain.subscribe(update);
+    update(BL.chain.snapshot);
+  };
+  const release = () => {
+    document.removeEventListener("visibilitychange", visibility);
+    pause();
   };
   const watch = (onRate) => {
-    const listener = typeof onRate === "function" ? () => onRate(rate) : null;
-    if (listener) listeners.add(listener);
-    if (++users === 1) {
+    if (++users === 1 && !off) {
       document.addEventListener("visibilitychange", visibility);
-      if (!socket) source = 0;
-      connect();
+      visibility();
     }
-    if (listener) listener();
+    const listener = typeof onRate === "function" ? () => onRate(current()) : null;
+    if (listener) { listeners.add(listener); listener(); }
     let active = true;
     return () => {
       if (!active) return;
       active = false;
       if (listener) listeners.delete(listener);
-      if (--users) return;
-      document.removeEventListener("visibilitychange", visibility);
-      window.clearTimeout(retry); retry = 0;
-      drop();
+      if (--users === 0) release();
     };
   };
-  // Like the page's other live feeds it stays off under `nosim` (the suite) and `rate=0` (director.js `stop`).
-  const stop = () => { off = true; window.clearTimeout(retry); retry = 0; drop(true); };
-  BL.donationRate = { watch, stop, get current() { return rate; } };
+  // The director disables these estimates under nosim and rate=0. The chain belongs to the page.
+  const stop = () => { off = true; release(); };
+  BL.donationRate = { watch, stop, get current() { return current(); } };
 })();

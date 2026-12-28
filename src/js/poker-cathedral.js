@@ -38,7 +38,7 @@
     const canvas=document.createElement("canvas");canvas.width=cw;canvas.height=ch;
     if(paint)paint(canvas.getContext("2d",{willReadFrequently:read}),cw,ch);
     g.castShadow=false;
-    g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1};
+    g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1,rests:true};
     return g;
   };
   // Cut the inscription and border into one height field. The two lips of
@@ -156,7 +156,7 @@
   const ROSE_RADIUS=1.55;
   // The rose pierces the fog bank's haze from the island and keeps doing so while the bank's veil is up (`fogKeep`);
   // the nave's window inside is this same geometry, so it pierces the chapel's haze as well.
-  const roseGlass=M.cached(()=>{const g=BL.pokerBirthSky.window(ROSE_RADIUS);g.fogPierce=1;g.fogKeep=true;return g;});
+  const roseGlass=M.cached(()=>{const g=BL.pokerBirthSky.window(ROSE_RADIUS);g.fogPierce=1;g.fogKeep=true;if(g.imageSurface)g.imageSurface.rests=true;return g;});
   // The light: a gold boss over the window's sun, swelling with the morning light (`update`).
   const roseSun=M.cached(()=>{
     const r=BL.pokerBirthSky.sunOn(ROSE_RADIUS).r*1.08,g=M.geometry(),centre=M.pushVert(g,0,0,0),edge=[];
@@ -393,9 +393,11 @@
   const cityView=(room,r,add,y,lite)=>{
     const city=disk(studioRadius,1),rect=[-6,-6,12,12],nadir=new Float32Array([.5,.5]);
     let image,heights,flat,ground,scatter,lastX=-1,lastY=-1,lastSpan=0;
-    const asset={async bitmap(limit){
-      // Both layers have the same row count. Resize together only for small GPUs.
-      const side=Math.min(1024,Math.floor(limit/4));
+    // Both layers have the same row count. Resize them together for small GPUs, and for a touch device: whole, the
+    // survey is 85 MB of its memory, and its screen shows no more of the photograph than half the side holds.
+    const sideFor=limit=>Math.min(BL.pokerMarble.compact()?512:1024,Math.floor(limit/4));
+    const asset={side:sideFor,async bitmap(limit){
+      const side=sideFor(limit);
       const layers=await Promise.allSettled([
         webpBitmap(BL.pokerMinneapolisArt,side<1024?{resizeWidth:3*side,resizeHeight:3*side}:{}),
         webpBitmap(BL.pokerMinneapolisHeights,side<1024?{resizeWidth:side,resizeHeight:3*side}:{})
@@ -622,11 +624,11 @@
     const pool=shaftPool();
     if(pool.imageSurface)Object.assign(pool.imageSurface,{blend:"add",soft:true,cutout:true});
     const poolNode=add(windowLight,pool,to.x,to.y+.012,to.z);poolNode.rotation.x=-Math.PI/2;poolNode.visible=false;
-    // Project the actual rose onto the meadow, sharing its canvas without copying the glass shader.
+    // Project the actual rose onto the meadow, sharing its canvas and its texture without copying the glass shader.
     const reflection={...flower,glass:.16,fogPierce:0,fogKeep:false};
     if(flower.imageSurface){
       const {canvas,rect}=flower.imageSurface;
-      reflection.imageSurface={canvas,rect,smooth:true,version:1,blend:"add",soft:true,cutout:true};
+      reflection.imageSurface={canvas,rect,owner:flower,smooth:true,mips:true,version:1,rests:true,blend:"add",soft:true,cutout:true};
     }
     const skyPrint=add(windowLight,reflection,to.x,to.y+.021,to.z);
     skyPrint.rotation.x=-Math.PI/2;skyPrint.scale.x=1.37;skyPrint.scale.y=1.84;

@@ -6,7 +6,7 @@ const roomWork = ["sockets", "connected", "held", "reserved", "pending", "joinin
 const ownership = ["active", "held", "returning", "pending", "seats"];
 const zero = (row, keys) => keys.every(k => row?.[k] === 0);
 
-const flags = { CASINO: "emberden-casino", SPHERE: "timechain-sphere", STUDIO: "dsb-studio", ARCADE: "arcade" };
+const flags = { CASINO: "emberden-casino", SPHERE: "timechain-sphere", STUDIO: "dsb-studio", ARCADE: "arcade", HQ: "island-hq" };
 function enabled(env) {
   if (env.DESTINATION_ADMISSION !== "1") return [];
   const venues = ["emberden-aquarium"];

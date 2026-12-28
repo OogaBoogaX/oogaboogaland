@@ -43,12 +43,14 @@ export function cancelTransfer(room, id) {
   const item = room.voiceTransfers?.get(id);
   if (!item) return;
   room.voiceTransfers.delete(id);
+  room.voiceBridge?.forgetMove(id, true);
   clearTimeout(item.timer);
   return discard(room, item.key, item.voice);
 }
 
 export function reserveTransfer(room, p, arrival, destination) {
   if (!enabled(room) || !arrival || p.nextArrival !== arrival || !destination || destination === room.ctx.id.name ||
+      destination === "island-hq" || room.ctx.id.name === "island-hq" ||
       destination === "dsb-studio" || room.ctx.id.name === "dsb-studio" || elsewhere(room, p) ||
       !p.seat || p.seat.source !== room.ctx.id.name || p.seat.until <= Date.now()) return;
   const v = p.voice;
@@ -59,7 +61,8 @@ export function reserveTransfer(room, p, arrival, destination) {
   const keep = [], drop = [];
   for (const [mid, id] of Object.entries(v.mids || {})) {
     const gen = !p.linksPaused && voiceLinked(room.audibleLinks || room.links, p.id, id) && room.voiceSource(id)?.gen;
-    if (gen > 0) keep.push({ mid, id, gen });
+    const owner = room.players.has(id) ? room.ctx.id.name : room.roster.voices().get(id)?.source;
+    if (gen > 0 && owner) keep.push({ mid, id, gen, owner });
     else drop.push(mid);
   }
   const key = PREFIX + crypto.randomUUID();
@@ -73,6 +76,7 @@ export function reserveTransfer(room, p, arrival, destination) {
   // Detach synchronously before drop(). Its normal retirement removes the
   // old Room's wide-receiver checkpoint, never the moving provider sessions.
   const saved = journal(room, key, voice);
+  room.voiceBridge?.holdSpeaker(p, destination, item);
   p.voice = { pub: null, sub: null, mids: {}, gen: v.gen, wide: v.wide };
   transfers.set(p.id, item);
   const id = p.id;
@@ -98,11 +102,13 @@ export async function finishTransfer(room, id, ticket) {
   room.voiceTransfers.delete(id);
   clearTimeout(row.timer);
   await room.ctx.storage.delete(row.key);
+  row.finished = true;
   return true;
 }
 
 export async function acceptTransfer(room, p, arrival, source) {
-  if (!enabled(room) || !arrival || !source || !p.seat || room.ctx.id.name === "dsb-studio") return;
+  if (!enabled(room) || !arrival || !source || !p.seat || room.ctx.id.name === "dsb-studio" ||
+      source === "island-hq" || room.ctx.id.name === "island-hq") return;
   const seat = p.seat, ws = p.ws, name = room.ctx.id.name;
   const live = () => room.players.get(p.id) === p && p.ws === ws && !p.held && !p.travel && !elsewhere(room, p) &&
     p.seat === seat && seat.source === name && seat.until > Date.now() && !p.voice.sub && !p.voice.pub;
@@ -116,12 +122,20 @@ export async function acceptTransfer(room, p, arrival, source) {
   let adopted = false;
   try {
     if (!live() || !await bounded(from.finishVoiceTransfer(p.id, claim.ticket))) return;
+    // Both floors read the Commons links before admission. Only wait for
+    // a listener count without a receive MID if a mutual link exists.
+    if (!claim.keep.length && v.pub && (room.casino || room.aquarium) && !p.linksPaused) {
+      for (const id of room.links.get(p.id) || []) if (voiceLinked(room.links, p.id, id)) {
+        await room.siteBridge().prepareTransfer(p);
+        break;
+      }
+    }
     if (claim.keep.length) {
-      if (p.linksPaused) return;
+      if (p.linksPaused || !await room.siteBridge().prepareTransfer(p) || !live() || p.linksPaused) return;
       const sources = new Map();
       for (const row of claim.keep) {
         const route = room.roster.voices().get(row.id);
-        if (route?.paused || route?.gen !== row.gen) return;
+        if (route?.paused || route?.gen !== row.gen || route.source !== row.owner) return;
         if (!sources.has(route.source)) sources.set(route.source, []);
         sources.get(route.source).push(row);
         if (route.source !== name) remote.set(row.id, row);
@@ -140,7 +154,8 @@ export async function acceptTransfer(room, p, arrival, source) {
         if (!view?.linked.includes(row.id) || route?.paused || route?.source !== owner || route.gen !== row.gen) return;
       }
     }
-    if (!live() || Date.now() >= claim.until || claim.keep.length && p.linksPaused) return;
+    if (!live() || Date.now() >= claim.until ||
+        claim.keep.length && (p.linksPaused || room.roster.voices().get(p.id)?.source !== name)) return;
     p.voice = v;
     p.muted = claim.muted;
     p.voiceTransferred = true;

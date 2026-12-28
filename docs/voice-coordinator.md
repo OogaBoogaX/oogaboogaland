@@ -20,6 +20,11 @@ with active outside players from other partitions and mutually linked partners i
 Rooms. The island keeps the existing durable link graph. Link changes notify affected Rooms.
 The directory carries a publication generation, eligibility and routing hints only.
 
+For a visible outside player on another partition, the nameplate and Online Oogas
+take mic, mute and call status from the matching public roster row. Movement
+updates carry no audio status. Losing the row or changing zones clears those
+marks. Players on the same home keep their Room's own voice status.
+
 During an island pull the receiving Room asks each relevant source Room for its own publications.
 The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
 checks the current publisher before answering. A paused account's links carry nothing either way (see
@@ -29,9 +34,14 @@ retires rejected MIDs. A five-second check of active remote subscriptions groups
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
 The receiver records the current source Room and generation in memory for each remote MID.
-A replacement, crossing or loss of that proof on wake forces the old MID through cleanup before
+A replacement or loss of that proof on wake forces the old MID through cleanup before
 reauthorization. Account deletion asks the roster to refresh all occupied Rooms without forwarding
 partner IDs. This also works when the canonical island holds no player sockets.
+
+After a crossing, a numbered home can receive an unlink before its roster arrives.
+It asks the seat directory which Room should refresh the other player's links.
+Withdrawing all requests or losing the directory lookup triggers a refresh in
+occupied Rooms. The roster receives no partner IDs.
 
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
@@ -89,9 +99,43 @@ movement, destination admission and the #1500 arrival protocol. A compatible pag
 Room socket. For a new venue socket the authenticated source checks its arrival nonce,
 detaches settled receiver and publisher sessions and closes nonlinked tracks. The next
 seat revision with the same private lease key can claim them once. Each retained MID
-requires its publisher's generation and fresh canonical mutual consent. The destination client must call `BL.voice.crossing` at departure to silence
+requires its publisher's generation and fresh canonical mutual consent. Before adopting
+a linked receiver, the destination waits up to 1.2 seconds for its own roster route and
+link snapshot. If either is missing, the page reconnects voice. The destination client
+must call `BL.voice.crossing` at departure to silence
 nonlinked tracks and resume its peer connections only on confirmed adoption.
-The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
+The welcome confirms whether the microphone travelled and lists the receiver's
+retained MIDs. A missing microphone goes through normal recovery. The page
+requests closed tracks again when the destination authorizes them, even if
+the speaker crossed with the same publication generation.
+
+In the Ember Den lift, the listener staying on either floor can keep an
+already playing mutual link during the move. The Room tracks the receiver,
+MID and publication generation until the new owner takes over or the
+handoff expires. The old Room also keeps the traveller's existing linked
+tracks while it holds their seat for the transfer. A listen-only traveller
+still counts as a listener so the other microphone stays on. A new pull
+needs a live source. Pauses, unlinking and a replacement publication
+end continuity. The travelling page keeps linked volume through the gap
+between rosters. Nearby floor audio stops on departure.
+
+The old floor can report the travel hold before the new socket arrives.
+The directory passes the deadline privately to the other floor in the
+same update that withdraws the old route, including its first snapshot
+after waking with no previous rows. A liveness check that runs first can
+carry the same notice. The receiving floor matches its own old route and
+publication before removing them from the plan for new pulls.
+An ordinary disconnect gives no such notice. During admission both forms
+of voice announcement wait for welcome so a temporary empty list cannot
+silence transferred tracks. A speaker whose partners only listen can
+keep an untouched receiver alongside the connected microphone. With no
+receive tracks, the floors wait for a listener count only if the Commons
+snapshot shows a mutual link.
+
+The HQ boundary still requires fresh media sessions. The browser can gather
+connection candidates during admission without attaching a microphone.
+After welcome the new receiver starts alongside microphone negotiation.
+HQ checks the first accepted pose before allowing linked audio.
 
 A live microphone can travel once publication succeeds. A receiver awaiting an answer stays in its Room until the provider accepts the answer, even if the Room sleeps in the meantime.
 

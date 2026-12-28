@@ -43,7 +43,7 @@ export const draw = async (owner, layout, install, record, art) => {
         return renderer;
       };
       editor = BL.roomEditor.open({ room, rendererKind: "webgl2", label: "Private preview",
-        row: { owner, layout, art, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
+        row: { owner, layout, art, previewInterior: !!install, placements: {} }, closed: () => reject(new Error("Preview closed before drawing")) });
     });
   } finally {
     engine.createRenderer = create;

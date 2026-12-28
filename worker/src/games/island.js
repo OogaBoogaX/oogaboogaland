@@ -98,7 +98,11 @@ export const applyStats = (cast, stats, at, readRepos = new Set()) => {
     const c = byLogin.get(String(row && row.login).toLowerCase()), seen = stamp(row);
     if (c && seen > 0 && seen <= at) { c.seen = Math.max(c.seen, seen); taken++; }
   }
-  for (const repo of Array.isArray(snapshot.repos) ? snapshot.repos : []) {
+  // Like the page, read fork times after upstream OBL, without adding
+  // anybody to the repository's contributor list or changing the snapshot.
+  let repos = Array.isArray(snapshot.repos) ? snapshot.repos : [];
+  if (Array.isArray(snapshot.obl_fork_activity)) repos = [...repos, { name: "oogaboogaland", contributors: snapshot.obl_fork_activity }];
+  for (const repo of repos) {
     if (!repo || typeof repo.name !== "string" || !Array.isArray(repo.contributors)) continue;
     const key = `oogaboogax/${repo.name}`.toLowerCase(), first = !readRepos.has(key);
     for (const row of repo.contributors) {

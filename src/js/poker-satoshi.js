@@ -33,7 +33,7 @@
       bytes[i+3]=255;
     }}
     ctx.putImageData(tile,2*size,0);
-    return {canvas,version:0,atlas:true,atlasMin:[-1,0,-1],atlasMax:[1,1,1],rect:[0,0,1,1]};
+    return {canvas,version:0,rests:true,atlas:true,atlasMin:[-1,0,-1],atlasMax:[1,1,1],rect:[0,0,1,1]};
   });
   const feltSteps = function* (g,lite,y,color,slice=null) {
     if(lite){

@@ -329,12 +329,12 @@
 
   // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
   const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed, previewDoors }) => {
-    const doors = new Map(), sites = new Map(), originals = new Map(), visible = [], eligible = new Set();
+    const doors = new Map(), sites = new Map(), originals = new Map(), originalRooms = new Map(), visible = [], eligible = new Set();
     const studies = [], rugs = new Map();
     displayed = sites;
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null, vacant = [];
-    let revision = 0, hearthRoom = null, denRoom, laptop = null;
+    let revision = 0, hearthRoom = null, denRoom, laptop = null, unifiedBedrooms = false;
     // The visitor's own claim: whose it is, the rooms it was read beside and when to read it again.
     let below = false, claim = null, claimOf = null, beside = "", claimAt = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
@@ -802,15 +802,16 @@
     };
     // A publication can fill an empty door or remove the last site. Read
     // the public list once even when both ends of a move changed.
-    let freshAfter = 0;
+    let freshAfter = 0, reporting = 0, readingBeds = 0, bedRead = 0, bedUntil = 0;
     const receive = key => {
       if (!active || key !== undefined && !doors.has(key)) return;
       freshAfter = Date.now();
+      bedRead = 0;
       if (!document.hidden && !busy) refresh();
       else next = 0;
     };
     const resume = () => {
-      if (below && !document.hidden) receive();
+      if ((below || BL.net.state.bedReporter) && !document.hidden) receive();
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
@@ -836,7 +837,7 @@
           BL.net.state.characterRepos && !site.revoked && !site.expiresAt && Date.now() - site.checkedArt < 60000 &&
           !BL.characters.visibility?.hiddenOwner(site.ownerKey) && (solo || BL.net.state.interiors &&
             BL.bedroomSession.connected && BL.bedroomSession.gates.get(site.key)?.inside);
-        const group = await BL.roomArt.load(site, controller.signal, allowed, solo);
+        const group = await BL.roomArt.load(site, controller.signal, allowed, solo, solo ? null : hq.solids.walkable);
         if (!active || controller.signal.aborted || sites.get(site.room) !== site) return;
         site.group = group;
         addChild(root, group);
@@ -856,7 +857,8 @@
       if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
       removeChild(root, site.plate);
-      doors.get(site.room.roomKey).node.visible = true;
+      const door = doors.get(site.room.roomKey);
+      if (door) door.node.visible = true;
     };
     // Update countdown digits once a second, independent of the frame rate.
     let interval = 0, retryAt = 0;
@@ -892,18 +894,22 @@
       if (previewArt) opening = generation;
       const stale = () => !active || generation !== request || user !== BL.net.state.me?.login;
       try {
-        let shared = !fresh && await BL.roomFeeds?.read("rooms", 15000);
+        const reporter = BL.net.state.bedReporter;
+        readingBeds = reporter;
+        let shared = !fresh && !reporter && await BL.roomFeeds?.read("rooms-v2", 15000);
         if (shared && BL.roomFeeds.at(shared) <= freshAfter) shared = null;
         // The room can take seconds to answer: ask the Worker only for a visitor still here.
         if (stale()) return;
-        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+        const feed = preview ? BL.bedroomInteriors.fixture() : shared || await read("/api/characters/published?rooms=1&unified=1", { "x-ooga-revisions": "1" });
         // `now` is the server's clock when the list was read, which for a shared one was a while ago.
-        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved]);
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys, feed.vacant, feed.denReserved, feed.unifiedBedrooms]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt || near && account.home === near.roomKey));
         if (ask) account = await read("/api/characters/repo/room" + (editor || previewArt ? "?art=1" : ""))
           .catch(() => editor ? account : null);
-        if (stale() || !Array.isArray(rooms) || rooms.length > doors.size) return;
+        if (stale() || !Array.isArray(rooms) || rooms.length > hq.roomSigns.length) return;
+        const unified = feed.unifiedBedrooms === true;
+        if (unified) for (const door of hq.roomSigns) doors.set(door.room.roomKey, door);
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
         offset = Number.isFinite(now) ? now * 1000 - readAt : 0;
@@ -911,7 +917,7 @@
         let timed = false;
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
-          if (!room) continue;
+          if (!room || !unified && door.originalRoom) continue;
           const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
           const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
           const interior = interiorOf(row);
@@ -926,14 +932,20 @@
           if (row.expiresAt) timed = true;
           seen.set(room, site);
         }
-        let changed = sites.size !== seen.size || eligible.size !== keys?.length;
+        let changed = unifiedBedrooms !== unified || sites.size !== seen.size || eligible.size !== keys?.length;
+        unifiedBedrooms = unified;
         for (const [room, old] of sites) if (seen.get(room) !== old) { changed = true; remove(old); }
         if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
         vacant = Array.isArray(feed.vacant) ? feed.vacant : [];
+        if (!unified) for (const door of hq.roomSigns) if (door.originalRoom) doors.delete(door.room.roomKey);
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
-        for (const site of originals.values()) visible.push(site);
+        for (const site of originals.values()) {
+          if (seen.has(site.room)) { site.gates?.dispose(); site.gates = null; }
+          else visible.push(site);
+        }
+        originalRooms.clear();
         studies.length = 0; rugs.clear();
         hearthRoom = laptop = null;
         denRoom = feed.denReserved ? null : undefined;
@@ -948,6 +960,7 @@
           }
           if (site.portable && site.builtIn === "hearth") hearthRoom = room;
           if (site.portable && site.builtIn === "den") denRoom = room;
+          if (site.portable && ["den", "office", "bedroom"].includes(site.builtIn)) originalRooms.set(site.builtIn, room);
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
           doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
@@ -969,14 +982,20 @@
             showBed(bed);
           }
         }
-        assignBeds(sites);
+        // A detached claim has no public nameplate. Only a vacant door can take another sleeper.
+        assignBeds(sites, feed.vacant);
+        bedRead = reporter;
+        bedUntil = readAt + 30000;
         if (near && BL.net.state.bedroomAccess) readDoor();
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
         return true;
       } catch { /* Preserve the last good view through a failed poll. */ }
-      finally { if (opening === generation) opening = 0; }
+      finally {
+        if (opening === generation) opening = 0;
+        if (generation === request) readingBeds = 0;
+      }
     };
     // Walking phase already arrives with the normal body pose. Only
     // replay a plant inside a nearby bedroom and never after a teleport.
@@ -1026,7 +1045,7 @@
       // The local Worker can enforce admission even on a page opened
       // without the debug controls.
       if (!spaces.length && (previewDoors || BL.bedroomSession?.gates.size)) enablePrivacy();
-      if (spaces.length) checkPet(pet);
+      if (spaces.length || BL.net.state.hqFence) checkPet(pet);
       if (preview && !request) refresh();
       const underground = feet < -4 && BL.net.state.characterRepos;
       if (login && login !== BL.net.state.me?.login) {
@@ -1035,7 +1054,14 @@
         ready = custom = false; next = 0; ++request; readDoor(); render();
       }
       if (underground !== below) { below = underground; if (below) next = 0; }
-      if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !BL.net.idle && !busy) {
+      const reporter = BL.net.state.bedReporter;
+      if (reporter !== reporting) {
+        reporting = reporter;
+        // A swap notice can start the read before the next frame.
+        if (reporter) next = bedRead === reporter || readingBeds === reporter ? now + 20 : 0;
+      }
+      const host = BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId;
+      if ((underground || BL.net.state.characterRepos && (host || reporter)) && now >= next && !document.hidden && !BL.net.idle && !busy) {
         next = now + 20;
         refresh(false);
       }
@@ -1044,7 +1070,7 @@
       let closest = null, inside = null;
       if (feet < -4) for (let i = 0; i < hq.roomSigns.length; i++) {
         const room = hq.roomSigns[i].room;
-        if (denRoom !== undefined && room === hq.denSite.source) continue;
+        if (!unifiedBedrooms && denRoom !== undefined && room === hq.denSite.source) continue;
         if (!holds(room, p.x, feet, p.z, 1)) continue;
         const dx = p.x - room.x, dz = p.z - room.z, s = Math.sin(room.angle), c = Math.cos(room.angle);
         if (Math.abs(dx * s - dz * c) <= room.depth / 2 && Math.abs(dx * c + dz * s) <= room.width / 2) inside = room;
@@ -1111,7 +1137,8 @@
             if (site.group || site.loadingArt) releaseArt(site);
           } else if (site.group) {
             site.group.visible = viewed(site.room);
-            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19, actors);
+            site.group.artActions?.sync(dt);
+            if (site.group.visible) site.group.sampleArt(now, hour < 5 || hour >= 19, actors, p, feet);
           } else if (!site.loadingArt && site.checkedArt !== site.failedArt) requestArt(site);
         } else if (site.interior) stepInterior(site, now, p, feet);
         else if (site.group) {
@@ -1215,13 +1242,16 @@
       const next = pet?.drive;
       if (!next) { drive = petWindow = null; return; }
       petAt.x = next[0]; petAt.y = next[1]; petAt.z = next[2];
-      const room = forbidden(petAt, 0), gates = room && gatesFor(room);
+      // A solo pet cannot transfer its owner to another Room. A mounted
+      // rider crosses with the body and follows normal admission.
+      const fenced = pet.solo && BL.net.state.hqFence && BL.bedroomWindow.hqPrivate(petAt.x, petAt.y, petAt.z);
+      const room = !fenced && forbidden(petAt, 0), gates = room && gatesFor(room);
       const crossed = gates && drive === next && BL.bedroomSession.gates.get(room.roomKey).pane &&
         (petWindow === gates || gates.crossesWindow(previous, petAt));
       // A solo pet can cross while its pilot stays on the ledge.
       if (crossed && !petWindow) BL.net.poseNow();
       petWindow = crossed ? gates : null;
-      if (room && !crossed) {
+      if (fenced || room && !crossed) {
         // Drop control before the pilot samples the pet's eyes.
         pet.stopControl();
         pet.mode = 0;
@@ -1296,7 +1326,10 @@
         }
       },
       petRug: cave => rugs.get(cave.traits.name)?.petRug(cave),
+      get bedRevision() { return bedRead && Date.now() < bedUntil ? bedRead : 0; },
       get denRoom() { return denRoom; },
+      get unifiedBedrooms() { return unifiedBedrooms; },
+      originalRoom: kind => originalRooms.get(kind),
       get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create, observed, dress };

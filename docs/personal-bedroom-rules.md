@@ -18,13 +18,11 @@ who owns them.
   account when you move or swap bedrooms. It does not create another room or
   give you the right to claim someone's door.
 
-The current personal room format accepts predefined settings and layouts,
-not arbitrary 3D room models. You may prepare a completely custom design,
-including a builder, in your own repo, but keep it disconnected from the live
-room manifest until the shared format accepts it. The rules below are the
-requirements for that future support, not a claim that it is available today.
-
-For a local prototype, see the [draft interior format and checker](personal-room-format.md).
+On a Worker with personal artwork enabled, you can publish validated custom
+interior data from your own Ooga repository and choose it in My Room, including
+the former fixed bedrooms. Use the [interior format and checker](personal-room-format.md).
+Your builder stays in your repository; only the validated data is read.
+Do not add the artwork reference on an older or disabled Worker.
 
 ## Keep the existing footprint
 
@@ -102,9 +100,8 @@ and live game.
 
 ## When to ask first
 
-You do not need approval for personal design updates that fit these rules
-and use a deployed, supported format. Ask on an OBL issue before changing
-the shared room format, adding a new interaction or building a new island
-feature. Explain the shared capability you need rather than asking to
-hardcode a room for one account. A design preview or a prototype does not
-grant implementation, publication or deployment approval for those changes.
+Personal design updates within a deployed, supported format need no approval.
+Try new formats or interactions [in your own fork](../CONTRIBUTING.md#build-in-your-own-fork)
+and keep experiments out of the live room manifest. For new shared capabilities
+or island features, describe what other rooms could use and get a maintainer's
+written agreement on an issue before submitting the change to OBL.

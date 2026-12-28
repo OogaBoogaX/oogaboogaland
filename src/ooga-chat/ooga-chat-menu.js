@@ -11,35 +11,17 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const SVG = "http://www.w3.org/2000/svg";
   const ISLAND = "https://oogabooga.land";
   // Line icons on the island menu's 24-unit grid.
   const ICONS = {
     radio: ["M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z", "M7.6 7.6a6.2 6.2 0 0 0 0 8.8m8.8-8.8a6.2 6.2 0 0 1 0 8.8M4.7 4.7a10.3 10.3 0 0 0 0 14.6m14.6-14.6a10.3 10.3 0 0 1 0 14.6"],
-    stream: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM10 8l5 3-5 3zM8 21h8"],
     messages: ["M5 4h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h5", "M20 8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2v3l-4-3h-5"],
-    wave: ["M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"],
     globe: ["M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0", "M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20"],
-    mic: ["M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z", "M6 11a6 6 0 0 0 12 0", "M12 17v3M9 20h6"],
     sound: ["M4 9.5h4L13 5v14l-5-4.5H4z", "M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"],
-    island: ["M2 20h20M4 20q1-4 8-4t8 4M10 16q3-4 2-9", "M12 7q-5-4-9 1m9-1q-6 0-6 5m6-5q3-6 9-2m-9 2q5-1 7 4M12 7Q12 3 8 2"],
     install: ["M12 4v11", "M7 10l5 5 5-5", "M5 19h14"]
   };
-  // Keep the pixel banana and the bar's shortcut to The Commons.
-  const PIXEL = { feed: "bananas", commons: "chat" };
-  const icon = (name) => {
-    if (PIXEL[name]) return BL.nativeIcons.svg(PIXEL[name]);
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    for (const [key, value] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]]) svg.setAttribute(key, value);
-    for (const d of ICONS[name]) {
-      const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", d);
-      svg.append(path);
-    }
-    return svg;
-  };
+  const SHARED = { feed: "bananas", commons: "chat", island: "obl", mic: "sliders" };
+  const icon = (name) => ICONS[name] ? BL.nativeIcons.line(ICONS[name]) : BL.nativeIcons.svg(SHARED[name] || name);
   const make = (tag, className, ...children) => {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -51,7 +33,7 @@
   const create = ({ root, ctx, shell, install }) => {
     const listeners = new AbortController(), { signal } = listeners;
     const face = root.querySelector(".oc-face"), back = root.querySelector(".oc-back"), open = root.querySelector(".oc-menu-button");
-    const brand = make("span", "oc-brand", icon("wave"), "Ooga Chat");
+    const brand = make("span", "oc-brand", BL.nativeIcons.svg("offbeat"), "Ooga Chat");
     brand.setAttribute("aria-hidden", "true");
     const commons = make("button", "oc-bar-button oc-shortcut", icon("commons"), make("span", "", "The Commons"));
     const soundKey = make("button", "oc-bar-button", icon("sound"));

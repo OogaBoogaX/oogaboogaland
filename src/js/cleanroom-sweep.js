@@ -354,7 +354,7 @@
         if (id === "support") {
           const c = Math.cos(spot.turn), s = Math.sin(spot.turn);
           stranger = BL.agent.create({ groundAt: () => 0, form: "ape", x: spot.x - 0.4 * c, z: spot.z + 0.4 * s, heading: spot.turn, scale: 0.86 });
-          if (stranger.wear.fitted) stranger.wear.outfit("staff");
+          if (stranger.wear.fitted) stranger.wear.outfit("lab");
           addChild(root, stranger.root); allOf(stranger.root, rig.owner); hailed = false;
         }
         // (one in good order stands as it would once put right)

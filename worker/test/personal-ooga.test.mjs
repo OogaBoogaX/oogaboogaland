@@ -1,15 +1,17 @@
 // Offline only. A source stamp detects stale local inputs, never ownership.
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, migrationProgress, migrationReview, ownerCast, ownerPackage, recoverSource, stageArchive, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { restoreArchive } from "../../scripts/character-archive.mjs";
 import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
+import { compareAudits } from "../../scripts/compare-cast-audits.mjs";
 import { expandCast, expandHelpers, helperKeys, personalSource, rebuildCast, sharedHelpers } from "../../scripts/character-helpers.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
@@ -19,6 +21,73 @@ const scratch = t => {
   return root;
 };
 const text = path => readFileSync(path, "utf8");
+
+test("contract: cast comparisons distinguish publication updates from changed offline or same-body evidence", t => {
+  const before = scratch(t), after = scratch(t), handle = "example";
+  const body = { handle, differences: [], digest: "a".repeat(64), samples: "b".repeat(64) };
+  const row = { handle, source: "c".repeat(64), kind: "fresh", artwork: "separate", helpers: [], references: [],
+    differences: [], candidate: body, publication: { ...body }, status: "identical body" };
+  const write = (dir, rows = [row]) => writeFileSync(join(dir, "audit.json"), JSON.stringify(rows));
+  for (const dir of [before, after]) {
+    write(dir);
+    for (const label of ["fresh", "fresh-portrait", "chat", "published", "published-portrait"])
+      writeFileSync(join(dir, handle + "-" + label + ".png"), label);
+  }
+  const compare = () => compareAudits(before, after, [handle]);
+  assert.deepEqual(compare(), { cast: 1, images: 5, review: [], publications: [], maintenance: [] });
+  const list = () => compareAudits(before, after, [handle], true).followUp;
+  const check = { standard: 2, named: handle, missing: ["portrait.png", "legacy/voxel.js"], review: [], status: "optional files" };
+  const checkout = patch => write(after, [{ ...row, checkout: { ...check, ...patch } }]);
+  const owner = step => list().groups[step][0];
+  assert.equal(owner("inspect checkout").guide, "example-review.md");
+  write(before, [{ ...row, checkout: check }]);
+  checkout({ missing: ["legacy/voxel.js"] });
+  assert.deepEqual(owner("offer missing backups").files, [{ path: "portrait.png", from: "missing", to: "clear" }]);
+  assert.equal(list().changed, 1);
+  checkout({ missing: ["src/example.js"] });
+  assert.equal(owner("locate original source").previous, "offer missing backups");
+  checkout({ status: "upgrade layout", standard: 1 });
+  assert.equal(owner("upgrade to standard 2").handle, handle);
+  checkout({ status: "review files", missing: [], review: ["portrait.png"] });
+  assert.deepEqual(owner("review existing files with owner").review, ["portrait.png"]);
+  checkout({ status: "files match", missing: [] });
+  assert.equal(owner("checked files match").handle, handle);
+  checkout({ missing: ["../untrusted"] });
+  assert.throws(list, /Invalid checkout/);
+  checkout({ status: "files match" });
+  assert.throws(list, /Inconsistent checkout/);
+  write(after, [{ ...row, status: "unlisted", publication: null }]);
+  assert.equal(owner("confirm intent with owner").publication, "no longer listed");
+  assert.equal(list().listed, 0);
+  write(after, [{ ...row, status: "unchecked", publication: null }]);
+  assert.equal(owner("supply a public snapshot").publication, "no snapshot");
+  assert.equal(list().unchecked, 1);
+  write(before);
+  write(after);
+  writeFileSync(join(after, "example-published.png"), "new owner design");
+  assert.deepEqual(compare().review[0].fields, ["sheet"]);
+  assert.equal(list(), undefined);
+  row.status = "review differences";
+  row.publication.digest = "d".repeat(64);
+  row.helpers.push("b");
+  write(after);
+  assert.deepEqual(compare().review, []);
+  assert.deepEqual(compare().publications[0].images, ["sheet"]);
+  assert.deepEqual(compare().maintenance[0].fields, ["helpers"]);
+  body.samples = "e".repeat(64);
+  write(after);
+  writeFileSync(join(after, "example-chat.png"), "changed tile");
+  assert.deepEqual(compare().review.map(r => r.reason), ["island", "offline Chat artwork"]);
+  assert.equal(compareAudits(before, before, [handle, "missing"]).review[0].reason, "missing baseline");
+  write(after, [row, row]);
+  assert.throws(compare, /duplicate/);
+  write(after, [{ ...row, handle: "../outside" }]);
+  assert.throws(compare, /Invalid/);
+  write(after);
+  rmSync(join(after, "example-chat.png"));
+  symlinkSync(join(before, "example-chat.png"), join(after, "example-chat.png"));
+  assert.throws(compare, /regular file/);
+});
 
 test("contract: shared helpers stay in OBL and restore the exact authoring source for wardrobe fits", () => {
   const first = "  const CROWN = [1, 2];\n  const arms = k => k.arms;\n  const legs = k => k.boots;\n";
@@ -61,6 +130,91 @@ test("contract: shared helpers stay in OBL and restore the exact authoring sourc
     const archive = personalSource(expanded[i], common);
     assert.equal(rebuildCast(archive, helperKeys(original)), original);
   }
+});
+
+test("regression: the shared suit preserves existing inline backups, custom sleeves and exact source stamps", t => {
+  const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
+  const picture = "data:image/png;base64,cGljdHVyZQ==";
+  const keys = new Set();
+  const suits = [
+    ["stacktoshi", "fe895aef54409a67666d51b9aed03af099d44c7ef1ed1cdcf117663365956523"],
+    ["jcarlasare2186", "31700474555975b42f9ac41d91a84eae2ce99b10d7e1ebd759ee88ed61b83b3d"]
+  ].map(([handle, hash]) => ({
+    handle, hash, original: expandCast(text(new URL("../../src/characters/" + handle + ".js", import.meta.url)))
+  }));
+  const shared = sharedHelpers(suits.map(suit => suit.original));
+  for (const { handle, hash, original } of suits) {
+    const repo = scratch(t), dir = join(repo, "character", handle);
+    const file = join(dir, "legacy", "voxel.js");
+    mkdirSync(join(dir, "legacy"), { recursive: true });
+    data.character.github = data.character.handle = handle;
+    writeFileSync(join(dir, "character.json"), JSON.stringify(data));
+    writeFileSync(join(repo, "ooga.json"), JSON.stringify({ standard: 2, characters: [handle] }));
+    const row = ownerCast(handle, repo);
+    const archived = row.migration_files.includes("legacy/portrait.png") ? picture : null;
+    if (archived) writeFileSync(join(dir, "legacy", "portrait.png"), "picture");
+    const compact = personalSource(original, shared);
+    assert.equal(expandCast(compact), original);
+    assert.equal(createHash("sha256").update(original).digest("hex"), hash);
+    const [key] = helperKeys(compact);
+    assert.match(key, /^suitLimbs /);
+    keys.add(key);
+    const legacy = () => checkLegacy(handle, repo, row, archived);
+    const inspect = () => verifyFiles(handle, repo, row, archived, picture).find(c => c.path === "legacy/voxel.js").status;
+    for (const version of [original, compact]) {
+      writeFileSync(file, version);
+      assert.equal(legacy().get("voxel.js").toString(), version);
+      assert.equal(inspect(), "match");
+      assert.ok(completion(handle, repo, row, "", archived, picture).notes.includes("Verified legacy/voxel.js"));
+    }
+    writeFileSync(file, original.replace("trouserDk : trouser", "shoe : trouser"));
+    assert.throws(legacy, /Review legacy/);
+    assert.equal(inspect(), "review");
+  }
+  assert.equal(keys.size, 1);
+});
+
+test("contract: shared head shells and soles preserve exact inline backups and source stamps", t => {
+  const data = JSON.parse(text(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url)));
+  const picture = "data:image/png;base64,cGljdHVyZQ==";
+  const references = new Set();
+  for (const [handle, hash, part] of [
+    ["2140data", "823c7a6ac902c770547dee11ae113744ee5eea718c5106890c8c2312bee7c64f", "headShell"],
+    ["ibrihamturay-coder", "864d1c3d80aa49103ca18137207aaf3dbb320d797ad11294c7e3945391f3b605", "headShell"],
+    ["LiranCohen", "2bc657db4bb1593430b5f9103472130c4441e5539dbb77b77469201c1639ff2a", "shoeSole"],
+    ["midy-machete", "fa55c8a6e12c86f8c1b5808da5785f68a4fac4be4230f85dec53e04189bf69b9", "shoeSole"],
+    ["SVRNSociety", "f81ea437e39a33f53e15a9506758cc5e4b9ad5f5d1b8099b357bc0a81999b5e7", "shoeSole"]
+  ]) {
+    const repo = scratch(t), dir = join(repo, "character", handle);
+    mkdirSync(dir, { recursive: true });
+    data.character.github = data.character.handle = handle;
+    writeFileSync(join(dir, "character.json"), JSON.stringify(data));
+    writeFileSync(join(repo, "ooga.json"), JSON.stringify({ standard: 2, characters: [handle] }));
+    const row = ownerCast(handle, repo);
+    const out = join(scratch(t), "archive");
+    checkLegacy(handle, repo, row, picture, out);
+    cpSync(join(out, "character", handle, "legacy"), join(dir, "legacy"), { recursive: true });
+    const file = join(dir, "legacy", "voxel.js"), compact = text(file), keys = helperKeys(compact);
+    const selected = keys.filter(key => key.startsWith(part + " "));
+    assert.equal(selected.length, 1);
+    references.add(selected[0]);
+    const original = expandCast(compact);
+    assert.equal(createHash("sha256").update(original).digest("hex"), hash);
+    // Even if another builder repeats the entire leg, keep the upper local.
+    if (part === "shoeSole")
+      assert.deepEqual([...sharedHelpers([original, original])].filter(key => key.startsWith("shoeSole ")), selected);
+    const prior = rebuildCast(compact, keys.filter(key => key !== selected[0]));
+    assert.equal(expandHelpers(compact, original), expandCast(prior));
+    for (const version of [compact, prior]) {
+      writeFileSync(file, version);
+      assert.equal(checkLegacy(handle, repo, row, picture).get("voxel.js").toString(), version);
+    }
+    writeFileSync(file, part === "headShell"
+      ? prior.replace("v.set(5, 2, 6, C.shell)", "v.set(4, 2, 6, C.shell)")
+      : prior.replace("v.fill(0, 3, 0, 0, 0, 5, sole)", "v.fill(0, 3, 0, 0, 0, 4, sole)"));
+    assert.throws(() => checkLegacy(handle, repo, row, picture), /Review legacy/);
+  }
+  assert.equal(references.size, 2);
 });
 
 test("contract: a personal export requires a matching owner, source and empty destination", t => {
@@ -353,6 +507,33 @@ test("contract: a renamed owner's checked-out body must match the current handle
   const handoff = ownerGuide(published, { handle, checkout: report, candidate: {}, differences: [],
     publication: { handle: former, digest, differences: [] }, status: "review differences" });
   assert.match(handoff, /verify-upgrade Bitclank-Bill[\s\S]*legacy\/fit.json[\s\S]*complete Bitclank-Bill/);
+  // Package only this owner's evidence. A review flag withholds even
+  // missing files. An approved move keeps the former folder spelling.
+  const prepare = (dest, checkout) => ownerPackage(checkouts, dest, {
+    row: published, archived, portrait: ownerArt, candidate: archived, published: ownerArt,
+    record: { handle, checkout, kind: "fresh", candidate: {}, differences: [],
+      publication: { handle: former, digest, differences: [] }, status: "review differences" }
+  });
+  const review = scratch(t);
+  prepare(review, report);
+  assert.deepEqual(readdirSync(join(review, handle)).sort(), [handle + "-fresh.png", handle + "-published.png", "README.md"]);
+  assert.match(text(join(review, handle, "README.md")), /Review only/);
+  assert.throws(() => prepare(checkouts, report), /outside/);
+  cpSync(join(folder, "voxel.js"), join(partial, "voxel.js"));
+  rmSync(join(checkout, "characters", former, "src"), { recursive: true });
+  rmSync(join(checkout, "characters", former, "portrait.png"));
+  const packages = scratch(t), dest = join(packages, handle);
+  assert.throws(() => prepare(packages, report), /Recheck/);
+  assert.ok(!existsSync(dest));
+  const current = check();
+  prepare(packages, current);
+  assert.match(text(join(dest, "README.md")), /verify-upgrade Bitclank-Bill.*"\$package\/move"/);
+  const additions = join(dest, "additions", "character", former);
+  assert.deepEqual(readdirSync(additions).sort(), ["legacy", "portrait.png"]);
+  assert.deepEqual(readdirSync(join(additions, "legacy")), ["fit.json"]);
+  assert.equal(text(join(additions, "portrait.png")), "owner portrait");
+  assert.equal(text(join(checkout, "characters", former, "character.json")), original);
+  assert.throws(() => prepare(packages, current), /EEXIST/);
   writeFileSync(join(checkout, "characters", former, "character.json"), JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
   assert.deepEqual(check(), { status: "check publication" });
   const renamed = guide(handle, "review differences", { handle: former, digest, differences: ["voice"] });

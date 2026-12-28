@@ -28,12 +28,15 @@ const references = rows => {
 
 // A publication list has no checkout inventory. Distinguish applicable
 // backups from confirmed gaps and never infer that a repository is empty.
-export const ownerGuide = (row, record) => {
+export const ownerGuide = (row, record, packageNotes) => {
   const { handle, kind, candidate, publication, differences, status } = record;
   const login = row.github_login || handle, named = publication?.handle || handle;
   const lines = ["# " + handle + " · personal Ooga review", "",
     "GitHub owner **" + login + "** · " + status, "",
     "Keep your current design and unpublished work. Check your linked repository and its default branch before changing anything."];
+  if (packageNotes) lines.push("", "Keep this folder outside your repository. Run commands in a built OBL checkout.",
+    "Set `checkout` to your complete local repository and `package` to the folder containing this guide.",
+    "Save a current public list at `untracked/published.json`.");
   if (!candidate || differences.length)
     return lines.concat("", "Stop and review the island comparison before migrating. " + differences.join(", "), "").join("\n");
   lines.push("", "## Compare your Ooga", "", "Each sheet shows the island cast above the comparison.", "",
@@ -49,10 +52,11 @@ export const ownerGuide = (row, record) => {
   const checked = record.checkout;
   if (checked?.standard) {
     lines.push("", "## Your checkout", "", "Your declared body matches the supplied publication. Keep its current bytes.");
-    if (checked.standard === 1) lines.push("", "Review the move to standard 2 first. Keep the declared folder name and verify the move before adding backups.", "",
+    if (checked.standard === 1 && !packageNotes) lines.push("", "Review the move to standard 2 first. Keep the declared folder name and verify the move before adding backups.", "",
       "```sh", 'node scripts/personal-ooga.mjs upgrade ' + login + ' "$checkout" untracked/' + handle + '-move',
       "# After the approved folder and manifest move",
       'node scripts/personal-ooga.mjs verify-upgrade ' + login + ' "$checkout" untracked/' + handle + '-move', "```");
+    if (packageNotes) lines.push("", ...packageNotes);
     if (checked.review.length) lines.push("", "Keep these existing files. Review differences with the owner.",
       ...checked.review.map(path => "- `" + path + "`"));
     if (checked.missing.length) {
@@ -65,7 +69,7 @@ export const ownerGuide = (row, record) => {
           "```sh", 'node scripts/personal-ooga.mjs recover-source ' + login + ' "$checkout" untracked/published.json "$source" untracked/' + handle + '-source' +
           (publication.source ? "" : ' "$fresh"'), "```");
       }
-      if (!row.offline) lines.push("", "After any move, review only missing additions. Keep your existing files.", "",
+      if (!row.offline && !packageNotes) lines.push("", "After any move, review only missing additions. Keep your existing files.", "",
         "```sh", 'node scripts/personal-ooga.mjs complete ' + login + ' "$checkout" untracked/' + handle + '-review', "```");
     }
     if (!checked.missing.length && !checked.review.length) lines.push("", "The checked files match their references.");
@@ -77,7 +81,8 @@ export const ownerGuide = (row, record) => {
     "- `src/" + named + ".js` or your existing editable source", ...row.migration_files.map(path => "- `" + path + "`"));
   if (row.helpers.length) lines.push("", "Keep shared helpers in OBL. Preserve the references in your source.");
   if (row.offline) lines.push("", "Keep the pinned offline copies. Use the reviewed offline importer for changes.");
-  if (publication) lines.push("", "From a built OBL checkout, set `checkout` to your local repository and use a fresh public list.", "",
+  if (publication) lines.push("", packageNotes ? "After review, verify against a fresh public list." :
+    "From a built OBL checkout, set `checkout` to your local repository and use a fresh public list.", "",
     "```sh", 'node scripts/personal-ooga.mjs verify-migration ' + login + ' "$checkout" untracked/published.json', "```");
   else if (!row.offline && status === "unlisted") lines.push("",
     "If you already have a checkout, set `checkout` to its path and preview from a built OBL checkout using a new output folder.", "",
@@ -88,7 +93,8 @@ export const ownerGuide = (row, record) => {
   return lines.join("\n");
 };
 
-export const auditCast = async (rows, out, snapshot, inspect) => {
+export const auditCast = async (rows, out, snapshot, inspect, prepare) => {
+  const packages = [];
   mkdirSync(out);
   const write = (name, data) => writeFileSync(join(out, name), data, { flag: "wx" });
   const files = references(rows), records = [], byName = new Map(rows.map(row => [row.handle, row]));
@@ -129,6 +135,9 @@ export const auditCast = async (rows, out, snapshot, inspect) => {
       kind, differences, candidate, status, publication };
     if (inspect && publication && !differences.length)
       record.checkout = inspect(row, result.archived, existing.portrait);
+    if (prepare && record.checkout?.standard && record.checkout.status !== "files match")
+      packages.push({ row, record, archived: result.archived, portrait: existing.portrait,
+        candidate: result.sheet, published: existing.sheet });
     records.push(record);
     write(handle + "-review.md", ownerGuide(row, record));
     const link = (label, title) => "[" + title + "](" + handle + "-" + label + ".png)";
@@ -149,4 +158,12 @@ export const auditCast = async (rows, out, snapshot, inspect) => {
     "", "Open the owner guide in the first column. An unlisted character was absent from this snapshot. Confirm the repository with its owner.", "");
   write("audit.json", JSON.stringify(records, null, 2) + "\n");
   write("README.md", lines.join("\n") + "\n");
+  // Keep the audit available even if a later move plan needs owner review.
+  // A failed comparison anywhere withholds all handoffs. Never build a
+  // package from a saved report or unverified checkout inventory.
+  if (packages.length && records.every(r => r.candidate && !r.differences.length)) {
+    const root = join(out, "packages");
+    mkdirSync(root, { mode: 0o700 });
+    for (const entry of packages) prepare(root, entry);
+  }
 };

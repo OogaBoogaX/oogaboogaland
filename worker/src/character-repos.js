@@ -22,9 +22,9 @@ import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows, roomAccount, changeRoom, refreshBedroomAccess } from "./main-room.js";
 import "../../src/js/math.js";
 import "../../src/js/room-data.js";
-import { personalArt } from "./bedroom-features.js";
+import { bedroomHost, personalArt } from "./bedroom-features.js";
 import { mediaDesk, pilot } from "./bedroom-laptop.js";
-import { DEN_OWNER, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
+import { DEN_OWNER, originalBuild, editing, ownerLayouts, publication, parseDesigns, provision, detachArt } from "./bedroom-layouts.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
@@ -211,7 +211,12 @@ export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
   const [gone] = await env.DB.batch([
     statement("SELECT handle, digest FROM character_published"),
     statement("DELETE FROM main_room_backups"),
-    statement("UPDATE main_room_claims SET layout = NULL"),
+    statement(`UPDATE main_room_claims SET layout = CASE
+      WHEN json_extract(layout,'$.builtIn') IS NOT NULL THEN layout
+      WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+        CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+      ELSE NULL END`),
+    env.DB.prepare("DELETE FROM appearance_previous" + where + " AND kind = 'room'").bind(playerId, ...args),
     statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
     statement("DELETE FROM character_published"),
   ]);
@@ -1155,11 +1160,11 @@ const handleRepo = async (request, env, url) => {
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     if (changing) {
       if (editing(env) && body.action === "layout") {
-        const library = await env.ROOM.getByName("island").commitBedroom(player.id, body);
+        const library = await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body);
         return library ? json({ library }) : json({ error: "Room changed or placement unavailable." }, 409);
       }
       const transfer = editing(env) && (body.action === "move" || body.action === "accept");
-      if (!(transfer ? await env.ROOM.getByName("island").commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
+      if (!(transfer ? await env.ROOM.getByName(bedroomHost(env)).commitBedroom(player.id, body) : await changeRoom(env, player.id, body)))
         return json({ error: "Room or offer unavailable. Check both rooms and cooldowns, then try again." }, 409);
       return json({ changed: true });
     }
@@ -1205,7 +1210,7 @@ const roomArt = async (db, row, shown, digest) => {
     return json({ revision: shown.revision, art: result.art }, 200, { "cache-control": "no-store" });
   return json({}, 404, { "cache-control": "no-store" });
 };
-const roomList = async (env, ctx, revisions, requested) => {
+const roomList = async (env, ctx, revisions, requested, unified) => {
   if (requested !== null && (!personalArt(env) || !DIGEST.test(requested)))
     return json({}, 404, { "cache-control": "no-store" });
   const results = await roomRows(env.DB, env);
@@ -1222,7 +1227,8 @@ const roomList = async (env, ctx, revisions, requested) => {
   const byDoor = new Map(layouts.map(row => [row.subject, row]));
   const builds = editing(env) && new Map((await env.DB.prepare("SELECT player_id, kind FROM bedroom_builds").all())
     .results.map(row => [row.player_id, row.kind]));
-  const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
+  const pending = new Set((await env.DB.prepare("SELECT room_key FROM bedroom_legacy").all()).results.map(row => row.room_key));
+  const available = results.length + pending.size >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const shown = byDoor.get(row.room_key);
     const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
@@ -1232,8 +1238,8 @@ const roomList = async (env, ctx, revisions, requested) => {
       else if (requested === shown.revision) return roomArt(env.DB, row, shown, interior);
       else if (!revisions) delete entry.layout.interior;
     }
-    const den = entry.layout?.builtIn === "den";
-    if (den) delete entry.layout.builtIn;
+    const original = entry.layout?.builtIn;
+    if (original) delete entry.layout.builtIn;
     if (entry.layout?.placements) {
       entry.placements = entry.layout.placements;
       delete entry.layout.placements;
@@ -1255,20 +1261,23 @@ const roomList = async (env, ctx, revisions, requested) => {
         else if (mediaDesk(env, row.id, entry.key, entry.layout)) entry.screenShare = true;
       }
       if (!interior && entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
-        if (den && row.id === DEN_OWNER) entry.builtIn = "den";
+        if (original && originalBuild(row.id)?.kind === original) entry.builtIn = original;
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);
       }
     }
     rooms.push(entry);
   }
   if (requested !== null) return json({}, 404, { "cache-control": "no-store" });
-  const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
+  const keys = roomKeys.filter(key => !pending.has(key) && (available?.has(key) || !results.some(row => row.room_key === key && !row.login)));
   // An unlisted incumbent may be eligible for replacement, but still owns the door.
   const vacant = keys.filter(key => !results.some(row => row.room_key === key));
   // Hide the original B1 set for the lifetime of the standard claim,
   // including a hold or detached repository. Never publish saved choices.
   const denReserved = builds && results.some(row => row.claimant === DEN_OWNER);
-  return json({ rooms, now, keys, vacant, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
+  // Older open tabs have only 39 door handles. Never send more rows to
+  // their original feed; newer pages request the full 42-door shape.
+  const compatible = !unified && rooms.length > 39 ? rooms.filter(row => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(row.key)) : rooms;
+  return json({ rooms: compatible, now, keys, vacant, unifiedBedrooms: true, ...(denReserved ? { denReserved: true } : {}) }, 200, { "cache-control": "no-store" });
 };
 
 // Bytes at a digest are immutable, permission to serve them is rechecked.
@@ -1304,7 +1313,7 @@ const handlePublished = async (request, env, url, ctx, spend = () => allowed(env
   }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"));
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1", url.searchParams.get("interior"), url.searchParams.get("unified") === "1");
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.

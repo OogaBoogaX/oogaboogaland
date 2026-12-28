@@ -99,7 +99,7 @@ export class Directory {
     // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
     const chatOnline = targets.length && this.views.get("island")?.chats ?
       await rosterReply(this.rooms.getByName("island").rosterChatCount([...owners.keys()]), this.timeout) : 0;
-    const changes = [], next = new Map(), pending = [], totals = new Map(), routes = [];
+    const changes = [], next = new Map(), pending = [], totals = new Map(), routes = [], lifts = new Map();
     for (const [name, view] of this.views) {
       totals.set(name, { name, sampled: view.at, connected: 0, held: 0, pending: 0 });
       // Destination arrived first. A subsequent disconnect there must not resurrect the old
@@ -124,6 +124,14 @@ export class Directory {
       }
       // Project each field explicitly. Authorization and provider references never enter this directory.
       const v = !p.until && !p.held && p.voice;
+      // Deliver a travel hold only to the opposite floor, with the private
+      // withdrawal of a matching route. On wake we have no previous row.
+      // The other floor still checks its own route and subscription.
+      if (p.held && p.lift?.until > now && (!old || same && old.route?.gen === p.lift.gen && !old.route.paused)) {
+        const { to, gen, until } = p.lift;
+        if (!lifts.has(to)) lifts.set(to, []);
+        lifts.get(to).push({ id, from: p.source, to, gen, until });
+      }
       const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside, paused: v.paused } : null;
       if (route) row.audio = v.audio;
       const publish = !same || old.row.display !== row.display || old.row.zone !== row.zone ||
@@ -149,7 +157,8 @@ export class Directory {
       const view = this.views.get(name);
       if (view.revision === revision && !routes.length && !this.repair.has(name)) return;
       const room = this.rooms.getByName(name);
-      const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch, sample: view.sample }), this.timeout);
+      const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch, sample: view.sample,
+        ...(lifts.has(name) ? { lifts: lifts.get(name) } : {}) }), this.timeout);
       const incremental = !this.repair.has(name) && changes.length <= MAX_ROWS &&
         view.revision === (changed ? revision - 1 : revision);
       if (!incremental || !await send(delta)) {

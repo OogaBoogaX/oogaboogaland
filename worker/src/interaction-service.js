@@ -32,7 +32,7 @@ export function interactionService(storage, movement, env) {
         };
         if (q.mode === "resume") return resume(q);
         const keys = q.assignments;
-        if (!Array.isArray(keys) || !keys.length || keys.length > 32) return { ok: false, code: "batch" };
+        if (!Array.isArray(keys) || !keys.length || keys.length > 64) return { ok: false, code: "batch" };
         // Each read independently checks session, owner, generation, active state
         // and expiry. Only an authorized slot gets a player ID or snapshot back.
         const states = keys.map(key => {

@@ -116,10 +116,11 @@
     if (!go("hub", null, true)) { leaving = false; world.cleanroomCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the room has gone.
   const readyIsland = (ctx) => () => {
     const hub = BL.scenes.hub;
-    if (!hub.buildSteps || hub.retained) return null;
+    if (!hub.buildSteps || hub.retained || ctx.hubPolicy === "release") return null;
     return BL.buildTasks.run(BL.models.withScope("hub", () => hub.buildSteps(ctx)), "hub", ctx.signal);
   };
   const stay = () => { leaving = false; grabNext = false; world.cleanroomCrossing = null; if (doorWalk) doorWalk.reset(); pilot.setActive(true); };

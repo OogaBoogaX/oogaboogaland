@@ -268,3 +268,49 @@
   const AXE = BL.models.STYLE === "R";
   const modelled = () => BL.models.STYLE === "R";
   const U = 1 / 16, P = 0.035;
+
+  const suitLimbs = (k, sleeve, shirt, trouser, trouserDk, shoe) => {
+        sleeve.fill(0, 2, 2, 2, 0, 2, shirt);
+        sleeve.fill(-1, 3, 0, 1, -1, 3, k.skinJ);
+        const sleeveGeo = k.vg(sleeve, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
+        k.parts.armR.geometry = k.parts.armL.geometry = sleeveGeo;
+        const leg = (side) => {
+          const v = makeVox();
+          v.fill(0, 3, 2, 4, 0, 3, (x, y) => y === 2 ? trouserDk : trouser);
+          v.fill(0, 3, 0, 1, 0, 5, shoe);
+          v.set(side < 0 ? 3 : 0, 0, 6, shoe);
+          v.set(side < 0 ? 1 : 2, 0, 6, shoe);
+          return v;
+        };
+        k.parts.legR.geometry = k.vg(leg(-1), { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
+        k.parts.legL.geometry = k.vg(leg(1), { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
+  };
+
+  const skullVox = (v, C) => {
+    v.fill(0, 6, 0, 6, 0, 5, C.shell);
+    for (const x of [0, 6]) {
+      for (let z = 0; z <= 5; z++) {
+        v.del(x, 6, z);
+        v.del(x, 0, z);
+      }
+      for (const z of [0, 5]) v.del(x, 5, z);
+    }
+    for (const x of [1, 5]) {
+      v.del(x, 6, 0);
+      v.del(x, 6, 5);
+    }
+    for (const x of [1, 5]) {
+      v.del(x, 0, 0);
+      v.del(x, 0, 5);
+    }
+    v.fill(1, 5, 4, 4, 6, 6, C.shell);
+    v.fill(3, 3, 2, 3, 6, 6, C.shell);
+    v.set(1, 2, 6, C.shell);
+    v.set(5, 2, 6, C.shell);
+  };
+
+  const shoeSole = (v, side, sole) => {
+          v.fill(0, 3, 0, 0, 0, 5, sole);
+          v.set(side < 0 ? 3 : 0, 0, 6, sole);
+          v.set(side < 0 ? 1 : 2, 0, 6, sole);
+  };

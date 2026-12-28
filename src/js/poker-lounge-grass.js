@@ -51,7 +51,7 @@
       }
     }
     ctx.globalAlpha=1;
-    g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,tessellated:true,version:1};
+    g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,tessellated:true,version:1,rests:true};
     return g;
   };
   // Small curved ribbons, folded down the midrib so adjacent faces catch

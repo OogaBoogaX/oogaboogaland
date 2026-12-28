@@ -115,8 +115,8 @@
       if (live.textContent === row.node.firstChild.textContent) live.textContent = "";
       row.node.remove();
     };
-    const silenceKnocks = () => {
-      if (!knocks.size || !BL.bedroomSession?.own?.dnd) return;
+    const silenceKnocks = event => {
+      if (!knocks.size || !BL.bedroomSession?.own?.dnd && event.detail?.quiet !== account) return;
       for (const token of knocks.keys()) forget(token);
       paintButton(); render();
     };
@@ -133,7 +133,7 @@
         if (!knocks.has(msg.token) || account !== user) return;
         forget(msg.token); paintButton(); render();
         try {
-          await BL.bedroomAccess.request(user, action, { guest: msg.visitor, token: msg.token });
+          await BL.bedroomAccess.request(user, action, { guest: msg.visitor, token: msg.token }, msg.key);
           if (action === "accept" && account === user) BL.hud.toast("Room access given to @" + msg.login + ".");
         } catch { if (account === user) BL.hud.toast("Couldn’t answer. Check your guest list."); }
       };

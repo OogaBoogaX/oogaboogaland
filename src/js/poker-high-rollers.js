@@ -141,7 +141,9 @@
     }
     const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#214b3d":"#692c42");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
-    if(textured)g.imageSurface={canvas:rugWeave(green,lite,lounge),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
+    // Its alpha is the pile's height, which a rested picture's JPEG would lose: it never rests.
+    let weave=null;
+    if(textured)g.imageSurface={get canvas(){return weave ||= rugWeave(green,lite,lounge);},rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
   // Lay both surfaces in crosswise courses so the carpet follows the ice.

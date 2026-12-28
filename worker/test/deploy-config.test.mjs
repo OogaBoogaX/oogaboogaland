@@ -51,7 +51,20 @@ test("rule: island deployments serialize equipment retention, migrations and the
     const workflow = readFileSync(new URL(`../../.github/workflows/cloudflare-${env}.yml`, import.meta.url), "utf8");
     assert.ok(workflow.includes(`group: cloudflare-${env}`));
     const [prepare, deploy] = workflow.split("\n  deploy:\n");
-    assert.equal(prepare.split("if: github.ref == 'refs/heads/rock'").length - 1, env === "production" ? 2 : 0);
+    assert.equal(prepare.split("if: github.ref == 'refs/heads/rock'").length - 1, env === "production" ? 3 : 0);
+    if (env === "production") {
+      const jobs = prepare.split(/^(?=  [\w-]+:$)/m);
+      for (const name of ["preflight", "build", "check"]) {
+        const job = jobs.find(text => text.startsWith("  " + name + ":\n"));
+        assert.ok(job, "missing " + name);
+        assert.match(job, /^    if: github.ref == 'refs\/heads\/rock'$/m);
+        if (name !== "preflight") assert.match(job, /^    needs: preflight$/m);
+        else {
+          assert.match(job, /node scripts\/multiplayer-release\.mjs production preflight/);
+          assert.doesNotMatch(job, /secrets\.|upload-artifact/);
+        }
+      }
+    }
     assert.match(deploy, /needs: \[build, check\]/);
     const config = `--config wrangler.${env}.jsonc`;
     let index = -1;

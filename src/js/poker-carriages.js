@@ -22,6 +22,7 @@
       c.fillStyle="#462423";c.fillRect(0,0,W,H);
       c.strokeStyle=gold;c.strokeRect(8,8,W-16,H-16);
     }));
+    for(const sheet of sheets)sheet.imageSurface.rests=false;
     const image=new Image();
     image.onload=()=>{
       const sw=image.naturalWidth/3,sh=image.naturalHeight/2;
@@ -37,7 +38,7 @@
           const u=t*w;c.strokeStyle=t===.035?"#bb8741":"#e8b769";c.lineWidth=w*.005;
           c.strokeRect(u,u,w-2*u,h-2*u);
         }
-        surface.version++;
+        surface.version++;surface.rests=true;
       }
     };
     image.src=BL.pokerInlayArt;
@@ -392,7 +393,9 @@
     const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
       skies.push(panelSky(i,massif.width,massif));yield;
-      caps.push(endSky(skies[i].imageSurface.canvas));yield;
+      caps.push(endSky(skies[i].imageSurface.canvas));
+      // The chapters swap these in and out, so each keeps its canvas and never comes back as a thumbnail.
+      skies[i].imageSurface.rests=caps[i].imageSurface.rests=false;yield;
       const p=[box(0,-.59,0,3.64,.46,6.78,iron),box(0,-.38,0,3.79,.11,6.89,wood)];
       // Common quay. Both faces are visible from the opposite rows of seats.
       for(const side of [-1,1]){

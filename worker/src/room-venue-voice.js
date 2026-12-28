@@ -103,6 +103,7 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     const v = p.voice;
     if (room.env.VOICE_ROOM_PILOT === "1") room.voiceMovement(p, room.motion?.assignment(p));
     bridge?.observe(p);
+    if (p.awaitingWelcome) continue;
     if (!v.sub) {
       p.commonVoice = null;
       if (p.sent !== "" && room.send(p.ws, { t: "voice", peers: [], gens: [] })) p.sent = "";
@@ -118,8 +119,10 @@ export function sendVenueAudience(room, { groups, byId, studio, extra }) {
     }
     const ears = listeners === undefined ? (quiet.get(p.id) || 0) + others : 0;
     const more = [];
-    for (const id of extra(p)) {
-      const gen = room.voiceSource(id)?.gen || 0, bump = v.reopened?.[id] || 0;
+    const linked = extra(p);
+    bridge?.keepPlaying(p, linked);
+    for (const id of linked) {
+      const gen = room.voiceSource(id)?.gen || bridge?.movingGen(id) || 0, bump = v.reopened?.[id] || 0;
       more.push([id, gen < 0 ? gen - bump : gen + bump]);
     }
     for (const key in v.reopened) {

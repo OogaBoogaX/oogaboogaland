@@ -234,15 +234,17 @@ test("rule: only a nearby visitor can knock and only the current owner can accep
   assert.deepEqual(admitted, [["island", 1], ["island", 0]]);
 });
 
-test("rule: a legacy bedroom stays with the numeric owner across a rename and refuses a competing claim", async t => {
+test("rule: a formerly fixed bedroom adopts the numeric owner and refuses a second claim", async t => {
   const { DB, access, call } = await setup(t);
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM bedroom_legacy").get().n, 3);
   const key = "0,-7,23.25", owner = 289396684;
   DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES (?, 'renamed', 1, 1)").run(owner);
+  assert.deepEqual(await access(key, 2), {owner, guest: 0});
+  DB.raw.prepare("UPDATE character_repos SET repo_id=4 WHERE player_id=?").run(owner);
   assert.equal((await (await call(2, "door", { key })).json()).door.login, "renamed");
-  DB.raw.prepare("INSERT INTO character_repos(player_id, repo_id) VALUES (?, 4)").run(owner);
+  assert.equal(DB.raw.prepare("SELECT room_key FROM main_room_claims WHERE player_id=?").get(owner).room_key, key);
   DB.raw.prepare("INSERT INTO bedroom_guests VALUES (?, 2)").run(owner);
-  DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-20', ?, 4, NULL)").run(owner);
+  assert.throws(() => DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-20', ?, 4, NULL)").run(owner), /UNIQUE/);
   assert.equal(await access("HQ-20", 2), null);
   assert.deepEqual(await access(key, 2), { owner, guest: 1 });
   assert.throws(() => DB.raw.exec("INSERT INTO bedroom_legacy VALUES (1, 'HQ-22')"), /overlapping legacy/);

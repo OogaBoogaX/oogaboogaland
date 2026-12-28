@@ -151,7 +151,7 @@
     for(let i=0;i<8;i++){const x=97+i*20,y=225-23*Math.sin(i*Math.PI/7)-2*i;c.fillRect(x,y-14,3,17);}
     c.lineWidth=2;c.beginPath();c.moveTo(95,211);c.quadraticCurveTo(167,163,246,194);c.stroke();
     c.fillStyle="#493f35";c.font="italic 29px Georgia, serif";c.textAlign="center";c.fillText("Pendleton",192,326);
-    g.imageSurface={canvas,rect:[-w/2,-w/2,w,w],smooth:true,version:1};return g;
+    g.imageSurface={canvas,rect:[-w/2,-w/2,w,w],smooth:true,version:1,rests:true};return g;
   });
   // Traverse City: a little Great Lakes lighthouse on a stone plinth, white with red bands, its lantern turning. The
   // lamp swells with the morning light each day, as the rose window's sun does.

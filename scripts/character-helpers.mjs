@@ -12,10 +12,42 @@ const marker = "// OBL helper ";
 // keep each property's trailing comma and leave the owner's skull in place.
 const blocks = source => source.split(/(?=^  (?:const |function |BL\.characters\.add\())/m).flatMap(block =>
   block.startsWith("  const dress = {") || (block.startsWith("  BL.characters.add(") && block.includes("\n    dress: {"))
-    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block);
+    ? block.split(/(?=^      \w+[:(]|^    \}|^  \};)/m) : block).flatMap(geometryParts);
+
+const soleCells = /^          v\.fill\([^\n]+, sole\);\n(?:          v\.set\([^\n]+, sole\);\n){2}/m;
+
+// Only the blank shell is shared. The face, markings and glow are
+// applied afterwards by each builder, in its original order.
+const geometryParts = block => {
+  const start = "  const skullVox = (v, C) => {\n", last = "    v.set(5, 2, 6, C.shell);\n";
+  // Take just the sole and two toe cells. Each builder supplies its own
+  // colour, upper and leg, and some add the upper after the sole.
+  if (block.startsWith("      gear(k) {") || block.startsWith("  const shoeSole = ")) {
+    const sole = soleCells.exec(block);
+    if (sole) return [block.slice(0, sole.index), sole[0], block.slice(sole.index + sole[0].length)];
+  }
+  if (!block.startsWith(start)) return suitParts(block);
+  const end = block.indexOf(last);
+  if (end < 0) return block;
+  return [start, block.slice(start.length, end + last.length), block.slice(end + last.length)];
+};
+
+// The suit colours and upper sleeve belong to the owner. Only the cuff
+// through the shoes can be a reference. Never index a partial gear method.
+const suitParts = block => {
+  if (!block.startsWith("      gear(k) {") && !block.startsWith("  const suitLimbs = ")) return block;
+  const cuff = block.search(/^        sleeve\.fill\([^\n]+, shirt\);$/m);
+  if (cuff < 0) return block;
+  const end = block.search(/^      \},|^  \};/m);
+  return end > cuff ? [block.slice(0, cuff), block.slice(cuff, end), block.slice(end)] : block;
+};
 const keyOf = block => {
+  if (block.startsWith("    v.fill(0, 6, 0, 6, 0, 5, C.shell);")) return "headShell " + sourceOf(block);
+  if (block.startsWith("          v.fill(") && soleCells.exec(block)?.[0] === block) return "shoeSole " + sourceOf(block);
+  if (block.startsWith("        sleeve.fill(")) return "suitLimbs " + sourceOf(block);
   const name = /^  const (\w+) = /.exec(block)?.[1];
   if (helpers.has(name)) return name + " " + sourceOf(block);
+  if (block.startsWith("      gear(k) {") && !/^      \},?$/m.test(block)) return null;
   const method = /^      (gear|club|tint|extras)(?:\(k\) \{|: \(k[,)])/.exec(block)?.[1];
   return method ? method + " " + sourceOf(block) : null;
 };
@@ -35,7 +67,7 @@ export const sharedHelpers = sources => {
 export const personalSource = (source, shared) => blocks(source).map(block => {
   const key = keyOf(block);
   if (!shared.has(key)) return block;
-  return (block.startsWith("      ") ? "      " : "  ") + marker + key + block.slice(block.trimEnd().length);
+  return block.match(/^ */)[0] + marker + key + block.slice(block.trimEnd().length);
 }).join("");
 
 export class HelperReferenceError extends Error {}

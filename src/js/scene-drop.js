@@ -1090,7 +1090,7 @@
     id: "drop", padContext: "drop", renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null, agent: null, agentControls: null,
     // The bare island is the cold visit's largest build, sliced behind the black hold; enter then adopts the completed,
     // scene-owned cache entry.
-    buildSteps: () => terrain.islandSteps(BL.caves.islandOptions()),
+    overIsland: true, buildSteps: () => terrain.islandSteps(BL.caves.islandOptions()),
     enter, update, overlay, onDonation, onKey, leave, stats, liveGeometry,
     get inMotion() {
       return phase === "climb" || phase === "air" || phase === "down" || phase === "lost" || fx.inMotion;

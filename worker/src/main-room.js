@@ -1,6 +1,6 @@
 // Personal room claims, transfers and decor. The island owns the door, floor plan, lighting
 // budget, collision, beds and every anchor. No locations or assets in JSON.
-import { privacy as bedroomPrivacy } from "./bedroom-features.js";
+import { bedroomHost, privacy as bedroomPrivacy } from "./bedroom-features.js";
 import "../../src/js/bedroom-design.js";
 import "../../src/js/room-placement.js";
 import { revisionOf } from "./appearance-revisions.js";
@@ -31,8 +31,8 @@ export const parseMainRoom = text => {
   return room;
 };
 
-// Permanent terrain keys, excluding the Den, Office and the HQ 4 project.
-// Only these doors can participate, regardless of what a client submits.
+// Permanent terrain keys. Every personal bedroom participates in the same
+// assignment, publication and validation path, regardless of its original owner.
 // Keep each key beside its bearing in terrain.js order. Legacy coordinates name doors.
 const bedrooms = new Map();
 const tier = (zone, floor, radius, doors) => {
@@ -60,17 +60,16 @@ tier("hq-basement", -23.5, 21, [
   ["B1-10", 14.25], ["B1-11", -14.25], ["B1-12", 42.75], ["B1-13", -42.75]
 ]);
 tier("hq-basement", -18, 28, [["B1-16", 169.95], ["B1-17", -169.95]]);
+// Append the former fixed interiors: existing roomKeys order and stable bed
+// IDs must not shift. Their ownership is now represented by normal claims.
+tier("hq", -12.5, 33, [["0,-7,23.25", 180]]);
+tier("hq-basement", -23.5, 21, [
+  ["10.065472,-12.5,14.922676", 165.75], ["-3.434562,-12.5,17.669289", -165.75]
+]);
 export const roomKeys = [...bedrooms.keys()];
-// The three reserved interiors have physical boundaries but can never be
-// offered through roomKeys. Keep their old terrain keys out of claim parsing.
-const boundaries = new Map(bedrooms);
-for (const [key, bearing, radius, floor] of [
-  ["0,-7,23.25", 180, 33, -12.5], ["10.065472,-12.5,14.922676", 165.75, 21, -23.5],
-  ["-3.434562,-12.5,17.669289", -165.75, 21, -23.5]
-]) {
-  const a = bearing * Math.PI / 180;
-  boundaries.set(key, { zone: radius === 33 ? "hq" : "hq-basement", floor, radius, sin: Math.sin(a), cos: Math.cos(a) });
-}
+const boundaries = bedrooms;
+// A connecting page has no door permissions until the HQ authority replies.
+export const closedBedroomGates = [...boundaries.keys()].map(key => [key, 0, false, false, false]);
 export const bedroomBoundary = key => boundaries.get(key);
 export const bedroomFrame = key => bedrooms.get(key);
 // A bed reservation or the corridor outside the door grants no room presence.
@@ -91,12 +90,17 @@ export const nearBedroomDoor = (key, p, hearing = false) => {
 // Stage 2 owns the admission snapshot. Wait for its input gate before
 // acknowledging a write. The standalone access preview has no door service.
 export const refreshBedroomAccess = async env => {
-  if (bedroomPrivacy(env))
-    await env.ROOM.getByName("island").refreshBedrooms();
+  if (!bedroomPrivacy(env)) return;
+  const host = bedroomHost(env);
+  const refresh = env.ROOM.getByName(host).refreshBedrooms();
+  // Old sockets still use the original island's doors while the split drains.
+  if (env.MOVEMENT_HOST === "drain" && host === "island-hq")
+    await Promise.all([refresh, env.ROOM.getByName("island").refreshBedrooms()]);
+  else await refresh;
 };
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);
-const full = "(SELECT count(*) FROM main_room_claims WHERE room_key IN (SELECT value FROM json_each('" + keys + "'))) = " + roomKeys.length;
+const full = "(SELECT count(*) FROM (SELECT room_key FROM main_room_claims UNION SELECT room_key FROM bedroom_legacy) WHERE room_key IN (SELECT value FROM json_each('" + keys + "'))) = " + roomKeys.length;
 // A file-only owner may never sign in. Start their inactivity clock at
 // first publication until a visit or team contribution is more recent.
 const latest = "max(coalesce(nullif(p.last_login_at, 0), p.created_at), coalesce(p.last_seen_at, 0))";
@@ -131,6 +135,7 @@ export const inactiveRooms = async (env, key = null, actor = null) => {
     FROM main_room_claims m JOIN players p ON p.id = m.player_id
     WHERE (?1 IS NULL OR m.room_key = ?1) AND p.id <> ?2 AND p.banned_at IS NULL
       AND ${latest} > 0 AND ${latest} < ?3 AND ${full}
+      AND NOT EXISTS (SELECT 1 FROM bedroom_assignment_protection WHERE player_id = p.id)
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key AND expires_at > unixepoch())`)
     .bind(key, actor || -1, now - inactive).all();
   const available = new Map();
@@ -148,7 +153,8 @@ export const inactiveRooms = async (env, key = null, actor = null) => {
 // Recheck the still-current occupant, capacity and local activity inside
 // the same write that grants exclusive rights, after the external read.
 const mayReplace = (id) => `(${full} AND EXISTS (SELECT 1 FROM players p
-  WHERE p.id = ${id} AND p.banned_at IS NULL AND ${latest} < unixepoch() - ${inactive}))`;
+  WHERE p.id = ${id} AND p.banned_at IS NULL AND ${latest} < unixepoch() - ${inactive}
+    AND NOT EXISTS (SELECT 1 FROM bedroom_assignment_protection WHERE player_id = p.id)))`;
 const expire = db => db.prepare("DELETE FROM main_room_holds WHERE expires_at <= unixepoch()");
 
 // The same delete trigger as expiry settles the first valid backup atomically. Match the
@@ -182,7 +188,19 @@ export const publishRoom = (db, id, repo, layout, replaces = null, generation = 
     (SELECT 1 FROM character_repos WHERE player_id = ${id} AND sync_id = ${token}))`;
   if (layout === null) return [expire(db),
     db.prepare(`DELETE FROM main_room_backups WHERE player_id = ?1 AND ${live("?1", "?2")}`).bind(id, generation),
-    db.prepare(`UPDATE main_room_claims SET layout = NULL WHERE player_id = ?1 AND repo_id = ?2 AND ${live("?1", "?3")}`).bind(id, repo, generation)];
+    db.prepare(`UPDATE bedroom_layouts SET version = lower(hex(randomblob(16))), designs=json_set(designs,'$.retained',1)
+      WHERE player_id = ?1 AND ${live("?1", "?3")} AND EXISTS (
+        SELECT 1 FROM main_room_claims WHERE player_id = ?1 AND repo_id = ?2 AND player_id IN (185141343,85768073,289396684)
+        AND json_extract(layout,'$.builtIn') IS NULL)`).bind(id, repo, generation),
+    db.prepare(`UPDATE main_room_claims SET layout = CASE
+        WHEN player_id IN (185141343,85768073,289396684) THEN json_object('format',1,'room',room_key,'builtIn',
+          CASE player_id WHEN 185141343 THEN 'den' WHEN 85768073 THEN 'office' ELSE 'bedroom' END)
+        ELSE NULL END
+      WHERE player_id = ?1 AND repo_id = ?2 AND json_extract(layout, '$.builtIn') IS NULL AND ${live("?1", "?3")}`).bind(id, repo, generation),
+    // Clear the previous copy even if the currently selected original did
+    // not need an update, or the fallback just created a rollback.
+    db.prepare(`DELETE FROM appearance_previous WHERE kind = 'room' AND player_id = ?1 AND ${live("?1", "?3")}
+      AND EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?1 AND repo_id = ?2 AND room_key = appearance_previous.subject)`).bind(id, repo, generation)];
   const key = layout.room, data = JSON.stringify(layout);
   const eligible = `${live("?2", "?5")} AND EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
@@ -252,7 +270,7 @@ export const changeRoom = async (env, id, body, refresh = true) => {
   const db = env.DB, { action, source, room, token, other } = body;
   const move = action === "move", offer = action === "offer", accept = action === "accept";
   const closing = action === "withdraw" || action === "decline";
-  if (!roomKeys.includes(source) || source === room || !(move || offer || accept || closing)) return false;
+  if (!roomKeys.includes(source) || !roomKeys.includes(room) || source === room || !(move || offer || accept || closing)) return false;
   if ((closing || accept) && (typeof token !== "string" || !/^[a-f0-9]{32}$/.test(token))) return false;
   const cleanup = [
     db.prepare("DELETE FROM main_room_offers WHERE expires_at <= unixepoch()"),
@@ -278,6 +296,7 @@ export const changeRoom = async (env, id, body, refresh = true) => {
       AND b.player_id IS ?5 AND b.layout IS ?6 AND (b.player_id IS NULL OR b.repo_id IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision IN (?7, ?8))
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key IN (?1, ?2))
+      AND NOT EXISTS (SELECT 1 FROM bedroom_legacy WHERE room_key IN (?1, ?2))
       AND NOT EXISTS (SELECT 1 FROM players WHERE id IN (?3, ?5) AND banned_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id IN (?3, ?5))
       AND NOT EXISTS (SELECT 1 FROM island_pauses WHERE name = 'publishing')

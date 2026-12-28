@@ -523,6 +523,20 @@ test("the island's states and caves come from Oogatron's stats, as a page's crew
   assert.equal(want("cy"), 2, "five days ago: sleeping");
   assert.equal(want("dee"), 3, "a year ago: away");
   assert.equal(want("eve"), 0, "an Ooga the stats leave out keeps its bundled stamp, as on a page");
+  const forks = { ...stats, obl_fork_activity: [
+    { login: "BobGH", last_seen_at: iso(15 * 60e3) }, { login: "cy", last_seen_at: iso(-1) },
+    { login: "nobody", last_seen_at: iso(0) }
+  ] };
+  const readRepos = new Set();
+  applyStats(cast, forks, now, readRepos);
+  applyStats(cast, stats, now, readRepos);
+  applyActivity(sim, cast, now);
+  assert.equal(want("bob"), 0, "an OBL fork wakes an existing contributor even without any upstream OBL rows");
+  assert.equal(mask("bob"), 1 << at(s => s.fallback), "only the OBL cave");
+  assert.equal(want("cy"), 2, "future fork activity is ignored");
+  assert.equal(cast.length, 5);
+  applyActivity(sim, cast, now + 45 * 60e3);
+  assert.equal(want("bob"), 1, "a stale refresh did not restart the hour");
 });
 
 test("a world that cannot read Oogatron starts from the stats every deploy bakes into the page, as a page does", async () => {

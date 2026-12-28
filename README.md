@@ -81,7 +81,7 @@ Drag an Oogatron window from the screen, a button or the frame. Click the screen
 
 Open **Menu** at the top right to choose a panel. On a phone the panels share one bottom drawer. Pull its top edge to resize it. On desktop, you can open several panels together. Drag a title to move a window or an edge or corner to resize it. The move and resize handles also take arrow keys (hold **Shift** for larger steps). Double-click the main title to reset its position. **×** closes one window and **Escape** closes the front one. The browser remembers your windows between visits.
 
-**Feed the Oogas** lives in Bananas. Sign in or out from **Menu**. Contributing Oogas, Online Oogas and Ooga Chat share one row of reactions and voice controls. It follows the lowest visible window, with the front window winning a tie. The Commons keeps its own composer. The ghost hunt and factory kiosk temporarily hide the panels and any open Oogatron windows.
+Click or tap the banana pile on the main island to open **Bananas**, where you can **Feed the Oogas**. Sign in or out from **Menu**. Contributing Oogas, Online Oogas and Ooga Chat share one row of reactions and voice controls. It follows the lowest visible window, with the front window winning a tie. The Commons keeps its own composer. The ghost hunt and factory kiosk temporarily hide the panels and any open Oogatron windows.
 
 Equipment wraps under the top row when space is short. Open **Menu** to see the place, time and block height. On phones the minimap fits between Menu and Jump. Tap it to open the full map.
 
@@ -262,26 +262,24 @@ Third-party music and code keep their own licences, and some artwork is reserved
 
 ## Contributing
 
-Want to build something after making your Ooga? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
+**Build whatever you imagine in [your own fork](CONTRIBUTING.md#build-in-your-own-fork).** Try a complete idea, play-test locally with friends and share what you learned. No proposal or PR is needed for that. Label previews as unofficial and use local stand-ins for live OBL services unless you have permission.
+
+Want to improve the shared game? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
 
 **Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what needs no permission, what needs a maintainer's yes before you build it, and what is not wanted.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for personal updates, small improvements you can send directly and changes that need a maintainer's written approval on an issue before submission to OBL, including a draft PR.
 
 Start with [AGENTS.md](AGENTS.md) for engine patterns, required checks and links to the module map and contributor guides.
 
 For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). Map in ₿IFRÖST (also at `/bifrost`) lists the other lands and the independent sites, and the island's Map links each project cave's repository. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
 
-Open your PR as a **draft** as soon as the work has its first commit, and tell your
-AI assistant to keep it draft while the work is in progress, committing and pushing
-at each working checkpoint so the branch keeps up with the work. Finish and polish
-the implementation and authorized local checks, then update the description with
-the result, validation and any remaining acceptance work before selecting **Ready
-for review**. That signals a finished change for maintainers to review. If
-substantial new work is needed, return the PR to draft; small review fixes can stay
-ready. Once it is ready, batch related fixes before pushing, and let
-required CI pass before merging. Drafts can still run some CI; draft status keeps
-unfinished work out of the review queue and character intake.
+**Finish the change in your personal fork.** Coordinate on the issue, keep
+work in progress on your own branch and run the local checks there. When
+the change or agreed stage is complete, open [one draft PR](CONTRIBUTING.md#one-change-one-pr)
+from your fork to OBL's `rock`. Use the draft for final checks and coordination.
+Follow the [review checklist](docs/pull-requests.md#before-you-mark-it-ready)
+before selecting **Ready for review**.
 
 ## DSB Land
 

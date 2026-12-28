@@ -35,7 +35,7 @@
     c.fillStyle="#65e3ff";c.fillRect(211,132,268,55);
     c.fillStyle="#071f36";c.font="bold 33px sans-serif";c.fillText("INSPECT  ›",254,171);
     const w=.864,h=.405,face=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
-    face.imageSurface={canvas,version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
+    face.imageSurface={canvas,version:1,rests:true,smooth:true,rect:[-w/2,-h/2,w,h]};
     face.castShadow=false;
     const frame=pack(M.merge(box(0,0,-.091,w+.085,h+.085,.14,"#45759a",.46),
       box(0,0,-.024,w+.035,h+.035,.04,"#a5eafa",.82)));

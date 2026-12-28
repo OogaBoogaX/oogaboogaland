@@ -632,6 +632,16 @@
       if (sway) sway(dt);
       for (let i = 0; i < items.length; i++) {
         const item = items[i], goal = item.on ? 1 : 0;
+        // The hub fits the study's beanbags separately. Match the other chairs
+        // only while the room claim and the seated pose still agree.
+        if (!simple && item.seat && session?.ready) {
+          const id = session.taken[item.index], cave = id && id !== BL.net.state.selfId && BL.remotePlayers.body(id);
+          if (cave?.remoteSeated && cave.root.visible) {
+            const at = cave.root.position;
+            if (Math.abs(at.y - cave.baseY - room.floor) < .5 && Math.hypot(at.x - item.seat.x, at.z - item.seat.z) < .5)
+              BL.crew.posePersonalChair(cave, item.seat);
+          }
+        }
         if (!item.pose || item.t === goal) continue;
         item.t = BL.math.clamp(item.t + (goal ? 4 : -4) * dt, 0, 1);
         item.pose(item.t * item.t * (3 - 2 * item.t));

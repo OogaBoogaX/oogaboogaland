@@ -3,7 +3,8 @@
 // `shoulderAt` and `isActive`.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const { mat4, outwardBoxes } = BL.math;
   const EPS = 1e-7, geometries = new WeakMap();
   // Props use their render mesh or an explicit collision shell; a shared local-space tree preserves openings in
@@ -70,6 +71,27 @@
     cached = { vertices, triangles: new Uint32Array(triangles), order: new Uint32Array(order), gorillaStep: Uint8Array.from(gorillaStep), supportOnly: Uint8Array.from(supportOnly), ragePass: Uint8Array.from(ragePass), nodes: flat(nodes) };
     geometries.set(geometry, cached);
     return cached;
+  };
+  // Maximum height of a triangle over a circular footprint, including contacts along its edges and the
+  // steepest point inside the disk.
+  const triangleTop = (triangle, x, z, radius, direction) => {
+    const ax = triangle[0], ay = triangle[1] * direction, az = triangle[2];
+    const bx = triangle[3] - ax, by = triangle[4] * direction - ay, bz = triangle[5] - az, cx = triangle[6] - ax, cy = triangle[7] * direction - ay, cz = triangle[8] - az;
+    const determinant = bx * cz - bz * cx;
+    if (Math.abs(determinant) < 1e-12) return -Infinity;
+    const gx = (by * cz - cy * bz) / determinant, gz = (bx * cy - cx * by) / determinant, length = Math.hypot(gx, gz), scale = length ? radius / length : 0;
+    const px = x + gx * scale - ax, pz = z + gz * scale - az, u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
+    let top = u >= -EPS && v >= -EPS && u + v <= 1 + EPS ? ay + gx * px + gz * pz : -Infinity;
+    for (let edge = 0; edge < 3; edge++) {
+      const p = edge * 3, q = (edge + 1) % 3 * 3, dx = triangle[q] - triangle[p], dz = triangle[q + 2] - triangle[p + 2], dy = (triangle[q + 1] - triangle[p + 1]) * direction;
+      const length2 = dx * dx + dz * dz;
+      if (!length2) continue;
+      const ex = x - triangle[p], ez = z - triangle[p + 2], middle = (ex * dx + ez * dz) / length2, rx = ex - dx * middle, rz = ez - dz * middle, remaining = radius * radius - rx * rx - rz * rz;
+      if (remaining < -1e-12) continue;
+      const half = Math.sqrt(Math.max(0, remaining) / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
+      if (lo <= hi) top = Math.max(top, triangle[p + 1] * direction + dy * (dy > 0 ? hi : lo));
+    }
+    return top;
   };
   const create = () => {
     const entries = [], registered = new Map(), transforms = new WeakMap(), stack = new Int32Array(64), triangle = new Float64Array(9), query = new Float64Array(6);
@@ -300,27 +322,6 @@
       }
       stats.triangleTests++;
     };
-    // Maximum height of a triangle over a circular footprint, including contacts along its edges and the
-    // steepest point inside the disk.
-    const triangleTop = (x, z, radius, direction) => {
-      const ax = triangle[0], ay = triangle[1] * direction, az = triangle[2];
-      const bx = triangle[3] - ax, by = triangle[4] * direction - ay, bz = triangle[5] - az, cx = triangle[6] - ax, cy = triangle[7] * direction - ay, cz = triangle[8] - az;
-      const determinant = bx * cz - bz * cx;
-      if (Math.abs(determinant) < 1e-12) return -Infinity;
-      const gx = (by * cz - cy * bz) / determinant, gz = (bx * cy - cx * by) / determinant, length = Math.hypot(gx, gz), scale = length ? radius / length : 0;
-      const px = x + gx * scale - ax, pz = z + gz * scale - az, u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
-      let top = u >= -EPS && v >= -EPS && u + v <= 1 + EPS ? ay + gx * px + gz * pz : -Infinity;
-      for (let edge = 0; edge < 3; edge++) {
-        const p = edge * 3, q = (edge + 1) % 3 * 3, dx = triangle[q] - triangle[p], dz = triangle[q + 2] - triangle[p + 2], dy = (triangle[q + 1] - triangle[p + 1]) * direction;
-        const length2 = dx * dx + dz * dz;
-        if (!length2) continue;
-        const ex = x - triangle[p], ez = z - triangle[p + 2], middle = (ex * dx + ez * dz) / length2, rx = ex - dx * middle, rz = ez - dz * middle, remaining = radius * radius - rx * rx - rz * rz;
-        if (remaining < -1e-12) continue;
-        const half = Math.sqrt(Math.max(0, remaining) / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
-        if (lo <= hi) top = Math.max(top, triangle[p + 1] * direction + dy * (dy > 0 ? hi : lo));
-      }
-      return top;
-    };
     const surfaceAt = (x, z, y, maxStep, radius, ignore, direction, out = null, skipGorillaSteps = false, accept = null, skipRageProps = false) => {
       stats.queries++;
       if (out) out.node = null;
@@ -346,7 +347,7 @@
             transformTriangle(entry, index);
             const ny = ((triangle[5] - triangle[2]) * (triangle[6] - triangle[0]) - (triangle[3] - triangle[0]) * (triangle[8] - triangle[2])) * entry.orientation;
             if (ny * direction <= 1e-10) continue;
-            const top = triangleTop(x, z, radius, direction);
+            const top = triangleTop(triangle, x, z, radius, direction);
             if (top <= limit + EPS && top > best) {
               best = top;
               if (out) out.node = entry.node;
@@ -381,7 +382,7 @@
             if (cross < -1e-12 || Math.abs(cross) <= 1e-12 && !(dz > 0 || dz === 0 && dx < 0)) { covered = false; break; }
           }
           if (!covered) continue;
-          const height = triangleTop(x, z, 0, 1);
+          const height = triangleTop(triangle, x, z, 0, 1);
           if (height > y + EPS) winding -= sign * entry.orientation;
         }
       }
@@ -425,7 +426,7 @@
             if (side < -tolerance) {
               // A cap can overlap the body's edge while its centre is outside the mesh. Horizontal
               // travel separates that contact along the cap's boundary, rather than its vertical normal.
-              if (Math.hypot(nx, nz) > tolerance || Number.isFinite(triangleTop(x, z, 0, 1))) return false;
+              if (Math.hypot(nx, nz) > tolerance || Number.isFinite(triangleTop(triangle, x, z, 0, 1))) return false;
               let nearest = Infinity, separating = 0;
               for (let edge = 0; edge < 3; edge++) {
                 const a = edge * 3, b = (edge + 1) % 3 * 3;
@@ -656,6 +657,6 @@
   };
   // A mesh's shared collision tree, built ahead of its first `add` (a released hub's return builds its large ones behind
   // the fade, a mesh a task).
-  const prepare = (geometry) => { geometryOf(geometry); };
-  BL.solidProps = { create, prepare };
+  // The offline prop catalog also reads the prepared collision triangles for the server.
+  BL.solidProps = { create, prepare: geometryOf, triangleTop };
 })();

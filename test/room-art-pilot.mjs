@@ -39,7 +39,7 @@ const visit = async (key, first, second) => {
   let defer = false, finish, pending, reads = 0;
   const path = "/api/characters/published?rooms=1";
   window.fetch = async (url, options) => {
-    if (url === path) return Response.json(feed);
+    if (url === path + "&unified=1") return Response.json(feed);
     if (!String(url).startsWith(path + "&interior=")) return saved(url, options);
     reads++;
     const version = [first, second].find(v => url.endsWith("=" + v.revision));
@@ -120,7 +120,16 @@ const visit = async (key, first, second) => {
 
 // Measure CPU submission on a warmed-up editor canvas. Use the same
 // room and viewport with and without art. Never treat this as device FPS.
-const attach = (root, text) => {
+const attach = (root, text, key) => {
+  // Check the walking surface before the artwork can cover it.
+  const room = __ooga.headquarters.hangingSigns.find(d => d.room.roomKey === key).room;
+  const rock = BL.math.hexToRgb("#3a302a");
+  const level = root.children.some(({ geometry }) => geometry?.faces.some(({ i, color }) =>
+    rock.every((v, n) => color[n] === v) && i.length === 4 && i.every(index => {
+      const at = index * 3, v = geometry.verts;
+      return v[at + 1] === 0 && Math.abs(v[at]) === room.width / 2 && Math.abs(v[at + 2]) === room.depth / 2;
+    })));
+  if (!level) throw new Error(key + " preview lacks the level HQ rock floor");
   const group = BL.scene.createNode();
   BL.roomArt.install(group, BL.roomData.publication(text));
   BL.scene.addChild(root, group);
@@ -161,7 +170,7 @@ for (const [key, mobile] of [["HQ-13", false], ["B1-10", true]]) {
     // A separate artwork editor would add its cutaway control and resize
     // the canvas. Toggle a single group on the same camera instead.
     const layout = JSON.stringify({ format: 1, room: key });
-    const hook = `root => (${attach})(root, ${JSON.stringify(art)})`;
+    const hook = `root => (${attach})(root, ${JSON.stringify(art)}, ${JSON.stringify(key)})`;
     const { plain, decorated } = await page.evaluate(`(${draw})("pilot-room", ${layout}, ${hook}, ${measure})`);
     assert.ok(plain.width && plain.height && plain.width === decorated.width && plain.height === decorated.height);
     assert.deepEqual(page.logs, []);

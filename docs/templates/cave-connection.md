@@ -1,15 +1,33 @@
 # Cave connection submission template
 
-Copy this into the independent land's repository and replace every placeholder.
-Follow the [connection contract](../cave-connections.md). OBL does not discover
-or execute this file remotely: submit its reviewed entry to the registry in
-`src/js/cave-directory.js`. The build validates it and ₿IFRÖST's Map lists it.
+Copy this into the independent land's repository. Start with the concept
+questions for the issue. Complete the release details when the land is
+playable. Follow the [connection contract](../cave-connections.md). OBL
+does not discover or execute this file remotely.
 
 A land is a place in the Ooga Booga Land world that a visitor explores, running
 on its own site. A project website, landing page, dashboard, or download or
 donation page is out of scope, and so is a page that mainly links on to one.
 
-## Project
+## Concept for the proposal issue
+
+You may build and play-test the entire experience in your own fork. Use
+local stand-ins for live OBL services unless authorized. Share an idea or
+an unofficial demo. Both [proposal routes](../cave-connections.md#proposing-a-land)
+lead to the same release review.
+
+- Proposal issue and maintainer's concept decision when available:
+- Meaningful OBL work beyond this land with links, or what makes the concept exceptional:
+- Larger purpose, intended visitors and what they will learn or gain:
+- What is distinct from existing lands, and why it merits its own place:
+- Walk through a visit. What ties it together? Why return, or what stays with visitors after one trip?
+- Who will maintain the land, respond to bugs and keep it working?
+- Optional unofficial demo and play-test findings:
+
+## Project and playable release
+
+Link this record and the playable release on the issue for review. A yes
+to the concept alone does not authorize a Map submission.
 
 - Name and one-sentence description:
 - What a visitor explores and does there (the place, not the project):
@@ -17,10 +35,14 @@ donation page is out of scope, and so is a page that mainly links on to one.
 - License and source revision (full commit SHA):
 - Production origin, entry URL and one representative deep link:
 - Run/build instructions and deployment owner:
-- Mode: independent land (separate origin) or integrated OBL scene:
-- Requested parent/placement; leave physical slot unassigned until agreed:
+- Confirm the land runs on its own origin. For an integrated scene, follow
+  the [separate scene rules](../cave-connections.md#two-kinds-of-connection).
+- Desktop and phone play-through, accessibility and performance evidence:
+- Outbound links, any promotional placements and explicit exceptions:
 - Proposed existing OBL return route:
-- Draws OBL players' Oogas? If so, its body versions (`oldest`, `newest`) and its `older` and `newer` choices ([Body versions and lands](../character-repos.md#body-versions-and-lands)):
+- If the land draws OBL players' Oogas, record [body versions](../character-repos.md#body-versions-and-lands)
+  (`oldest`, `newest`) and the `older` and `newer` choices here. Keep the
+  schema-1 registry entry below to its six supported fields.
 
 ## Minimal independent repository
 
@@ -88,9 +110,9 @@ cookie scope, Worker bindings or service-worker control.
 }
 ```
 
-Replace the placeholder hostname before submitting. Add the approved object to
-`registry.entries` in `src/js/cave-directory.js`; the enclosing registry already
-has `schema: 1`. This lists the land in ₿IFRÖST's Map at the stable ID
+Replace the placeholder hostname before submitting. After written Map approval,
+add the approved object to `registry.entries` in `src/js/cave-directory.js`.
+The enclosing registry already has `schema: 1`. This lists the land at the stable ID
 without allocating a physical cave or changing NPC work. The field names must
 match exactly. No remote manifest fetch or runtime registration call is needed.
 
@@ -102,35 +124,61 @@ credentials, custom ports or URL query/fragment payloads. Use the final canonica
 URL, including its trailing slash when it is an origin root. Paths may deep-link
 to the independent site's own places. Status is `open`, `unavailable` or
 `retired`; the last two have no travel link. Unapproved proposals stay outside
-the runtime registry. A live URL is not a code-release approval; record the
+shared OBL's registry. A live URL is not a code-release approval; record the
 reviewed source revision, operator and evidence in the PR, not a fake revision
 in the directory. Do not add visitor data, API keys or deployment secrets.
 
 ## Data and operation review
 
 - List every network origin, purpose, data sent and activation condition:
+- For [live data](../cave-connections.md#live-data), which features share each feed?
+  Describe its endpoints, sockets, polling, retries and behaviour during outages.
 - List local/server storage, retention and deletion behavior:
 - Confirm no OBL identity, cookies, credentials, pose, inventory, chat or voice is imported:
 - Explain sign-in, microphone or payment flows if the independent land has them:
 - Describe page-hide disposal, back/forward-cache restoration and interrupted startup:
-- Explain unavailable/retired behavior and how destination/ownership changes are reviewed:
+- How will you report material changes in purpose, services, privacy or promotion, and seek fresh review for owner or destination changes?
+- How will you handle an unavailable or retired destination?
 
-## Submission evidence
+## Finished-land review
 
-- [ ] The destination is an explorable land as the contract defines one, not a project website or a page of links.
-- [ ] The OBL PR identifies the external boundary, directory placement and fixed return link.
+- [ ] The release delivers the proposed purpose and a coherent, explorable world on desktop and phone.
+- [ ] The operator has disclosed outside links and removed all unapproved promotion.
 - [ ] Repository, operator, release revision and destination match this record.
 - [ ] Direct entry, deep link and reload work independently of OBL.
 - [ ] The return link works without an opener, passed token or dynamic return URL.
 - [ ] Navigation does not add OBL state to the destination URL or send a referrer.
 - [ ] No remote code or live preview is fetched by OBL before an explicit visit.
+- [ ] Browsing the Map adds no traffic for this land. Show that revisiting
+  attractions leaves no duplicate sockets or polling loops on the land's own page.
 - [ ] Keyboard, phone/touch, cancel, repeated activation, Back/Forward and failed loads are covered.
 - [ ] Leaving stops the previous client's active work, voice and connections; cached restoration is checked.
 - [ ] Measured boot/runtime cost and repeated-visit results are attached with revisions and conditions.
 - [ ] Tests run are named; unrun, blocked or physical-device checks are listed separately.
+
+## Map submission
+
+Wait for a maintainer to approve the Map listing in writing on the issue
+before opening even a draft OBL PR. Submit the Map entry only.
+
+- [ ] The PR links the Map decision and release review, identifies the external boundary and names the fixed return link.
 - [ ] The registry build/unit checks and focused directory browser checks pass.
 
 Unresolved decisions and missing evidence:
+
+## After listing
+
+Follow the [ongoing requirements](../cave-connections.md#keeping-a-listing).
+Maintainers can reconsider a listing if the land falls short.
+
+Once a listed land has shown lasting value, you can make a
+[separate physical portal proposal](../cave-connections.md#1-placement-and-discovery).
+Include the following only for that proposal.
+
+- Evidence of sustained quality, maintenance and community feedback:
+- What a physical entrance adds beyond the Map:
+- Proposed parent area, footprint, approach and safe return point:
+- Link to the separate maintainer decision and placement review when available:
 
 Approval of this template does not publish a site, enable a listing, accept a new
 service agreement or authorize OBL account/state sharing.

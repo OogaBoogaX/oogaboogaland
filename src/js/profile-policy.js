@@ -17,8 +17,7 @@
   // spaces; never angle brackets, controls, direction characters, the blank braille cell, nor any character Unicode
   // draws as nothing (Default_Ignorable_Code_Point: Hangul fillers, variation selectors, the grapheme joiner), which
   // would show as an empty name or hide inside a word. Two of those belong to emoji and stay there: the joiner U+200D
-  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji. Ooga
-  // Chat's name field (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
+  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji.
   const DISPLAY_MIN = 3, DISPLAY_MAX = 24;
   const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
   const DISPLAY_RULE = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces, punctuation or symbols like ₿.`;

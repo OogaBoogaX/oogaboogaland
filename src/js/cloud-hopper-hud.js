@@ -184,6 +184,8 @@
       scoreRows.push({ row, run, time });
     }
     document.getElementById("jetpack-hud")?.after(xrayChip, featherChip, hookChip);
+    BL.shown.watch("gear", xrayChip, featherChip, hookChip);
+    BL.shown.watch("card", panel);
     // A gust's cue at the edge of the screen it comes from, its arrows pointing the way it blows.
     const gustCue = node("div", "cloud-hopper-gust"), gustArrows = node("div", "cloud-hopper-gust-arrows");
     for (let i = 0; i < 3; i++) gustArrows.append(node("i", ""));

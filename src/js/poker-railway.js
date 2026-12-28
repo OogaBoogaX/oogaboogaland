@@ -58,12 +58,19 @@
   // The east gallery shares the casino's marble and the west crossing's lanterns.
   // Aisles use one repeating woven panel and one painted medallion per design.
   // `share`: what a touch device paints of it (pokerMarble.picture), 1 for a view that fills its screen.
+  // Painted when a renderer first shows it: most visits see few of the cars. An opaque one then rests (picture-rest.js),
+  // so a caller that paints on it or reads it later sets `rests` false.
   const panel=(w,h,width,height,paint,alpha=false,share=.5)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});
-    const canvas=BL.pokerMarble.picture(width,height,share);
-    paint(canvas.getContext("2d"),width,height);
-    g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1};
-    if(alpha){g.imageSurface.blend="alpha";g.imageSurface.cutout=true;g.imageSurface.fallback=()=>canvas;}
+    let canvas=null;
+    const draw=()=>{
+      if(canvas)return canvas;
+      canvas=BL.pokerMarble.picture(width,height,share);
+      paint(canvas.getContext("2d"),width,height);
+      return canvas;
+    };
+    g.imageSurface={get canvas(){return draw();},rect:[-w/2,-h/2,w,h],smooth:true,version:1,rests:!alpha};
+    if(alpha){g.imageSurface.blend="alpha";g.imageSurface.cutout=true;g.imageSurface.fallback=draw;}
     g.castShadow=false;g.fogPierce=.85;return g;
   };
   const floorPanel=(root,g,x,y,z,yaw=0)=>{
@@ -360,16 +367,20 @@
     write.turn=k=>{write.flap.scale.y=head.flap.scale.y=k;};
     write("THE SOVEREIGN");return write;
   };
-  // Painted on enamel. Reuse the same canvas and texture for changing drum readings.
+  // Painted on enamel, once a renderer first shows it. Reuse the same canvas and texture for changing drum readings.
   const board=(root,x,y,z,yaw,w,h,title,line="",color=cream)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.94});
     g.castShadow=false;g.fogPierce=.9;
-    const canvas=document.createElement("canvas");canvas.width=w<h?128:512;canvas.height=Math.max(64,Math.round(canvas.width*h/w));
-    const ctx=canvas.getContext("2d"),H=canvas.height*512/canvas.width;
-    ctx.scale(canvas.width/512,canvas.width/512);
-    const surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
+    let canvas=null,a="",b="";
+    const surface=g.imageSurface={get canvas(){
+      if(canvas)return canvas;
+      canvas=document.createElement("canvas");canvas.width=w<h?128:512;canvas.height=Math.max(64,Math.round(canvas.width*h/w));
+      canvas.getContext("2d").scale(canvas.width/512,canvas.width/512);
+      draw();return canvas;
+    },rect:[-w/2,-h/2,w,h],smooth:true,version:0};
     const face=add(root,g,x,y,z,yaw);
-    const paint=(a,b="")=>{
+    const draw=()=>{
+      const ctx=canvas.getContext("2d"),H=canvas.height*512/canvas.width;
       const wash=ctx.createLinearGradient(0,0,0,H);
       wash.addColorStop(0,"#080d10");wash.addColorStop(.21,"#243336");
       wash.addColorStop(.47,"#142327");wash.addColorStop(1,"#060b0e");
@@ -383,6 +394,10 @@
       ctx.font="bold "+Math.min(68,H*(b?.352:.51))+"px Georgia,serif";
       ctx.fillText(a,256,H*(b?.35:.53),460);
       if(b){ctx.fillStyle=gold;ctx.font="bold "+Math.min(38,H*.199)+"px monospace";ctx.fillText(b,256,H*.73,456);}
+    };
+    const paint=(words,under="")=>{
+      a=words;b=under;
+      if(canvas)draw();
       surface.version++;
     };
     paint.face=face;paint(title,line);return paint;

@@ -439,6 +439,85 @@ quoted names in top-level JS files under `src/js`, `src/ooga-chat` and
 credits or artwork and miss indirect dependencies. No result authorizes
 removing a fallback, transferring permissions or changing the Chat atlas.
 
+### Prepare private owner packages
+
+Use the current public snapshot and complete checkouts from the same review.
+Keep the output separate from the checkouts.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/review untracked/public untracked/owners --packages
+```
+
+After the whole cast passes, open `packages/<handle>/README.md` for a
+listed owner whose checkout matches the publication and needs attention.
+Each folder contains only that owner's guide and two comparisons. Existing
+differences in checked files or a pinned fallback allow guidance only.
+Otherwise `move/` holds the standard 1 upgrade plan when needed. Verify
+the complete folder move before considering anything under `additions/`.
+Only missing portraits and historical backups can appear there. Keep
+original source recovery separate. No body or editable source is staged.
+
+Confirm the linked repository and current revision with the owner. Check
+for alternate paths and unpublished edits. Regenerate after changes, never
+overwrite files and rerun `verify-migration` before considering publication.
+Keep the audit private and share only an individual package on request.
+
+### Compare two cast audits
+
+Keep both local directories, including their PNGs. Use the same machine,
+browser and public snapshot to check an island change. Use a newer public
+snapshot to see which owners have updated their personal designs.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after
+```
+
+The command reads the current custom roster and prints a local JSON report.
+Keep it private with the audit directories.
+
+- `review` lists roster gaps, changes to the island candidate or historical
+  Chat artwork, and different evidence for an unchanged published body.
+  Any entry sets a failing exit status. Missing files and invalid or
+  incomplete comparisons also stop the command.
+- `images` counts the directly comparable sheets, portraits and Chat crops.
+- `publications` lists new body digests and changes in listing coverage.
+  When both bodies exist it names the changed images. An unlisted body
+  may just be absent from this snapshot. Preserve owner changes.
+- `maintenance` flags changed helper lists, source stamps, reference lists,
+  offline status and checkout results to inspect separately.
+
+A match covers the recorded samples only. The report cannot certify
+ownership or authorize publication, removal or an archive pin.
+
+### Follow up with cast owners
+
+Use the two local audits above with each snapshot’s matching checkouts.
+For a first inventory, pass the same complete audit twice. To see progress,
+keep the earlier directory and compare it with a new audit.
+
+```sh
+node scripts/compare-cast-audits.mjs untracked/before untracked/after --follow-up > untracked/follow-up.json
+```
+
+Open `followUp.groups` and use each `guide` relative to the newer audit.
+A group gives the next step. For example, upgrade an older layout before
+offering optional files. Check for the original source in other locations
+before filling gaps. Keep a former folder name. Review appearance differences
+with the owner even when the checked files match.
+
+- `listed` counts published cast members. `unchecked` counts members without
+  a supplied public snapshot. Confirm intent before acting on an absent listing.
+- `changed` counts each owner once across changes of step, published body,
+  listing, folder or flagged files. File transitions compare the same folder
+  only. `clear` means the path has no missing or review flag in that audit.
+  Check the owner’s current files before drawing conclusions.
+- If the comparison needs island review, resolve it first. The command
+  withholds the follow-up list and keeps its failing exit status.
+
+Keep both audits and the follow-up list private. Share only the individual
+guidance the owner requests. The command sends no reminders and changes
+no repositories, permissions or offline copies.
+
 ### Individual checks and exports
 
 Start with the owner’s approval and the current reviewed cast file. Use the
@@ -505,7 +584,14 @@ each name and hash from that handle's reviewed island file before baking.
 Some island files use the same references for repeated declarations and
 individual `dress` properties in `scripts/character-parts.js`. For example,
 two characters can share gear, club, tint and accessories while keeping
-their own skulls and colours. The build restores those blocks before computing
+their own faces and colours. The head shell helper builds the blank shape
+before the owner adds markings and facial details. The suit helper shares
+cuffs, hands, trousers and shoes while each builder keeps its sleeve length
+and palette. The separate sole helper shares just the bottom layer and
+toe cells. Each design keeps its own colours and the order in which it
+draws the upper. Existing `legacy/voxel.js` backups with the exact earlier
+inline shell, suit or sole remain valid.
+Keep those backups in place. The build restores shared blocks before computing
 source hashes, exporting builders or fitting equipment. A cast edit using a
 reference requires manual review. Personal builders still have access only
 to the helpers in their own reviewed fallback.
@@ -1273,26 +1359,34 @@ plain layout then. Later claims at those doors grant neither build. On the
 island the account's build appears on any active standard door with
 a plain layout. A preset takes its place until the owner removes the preset.
 
-For the original owner of The Den with an existing permanent claim,
-the claimed room stays active and The Den joins the library as a fixed
-design. HQ 13 and The Den share one door and one guest list. B1 6 stays
-reserved with its old sign and bed hidden while that claim exists. The
-owner can rename both original designs and switch between them. Neither
-can be deleted. If all slots are already full, **Manage** lets the owner
-free a slot before adding The Den. The Den travels with the owner and
-fits its curtain and folded doors to the destination.
+The original Den, Office and HQ4 bedroom are private fixed designs in
+their respective owners' ordinary room libraries. Migration 0057 moves
+existing legacy owner/door pairs to normal claims, keeps existing ordinary
+claims (including a moved Den owner), and preserves account access, guest
+grants and locks. An account that has not yet signed in has a protected
+migration reservation, not a fabricated login or linked repository; it
+becomes the ordinary claim at sign-in. The original door is not a second
+home. Once no longer claimed, it becomes an ordinary open bedroom.
 
-On WebGL, **Edit room** and **Preview my room here** show the owner's
-fireside or stone room when the selected design has no preset. Orbit, zoom
-and pan work as usual. The custom furniture stays fixed. The preview does
-not run the desk, seats or door. If WebGL or the artwork is unavailable,
-the caption identifies the standard room shown instead. Switching designs
-or restoring a layout sends everyone in the room back to the hall.
+The original design and repository Home are separate choices. Owners can
+rename and select the protected original but cannot delete it or replace it
+with repository artwork. If slots are full, **Manage** lets the owner free
+a slot before adding the original. These builds follow the owner and fit the
+destination; the next owner of a door does not inherit them.
 
-A separately gated [interior pilot](personal-room-format.md#publication-pilot)
-can reserve one variation for fixed artwork on an existing claim. Leave
-that variation out on ordinary Workers. The following rules describe the
-standard preset variations.
+On WebGL, **Edit room** and **Preview my room here** show the selected
+built-in design, on the same room card as every other owner. Orbit, zoom
+and pan work as usual. The built-in furniture stays fixed. The preview does
+not run the desk, seats or door. If WebGL or artwork is unavailable, the
+caption identifies the standard room shown instead. Switching designs or
+restoring a layout sends everyone in the room back to the hall.
+
+On a Worker with [personal interior publication](personal-room-format.md#publication-pilot)
+enabled, one variation can reference validated artwork on any existing personal
+claim. Publish both files to your own Ooga repo and choose the new design in My
+Room. Subsequent valid pushes update the selected artwork through the normal
+room feed; no upstream pull request is needed. Leave that reference out on an
+older or disabled Worker. The following rules describe the standard preset variations.
 
 With the editor enabled, a format 1 preset can add a `layouts` array of
 up to two named variations in the same 2 KiB file. Each entry supplies a

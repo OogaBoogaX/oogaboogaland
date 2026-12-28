@@ -1119,6 +1119,17 @@ test("activity and public labels use the current owner login, never a reused per
   assert.equal(c.applySnapshot(snapshot(person("Bitclank-Bill")), NOW), 1);
   assert.equal(c.roster[0].lastCommitAt, Date.parse(person("Bitclank-Bill").last_seen_at));
   assert.equal(c.roster[0].lastContributionAt, c.roster[0].lastCommitAt);
+  const stats = snapshot(person("Bitclank-Bill"), person("other", { counts: { commits: 0 } }));
+  const eligibility = contributorRows(stats, NOW);
+  const fork = new Date(NOW - 60000).toISOString();
+  stats.obl_fork_activity = [{ login: "Bitcoin-Bill", last_seen_at: fork }, { login: "other", last_seen_at: fork }];
+  assert.equal(c.applySnapshot(stats, NOW), 0, "a reused art handle cannot wake this Ooga");
+  stats.obl_fork_activity.push({ login: "BITCLANK-BILL", last_seen_at: fork });
+  assert.equal(c.applySnapshot(stats, NOW), 1);
+  assert.equal(c.contributionAgeLabel(c.roster[0], NOW), "1m ago");
+  assert.ok(c.hasRecentActivity(c.roster[0], "oogaboogax/oogaboogaland", NOW));
+  assert.deepEqual(contributorRows(stats, NOW), eligibility, "fork activity cannot change sign-in eligibility or join dates");
+  assert.equal(c.roster.length, 1);
 });
 
 // A small in-memory GitHub: commits with trees and ancestry, three-dot compares

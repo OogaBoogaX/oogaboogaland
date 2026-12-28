@@ -12,7 +12,7 @@
   // The inner threshold sits 4.02 m from centre, except on the short B1
   // approaches at radius 21. Keep these defaults out of the saved overrides
   // so a move to a different corridor resolves its own furniture positions.
-  const compact = new Set(["3.434562,-12.5,17.669289", "-10.065472,-12.5,14.922676", "B1-10", "B1-11", "B1-12", "B1-13"]);
+  const compact = new Set(["3.434562,-12.5,17.669289", "-10.065472,-12.5,14.922676", "B1-10", "B1-11", "B1-12", "B1-13", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"]);
   const partitioned = { ...home, sofa: { x: -2.42, z: -3.02, yaw: 0 }, rocker: { x: 1.86, z: -2.96, yaw: 0 },
     cabinet: { x: -3.5, z: -1.13, yaw: 0 } };
   const vestibule = { ...home, rocker: { x: 2.1, z: -3.65, yaw: 0 }, cabinet: { x: -3.5, z: 0.25, yaw: 0 },

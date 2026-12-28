@@ -8,7 +8,7 @@ The relay carries up to four video viewers plus four audio-only listeners in pro
 
 ## Local setup
 
-Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053. Live controls use the island’s bedroom admission service from #1781.
+Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053 and 0055. Live controls use the island’s bedroom admission service from #1781.
 
 1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. Worker builds include the same-origin audio worklet. This option also permits the YouTube frame on the local site.
 2. Use the local Worker with `ENVIRONMENT=local`, a loopback HTTP `SITE_ORIGIN`, character repositories, bedroom access, privacy, interiors and editor enabled. Set `BEDROOM_LAPTOP_OWNER` to the same numeric GitHub ID on the Worker. The example selects w-s-bitcoin.

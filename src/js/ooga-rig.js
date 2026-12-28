@@ -32,10 +32,10 @@
     function mesh(key,unit,map,mirror=false){
       const p=byName[key],verts=[];
       const pivot=key==="hold"?byName.club.pivot:p.pivot;
-      for(const pos of p.v){
-        const local=pos.map((v,i)=>v-pivot[i]);
-        const [x,y,z]=map?map(...local):local;
-        verts.push(unit*x,unit*y,unit*z);
+      for(let i=0;i<p.v.length;i++){
+        const pos=p.v[i],x=pos[0]-pivot[0],y=pos[1]-pivot[1],z=pos[2]-pivot[2];
+        if(map){const at=map(x,y,z);verts.push(unit*at[0],unit*at[1],unit*at[2]);}
+        else verts.push(unit*x,unit*y,unit*z);
       }
       const id=mirror?key+"-mirror":key;
       let indices=topology.get(id);
@@ -66,7 +66,8 @@
     }
     // Project both the club and curled fingers into the SAME handle frame.
     // In OBL the wrist turns the thumb toward the tip, along local +/-X.
-    const grip=(x,y,z)=>byName.club.gripAxes.map(([i,j,k])=>x*i+y*j+z*k);
+    const along=(a,x,y,z)=>x*a[0]+y*a[1]+z*a[2];
+    const grip=(x,y,z)=>{const [a,b,c]=byName.club.gripAxes;return [along(a,x,y,z),along(b,x,y,z),along(c,x,y,z)];};
     function hand(side,unit){
       const hold=mesh("hold",unit,(x,y,z)=>{
         const [across,up,front]=grip(x,y,z);

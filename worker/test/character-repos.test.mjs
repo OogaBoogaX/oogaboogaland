@@ -643,7 +643,7 @@ test("contract: only the assigned public repository dresses a door, through bad 
   const url = new URL("https://site.test/api/characters/published?rooms=1");
   const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
   gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
-  assert.match((await sync()).error, /eligible room/);
+  assert.match((await sync()).error, /This door is taken/);
   assert.deepEqual(await rooms(), []);
   gh.room = JSON.stringify(layout);
   const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
@@ -1318,6 +1318,9 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
     contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
     repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
   env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  // Model a world after the three historical assignments have been
+  // migrated and the previous owners have released their rooms.
+  DB.raw.exec("DELETE FROM bedroom_legacy");
   for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
   assert.equal((await inactiveRooms(env)).size, 0);
   const url = new URL("https://site.test/api/characters/published?rooms=1");
@@ -1950,4 +1953,20 @@ test("regression: a valid room still allows Studio to repair a malformed charact
   const reply = await saving(env, me, { handle: me.login, base: null, character: JSON.parse(CANONICAL) });
   assert.equal(reply.status, 200);
   assert.equal(gh.writes.length, 1);
+});
+
+test("full bedroom feed keeps old 39-door tabs readable and v2 shows all 42", async t => {
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  const {roomKeys} = await import("../src/main-room.js");
+  DB.raw.exec("DELETE FROM bedroom_legacy");
+  for (const [i,key] of roomKeys.entries()) {
+    DB.raw.prepare("INSERT INTO players(id,login,created_at,last_login_at) VALUES (?,?,1,1)").run(5000+i,"resident"+i);
+    DB.raw.prepare("INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES (?,?,1)").run(5000+i,6000+i);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(key,5000+i,6000+i,JSON.stringify({format:1,room:key}));
+  }
+  const env={DB,CHARACTER_REPOS:"1",BEDROOM_EDITOR:"1",SITE_ORIGIN:"https://site.test"};
+  const feed=async suffix=>{const url=new URL("/api/characters/published?rooms=1"+suffix,env.SITE_ORIGIN);return (await handleCharacterRepos(new Request(url),env,url)).json();};
+  assert.equal((await feed("")).rooms.length,39);
+  assert.equal((await feed("&unified=1")).rooms.length,42);
 });

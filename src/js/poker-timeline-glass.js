@@ -8,6 +8,8 @@
     ["NOVEMBER 2012","FIRST HALVING"],["AUGUST 2017","SEGWIT ACTIVATES"],["NOVEMBER 2021","TAPROOT"]
   ];
   const M=BL.models,S=BL.scene;
+  // The bake reads each painting on the CPU, on every visit. In between a phone puts them away (picture-rest.js).
+  const REST=BL.pictureRest || {hold:canvas=>Promise.resolve(canvas),free(){}};
   // `read` keeps a canvas the bake reads back on the CPU, so reading it never waits for the GPU.
   const canvas=(width,height,read=false)=>{
     const c=document.createElement("canvas");c.width=width;c.height=height;
@@ -56,7 +58,7 @@
         return tile;
       }));
     }
-    return wallImages.get(art);
+    return wallImages.get(art).then(tile=>tile && REST.hold(tile));
   };
   // The inset glass follows the vault above and the ice-framed terrace opening below.
   const facade=(parent,lite)=>{
@@ -621,8 +623,13 @@
       prepare?.(g,true);
       if(!lite)group.dust=dust(group,windows,rect);
       group.projector=maps.projector;
+      img.close?.();atlas=null;
+      const {pokerCathedral:C}=BL,rose=C.roseGlass().imageSurface;
+      for(const tile of [portrait,portrait && outsideTiles.get(portrait),transfer,ceiling,landscape,rose?.canvas,groundMesh.imageSurface?.canvas,...maps.panes.map(p=>p.tile)])if(tile)REST.free(tile);
+      REST.free(maps.floor,true);REST.free(maps.wall,true);
     };
-    Promise.all([timeline(),entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt)]).then(images=>{
+    const painted=[BL.pokerCathedral.roseGlass(),groundMesh].map(g=>g.imageSurface?.canvas).filter(Boolean);
+    Promise.all([timeline(),entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt),...painted.map(REST.hold)]).then(images=>{
       if(!signal.aborted)return BL.buildTasks.run(illuminate(images),"poker",signal);
     }).catch(error=>{if(!signal.aborted)throw error;});
     // The grove can overlap the lower glass from a chaise. Inspect the same
@@ -639,9 +646,10 @@
         const view=ui.element("canvas");view.className="lounge-landscape";
         view.setAttribute("role","img");view.setAttribute("aria-label",title);
         wallTile(BL.pokerFamilyGlassArt).then(tile=>{
-          if(!tile || !view.isConnected)return;
+          if(!tile || !view.isConnected){if(tile)REST.free(tile);return;}
           view.width=tile.width;view.height=tile.height/2;
           view.getContext("2d").drawImage(tile,0,row*view.height,view.width,view.height,0,0,view.width,view.height);
+          REST.free(tile);
         });
       }};
     });

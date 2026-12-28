@@ -162,17 +162,6 @@
     const handoff = BL.voiceHandoff.build({ onSwitch: () => { if (media.available && mayJoin()) media.join({ takeover: true }); } });
     document.body.append(handoff.node);
     page.signal.addEventListener("abort", () => handoff.node.remove());
-    // A saved name not yet on the visitor's own tile (`renamed`): the audience socket opened again as soon as their voice
-    // is idle, so the server's next assertion carries it.
-    let renamed = false;
-    const RENAME_AGAIN_MS = 1500;
-    const renameTile = () => {
-      if (!renamed || !listening || state.voice.role === "speaker" || state.voice.busy) return;
-      renamed = false;
-      const kept = listening;
-      listening = null;
-      listen(kept);
-    };
     let profiles = null, profileControls = null, profileId = null;
     const syncProfileParticipant = () => {
       const row = state.room && state.session && state.audience.status === "live" && profileId &&
@@ -182,7 +171,6 @@
     const set = (patch) => {
       state = { ...state, ...patch, voice: media.state };
       if (profiles?.node?.open && (patch.audience || "room" in patch || "session" in patch)) syncProfileParticipant();
-      if (renamed) queueMicrotask(renameTile);
       shell.update(state);
       bar.update(state);
       menu.update(state);
@@ -328,7 +316,10 @@
         else if (msg?.t === "duel") media.duel(msg);
         town.apply(msg);
       }, status(next) {
-        if (next !== "live") media.duel({ op: "lost" });
+        if (next !== "live") {
+          town.clearRoster();
+          media.duel({ op: "lost" });
+        }
         set({ commons: { status: next } });
         if (next === "signed-out") Promise.resolve(auth.check("retry")).finally(() => { membership = null; joinCommons(); });
       } });
@@ -455,23 +446,8 @@
     page.signal.addEventListener("abort", offPortrait, { once: true });
     BL.profileOpen = openProfile;
     const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
-      demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),
-        // The name field: saved as the island's display name, then the Commons is joined again so the Room's welcome,
-        // and every line after it, carries the new name (as an island page joins again after its own rename). The
-        // account is read again so the footer shows it at once, and the audience socket, whose assertion names the
-        // visitor's own tile, is opened again (`renameTile`), at once for a listener and, for a speaker, once their voice
-        // is idle, so it never interrupts their speaking: until then a speaker's tile keeps the old name.
-        rename: async (display) => {
-          const result = await adapter.commonsName(display);
-          if (result.ok) {
-            membership = null; joinCommons();
-            // A check already under way may answer with the old name: asked again once it has.
-            if (state.auth === "checking") setTimeout(() => auth.check("rename"), RENAME_AGAIN_MS); else auth.check("rename");
-            renamed = true;
-            renameTile();
-          }
-          return result;
-        } },
+      demo: fixture ? adapter.demo : null, feed: feedOogas,
+      commons: { model: town, send: (data) => !!member && member.send(data) },
       contributors: () => adapter.contributors(),
       reactions: { bars, get picker() { return reactionBars; }, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
       // The island for setup and listener transfer (the bootstrap's `island`), or null.
@@ -480,7 +456,7 @@
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };
     // Everyone in a room can use its text chat. The Commons keeps its own membership gate.
     shell = BL.oogaChatShell.create({ root, ctx, selected: "chat", tabs: [
-      { id: "chat", label: "Ooga Chat", icon: "cloud", visible: () => true, view: chat },
+      { id: "chat", label: "Ooga Chat", icon: "offbeat", visible: () => true, view: chat },
       { id: "commons", label: "The Commons", icon: "chat", visible: () => contributor() || !!(state.mode === "live" && state.session && state.room), view: deferred("Messages", "panels", "commons") }
     ] });
     menu = BL.oogaChatMenu.create({ root, ctx, shell, install: () => device.install() });

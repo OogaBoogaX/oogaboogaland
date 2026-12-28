@@ -1,5 +1,7 @@
 // Personal rooms are local proposals. A successful review must never grant access or publish a layout.
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { roomActions } from "../../scripts/room-actions.mjs";
 import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
@@ -147,10 +149,10 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   for (const patch of [{ roomKey: "HQ-4" }, { floor: -7 }, { depth: 10 }, { entrance: null }])
     assert.throws(() => inspectInterior(JSON.stringify(data), { ...door, ...patch }), /destination/);
   const reserved = { ...door, roomKey: "0,-7,23.25" }, text = JSON.stringify(data);
-  assert.throws(() => inspectInterior(text, reserved), /destination/);
-  assert.throws(() => parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })));
+  assert.equal(inspectInterior(text, reserved).preview, true);
+  assert.deepEqual(parseMainRoom(JSON.stringify({ format: 1, room: reserved.roomKey })), { format: 1, room: reserved.roomKey });
   const result = migrationReview(text, reserved, false, door);
-  assert.equal(result.reserved, true);
+  assert.equal(result.reserved, false);
   assert.equal(result.portable, true);
   assert.equal(result.comparison.reserved, false);
   assert.equal(result.preview, true);
@@ -165,7 +167,7 @@ test("rule: reject stale destinations, hidden obstructions, spanning faces and s
   assert.deepEqual(paired.comparison.primaryOnly, []);
   assert.equal(paired.comparison.examples[0].issue, "screen: entrance");
   assert.equal(result.activation, false);
-  assert.match(result.blockers[0], /Reserved door/);
+  assert.deepEqual(result.blockers, []);
   assert.deepEqual(migrationReview(text, door).blockers, []);
   assert.throws(() => migrationReview(text, { ...reserved, floor: -7 }), /destination/);
   panel.visible = false;
@@ -322,6 +324,99 @@ test("contract: local previews toggle seats, reverse a turn in place and feed on
   assert.throws(() => check(data), /visibility/);
 });
 
+test("contract: a chair waits for the island and ignores late grants after departure or replacement", () => {
+  const data = screen();
+  data.interactions.push({ kind: "seat", id: "chair", at: [-2, .5, -2], yaw: 1 });
+  const art = globalThis.BL.roomData.publication(JSON.stringify(data));
+  const sent = [], BL = { roomData: globalThis.BL.roomData,
+    net: { state: { interiors: true, selfId: 3 }, interior: m => sent.push(m) } };
+  const context = { BL, window: { BL }, document: { hidden: false } };
+  for (const file of ["bedroom-use", "room-art"])
+    runInNewContext(readFileSync(new URL("../../src/js/" + file + ".js", import.meta.url), "utf8"), context);
+  const site = { key: door.roomKey, revision: "a".repeat(64) };
+  let admitted = true, blocked = false;
+  const walkable = (x, z, targetX, targetZ, floor, height, actor) => {
+    assert.equal(actor, player);
+    assert.deepEqual([x, z, targetX, targetZ, floor, height], [-1, door.z - 2, -2, door.z - 2, door.floor, 1.7]);
+    return !blocked;
+  };
+  const visit = () => BL.roomArt.visitor(door, 0, art, BL.roomArt.actionsFor(art, new Map(), false),
+    [], () => admitted, false, site, walkable);
+  const position = { x: -1, y: door.floor + 1, z: door.z - 2 };
+  const player = { camp: { seat: null }, root: { position }, baseY: 1, bodyHeight: 1.7 };
+  const crew = { player, sitPlayer(seat) { player.camp.seat = seat; seat.sitter = player; return true; },
+    standPlayer() { player.camp.seat.sitter = null; player.camp.seat = null; } };
+  const target = () => current.nearby(position.x, door.floor, position.z, 2);
+  const next = i => {
+    const m = sent.shift();
+    assert.equal(m.i, i);
+    return m;
+  };
+  const reply = (request, taken) => BL.bedroomUse.receive({ ...request, ok: true, slot: 1, version: 0, taken });
+  let current = visit();
+  current.sync(0);
+  assert.equal(target(), null);
+  reply(next(-1), [[16, 2]]);
+  assert.equal(target(), null);
+  BL.bedroomUse.receive({ ...site, taken: [] });
+  const sit = target();
+  assert.ok(sit.use(crew));
+  assert.equal(player.camp.seat, null);
+  position.x = 1;
+  reply(next(16), [[16, 3]]);
+  next(-2);
+  assert.equal(player.camp.seat, null);
+  position.x = -1;
+  assert.ok(sit.use(crew));
+  blocked = true;
+  reply(next(16), [[16, 3]]);
+  next(-2);
+  assert.equal(player.camp.seat, null);
+  blocked = false;
+  assert.ok(sit.use(crew));
+  const delayed = next(16);
+  current.dispose();
+  next(-2);
+  current = visit();
+  current.sync(0);
+  reply(delayed, [[16, 3]]);
+  assert.equal(player.camp.seat, null);
+  assert.equal(sit.use(crew), false);
+  reply(next(-1), []);
+  const reserve = () => {
+    assert.ok(target().use(crew));
+    reply(next(16), [[16, 3]]);
+    assert.equal(player.camp.seat.ry, 1);
+  };
+  reserve();
+  const held = player.camp.seat;
+  BL.bedroomUse.receive({ key: site.key, refresh: true });
+  current.sync(.1);
+  const refresh = next(-1);
+  assert.equal(player.camp.seat, held);
+  BL.bedroomUse.receive({ ...refresh, slot: 0, version: 0, taken: [[16, 3]] });
+  assert.equal(player.camp.seat, held);
+  assert.equal(sent.length, 0);
+  crew.standPlayer();
+  current.sync(.1);
+  next(-2);
+  reserve();
+  admitted = false;
+  current.sync(.1);
+  next(-2);
+  assert.equal(player.camp.seat, null);
+  admitted = true;
+  current.sync(.1);
+  reply(next(-1), []);
+  reserve();
+  BL.bedroomUse.reset();
+  next(-2);
+  assert.equal(player.camp.seat, null);
+  assert.equal(target(), null);
+  current.dispose();
+  assert.equal(sent.length, 0);
+});
+
 test("contract: a visitor must still be admitted, within reach and clear of the entire turn when acting", () => {
   const data = screen(), part = data.nodes[0];
   part.position = [2, 1, -2];
@@ -356,10 +451,39 @@ test("contract: a visitor must still be admitted, within reach and clear of the 
   assert.equal(turn.use(crew), false);
   online.step(2, []);
   assert.ok(turn.use(crew));
-  control.sample(2);
+  panel.rotation.y = part.rotation[1];
+  const actor = { x: 2, y: floor, z };
+  online.step(2, [actor], position, floor);
+  control.sample(2, false, online.obstructed);
+  assert.equal(panel.rotation.y, part.rotation[1]);
+  online.step(3, [], position, floor);
+  control.sample(3, false, online.obstructed);
   assert.equal(panel.rotation.y, part.rotation[1] + 1);
   online.dispose();
   assert.equal(turn.use(crew), false);
+  const animated = roomActions(art, new Map([["screen", panel]]), false);
+  const moving = globalThis.BL.roomArt.visitor(door, 0, art, animated, sweeps, () => admitted, false);
+  const draw = (now, others) => {
+    moving.step(now, others, position, floor);
+    animated.sample(now, false, moving.obstructed);
+  };
+  draw(0, []);
+  assert.ok(moving.nearby(1, floor, z, 2).use(crew));
+  draw(.25, []);
+  const partial = panel.rotation.y;
+  assert.ok(partial > part.rotation[1] && partial < part.rotation[1] + 1);
+  draw(.5, [actor]);
+  assert.equal(panel.rotation.y, partial);
+  position.x = 2;
+  draw(5, []);
+  assert.equal(panel.rotation.y, partial);
+  position.x = 1;
+  draw(8, []);
+  assert.equal(panel.rotation.y, partial);
+  draw(9, []);
+  assert.equal(panel.rotation.y, part.rotation[1] + 1);
+  moving.dispose();
+
   const local = visit(true);
   position.x = -1;
   const sit = local.nearby(-1, floor, z, 2);

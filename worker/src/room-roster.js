@@ -11,6 +11,7 @@ const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 const destinations = [
   ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
   ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
+  ["DESTINATION_HQ", "island-hq"],
 ];
 export function rosterSources(env) {
   if (!multiplayerRuntime(env)) return SOURCES;
@@ -153,7 +154,10 @@ export function roomRoster(room, clock = Date.now) {
             if (p.equipmentReady && p.equipment) row.outfit = p.equipment.revision;
           }
         }
-        if (!p.held && !p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
+        if (p.held) {
+          const lift = room.voiceBridge?.liftNotice(p);
+          if (lift) row.lift = lift;
+        } else if (!p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
         if (room.env.SITE_PM === "1") row.mailbox = room.siteMailbox?.(p);
         rows.push(row);
       }
@@ -191,6 +195,8 @@ export function roomRoster(room, clock = Date.now) {
       }
       if (!frame.full && (!current || frame.revision !== revision + 1)) return false;
       if (frame.batch) batch = frame.batch;
+      // Snapshot the existing MID before this same batch removes its route.
+      if (frame.lifts) for (const lift of frame.lifts) room.voiceBridge?.beforeDeparture(lift);
       const hadRoutes = routes.size;
       if (frame.full) { current = new Map(); routes.clear(); }
       const transferring = pending.size ? new Set(frame.pending) : null;

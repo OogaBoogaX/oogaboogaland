@@ -371,8 +371,7 @@
     });
   }
   net.subscribeRoster(refreshOutfit);
-  // An open profile follows its Ooga: a revision published from its owner's repository (a pet drawn on among it) is
-  // drawn again at once, and the visitor's own outfit, saved from the studio or another page, is read again and put on.
+  // Redraw an open profile on a published revision and reapply the visitor's outfit after a save on another page.
   if (BL.characterLive) BL.characterLive.subscribe((handle) => dialog.refresh(handle));
   let outfitRevision = -1;
   if (BL.equipment) BL.equipment.subscribe(async (state) => {

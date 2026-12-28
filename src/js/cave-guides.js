@@ -50,8 +50,9 @@
       if (slot.status === "dark") continue;
       byCave.set(index + 1, descriptor("cave", slot, mouth, index + 1)); stats.caves++;
     }
-    const vertices = island.geometry.verts, unit = island.unit;
-    for (const face of island.geometry.faces) {
+    const vertices = island.geometry.verts, unit = island.unit, faceAt = BL.compactGeometry.reader(island.geometry, ["matrixCave", "headquartersWindowReveal", "windowIndex"]);
+    for (let index = 0, count = island.geometry.faces.length; index < count; index++) {
+      const face = faceAt(index);
       if (slice && BL.buildTasks.due(slice, 255)) yield* BL.buildTasks.pause(slice);
       const context = byCave.get(face.matrixCave);
       if (!context || face.i.length < 3 || face.headquartersWindowReveal || face.windowIndex !== undefined) continue;

@@ -341,5 +341,13 @@
     requireField(new TextEncoder().encode(JSON.stringify(data)).length <= MAX_ART, "normalized publication size");
     return data;
   };
-  BL.roomData = { LIMIT, MAX_ART, limits, reviewRoom, inspect, publication, array };
+  // A standalone layout replaces the preset furniture. Use its four chair
+  // positions in document order, ignoring decorative anchors out of reach.
+  const bench = a => a.kind === "seat" && range(a.at[1], .35, .75);
+  const chairs = data => data.interactions.filter(bench).slice(0, 4);
+  const digest = async art => {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(art));
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  };
+  BL.roomData = { LIMIT, MAX_ART, limits, reviewRoom, inspect, publication, array, bench, chairs, digest };
 })();

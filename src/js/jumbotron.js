@@ -819,7 +819,14 @@
         recent: source.recent.filter((row) => (!repos || repos.has(row.repo)) && (!users || users.has(row.login)) && (!types || types.has(row.type))) };
     };
 
+    // A line of the hub's own over every page of the front board (new-year.js), until it is taken down with null.
+    let notice = null;
     const renderBoard = (target) => {
+      if (notice) {
+        clearBoard(target);
+        notice(target, BOARD_W);
+        return;
+      }
       if (!model) {
         clearBoard(target);
         drawText(target, "OOGATRON", 62, 44, PALETTE.accent, 2);
@@ -1031,6 +1038,10 @@
       setPaused(value) {
         paused = value;
         resetRotation = true;
+      },
+      setNotice(paint) {
+        notice = paint;
+        dirty = true;
       },
       setView(name, params) {
         if (!VIEWS[name]) return;

@@ -72,7 +72,7 @@
     count.dataset.tone = "idle";
     count.dataset.roster = "count";
     const select = make("select", "");
-    for (const [value, text] of [["recent", "Most recent contributions"], ["most", "Most contributions"]]) {
+    for (const [value, text] of [["recent", "Most recent"], ["most", "Most contributions"]]) {
       const option = make("option", "", text);
       option.value = value;
       select.append(option);
@@ -107,6 +107,15 @@
     }
     const listeners = new AbortController(), { signal } = listeners;
     const on = (target, type, fn) => target.addEventListener(type, fn, { signal });
+    // Share the spare height between whole rows as the window resizes or the voice footer moves.
+    // The first line keeps that height when a contributor opens their stats underneath it.
+    const touch = doc.defaultView.matchMedia("(pointer: coarse)");
+    const fitRows = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height, min = touch.matches ? 44 : 36;
+      const rows = Math.floor(height / min);
+      if (height) list.style.setProperty("--roster-row", `${rows ? height / rows : min}px`);
+    });
+    fitRows.observe(list);
     const rosterRank = (state) => own.sort === "recent" || state === "away" ? ROSTER_ORDER[state] : 0;
     // Every login's contributions in the newest reading, and the first time Oogatron saw them in
     // any org repository's history (`first_seen_at`, from before a repository joined the org too), worked out once a
@@ -146,7 +155,7 @@
     const names = new Set(roster.map(contributor => contributor.name));
     for (const [name, row] of rosterNodes) if (!names.has(name)) { row.li.remove(); rosterNodes.delete(name); }
     // countAway rescans on every roster state flip and online toggle; skip the writes until they change.
-    count.textContent = String(roster.length);
+    count.textContent = `${roster.length} total`;
     const updateAwayButton = () => {
       if (awayCount === awayShownCount && showAway === awayShownShow) return;
       awayShownCount = awayCount;
@@ -414,11 +423,18 @@
       if (!awayPlaced) place(awayRow);
     };
     select.value = own.sort;
+    // A native picker can leave :focus-visible on dismiss without firing change.
+    // Keep keyboard navigation (including switching to the arrows after a click) visible.
+    const clearPointer = () => select.removeAttribute("data-pointer");
+    on(select, "pointerdown", () => select.setAttribute("data-pointer", ""));
+    on(select, "keydown", clearPointer);
+    on(select, "blur", clearPointer);
     on(select, "change", () => {
       own.sort = select.value === "most" ? "most" : "recent";
       try { localStorage.setItem(sortKey, own.sort); } catch { /* Storage may be unavailable. */ }
-      select.blur();
+      if (select.hasAttribute("data-pointer")) select.blur();
       sortRoster();
+      list.scrollTop = 0;
     });
     // A change of presence repaints the dot without moving the row.
     const showOnline = (row) => {
@@ -476,7 +492,7 @@
         if (row.open) paintFace(row);
       }
     };
-    const dispose = () => listeners.abort();
+    const dispose = () => { fitRows.disconnect(); clearPointer(); listeners.abort(); };
     return { rows: rosterRows, setRow, showOnline, statsChanged, faceChanged, contributionsOf, dispose };
   };
   BL.rosterPanel = { build, create, stateAt, ageAt, STATE_LABELS, ROSTER_ORDER, STAT_KINDS };

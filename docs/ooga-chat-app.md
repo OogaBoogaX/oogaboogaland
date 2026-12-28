@@ -31,7 +31,7 @@ is unchanged and never stages the app.
 |---|---|
 | `src/ooga-chat/index.html` | the production entry: its policy, the title, the frame, and the script list |
 | `src/ooga-chat/fixture.html` | the review entry: the same files plus `ooga-chat-fixtures.js`, its root marked `data-adapter="fixture"` |
-| `src/ooga-chat/ooga-chat.css` | the app's layout; the look comes from `src/native.css` |
+| `src/ooga-chat/ooga-chat.css` | the app's layout and purple accents over the shared glass in `src/native.css` |
 | `src/ooga-chat/ooga-chat-config.js` | `BL.oogaChatConfig`: the bootstrap and session contracts and their parsers, the sign-in return, zones, storage keys and their sweep, the build identity |
 | `src/ooga-chat/ooga-chat-auth.js` | `BL.oogaChatAuth`: the account lifecycle (`create`) and what an account may do (`gates`) |
 | `src/ooga-chat/ooga-chat-roster.js` | `BL.oogaChatRoster`: one zone's audience from snapshots and deltas, and the space's order |
@@ -65,9 +65,9 @@ Shared with the island, one copy each:
 | `src/js/audience-tiles.js` | The Ooga Chat roster's circles (`BL.audienceTiles`), the island's Ooga Chat panel's and the app's alike: everyone in the zone as many to a row as fit at 76 px or more a column (six in a 600 px panel), scrolling in its slab, each tile kept by id and only its changed fields written |
 | `src/js/emoji-data.js`, `src/js/reaction-bar.js` | The island's own emoji panel (#655), in the Ooga Chat panel's footer: the ten reactions, the raised hand and the picker over every emoji, its skin tones and heart colours, from this browser's own choices (`ooga-reactions*`). `ooga-chat-app.js` hands it the audience socket as its connection: a tap is a `reaction` request, the hand a `hand` request an active speaker alone may make, and every reaction the server sends the zone pops over that participant's circle |
 | `src/js/voice-handoff.js` | The voice switch prompt's card, the island's and Ooga Chat's alike (Voice on another device, below): Switch here inside its click, Not now, and no focus taken by itself |
-| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`), with the island's name field at the Commons' top, saved as the island's display name (`commonsName`, `POST /api/chat/commons/name`). Their look is placed by `ooga-chat.css` |
+| `src/js/chat-policy.js`, `src/js/reaction-policy.js`, `src/js/commons-log.js` | The Commons for an eligible contributor (#670): the island's chat rules, the raised hand in each tone, and the conversation's log and composer, run over the app's own `/api/chat/commons` socket (`ooga-chat-http.js` `commons`). Their look is placed by `ooga-chat.css` |
 | `src/js/qr.js`, `src/js/banana-icon.js`, `src/js/jumbotron-font.js`, `src/js/factory-kiosk-core.js`, `src/js/factory-kiosk.js`, `src/js/donation-popup.js` | Feed the Oogas: the island's donation dialog and its kiosk screen, with the QR codes, the banana and the 5x7 letters they draw. The app opens it from its menu's Feed the Oogas while the feed is live (the fixture entry's demo aside), real over its own `/donations` relay, with `ooga-chat-donor.js` as its `game`; its frame is placed by `ooga-chat.css` |
-| `src/js/native-icons.js` | `BL.nativeIcons`: the menu's pixel icons (`bananas`, `roster`, `players`, `chat`), Ooga Chat's mark `cloud` (the menu icon on the island, and the app's favicons and icons), DSB Land's destination mark `dsb` and `voice()`, the roster's voice mark. `hud.js` fills the island's menu icons (`data-native-icon`) from it and draws its roster's voice mark with it |
+| `src/js/native-icons.js` | Shared menu and roster icons, including the cloud for people in a call and the mode icons for Browse chats and Start a chat. The Offbeat mark also supplies the app icons and favicons. |
 
 A module the app may load is either `src/ooga-chat/ooga-chat-*.js` or named in `SHARED` in `scripts/ooga-chat.mjs`;
 the build fails on anything else, so a renderer, scene, socket or game cannot reach the app by accident. A shared
@@ -125,12 +125,23 @@ Sound shortcut and adjusts the same level. The directory uses two columns when i
 in the voice room. Listeners fill any space left on the last speaker row before wrapping to the next row.
 "You" appears beside the visitor's role. Joining a room opens Room chat on
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
-The Commons for island-wide messages. Both views show portraits and use the same name color for a given
+The Commons for global text chat. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
 the stage menu when you can adjust that person's volume, throw at them or moderate them. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
-keeps its own draft. Edit name opens the island
-display name field. Cancel or Escape restores the last saved name. New messages jumps to the latest line when a message arrives while reading back.
+keeps its own draft. New messages jumps to the latest line when a message arrives while reading back.
+
+**Online Oogas.** In The Commons, press the online count to see players grouped by location. People in hosted chats
+through the app appear under **Ooga Chat** as speakers or listeners. Anyone also on the island appears once, in
+their island location. Press the count again, choose **Back to messages** or press Escape to return to your draft.
+While you wait for a place in a full chat, the online count still includes you.
+After a network drop, the roster clears and The Commons keeps your messages and draft while it reconnects.
+A new sign-in check after the session closes can clear that draft and reload the conversation.
+On a phone, stage controls and their confirmation dialogs remain available with the roster open.
+
+To change your display name, select your face in the top bar and edit **Display name** in **Your Ooga**.
+Saving the profile updates the name on both the island and Ooga Chat. Earlier messages keep their original names.
+
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.
@@ -176,12 +187,14 @@ Every visit opens on the chats. Outside a room, The Commons opens alongside them
 never signs in, signs out, changes the zone or touches voice. Each view uses the island's panel. Sign-in and the
 directory use the name in the bar in place of a second title. Both views stay the same height. In a single column the frame
 takes the page's height (up to 900px), the panel the frame's, and the panel's slab whatever its fixed parts leave,
-scrolling its own overflow. The account name and Sign out live in the menu at every width. The page shares the island’s
-menu tokens in `native.css`.
+scrolling its own overflow. The account name and Sign out live in the menu at every width. The standalone page
+uses the waveform's purple for actions, selections, sliders and keyboard focus. It keeps the near-black background,
+the island's glass, message author colours and microphone states.
 
 **Active chats.** The directory offers **All chats**, **OBL Live Stream** and **Voice Only**. Radio waves,
 a screen and a waveform identify the three filters. In narrow columns the labels stand alone. The same mode
-names appear on the rows, in the preview and in Start a chat. The preview explains how to watch after
+names appear on the rows, in the preview and in Start a chat. The dot beside each row's speaking and listening
+counts is purple for **Voice Only** and green for **OBL Live Stream**. The preview explains how to watch after
 joining. If the stream is paused, reconnecting or full, it says that voice is still available.
 Video starts only on **Watch gameplay**. On narrow screens the rows put the mode below the counts to leave
 room for the title. When the list is empty, the island illustration replaces the search field and phone filters.
@@ -286,7 +299,7 @@ server checks the capability again at every privileged operation.
 | `signing-out` | sign-out sent | (Sign out says Signing out) | no |
 | `error` | the session could not be checked | off, saying why | as last answered |
 
-**Microphone selection (#448).** The standalone app and hosted chats use the same **Mic ▾** picker beside Mute/Unmute as OBL (`microphone-picker.js`). In hosted chats a listener can also pick a preferred input before speaking, from the menu on compact screens. Opening the picker only lists inputs. If names are hidden, a separate Allow mic access press briefly opens and releases the device without publishing. While speaking, the picker names the current input. Switching it calls `oogaChatMedia.selectDevice`, replacing the outgoing sender track without changing the speaker lease or receive connection. The latest mute state is applied only after replacement succeeds; failed or cancelled switches release the candidate capture and retain the previous input where still available. The existing meter follows the new capture. An exact input selection lasts while capture is held. Releasing it leaves the next join with no device named, including after a reconnect hold expires, and that join asks for the last pick (`voice-mic` under the app's prefix; hosted chats share the island's `oogaboogaland.voice-mic`) as an `ideal`, so a reload keeps it and an unplugged one falls back to the browser default. Picking the default clears it. The dialog supports keyboard focus, Escape, native mobile selection and live device-list changes.
+**Microphone selection (#448).** The sliders icon beside **Microphone** opens the same picker as on the island (`microphone-picker.js`). In hosted chats a listener can choose an input before speaking from the desktop sidebar or Menu on compact screens. Opening the picker only lists inputs. If names are hidden, a separate Allow mic access press briefly opens and releases the device without publishing. While speaking, the picker names the current input. Switching it calls `oogaChatMedia.selectDevice`, replacing the outgoing sender track without changing the speaker lease or receive connection. The latest mute state is applied only after replacement succeeds; failed or cancelled switches release the candidate capture and retain the previous input where still available. The existing meter follows the new capture. An exact input selection lasts while capture is held. Releasing it leaves the next join with no device named, including after a reconnect hold expires, and that join asks for the last pick (`voice-mic` under the app's prefix; hosted chats share the island's `oogaboogaland.voice-mic`) as an `ideal`, so a reload keeps it and an unplugged one falls back to the browser default. Picking the default clears it. The dialog supports keyboard focus, Escape, native mobile selection and live device-list changes.
 
 Every sign-in lands as a listener, microphone closed: no choice panel, no automatic capture. The session is checked
 before any control shows, then again at its nearest deadline (expiry, or the end of an eligible answer's stale
@@ -712,10 +725,10 @@ zones, roles or privacy, grants no background microphone, and never gates listen
 
 **Manifest.** `manifest.webmanifest`: `id` and `start_url` `/`, `scope` `/`, `display` `standalone`, name and short
 name Ooga Chat, background and theme `#0a0a0b`, icons at 192, 512 and 512 maskable, plus the 32px and 64px favicons
-and the 180px Apple touch icon linked from the page. Every icon is Ooga Chat's mark (`nativeIcons.cloud`: the cloud
-under three dots in the purple of its speakers) drawn pixel for pixel by whole-number scaling, with its outline taking
-the colour of what it outlines so it reads on black: the manifest's icons on the theme colour, the maskable one inside
-the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build).
+and the 180px Apple touch icon linked from the page. The header and icons share the Offbeat waveform, five purple
+bars on a 16px grid (`nativeIcons.ICONS.offbeat`). The build scales them by whole pixels on the theme colour,
+keeping the maskable icon inside the platform's safe circle. The favicons have rounded corners
+(`appIcon` and `favicon` in the build).
 An installed launch opens `/`. A direct room link loads the app at `/<chat-code>`. The app remembers the code in
 that tab for the preview after sign-in and clears it from the address bar. An unknown path gets `404.html`,
 which sends it home. The sign-in return is `/` with a result code, so it works from

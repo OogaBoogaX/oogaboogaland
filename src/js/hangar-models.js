@@ -2721,11 +2721,18 @@
 
   // A board's lettering as a picture laid over its face: a see-through quad the board's size, in front of its tiles.
   const boardText = (key, r) => {
-    const B = LAYOUT.boards[key], canvas = document.createElement("canvas");
-    (key === "stats" ? paintStats : paintTimeline)(canvas, r, false);
+    const B = LAYOUT.boards[key];
+    // Painted when it first comes into view, and let go once it is on the GPU: the two hold 31 MB.
+    let canvas = null;
+    const draw = () => {
+      if (canvas) return canvas;
+      canvas = document.createElement("canvas");
+      (key === "stats" ? paintStats : paintTimeline)(canvas, r, false);
+      return canvas;
+    };
     const w = B.w, h = B.h, z = 0.085;
     const geo = { verts: [-w / 2, -h / 2, z, w / 2, -h / 2, z, w / 2, h / 2, z, -w / 2, h / 2, z], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "alpha", bright: 0.08 };
+    geo.imageSurface = { fallback: draw, dropPicture: () => { canvas = null; }, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "alpha", bright: 0.08 };
     return geo;
   };
   // A board painted whole into `canvas` for the board dialog.

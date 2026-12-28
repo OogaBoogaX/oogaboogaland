@@ -11,7 +11,7 @@
     const v=points.map(p=>M.pushVert(g,...p)),rgb=BL.math.hexToRgb(color);
     M.face(g,v,rgb,{emissive:e});M.face(g,v.slice().reverse(),rgb,{emissive:e});
   };
-  const water=M.cached(()=>{
+  const water=M.variants(still=>{
     const canvas=document.createElement("canvas"),w=canvas.width=2048,h=canvas.height=512;
     const c=canvas.getContext("2d"),rand=BL.math.mulberry32(71203);
     const grad=c.createLinearGradient(0,0,0,h);
@@ -48,7 +48,8 @@
       c.lineWidth=rand()*2.5+.4;c.beginPath();c.moveTo(x,y);
       c.quadraticCurveTo(x+6,y+rand()*9-4,x+12+rand()*23,y+rand()*7-3);c.stroke();
     }
-    for(let j=0;j<14;j++){
+    // The far schools, but in Cold Storj's sea (`still`).
+    for(let j=0;j<(still?0:14);j++){
       const a=rand()*w,b=219+rand()*120;
       c.fillStyle="#072e5d80";
       for(let i=0;i<54;i++){
@@ -69,7 +70,7 @@
   // Split the underside at the same landing boundaries as the upstairs
   // water and at the vault windows. No face can bridge a dry opening.
   // Away from the den (Cold Storj's cave) the surface is whole.
-  const makeCanopy=(lite,cx,cz,den)=>{
+  const makeCanopy=(lite,cx,cz,den,still)=>{
     const g=M.geometry(),left=cx-112,right=cx+112,rear=cz-84,front=den?BL.pokerAquarium.farBank:cz+84;
     const holes=den?[...BL.pokerGalleryLifts.shells,...BL.pokerGlacier.panes.map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}))]:[];
     const xs=new Set([left,right]),zs=new Set([rear,front]);
@@ -88,7 +89,7 @@
     }
     if(lite){
       const h=(front-rear)*1.8;
-      g.imageSurface={canvas:water().imageSurface.canvas,rect:[left-2,-rear-h,right-left+4,h],version:1,smooth:true};
+      g.imageSurface={canvas:water(still?1:0).imageSurface.canvas,rect:[left-2,-rear-h,right-left+4,h],version:1,smooth:true};
     }else for(const f of g.faces)f.water="undersea";
     g.fogPierce=1;g.castShadow=false;
     return g;
@@ -112,7 +113,7 @@
     }
     c.globalCompositeOperation="lighter";
     cloud(512,110,63,"#a31c02",.83);cloud(512,109,25,"#ff6607",.97);
-    return {...water(),imageSurface:{...water().imageSurface,canvas}};
+    return {...water(0),imageSurface:{...water(0).imageSurface,canvas}};
   });
   const jelly=M.cached(()=>{
     const p=[],dome=M.lathe({segments:22,profile:[[0,.015],[.39,.024],[.61,-.11],[.63,-.05],[.55,.14],[.41,.26],[.21,.34],[0,.37]],
@@ -268,12 +269,13 @@
   // `den` false builds the same sea round any other glass (Cold Storj's cave, keep-storj-cave.js): no volcano, none
   // of the Ember Den's own landings, ledges or channel, and the schools kept over `clear` (a box: x0, x1, z0, z1, and
   // the depth `y` they rise to over it) where a way in runs under the sea.
-  const buildSteps=function* (add,lite,slice,{west,east,rear,front,den=true,clear=null}) {
+  // `still` is Cold Storj's: the water alone, its floor its own (keep-graves.js).
+  const buildSteps=function* (add,lite,slice,{west,east,rear,front,den=true,clear=null,still=false}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
-    const lid=add(makeCanopy(lite,cx,cz,den),0,-.12,0);
+    const lid=add(makeCanopy(lite,cx,cz,den,still),0,-.12,0);
     lid.rotation.x=-pi/2;
     if(lite)lid.depthBias=10;
-    const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=den?BL.pokerGalleryLifts.front:-Infinity;
+    const a=(east-west)/2,b=(front-rear)/2,blue=water(still?1:0),landing=den?BL.pokerGalleryLifts.front:-Infinity;
     // Extend the south backdrop beyond the crater. The side sheets grow
     // only at that end so the north wall stays by the vault windows.
     const stretch=112/84,southReach=den?BL.pokerAquarium.farBank-cz:84;
@@ -290,12 +292,12 @@
     }
     yield* BL.buildTasks.pause(slice);
     const gardens=[],shoals=[],animals=[],rays=manta();
-    for(let j=0;j<8;j++){
+    if(!still)for(let j=0;j<8;j++){
       gardens.push(garden(j%4,lite || j>=4,rand,j>=4));
       if(j<4)shoals.push(fish(j,lite));
       yield* BL.buildTasks.pause(slice);
     }
-    for(let side=0;side<4;side++){
+    if(!still)for(let side=0;side<4;side++){
       const sign=side<2?1:-1,span=side%2?b:a;
       // Keep a channel for the blue whale outside the near banks.
       for(let row=0;row<2;row++){
@@ -356,21 +358,23 @@
       const bell=!lite && g===jelly(),school=!lite && g===silversides();
       animals.push({node,wings,bell,school,offset,start,arc,lap,y,speed,phase:rand()*tau});
     };
-    for(let j=0;j<(lite?9:24);j++){
-      const offset=1.9+j%3*.94,start=j*38+27,speed=(j%2?-1:1)*(.88+rand()*.96),y=-6.4-(j*4.63)%18.7;
-      for(let i=0;i<(lite?5:14);i++){
-        const u=rand()-.5;
-        stock(shoals[j%4],offset+rand()*1.6,start+u*14,y+u*1.7+rand()*2.1-1,speed,.46+rand()*.98);
+    if(!still){
+      for(let j=0;j<(lite?9:24);j++){
+        const offset=1.9+j%3*.94,start=j*38+27,speed=(j%2?-1:1)*(.88+rand()*.96),y=-6.4-(j*4.63)%18.7;
+        for(let i=0;i<(lite?5:14);i++){
+          const u=rand()-.5;
+          stock(shoals[j%4],offset+rand()*1.6,start+u*14,y+u*1.7+rand()*2.1-1,speed,.46+rand()*.98);
+        }
       }
-    }
-    for(let i=0;i<5;i++)stock(rays.body,12,31+82*i,-10.7-i%3*5.4,1.75,i%2?.83:1.23,true);
-    if(!lite)for(let j=0;j<11;j++)stock(silversides(),18+j%3*2,24+j*37,-24.3+j%5*3,1.6,1);
-    if(!lite)for(let j=0;j<6;j++)for(let k=0;k<3;k++){
-      stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-12.2-j%2*10.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
+      for(let i=0;i<5;i++)stock(rays.body,12,31+82*i,-10.7-i%3*5.4,1.75,i%2?.83:1.23,true);
+      if(!lite)for(let j=0;j<11;j++)stock(silversides(),18+j%3*2,24+j*37,-24.3+j%5*3,1.6,1);
+      if(!lite)for(let j=0;j<6;j++)for(let k=0;k<3;k++){
+        stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-12.2-j%2*10.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
+      }
     }
     // A second current, above the reef under the east suite windows.
     const bells=[];
-    for(let j=0;j<(lite?4:11);j++){
+    for(let j=0;j<(still?0:lite?4:11);j++){
       const r=j===0?2.25:.63+.64*rand();
       bells.push(add(jelly(),east+4+j%4*1.4,0,(den?0:cz)+(j?j*2.24-12:2),0,r,r));
     }
