@@ -284,7 +284,7 @@ test("rule: a sink scores once, the ship is back afloat, and the first to the ta
   assert.equal(m.phase, P.idle);
 });
 
-test("rule: a ranked win is every player's on the side, crew too; a side with nobody for half of it makes it unranked; a draw names nobody", () => {
+test("rule: a ranked win is every player's on the side who was in half of it, crew too; a side with nobody for half of it makes it unranked; a draw names nobody", () => {
   const out = (m, lead) => { while (m.phase === P.battle) { m.debug.score[0] = lead; m.debug.score[1] = 0; hold(m); m.step(0.5); } return m.takeResult(); }, win = (m) => out(m, 1);
   const m = battle(5, 1), [a] = shipsOf(m, 0);
   assert.deepEqual(a.crew, [1, 5]);
@@ -298,6 +298,14 @@ test("rule: a ranked win is every player's on the side, crew too; a side with no
   const part = (id) => m.state().who.find((r) => r[0] === id)[8], late = part(9);
   assert.equal(part(2), 1, "there from the start, the whole match counts");
   assert.ok(Math.abs(late - (1 - at / T.battle)) < 0.02 && late < 0.9, "one who joined late, only the share they were in");
+  // The leaderboard's win is only for whoever was in at least half of it: one in just before, one just after.
+  const h = battle(1, 1);
+  held(h, T.battle / 2 - 5); assert.ok(h.join(8, 0, "p8"));
+  held(h, 10); assert.ok(h.join(9, 0, "p9"));
+  const half = win(h);
+  assert.equal(half.winner, "fiat", "the side's win counts all the same");
+  assert.deepEqual(half.captains.map((c) => c.id), [1, 8], "a player in for less than half of it gets no win to their name");
+  assert.ok(h.due(9), "but is still paid for their share");
   const n = battle(1, 1);
   n.gone(101);
   held(n, T.leave + 0.5);

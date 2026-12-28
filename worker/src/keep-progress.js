@@ -136,10 +136,10 @@ export const bound = (prev, next, seconds, credit = null) => {
   // a quest twice, so its experience and bananas are credited by the quest rather than by time.
   let cut = false;
   // A quest once done stays done: a write that leaves one out has it put back, so no quest is paid twice by dropping
-  // it from one write and claiming it again in the next.
+  // it from one write and claiming it again in the next; those kept come first, so the most a record holds never drops one.
   if (prev) {
     const kept = base.p.done || [], lost = kept.filter((id) => !next.p.done.includes(id));
-    if (lost.length) { next.p.done = [...next.p.done, ...lost]; cut = true; }
+    if (lost.length) { next.p.done = [...new Set([...kept, ...next.p.done])].slice(0, P.MAX_DONE); cut = true; }
   }
   // Nor are the dice ever given up: a page from before the land had them leaves them out of the purse it saves.
   if (prev) for (const id of DICE) if (base.purse.owned.includes(id) && !next.purse.owned.includes(id)) { next.purse.owned.push(id); cut = true; }

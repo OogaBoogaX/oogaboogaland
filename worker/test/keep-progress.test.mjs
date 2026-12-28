@@ -695,6 +695,24 @@ test("rule: a saved copy keeps the sailing weapons bought and refuses one it doe
   assert.deepEqual(P.canBuyGear(there, "thor"), { ok: true, ship: 7, level: 1, price: 2000 });
 });
 
+test("regression: a page or Worker from before a quest was added refused the whole save that had it done; the quest is kept, and pays nothing", async () => {
+  const state = P.load({ xp: 500, shipXp: 0, done: ["lanes", "newquest"] });
+  assert.deepEqual([state.xp, state.done], [500, ["lanes", "newquest"]]);
+  assert.equal(P.quest(state, "newquest").xp, 0);
+  for (const done of [["lanes", "lanes"], ["Not an id"], [7], Array.from({ length: 33 }, (_, i) => "q" + String.fromCharCode(97 + i % 26, 97 + Math.floor(i / 26)))]) assert.equal(P.load({ xp: 0, shipXp: 0, done }), null);
+  // Through the server and back it is still there, with no reward credited for it.
+  const { call } = setup(), of = (xp, done) => ({ ...record(xp), p: { ...record(xp).p, done } });
+  const one = await (await call("PUT", { revision: 0, data: of(100, ["lanes"]) })).json();
+  const two = await (await call("PUT", { revision: one.revision, data: of(P.MAX_XP, ["lanes", "newquest"]) })).json();
+  assert.deepEqual(two.data.p.done, ["lanes", "newquest"]);
+  assert.equal(two.data.p.xp, 100 + P.POOL.xp, "no more than the pool");
+  // A write that leaves those out and fills the list with others keeps them, and the record still reads.
+  const others = Array.from({ length: P.MAX_DONE }, (_, i) => "q" + "a".repeat(i % 8) + "b".repeat(1 + Math.floor(i / 8)));
+  const three = await (await call("PUT", { revision: two.revision, data: of(100, others) })).json();
+  assert.deepEqual(three.data.p.done.slice(0, 2), ["lanes", "newquest"]);
+  assert.ok(P.load(three.data.p), "it still loads");
+});
+
 test("rule: a save that lists the elite longship, once a class of its own, loads as owning the great longship", () => {
   const P = globalThis.BL.keepProgress, of = (ships) => P.load({ xp: 0, shipXp: P.SHIP_TOTAL[10], ships });
   assert.deepEqual(of(["elite"]).ships, ["large"]);

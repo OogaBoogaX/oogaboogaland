@@ -258,7 +258,7 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   events, result) and the leaderboard as `swb`. In a battle a page whose player is neither in it nor near its dock or
   its arena gets `sw` without the players, ships, shards, clouds, mines and events (`brief`). Islands, forts and blocks are all decided here. The result of a ranked match (both sides had a person for at least half of it) is written once to D1 through
   `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migrations 0021 and 0056), a win for everyone on
-  the winning side; it also answers the public `GET /api/shipwars` (kept in the edge cache, `caches.default`, for
+  the winning side who was in at least half of it (`WIN_PART`); it also answers the public `GET /api/shipwars` (kept in the edge cache, `caches.default`, for
   15 s). A hit counts from a ship the shooter captains or whose gun they man (or let go of within a ball's flight,
   8 s), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a player gone in the
   countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still hides it, and the

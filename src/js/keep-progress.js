@@ -120,6 +120,8 @@
   const enemyFires = (cls) => (SHOT.enemyLevel[cls] || 0) >= SHOT.enemyFire;
   const fresh = () => ({ xp: 0, shipXp: 0, mastery: {}, ships: [], upgrades: {}, done: [], shot: [], gear: [] });
   const whole = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  // A quest's id as a saved state may hold it, and how many: as the Worker checks its quests' steps.
+  const QUEST_ID = /^[a-z]{1,16}$/, MAX_DONE = 32;
   /** `raw` as a checked state, or null for anything that is not one. */
   const load = (raw) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -135,10 +137,11 @@
       // (one saved while the great longship's present look was sold as a class of its own, `elite`, has the great longship)
       for (const c of raw.ships.includes("elite") ? [...new Set(raw.ships.map((c) => c === "elite" ? "large" : c))] : raw.ships) { if (!SHIP_CLASSES.includes(c) || out.ships.includes(c)) return null; out.ships.push(c); }
     }
-    // The quests already paid for, so a quest pays once on every device.
+    // The quests already paid for, so a quest pays once on every device. One this page does not know (added since it
+    // was opened) is kept as it is and pays nothing here, so the rest still loads and saving it loses nothing.
     if (raw.done !== undefined) {
-      if (!Array.isArray(raw.done) || raw.done.length > Object.keys(QUEST_XP).length) return null;
-      for (const id of raw.done) { if (!Object.hasOwn(QUEST_XP, id) || out.done.includes(id)) return null; out.done.push(id); }
+      if (!Array.isArray(raw.done) || raw.done.length > MAX_DONE) return null;
+      for (const id of raw.done) { if (typeof id !== "string" || !QUEST_ID.test(id) || out.done.includes(id)) return null; out.done.push(id); }
     }
     if (raw.shot !== undefined) {
       if (!Array.isArray(raw.shot) || raw.shot.length > SHOT_KINDS.length) return null;
@@ -251,6 +254,6 @@
   BL.keepProgress = { CAP, SHIP_CAP, WORTH, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, bestRank, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_PAY, shipwarsPay, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, MAX_DONE, SHIPWARS_PAY, shipwarsPay, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
     fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();

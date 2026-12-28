@@ -1,7 +1,7 @@
 // ShipWars' leaderboard (D1 `shipwars_factions` and `shipwars_captains`, migrations 0021 and 0056): every ranked match the Keep's
 // object ends (worker/src/games/keep.js, src/js/keep-shipwars.js `takeResult`) is recorded once with `record`: a win
 // for the winning faction, a loss for the other, and a win for each player on the winning side as
-// it ended, crew as well as captains. A draw records nothing, nor does a match one side had no players in for half of it.
+// it ended who was in at least half of it, crew as well as captains. A draw records nothing, nor does a match one side had no players in for half of it.
 // The rows of the first two factions, `bigbtc` and `pleb`, stay as they were and are shown nowhere.
 // `GET /api/shipwars` answers the board for anyone: each faction's wins and losses and its five players with the
 // most wins (level on wins, the latest win first), by display name and login, never an id. Kept in the edge cache

@@ -43,7 +43,8 @@
 // enemy to touch it; and for her whole side `hash`, its islands mining `rate` times as fast, and `cold`, its nearest island (or the
 // next it takes, with none held) not to be brought down.
 // A match is `ranked` if both factions had a player for at least half of it. The result, once (`takeResult`): a ranked
-// match's winning faction and its players as it ended, for the leaderboard; a draw names nobody, an unranked match
+// match's winning faction and those of its players as it ended who were in at least `WIN_PART` of it, for the leaderboard;
+// a draw names nobody, an unranked match
 // gives none. Each player's row (`who`) then says the share of it they were in (`part`, 0 till it ends), which with
 // their sinkings and the islands they took is what it pays them (keep-progress.js `shipwarsPay`). What each is owed is kept
 // (`due(id)`) until their page says it has paid them (`paid(id, n)`) or the next match ends, so a page asleep or out of
@@ -124,6 +125,8 @@
     const A = L.SHIPWARS.arena, a = Math.atan2(z - A.z, x - A.x) + turn, d = A.r + reach + 14;
     out.x = r1(A.x + Math.cos(a) * d); out.z = r1(A.z + Math.sin(a) * d); return out;
   };
+  // The least share of a match a winning player must have been in for the win to go to their name.
+  const WIN_PART = 0.5;
   // How long an event stays in what the pages get, s.
   const HEARD = 2;
 
@@ -236,7 +239,7 @@
       const ranked = both >= t / 2, won = [];
       for (const p of players.values()) p.part = 1 - p.at / t;
       t = 0;
-      if (winner >= 0) for (const p of players.values()) if (p.f === winner) won.push({ id: p.id, name: p.name });
+      if (winner >= 0) for (const p of players.values()) if (p.f === winner && p.part >= WIN_PART) won.push({ id: p.id, name: p.name });
       result = { winner, ranked, captains: won.map((c) => c.name), score: [score[0], score[1]] };
       pending = ranked ? { winner: winner < 0 ? null : FACTIONS[winner], loser: winner < 0 ? null : FACTIONS[1 - winner], captains: won } : null;
       say(["end", winner]);
