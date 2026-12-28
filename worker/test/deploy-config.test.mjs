@@ -60,6 +60,8 @@ test("rule: island deployments serialize equipment retention, migrations and the
         assert.match(job, /^    if: github.ref == 'refs\/heads\/rock'$/m);
         if (name !== "preflight") assert.match(job, /^    needs: preflight$/m);
         else {
+          assert.match(job, /&reviewed_release[\s\S]+if: inputs\.profile_digest != ''[\s\S]+node scripts\/release-production\.mjs verify/);
+          assert.match(deploy, /\*reviewed_release[\s\S]+id: multiplayer/);
           assert.match(job, /node scripts\/multiplayer-release\.mjs production preflight/);
           assert.doesNotMatch(job, /secrets\.|upload-artifact/);
         }

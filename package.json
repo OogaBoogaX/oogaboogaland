@@ -15,6 +15,7 @@
     "build:site": "node scripts/site.mjs _site --audio-assets --image-assets --worker-page --page-assets --headers worker/_headers && npm run -s build:worker-data",
     "build:worker-data": "node scripts/characters.mjs && node scripts/characters.mjs --json > worker/src/characters.gen.json && node scripts/tess-facts.mjs > worker/src/tess-facts.gen.json",
     "build:ooga-chat": "node scripts/ooga-chat.mjs",
+    "release:production": "node scripts/release-production.mjs",
     "serve": "node scripts/serve.mjs",
     "watch": "node scripts/serve.mjs --watch",
     "characters": "node scripts/characters.mjs --list",

@@ -3,6 +3,10 @@ name: Deploy OBL production
 on:
   workflow_dispatch:
     inputs:
+      profile_digest:
+        description: "Routine releases use npm run release:production. For manual dispatch, leave this blank and first verify #1480 and the production profile both approve the exact rock SHA."
+        type: string
+        required: false
       from_roster:
         description: First split only. Pause joins and disconnect the original island and aquarium before switching.
         type: boolean
@@ -31,6 +35,14 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - &reviewed_release
+        name: Check the commit and profile confirmed by the maintainer
+        if: inputs.profile_digest != ''
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          MULTIPLAYER_PROFILE: ${{ vars.MULTIPLAYER_PRODUCTION_PROFILE }}
+          PROFILE_DIGEST: ${{ inputs.profile_digest }}
+        run: node scripts/release-production.mjs verify
       - name: Verify reviewed multiplayer profile before building
         if: vars.MULTIPLAYER_PRODUCTION_PROFILE != ''
         env:
@@ -124,6 +136,7 @@ jobs:
       - name: Preserve published hat versions and wardrobe pieces
         id: equipment
         run: node scripts/equipment-retention.mjs preflight production .
+      - *reviewed_release
       - name: Prepare the reviewed multiplayer release
         id: multiplayer
         if: vars.MULTIPLAYER_PRODUCTION_PROFILE != ''

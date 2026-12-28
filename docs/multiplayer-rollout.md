@@ -146,14 +146,41 @@ reviewed commit. Leave `sha` out of the staging variable. The separate
 `scripts/multiplayer-tree.mjs` and the reviewed tree from `heads.json`.
 Production has no unmerged preview path.
 
-For every production profile include `sha` with the full approved commit
-of the release checkout. A later merge does not update that approval. For
-a routine release with unchanged multiplayer settings, first confirm the
-exact new Rock revision in #1480 and have the maintainer update just the
-profile's `sha` to that approved commit. Check that the mode, limits, routes
-and voice options are unchanged; a configuration change needs its own
-review. Do not clear the variable or refresh the approval automatically
-to make a failed run pass.
+### Routine production releases
+
+For an unchanged multiplayer configuration, one maintainer at a time runs
+`npm run release:production` from a trusted copy of OBL with Git, Node 22 and
+`gh` signed in to GitHub.com. Use an account with Maintain or Admin access
+that can comment on [#1480](https://github.com/OogaBoogaX/oogaboogaland/issues/1480),
+update the repository variable and dispatch and watch Actions. Complete
+[any required staging](pull-requests.md#after-the-merge) first.
+
+1. Review the commits since the last successful OBL production run, the
+   comparison link and the saved profile. Check mode, limits, routes and
+   voice settings. The command fetches official `rock` into a temporary
+   checkout and runs its preflight with the proposed SHA. For just this
+   preview, use `npm run release:production -- --dry-run`. It reads GitHub
+   without posting, changing the variable or dispatching.
+2. Enter the full SHA to approve and release that commit. Any other answer
+   cancels. The command records the decision on #1480, updates only `sha`
+   in `MULTIPLAYER_PRODUCTION_PROFILE`, reads it back and repeats preflight.
+   It checks production, the profile and `rock` again before dispatching
+   **Deploy OBL production** and watches the returned run. Actions verifies
+   the commit and profile together before building and again before publishing.
+3. Follow the [post-deploy checks](../README.md#deploying-to-cloudflare).
+   If interrupted, inspect the issue, variable and Actions run before retrying.
+   These are separate GitHub writes. A recorded approval or updated variable
+   can remain even if no run started. Never overwrite another maintainer's
+   change or reuse approval for a later merge.
+
+### Manual production dispatch
+
+Use the [release profiles](#release-profiles) procedure for changes to settings,
+cutovers, drains and recovery. Each needs separate review. Confirm the exact
+`rock` commit on #1480 and set the profile's full `sha` to that approved commit.
+Do not clear the variable or refresh approval automatically to pass a failed run.
+In **Actions → Deploy OBL production → Run workflow**, select `rock` and leave
+`profile_digest` blank. The guided command supplies it for routine releases.
 
 Before dispatching, from the exact approved checkout, a maintainer can
 validate the saved profile without writing any configs or deploying:

@@ -207,7 +207,9 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 | Environment | URL | Deploys |
 |---|---|---|
 | Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | by hand on any branch, to try a change before production: **Actions → Deploy OBL staging → Run workflow**. It stays until the next staging deploy. Ooga Chat's staging is a deploy of its own: **Deploy OC staging** |
-| Production | https://oogabooga.land | by hand when a maintainer decides, and after staging only for a change that needs trying there ([which ones](docs/pull-requests.md#after-the-merge)): **Actions → Deploy OBL production → Run workflow** on `rock` |
+| Production | https://oogabooga.land | A maintainer runs `npm run release:production` for a [routine release](docs/multiplayer-rollout.md#routine-production-releases) from `rock`, after [any required staging](docs/pull-requests.md#after-the-merge). |
+
+Preview with `npm run release:production -- --dry-run`. The release command shows the changes and saved multiplayer settings. Entering the full commit SHA approves that revision on #1480, pins the profile and starts **Deploy OBL production**. For a cutover, drain or recovery, follow the [manual procedure](docs/multiplayer-rollout.md#release-profiles).
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 
