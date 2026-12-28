@@ -23,7 +23,8 @@
   };
   const registry = validate({ schema: 1, entries: [
     // This is the existing lab display's external link, not a newly certified third-party release.
-    { id: "entropylab", name: "EntropyLab site", description: "The independent EntropyLab project site, also linked from the mainland lab display.", repository: "OogaBoogaX/entropylab", url: "https://entropylab.online/", status: "open" }
+    { id: "entropylab", name: "EntropyLab site", description: "The independent EntropyLab project site, also linked from the mainland lab display.", repository: "OogaBoogaX/entropylab", url: "https://entropylab.online/", status: "open" },
+    { id: "bitcoin-bull-hood", name: "The Bitcoin Block", description: "Every hood has a block. Walk this one as a gold bull. Ring the exchange bell, drop into the Trenches, ride to Central Park, hear real Bitcoin blocks rap, and pick up one true Bitcoin fact at every place. Game money only.", repository: "BitByBitBullish/bitcoin-bull-hood", url: "https://bitbybitbullish.github.io/bitcoin-bull-hood/ooga/", status: "open" }
   ] });
   for (const row of registry.entries) Object.freeze(row);
   Object.freeze(registry.entries); Object.freeze(registry);
