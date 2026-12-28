@@ -77,9 +77,21 @@ merged it, so merging an old pull request today is activity today.
 
 ## Activity and contribution counts
 
-Activity and the counts are two different things. Activity is everything
-Oogatron sees, and it alone sets an Ooga's state and the cave it works at: a push
-to a pull request's branch, a comment or a merge wakes an Ooga at once.
+Activity sets an Ooga's state and the cave it works at. A push to a pull
+request's branch, a comment or a merge wakes an Ooga.
+
+With [fork activity](https://github.com/OogaBoogaX/oogaboogaland/issues/1997)
+enabled on Oogatron, a contributor can also wake their Ooga before opening a PR.
+Push a commit GitHub attributes to you to any branch of your own public OBL fork.
+The hour starts at the commit time. Creating a fork, syncing upstream or pushing
+the same commit twice never restarts it. Local work is invisible until pushed.
+
+Schema 3 can carry `obl_fork_activity`, an array of `{ login, last_seen_at }`
+rows. The page and the hosted island take the newest time for each existing
+Ooga and its OBL cave. The bake and the Ooga Chat feed preserve these rows
+separately. They never add repository chips, contribute to the recent ticker,
+change who qualifies as a contributor or increase any count. An eventual PR
+and merge follow the same counting rules as before.
 
 The counts (the Contributions number on a roster strip, its kinds, its repository
 chips, the "most contributions" sort and the jumbotron's leaderboards) follow
@@ -95,7 +107,7 @@ GitHub's contribution graph, within the OogaBoogaX repositories alone:
   total, and the snapshot carries a
   `merges` count and leaderboard of their own.
 
-Oogatron keeps both from one store: every distinct event is activity
+For upstream work, every distinct event is activity
 (`counted`), and its `tally` is what the counts read. See Oogatron's README,
 How activity is counted.
 

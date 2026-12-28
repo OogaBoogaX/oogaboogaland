@@ -53,6 +53,10 @@ const snapshot = {
   meta: { generated_at: stats.meta.generated_at, org: stats.meta.org, schema_version: stats.meta.schema_version },
   totals: { contributors: stats.totals.contributors, ...counts(stats.totals) },
   leaderboards: boards(stats.leaderboards),
+  // Only the activity readers use these times. Never extend a leaderboard or repo membership.
+  ...(Array.isArray(stats.obl_fork_activity) ? {
+    obl_fork_activity: stats.obl_fork_activity.map(({ login, last_seen_at }) => ({ login, last_seen_at }))
+  } : {}),
   repos: stats.repos.map((r) => ({
     name: r.name,
     totals: { contributors: r.totals.contributors, ...counts(r.totals) },

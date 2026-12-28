@@ -3561,6 +3561,14 @@ const { contributorActivityProbe } = (() => {
         second.activity.get("oogaboogax/entropylab") === at - 60000 && second.lastCommitAt === at - 30000 &&
         hasRecentActivity(second, "oogaboogax/entropylab", at) && stateFor(second, at) === "working";
       const wrongOrg = applySnapshot(orgSnapshot("SomeoneElse", second.name, 0), at) === 0;
+      const forkTime = at - 10000, fork = { ...fanned, obl_fork_activity: [
+        { login: second.name, last_seen_at: new Date(forkTime).toISOString() },
+        { login: second.name, last_seen_at: new Date(at + 1).toISOString() }
+      ] };
+      const forkWork = applySnapshot(fork, at) === 1 && applySnapshot(fanned, at) === 0 && applySnapshot(fork, at) === 0 &&
+        second.lastContributionAt === forkTime && second.activity.get("oogaboogax/oogaboogaland") === forkTime &&
+        contributors.contributionStateFor(second, forkTime + HOUR - 1) === "working" &&
+        contributors.contributionStateFor(second, forkTime + HOUR) === "chilling";
       const absentTime = snapshot("OogaBoogaX/entropylab", first.name, 0);
       delete absentTime.contributors[0].last_seen_at;
       const noSyntheticActivity = applySnapshot(absentTime, at) === 0 && first.lastCommitAt === firstAt;
@@ -3599,7 +3607,7 @@ const { contributorActivityProbe } = (() => {
       applyActivity(Array.from({ length: 70 }, (_, i) => ({ name: first.name, repo: `OogaBoogaX/project-${i}`, lastCommitAt: at })), at);
       const boundedProjects = first.activity.size === 64 && hasRecentActivity(first, "oogaboogax/project-62", at) &&
         !hasRecentActivity(first, "oogaboogax/project-63", at);
-      return { boundaries, invalidStates, labels, update, invalid, expires, projects, otherRepo, orgWideV3, fanOut, orgWide, wrongOrg, noSyntheticActivity, strictTimestamp,
+      return { boundaries, invalidStates, labels, update, invalid, expires, projects, otherRepo, orgWideV3, fanOut, orgWide, wrongOrg, forkWork, noSyntheticActivity, strictTimestamp,
         foundryAliases, bananaPayDistinct, unsubscribed, debugFixture, pinnedWorks, boundedProjects, rosterUnchanged: roster.length === saved.length };
     } finally {
       unsubscribe();
@@ -4814,13 +4822,16 @@ const contributorActivityChecks = async () => {
   const byLogin = new Map(live.jumbotronData.contributors.map((entry) => [entry.login.toLowerCase(), entry]));
   const matched = live.contributors.roster.map((entry) => ({ entry, source: byLogin.get((aliases[entry.name] || entry.name).toLowerCase()) })).filter((row) => row.source);
   const accepted = live.contributors.applySnapshot(live.jumbotronData, generatedAt);
-  const current = matched.every(({ entry, source }) => entry.lastContributionAt === Date.parse(source.last_seen_at));
+  const forkTimes = new Map((live.jumbotronData.obl_fork_activity || []).map(row => [row.login.toLowerCase(), Date.parse(row.last_seen_at)]));
+  const current = matched.every(({ entry, source }) =>
+    entry.lastContributionAt === Math.max(Date.parse(source.last_seen_at), forkTimes.get(source.login.toLowerCase()) || 0));
   // Schema 3 fans activity onto each repository key: the island uses these to
   // route a worker to the cave of the repo they actually contributed to.
   const loginOf = (entry) => (aliases[entry.name] || entry.name).toLowerCase();
   const perRepo = matched.every(({ entry }) => live.jumbotronData.repos.every((repo) => {
     const row = repo.contributors.find((c) => c.login.toLowerCase() === loginOf(entry));
-    return !row || entry.activity.get(live.activityRepos.keyOf(`oogaboogax/${repo.name}`)) === Date.parse(row.last_seen_at);
+    const fork = repo.name === "oogaboogaland" && forkTimes.get(loginOf(entry));
+    return !row && !fork || entry.activity.get(live.activityRepos.keyOf(`oogaboogax/${repo.name}`)) === Math.max(row ? Date.parse(row.last_seen_at) : 0, fork || 0);
   }));
   // Data integrity of the committed bake itself: each repo's contributor rows
   // must be that repo's own (aligned with its contributor total), and the
@@ -38165,17 +38176,32 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
     const row = document.querySelector('#roster [data-name="mhodl"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
     try {
       entry.lastCommitAt = entry.lastContributionAt = Date.now() - 40 * 86400000;
+      entry.activity.clear();
       B.hud.setRosterRow(entry.name);
       const away = row.hidden && state.dataset.state === "away", node = row, now = Date.now();
       // Stats arrive under the GitHub login behind the handle (characters.js ownedBy), not the handle itself.
       const character = BL.characters.get(entry.name), login = character.github || character.handle;
+      const strip = () => {
+        const name = row.querySelector(".roster-name");
+        name.click();
+        const text = row.querySelector(".roster-stats").textContent;
+        name.click();
+        return text;
+      };
+      const before = strip();
+      C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 },
+        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }] }, now);
+      const fork = !row.hidden && state.dataset.state === "working" && age.textContent === "1m ago" &&
+        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && before.includes("Contributions") && strip() === before;
+      entry.lastCommitAt = entry.lastContributionAt = now - 40 * 86400000;
+      B.hud.setRosterRow(entry.name);
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
-      return { away, fresh: !row.hidden && state.dataset.state === "working" && age.textContent === "0m ago",
+      return { away, fork, fresh: !row.hidden && state.dataset.state === "working" && age.textContent === "0m ago",
         same: document.querySelector('#roster [data-name="mhodl"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
     } finally { Object.assign(entry, saved); B.hud.setRosterRow(entry.name); }
   })()`);
   record("timechain roster: fresh contribution data unfolds and updates an Ooga absent from the room without recreating its row or changing the driven Ooga",
-    activity.away && activity.fresh && activity.same && activity.scene === "timechain" && activity.player === "portlandhodl", JSON.stringify(activity));
+    activity.away && activity.fork && activity.fresh && activity.same && activity.scene === "timechain" && activity.player === "portlandhodl", JSON.stringify(activity));
   const r = await b.evaluate(`(() => {
     const B = __ooga, D = B.timechain, P = B.pilot, cave = P.player, before = P.mode;
     const empty = () => !cave.parts.club.visible && !cave.parts.gun.visible && !cave.weapon.primaryOwned && !cave.weapon.secondaryOwned;
