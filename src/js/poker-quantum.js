@@ -22,7 +22,7 @@
     return BL.pokerMarble.staticMesh(g);
   };
   // The two rail consoles share a display. Only its front face takes a tap.
-  const screens=(add,cx,upper,padZ)=>{
+  const screen=()=>{
     const canvas=document.createElement("canvas");canvas.width=512;canvas.height=240;
     const c=canvas.getContext("2d");
     c.fillStyle="#071f36";c.fillRect(0,0,512,240);
@@ -34,8 +34,12 @@
     c.font="bold 49px sans-serif";c.fillText("QUANTUM",211,108,270);
     c.fillStyle="#65e3ff";c.fillRect(211,132,268,55);
     c.fillStyle="#071f36";c.font="bold 33px sans-serif";c.fillText("INSPECT  ›",254,171);
+    return canvas;
+  };
+  const screens=(add,cx,upper,padZ)=>{
+    let canvas=null;
     const w=.864,h=.405,face=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
-    face.imageSurface={canvas,version:1,rests:true,smooth:true,rect:[-w/2,-h/2,w,h]};
+    face.imageSurface={get canvas(){return canvas ||= screen();},version:1,rests:true,smooth:true,rect:[-w/2,-h/2,w,h]};
     face.castShadow=false;
     const frame=pack(M.merge(box(0,0,-.091,w+.085,h+.085,.14,"#45759a",.46),
       box(0,0,-.024,w+.035,h+.035,.04,"#a5eafa",.82)));

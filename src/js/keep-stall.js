@@ -21,7 +21,7 @@
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out; };
   // Each is painted when it is first needed and let go once its texture is up (keep-sculpt.js `picture`): `paint` returns its canvas.
   const shown = (P, rect, back = [44, 30, 21]) => pictured(P, rect, back);
-  // A baked face, plain until its picture is read (at once, but not in the same breath), `dark` of it taken off.
+  // A baked face, plain until its picture is read, `dark` of it taken off.
   const panel = (() => {
     const made = {};
     return (name, dark = 0.33) => made[name] ||= (() => {

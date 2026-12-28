@@ -91,12 +91,13 @@ export function stageQuartet(root, out) {
   const files = ["concert.aac", "minuetto.aac", "lento.aac", "lark.aac", "adagio.aac"];
   const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
   // Offline score alignment belongs only to the hosted concert. Keep its
-  // timeline out of the portable Minuet and out of the AAC cache key.
-  const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
-  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts. They go in the
+  // timeline out of the portable Minuet, out of the AAC cache key and out of the room's script.
+  const score = Buffer.from(JSON.stringify(JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"))));
+  // It and the recorded violin and cello tuning between pieces (CREDITS.md) are fetched once the quartet starts. They go in the
   // program's own hashed folder, under its one immutable _headers rule (Cloudflare reads at most 100).
   const recordings = publishMusic(out, "quartet", program), folder = JSON.parse(recordings).url;
-  const tuning = {};
+  const scoreName = `score-${hash(score, "hex").slice(0, 16)}.json`, tuning = {};
+  writeFileSync(join(out, folder, scoreName), score);
   for (const take of ["violin", "cello"]) {
     const bytes = readFileSync(join(root, "src/audio/quartet", `tuning-${take}.mp3`));
     const name = `tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
@@ -104,7 +105,7 @@ export function stageQuartet(root, out) {
     tuning[take] = folder + name;
   }
   return "\nwindow.BL.pokerMusicSpace.recordings = " + recordings + ";" +
-    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";" +
+    "\nwindow.BL.pokerMusicSpace.score = " + JSON.stringify(folder + scoreName) + ";" +
     "\nwindow.BL.pokerMusicSpace.tuning = " + JSON.stringify(tuning) + ";";
 }
 

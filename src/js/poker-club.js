@@ -129,13 +129,20 @@
   const fameWall=root=>{
     const n=node(root,displayFrame(),wall.x,0,wall.z);n.rotation.y=Math.PI/2;
     const w=5.04,h=2.76,g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.52});
-    const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=700;
-    const c=canvas.getContext("2d"), surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
+    // Painted for its texture when the figures change, the canvas then let go. Canvas 2D keeps its own.
+    let c=null,felt=null,shown=null,kept=null,at=-1;
+    const paint=()=>{
+      const canvas=document.createElement("canvas");canvas.width=1280;canvas.height=700;
+      c=canvas.getContext("2d");
+      if(shown)draw(...shown);
+      c=felt=null;
+      return canvas;
+    };
+    const surface=g.imageSurface={picture:{paint},rect:[-w/2,-h/2,w,h],smooth:true,version:0,
+      get canvas(){if(at!==surface.version){kept=paint();at=surface.version;}return kept;}};
     g.castShadow=false;
     node(n,g,0,1.77,.265).depthBias=-.08;
     const gold="#f6ca80",cream="#fff4d9",mint="#a5ded0",rose="#ffad94",ink="#0a2025";
-    const felt=c.createLinearGradient(0,110,0,478);
-    felt.addColorStop(0,enamel);felt.addColorStop(1,"#102f31");
     const number=new Intl.NumberFormat("en-US");
     const fill=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
     const text=(str,x,y,size,max,color=cream,font="Georgia,serif")=>{
@@ -164,8 +171,10 @@
     const stat=(x,title,value)=>{
       label(title,x,33,290,mint);text(number.format(value || 0),x,78,47,284);
     };
-    c.textAlign="center";c.textBaseline="middle";
-    return (wins,night)=>{
+    const draw=(wins,night)=>{
+      felt=c.createLinearGradient(0,110,0,478);
+      felt.addColorStop(0,enamel);felt.addColorStop(1,"#102f31");
+      c.textAlign="center";c.textBaseline="middle";
       fill(0,0,1280,700,ink);
       stat(160,"POKER HANDS",night?.hands);stat(480,"SHOWDOWNS",night?.showdowns);
       stat(800,"SPLIT HANDS",night?.splits);stat(1120,"BIGGEST POT",night?.largest);
@@ -193,8 +202,8 @@
         text(row?number.format(row.amount)+" chips":"—",cx,615,42,389,gold);
         label(row?(row.game==="blackjack"?"Blackjack ":"Poker ")+(row.table+1):"100+ chips",cx,662,382,mint);
       }
-      surface.version++;
     };
+    return (wins,night)=>{shown=[wins,night];surface.version++;};
   };
   const weather=(root,lite)=>{
     // A few banks of snow beyond the terrace rail, all flakes in each bank share a single mesh.

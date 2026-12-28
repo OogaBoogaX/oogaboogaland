@@ -1224,6 +1224,9 @@
       // after measuring construction for the opening quality tier.
       if(!boot && renderer?.kind==="webgl2"){
         for(const child of next.root.children)yield* renderer.prepareSteps(child,false,exteriorSlice,true,exteriorSlice.budget);
+        const walls=[],find=node=>{if(node.geometry?.imageSurface?.early)walls.push(node.geometry);node.children.forEach(find);};
+        find(next.root);
+        for(const wall of walls){renderer.prepareGeometry(wall,true);yield;}
       }
       return next;
     };

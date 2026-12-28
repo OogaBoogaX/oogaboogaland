@@ -36,29 +36,34 @@
     {name:"EMBER",kind:"DARK RUM",age:"12",h:.49,r:.116,wall:.56,neck:.33,shoulder:[[1.05,.61],[.99,.67],[.43,.71],[.33,.75]],
       tint:"#d49457",liquid:"#571c0d",paper:"#f1dbb3",ink:"#552015",cap:"#812723"}
   ];
-  // One projected sheet per bank of labels, printed once when the bar is built.
+  // One projected sheet per bank of labels, printed for its texture and let go. Canvas 2D keeps its own.
   const labelSheet = (left,bottom,width,height,lite,printable=true) => {
     const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
-    let c;
-    if(textured){
+    const prints=[];
+    let kept=null;
+    const paint=()=>{
       const canvas=document.createElement("canvas"), small=BL.pokerMarble.compact(),
         scale=Math.min(lite?180:small?208:416,(lite || small?1024:2048)/width);
       canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
-      c=canvas.getContext("2d");
+      const c=canvas.getContext("2d");
       c.scale(canvas.width/width,canvas.height/height);
-      g.imageSurface={canvas,rect:[left,bottom,width,height],version:1,smooth:true};
-    }
+      for(const print of prints)print(c);
+      return canvas;
+    };
+    if(textured)g.imageSurface={picture:{paint},get canvas(){return kept ||= paint();},rect:[left,bottom,width,height],version:1,smooth:true};
     g.castShadow=false;
     const print=(x,y,z,r,h,n,s)=>{
       const angle=tau/n, span=Math.round(n/6), half=r*Math.sin(angle*span);
-      const paper=BL.math.hexToRgb(c?"#ffffff":s.paper);
+      const paper=BL.math.hexToRgb(textured?"#ffffff":s.paper);
       for(let i=-span;i<=span;i++){
         const dx=r*Math.sin(i*angle), dz=r*Math.cos(i*angle);
         const v=M.pushVert(g,x+dx,y,z+dz);
         M.pushVert(g,x+dx,y+h,z+dz);
         if(i>-span)M.face(g,[v-2,v,v+1,v-1],paper,{emissive:.56});
       }
-      if(!c)return;
+      if(textured)prints.push(c=>label(c,x,y,r,h,half,s));
+    };
+    const label=(c,x,y,r,h,half,s)=>{
       c.save();c.translate(x-left,bottom+height-y-h);c.scale(half/60,h/100);
       c.fillStyle=s.paper;c.fillRect(-66,-6,132,112);
       c.strokeStyle="#c79d55";c.lineWidth=3;

@@ -308,12 +308,12 @@
   // ---------- the dragon ----------
   const bytes = (s) => { const t = atob(s), out = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i); return out.buffer; };
   const hideImage = cached(() => { const image = new Image(); image.src = DATA.side.src; return image; });
-  // The hide as the picture has it, black until the picture is read (at once, but not in the same breath), in a tint.
+  // The hide as the picture has it, black until the picture is read, in a tint.
   const paintHide = (tint) => {
     const image = hideImage(), P = picture(DATA.side.rect, () => {
       const c = canvasOf(784, 1296), g = c.getContext("2d", { willReadFrequently: true });
       g.fillStyle = "#1c1715"; g.fillRect(0, 0, c.width, c.height);
-      if (image.complete) { g.drawImage(image, 0, 0, c.width, c.height); if (tint) recolour(g, c, tint.hide); }
+      if (image.complete && image.naturalWidth) { g.drawImage(image, 0, 0, c.width, c.height); if (tint) recolour(g, c, tint.hide); }
       return c;
     });
     if (!image.complete) image.addEventListener("load", () => { P.version++; }, { once: true });

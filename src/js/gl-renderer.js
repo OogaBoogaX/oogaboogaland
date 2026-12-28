@@ -6364,7 +6364,7 @@ void main() {
       for (let i = 0; i < pictureRecords.length && !(painted && trimmed); i++) {
         const rec = pictureRecords[i], surface = rec.geometry.imageSurface, owner = canvasOwner(rec, surface);
         const paint = owner.imageTexture ? coarse(owner, PICTURE_AHEAD) : reached(rec, camera.position, camera.far);
-        const level = paint || !owner.imageTexture || owner.canvasVersion !== surface.version ? 0 : Math.min(Math.floor(owner.pictureLod - owner.pictureSpare), 31 - Math.clz32(Math.max(owner.canvasWidth, owner.canvasHeight)));
+        const level = paint || !surface.mips || !owner.imageTexture || owner.canvasVersion !== surface.version ? 0 : Math.min(Math.floor(owner.pictureLod - owner.pictureSpare), 31 - Math.clz32(Math.max(owner.canvasWidth, owner.canvasHeight)));
         if (paint ? painted : trimmed || level <= owner.pictureLevel) continue;
         gl.activeTexture(gl.TEXTURE6);
         if (paint) { paintPicture(owner, surface); painted = true; } else { trimPicture(owner, level); trimmed = true; }

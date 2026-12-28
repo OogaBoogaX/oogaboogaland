@@ -4,6 +4,21 @@
   "use strict";
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,pi=Math.PI,tau=2*pi;
   const {add,box,beam,panel,iron,gold,copper,cream}=R;
+  // A photographed wall, laid on its panel when that is first drawn, over plain `ground` until it has loaded.
+  // `early`: the journey draws it on the way out, since it is slow to lay.
+  const artwork=(source,w,h,width,height,ground)=>{
+    const image=new Image();
+    const lay=c=>{c.resetTransform();c.drawImage(image,0,0,c.canvas.width,c.canvas.height);surface.rests=true;};
+    let bare=null;
+    const picture=panel(w,h,width,height,c=>{
+      if(image.complete && image.naturalWidth){lay(c);return;}
+      c.fillStyle=ground;c.fillRect(0,0,width,height);bare=c;
+    }),surface=picture.imageSurface;
+    surface.rests=false;surface.early=true;
+    image.onload=()=>{if(bare){lay(bare);surface.version++;}};
+    image.src=source;
+    return picture;
+  };
   const brass="#af7840",edge="#e6c58c",steel="#546366",patina="#235754",ebony="#16171b";
   const casting=(round,flat=[],amount=.74)=>{
     const g=M.shaded(round,flat);
@@ -471,17 +486,7 @@
     }
     for(let j=0;j<6;j++)bezel.push(box(-5.07+j*.54,.36,.19,.48,.57,.034,R.wood));
     add(wall,R.mesh(...bezel));
-    const picture=panel(2.924,2.924,lite?512:1024,lite?512:1024,(c,w,h)=>{
-      c.fillStyle="#14303a";c.fillRect(0,0,w,h);
-    });
-    const image=new Image(),surface=picture.imageSurface;
-    surface.rests=false;
-    image.onload=()=>{
-      const canvas=surface.canvas,c=canvas.getContext("2d");
-      c.resetTransform();c.drawImage(image,0,0,canvas.width,canvas.height);surface.version++;surface.rests=true;
-    };
-    image.src=BL.pokerRailwayArt;
-    add(wall,picture,x,y,.174);
+    add(wall,artwork(BL.pokerRailwayArt,2.924,2.924,lite?512:1024,lite?512:1024,"#14303a"),x,y,.174);
     return pointers;
   };
   // The clockmaker’s railway runs along the viaduct in the mosaic.
@@ -489,18 +494,7 @@
   // `load.age` is the seconds since the visitor's lever put one more wagon on: -1 leaves the train to its rounds, 0 holds
   // it in the middle of the wall. Every loan wagon needs a coal wagon, and every coal wagon another loan.
   const automaton=function* (wall,lite,load){
-    const field=panel(11.18,5.37,lite?768:1248,lite?512:832,(c,w,h)=>{
-      c.fillStyle="#123039";c.fillRect(0,0,w,h);
-    });
-    const image=new Image(),surface=field.imageSurface;
-    surface.rests=false;
-    image.onload=()=>{
-      const c=surface.canvas.getContext("2d");
-      c.resetTransform();c.drawImage(image,0,0,c.canvas.width,c.canvas.height);
-      surface.version++;surface.rests=true;
-    };
-    image.src=BL.pokerViaductArt;
-    add(wall,field,0,2.94,.116);
+    add(wall,artwork(BL.pokerViaductArt,11.18,5.37,lite?768:1248,lite?512:832,"#123039"),0,2.94,.116);
     const track=[],round=[];
     for(const y of [.15,.24,1.365,1.431,5.64])track.push(box(0,y,.176,11.43,.047,.155,gold));
     track.push(box(0,.083,.189,11.43,.154,.217,patina));

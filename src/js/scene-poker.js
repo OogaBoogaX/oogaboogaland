@@ -4938,6 +4938,9 @@
       // The doors open to a walker; a tap on them from inside says so.
       input.add(entry.target,{kind:"chapelDoor",pickRay:ray=>salon===0?entry.pickRay(chapelRay(ray)):Infinity});targets.push(entry.target);
     };
+    // Satoshi's cloth takes too long to paint as it comes into view: painted with the hall, up at once, its canvas then rests.
+    ctx.renderer.prepareGeometry(BL.pokerModels.geometry().eras[0].felt,true);
+    yield* BL.buildTasks.pause(slice);
     treasury=preparedTreasury;preparedTreasury=null;
     yield* BL.buildTasks.pause(slice);
     // Populate the racks before the first draw. Later updates still follow chain revisions.

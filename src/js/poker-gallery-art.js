@@ -190,21 +190,25 @@
     // contacts. No extra point lights or texture updates per measurement.
     let glow=null;
     if(!lite){
-      const map=document.createElement("canvas");
-      map.width=map.height=512;
-      const ctx=map.getContext("2d");
-      ctx.translate(256,256);ctx.scale(50,-50);
-      for(const {x,z} of cells){
-        const halo=ctx.createRadialGradient(x,z,0,x,z,.85);
-        halo.addColorStop(0,"rgba(226,255,255,.96)");
-        halo.addColorStop(.17,"rgba(111,220,255,.43)");
-        halo.addColorStop(.46,"rgba(70,183,255,.14)");
-        halo.addColorStop(1,"rgba(42,156,255,0)");
-        ctx.fillStyle=halo;ctx.fillRect(x-.86,z-.86,1.72,1.72);
-      }
+      let map=null;
+      const draw=()=>{
+        map=document.createElement("canvas");
+        map.width=map.height=512;
+        const ctx=map.getContext("2d");
+        ctx.translate(256,256);ctx.scale(50,-50);
+        for(const {x,z} of cells){
+          const halo=ctx.createRadialGradient(x,z,0,x,z,.85);
+          halo.addColorStop(0,"rgba(226,255,255,.96)");
+          halo.addColorStop(.17,"rgba(111,220,255,.43)");
+          halo.addColorStop(.46,"rgba(70,183,255,.14)");
+          halo.addColorStop(1,"rgba(42,156,255,0)");
+          ctx.fillStyle=halo;ctx.fillRect(x-.86,z-.86,1.72,1.72);
+        }
+        return map;
+      };
       glow=M.panel({w:10.24,h:10.24,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
       glow.castShadow=false;
-      glow.imageSurface={rect:[-5.12,-5.12,10.24,10.24],fallback:()=>map,blend:"add",soft:true,cutout:true,bright:.18};
+      glow.imageSurface={rect:[-5.12,-5.12,10.24,10.24],fallback:()=>map || draw(),blend:"add",soft:true,cutout:true,bright:.18};
     }
     yield* BL.buildTasks.pause(slice);
     const mount=(x,y,z,scale)=>{

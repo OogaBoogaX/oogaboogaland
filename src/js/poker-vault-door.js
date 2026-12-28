@@ -28,7 +28,7 @@
       M.pushVert(g,x,.078,z);
       if(i)M.face(g,[k-2,k-1,k+1,k],white,{emissive:1});
     }
-    g.imageSurface={canvas,version:1,curve:[radius,0,0],rect:[-Math.PI*radius,-.078,TAU*radius,.156],tessellated:true};
+    g.imageSurface={canvas,version:1,rests:true,curve:[radius,0,0],rect:[-Math.PI*radius,-.078,TAU*radius,.156],tessellated:true};
     g.castShadow=false;
     return g;
   };

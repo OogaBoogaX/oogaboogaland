@@ -1025,7 +1025,8 @@
       const ink=atlas.getContext("2d");
       ink.drawImage(warm.surface.canvas,0,0,atlas.width,period,0,0,atlas.width,period);
       ink.drawImage(cold.surface.canvas,0,0,atlas.width,period,0,period,atlas.width,period);
-      warm.surface.canvas=atlas;
+      warm.surface.canvas.width=cold.surface.canvas.width=0; // Both are in the one strip now.
+      Object.defineProperty(warm.surface,"canvas",{value:atlas});
       warm.surface.rain.frost=1/(FROST_START-FROZEN);
       warm.surface.rain.start=FROST_START;
     }

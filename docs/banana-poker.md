@@ -1014,7 +1014,8 @@ and win sounds. The page mute silences all three. Leaving the scene stops playba
 
 The animation follows the recorded performance. Use the shared hand model
 for every movement, including the first frame after a seek. The alignments
-live in [performance.json](../src/audio/quartet/performance.json). Each
+live in [performance.json](../src/audio/quartet/performance.json), which a
+visitor downloads once the quartet starts buffering. Each
 movement contains four parts in order — first violin, second violin, viola
 and cello. Each part is a list of rows in time order.
 

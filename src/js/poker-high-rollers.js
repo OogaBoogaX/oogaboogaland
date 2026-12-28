@@ -168,7 +168,7 @@
   };
   // One woven field, including the operator's pedestal. Work in hall
   // proportions so the binding has the same width on both turns.
-  const cabinRug=M.variants(lite=>{
+  const cabinWeave=lite=>{
     const {cabinEdge,corner,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],loom=164;
     const canvas=document.createElement("canvas"),size=lite || BL.pokerMarble.compact()?512:1024,c=canvas.getContext("2d");
     canvas.width=canvas.height=size;c.translate(size/2,size/2);c.scale(size/(2*a*loom),size/(2*b*loom));
@@ -229,8 +229,12 @@
     const rand=BL.math.mulberry32(7351);
     for(let y=-480;y<480;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-640,y,1280,.65);
       c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<16;k++)c.fillRect(rand()*1280-640,y,3+rand()*9,.85);}
-    const g=cabinFloor();g.castShadow=false;
-    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};return g;
+    return canvas;
+  };
+  const cabinRug=M.variants(lite=>{
+    const {cabinEdge,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],g=cabinFloor();
+    let weave=null;g.castShadow=false;
+    g.receiveProjection="matte";g.imageSurface={get canvas(){return weave ||= cabinWeave(lite);},rect:[-a,-b,2*a,2*b],smooth:true,pile:true,rests:true,version:1};return g;
   });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
@@ -522,6 +526,8 @@
       }
       for(const geometry of waiting){
         yield* renderer.prepareGeometrySteps(geometry,slice);
+        // The ice bear's distance atlas is slow to paint: paint it on the way up, not as the bear comes into view.
+        if(geometry.imageSurface?.curve && geometry.imageSurface.atlasMin)geometry.imageSurface.canvas;
         waiting.delete(geometry);
         yield* BL.buildTasks.pause(slice);
       }

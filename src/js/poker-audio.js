@@ -199,6 +199,18 @@
     // The recorded tuning (`pokerMusicSpace.tuning`, CREDITS.md): one decoded clip per take, one one-shot source each.
     const takes = [{ key: "violin", buffer: null, source: null, at: -1 }, { key: "cello", buffer: null, source: null, at: -1 }];
     let tuningGain = null, tuningFetch = null;
+    // The quartet's parts, each player's bowing and fingers note by note (`pokerMusicSpace.score`): fetched on the way to
+    // the quartet and asked for again after a failure. Until it is in, the players rest.
+    let parts = null, scoreFetch = null, scoreAt = 0;
+    const loadScore = async url => {
+      const fetching = scoreFetch = new AbortController();
+      try {
+        const response = await fetch(url, { signal: fetching.signal, credentials: "omit" });
+        if (!response.ok) throw new Error("Quartet score unavailable");
+        parts = await response.json();
+      } catch { scoreAt = performance.now() + 5000; }
+      finally { if (scoreFetch === fetching) scoreFetch = null; }
+    };
     const stopTake = take => {
       const source = take.source;
       if (!source) return;
@@ -236,6 +248,7 @@
     function stepConcert() {
       const active = !muted && (mix.strings > 0 || mix.preloadStrings);
       if (stringBus && !quartetStarted && active) startConcert();
+      if (program && active && !parts && !scoreFetch && performance.now() >= scoreAt && BL.pokerMusicSpace.score) loadScore(BL.pokerMusicSpace.score);
       stream?.update(active);
       if (!quartetPlaying || !active || ctx.state !== "running") return;
       // Schedule each recorded take just ahead of the output, at the time the room's plan gives it for this break.
@@ -1095,6 +1108,7 @@
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = null; quartetPlaying = false;
       tuningFetch?.abort(); tuningFetch = null;
+      scoreFetch?.abort(); scoreFetch = null; parts = null;
       for (const take of takes) { stopTake(take); take.buffer = null; take.at = -1; }
       tuningGain = null;
       stringBus = stringGain = stringFilter = stringPan = null;
@@ -1119,7 +1133,7 @@
         if (!jazzStarted || muted || !mix.jazz) return concert.phase(jazz.duration);
         return jazzAudible ? jazzStream.playhead(true) : null;
       },
-      get quartetScore() { return quartetPlaying ? BL.pokerMusicSpace.parts : null; },
+      get quartetScore() { return quartetPlaying ? parts : null; },
       get quartetTime() { return quartetPlaying ? stream.playhead() : null; },
       // Which program the listener hears loudest: "classical" where the High Rollers quartet outweighs the jazz, else "jazz".
       get loudest() { return mix.strings > mix.jazz ? "classical" : "jazz"; },

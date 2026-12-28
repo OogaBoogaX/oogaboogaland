@@ -46496,6 +46496,14 @@ scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: {
     const until = async (test, turns = 900) => { for (let i = 0; i < turns && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };
     await until(() => false, 150);
     const shown = new Set([...live.values()].map(t => t.source));
+    // The fame wall is painted for its texture alone, and again when its figures change.
+    const walls = () => window.__canvases.map(r => r.deref()).filter(c => c && c.width === 1280 && c.height === 700).length;
+    let wall = null;
+    const find = node => { const s = node.geometry?.imageSurface; if (s?.picture && s.rect[2] === 5.04) wall = s; node.children.forEach(find); };
+    find(root);
+    const sum = c => { const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < data.length; i += 4) n += data[i] + data[i + 1] + data[i + 2]; c.width = 0; return n; };
+    const fame = { kept: walls(), version: wall?.version, before: wall && sum(wall.picture.paint()) };
+    const early = shown.has(BL.scenes.poker.debug.poker.room.tables[0].felt.geometry.imageSurface.canvas);
     const unseen = +window.__canvases.map(r => r.deref()).filter(c => c && !c.isConnected && !shown.has(c)).reduce((sum, c) => sum + c.width * c.height * 4 / 1048576, 0).toFixed(1);
     // Every picture that may rest goes up as a hall about to be seen sends it: painted, on the GPU, then put away.
     const resters = new Map();
@@ -46507,8 +46515,8 @@ scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: {
     visit(root);
     for (const g of resters.keys()) { R.prepareGeometry(g, true); const c = g.imageSurface.canvas; resters.set(g, { canvas: c, width: c.width, height: c.height }); }
     const large = [...resters.values()].filter(p => Math.max(p.width, p.height) > 128);
-    // The founder's cloth has its own atlas, which prepareGeometry deliberately does not warm.
-    // Show it from the table's aisle, so the real draw uploads it and restores it after context loss.
+    // The founder's cloth goes up as the hall opens, before anyone looks at it.
+    // Show it from the table's aisle, so the real draw restores it after context loss.
     const D = BL.scenes.poker.debug, M = BL.pokerModels, table = M.TABLES[0];
     const clothSurface = D.poker.room.tables[0].felt.geometry.imageSurface, cloth = clothSurface.canvas;
     const width = canvas => { let w = 0; for (const t of live.values()) if (t.source === canvas) w = Math.max(w, t.width); return w; };
@@ -46518,15 +46526,15 @@ scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: {
     const awake = () => large.filter(p => p.canvas.width === p.width).length;
     await until(() => !awake() && width(cloth) >= clothWidth);
     const rested = { pictures: large.length, awake: awake(), short: large.filter(p => width(p.canvas) < p.width).length,
-      cloth: clothSurface.atlas && !clothSurface.sharedAtlas && clothSurface.rests && clothWidth > 128 && cloth.width < clothWidth && width(cloth) === clothWidth };
+      cloth: clothSurface.atlas && early && clothSurface.rests && clothWidth > 128 && cloth.width < clothWidth && width(cloth) === clothWidth };
     // A lost context takes the textures: each picture comes back at its own size, not as its thumbnail.
     const gl = document.getElementById("scene").getContext("webgl2"), lose = gl.getExtension("WEBGL_lose_context");
     lose.loseContext(); await new Promise(done => setTimeout(done, 100)); live.clear(); lose.restoreContext();
     const short = () => { for (const g of resters.keys()) R.prepareGeometry(g, true); return large.filter(p => width(p.canvas) < p.width).length; };
     await until(() => !short());
-    return { unseen, rested, again: short(), clear: window.__clear, error: gl.getError() };
+    return { unseen, fame, rested, again: short(), clear: window.__clear, error: gl.getError() };
   })()`);
-  record("Ember Den on a phone: a picture nobody has seen is not painted yet", result.unseen < 35, JSON.stringify(result));
+  record("Ember Den on a phone: a picture nobody has seen is not painted yet, and the fame wall keeps no canvas", result.unseen < 12 && result.fame.version > 0 && result.fame.before > 0 && !result.fame.kept, JSON.stringify(result));
   record("Ember Den on a phone: a finished picture gives up its canvas once it is on the GPU, none of them see-through, and comes back whole after a lost context",
     result.rested.pictures >= 25 && result.rested.cloth && !result.rested.awake && !result.rested.short && !result.again && !result.clear.length && !result.error, JSON.stringify(result));
 } }] });
@@ -59491,7 +59499,8 @@ const pokerPortableChecks = async () => {
     const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
     const scope = { window: { BL: { pokerMusicSpace: {}, net: { serverNow: () => roomMs } } } };
-    runInNewContext(stageQuartet(root, out), scope);
+    const inlined = stageQuartet(root, out);
+    runInNewContext(inlined, scope);
     runInNewContext(readFileSync(join(root, "src/js/poker-music-stream.js"), "utf8"), scope);
     const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerMusicStream;
     const dir = join(out, program.url), chunks = [], leads = [];
@@ -59519,7 +59528,10 @@ const pokerPortableChecks = async () => {
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
-    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const scoreUrl = scope.window.BL.pokerMusicSpace.score, performance = scope.window.BL.pokerPerformance;
+    const music = JSON.parse(readFileSync(join(out, scoreUrl), "utf8"));
+    record("quartet: the score waits in a file of its own beside the recordings, out of the room's script",
+      inlined.length < 2000 && scoreUrl.startsWith(program.url) && JSON.stringify(music) === JSON.stringify(JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"))), scoreUrl);
     const boundaries = [0, 14777, 40436, 52294, 74395, 91819].map(n => n * 1024 / 48000);
     boundaries.push(111593 * samplesPerPacket);
     record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",

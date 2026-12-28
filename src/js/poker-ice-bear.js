@@ -186,34 +186,39 @@
       return -((1-z)*d0+z*d1)*.005;
     };
     if(!lite && typeof CanvasRenderingContext2D!=="undefined"){
-      // Extend only the optical atlas below the soles and out to the rim.
+      // Extend only the optical atlas below the soles and out to the rim. Painted when the bear is first drawn.
       // The walking columns and the camera still use the original bear grid.
       const pad=5,w=nx+2*pad,h=ny+pad,x0=ox-pad*step,y0=oy-pad*step;
-      const columns=Math.ceil(Math.sqrt(nz)),canvas=document.createElement("canvas");
-      canvas.width=w*columns;canvas.height=h*Math.ceil(nz/columns);
-      const ctx=canvas.getContext("2d"),image=ctx.createImageData(canvas.width,canvas.height);
-      for(let j=0;j<h;j++){
-        const y=topY+(y0+j*step-soleY)*scale,cap=Math.max(bottomY-y,y-topY);
-        let edge=1;
-        while(edge<wall.length-1 && y>wall[edge][1])edge++;
-        const [r0,bottom]=wall[edge-1],[r1,top]=wall[edge];
-        const rim=r0+(r1-r0)*Math.max(0,Math.min(1,(y-bottom)/(top-bottom)));
-        for(let k=0;k<nz;k++){
-          const z=mountZ+(oz+k*step)*scale;
-          let pixel=4*((Math.floor(k/columns)*h+j)*canvas.width+(k%columns)*w);
-          for(let i=0;i<w;i++,pixel+=4){
-            let d=j>=pad && i>=pad && i<nx+pad?distances[i-pad+nx*(j-pad+ny*k)]:127;
-            if(cap<.1*scale){
-              const x=(x0+i*step)*scale;
-              d=Math.min(d,Math.round(Math.max(cap,Math.sqrt(x*x+z*z)-rim)*200/scale));
+      const columns=Math.ceil(Math.sqrt(nz));
+      let canvas=null;
+      const draw=()=>{
+        canvas=document.createElement("canvas");
+        canvas.width=w*columns;canvas.height=h*Math.ceil(nz/columns);
+        const ctx=canvas.getContext("2d"),image=ctx.createImageData(canvas.width,canvas.height);
+        for(let j=0;j<h;j++){
+          const y=topY+(y0+j*step-soleY)*scale,cap=Math.max(bottomY-y,y-topY);
+          let edge=1;
+          while(edge<wall.length-1 && y>wall[edge][1])edge++;
+          const [r0,bottom]=wall[edge-1],[r1,top]=wall[edge];
+          const rim=r0+(r1-r0)*Math.max(0,Math.min(1,(y-bottom)/(top-bottom)));
+          for(let k=0;k<nz;k++){
+            const z=mountZ+(oz+k*step)*scale;
+            let pixel=4*((Math.floor(k/columns)*h+j)*canvas.width+(k%columns)*w);
+            for(let i=0;i<w;i++,pixel+=4){
+              let d=j>=pad && i>=pad && i<nx+pad?distances[i-pad+nx*(j-pad+ny*k)]:127;
+              if(cap<.1*scale){
+                const x=(x0+i*step)*scale;
+                d=Math.min(d,Math.round(Math.max(cap,Math.sqrt(x*x+z*z)-rim)*200/scale));
+              }
+              image.data[pixel]=128+d;
+              image.data[pixel+3]=255;
             }
-            image.data[pixel]=128+d;
-            image.data[pixel+3]=255;
           }
         }
-      }
-      ctx.putImageData(image,0,0);
-      skin.imageSurface=plinth.imageSurface={canvas,owner:skin,rect:[0,0,1,1],smooth:true,curve:[-4,step,columns],
+        ctx.putImageData(image,0,0);
+        return canvas;
+      };
+      skin.imageSurface=plinth.imageSurface={get canvas(){return canvas || draw();},owner:skin,rect:[0,0,1,1],smooth:true,curve:[-4,step,columns],
         atlasMin:[x0,y0,oz],atlasMax:[w,h,nz],version:1};
     }
     skin.smooth=claws.smooth=true;

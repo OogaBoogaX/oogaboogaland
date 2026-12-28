@@ -216,7 +216,7 @@
     wood.smooth=true;
     if(!lite && typeof document!=="undefined"){
       const bounds=S.boundsOf(wood);
-      wood.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,rests:true,
+      wood.imageSurface={get canvas(){return BL.pokerShrineTrees.barkAtlas();},version:1,rests:true,
         atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     }
     leaves.sway=.0018;leaves.castShadow=stars.castShadow=false;
