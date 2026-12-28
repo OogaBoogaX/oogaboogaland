@@ -2638,7 +2638,7 @@
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
     const seat = player?.camp?.seat;
-    headquarters.mainRooms.step(now, p, seat?.beanbag || seat?.personalChair ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
+    headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -8155,13 +8155,16 @@
     }
     return nearest && nearestDistance <= (nearest.ramp.width / 2 + clearance) ** 2 ? nearest : null;
   };
+  // Both halls use benches for fixed seats and chairs for the movable outlook seats.
+  // The Disc's hollows deliberately sit below their floor.
+  const hqSeat = seat => seat?.kind === "bench" || seat?.kind === "chair";
   // Standing leg length can put a seated Ooga's feet below the room.
   // A zone change releases the seat or bunk, so use the same floor as the pose.
   const presenceFeet = (player, gorilla = false) => {
     if (gorilla) return player.root.position.y;
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
     const seat = player.camp?.seat;
-    if (seat?.beanbag || seat?.personalChair) return Math.max(seat.floor, feet);
+    if (hqSeat(seat)) return Math.max(seat.floor, feet);
     return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
@@ -8172,9 +8175,7 @@
       return;
     }
     const p = player.root.position;
-    // A low cushion puts the standing rig's inferred feet below the HQ floor.
-    const seat = player.camp.seat;
-    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : presenceFeet(player), p.z);
+    setVec(PLAYER_POSITION, p.x, presenceFeet(player), p.z);
     if (caveEntryPlayer !== player) {
       caveEntryPlayer = player;
       playerCaveIndex = 0;
@@ -10120,7 +10121,7 @@
     if (!driven) { inPassage = false; BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
     const pos = driven.root.position;
     const passage = BL.net.state.splitHq && BL.bedroomWindow.passage(island.headquarters.windows,
-      pos.x, pos.y - (gorilla ? 0 : driven.baseY), pos.z, BL.net.state.zone);
+      pos.x, presenceFeet(driven, !!gorilla), pos.z, BL.net.state.zone);
     const zone = passage || zoneOf(driven, !!gorilla);
     if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
@@ -13419,6 +13420,15 @@
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
         if (resting) poseRemoteBed(cave, rec, bed, dt);
         if (bag) crew.poseBeanbag(cave, bag);
+        // A floor-clamped pose needs the seat's hip height on this page too.
+        if (cave.remoteSeated && !rec.rest && !bag && (rec.zone === "hq" || rec.zone === "hq-basement")) {
+          for (let i = 0; i < headquarters.seats.length; i++) {
+            const seat = headquarters.seats[i];
+            if (rec.y !== seat.floor || !hqSeat(seat) || Math.hypot(rec.x - seat.x, rec.z - seat.z) > .5) continue;
+            crewMod.posePersonalChair(cave, seat);
+            break;
+          }
+        }
         if (BL.net.state.interiors && remoteShown(rec)) headquarters.mainRooms.footstep(cave, rec);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }

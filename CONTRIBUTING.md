@@ -277,9 +277,11 @@ or likeness without their permission.
    [PR checklist](docs/pull-requests.md#before-you-mark-it-ready) and mark
    it ready promptly once it can go through review and merge.
 
-Keep review fixes on that PR. If you need to resume development for a while,
-close the draft and continue in your fork. See [keeping drafts short](docs/pull-requests.md#keeping-drafts-short)
-for how to handle delays.
+Keep review fixes on that PR. Expect a **reminder after 7 days in draft**
+and **automatic closure after 14 days**, always at least a week after the
+reminder. If you're blocked, explain why and ask a maintainer for
+[`keep-draft`](docs/pull-requests.md#keeping-drafts-short). If you need more
+development time, close the draft and continue in your fork.
 
 Publish a new custom Ooga and its updates in your own public `ooga`
 repository. With open joining, sign in with GitHub to play, even without a
@@ -294,6 +296,9 @@ Read the reason on the issue or PR. Maintainers record their decision when
 closing. You can keep building and play-testing in your own fork in every case.
 
 - **You withdrew it.** You can return when ready. Link the earlier discussion.
+- **The draft timed out.** This only clears the review queue. Your branch,
+  ownership of the work and earlier maintainer decisions are unchanged.
+  Return when ready and link the earlier discussion.
 - **A maintainer asked for more work.** Come back with the requested changes
   or evidence and explain what you learned.
 - **A maintainer declined it.** Leave that decision in place. Do not reopen

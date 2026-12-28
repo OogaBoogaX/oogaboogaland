@@ -45,10 +45,32 @@ Include what changed, how you checked it and anything that needs CI, staging or 
 ## Keeping drafts short
 
 Use the draft for the final comparison, overlap notices and checks that need an upstream PR.
-If a maintainer decision, play-test or dependency blocks you, say what you're waiting for
-and keep the PR in draft. For a long pause in development, close the draft, keep working
-in your fork and leave a progress note on the issue if there is one. Follow the
-[closure guidance](../CONTRIBUTING.md#when-a-proposal-or-pr-is-closed) when returning.
+For a longer stretch of development, close the draft, keep working in your fork and leave
+a progress note on the issue if there is one.
+
+OBL checks open drafts targeting `rock` daily. This covers contributors and maintainers,
+including people using an assistant. Bot accounts such as automated character publishers
+follow their own process.
+
+- **After 7 days** the bot comments once with the earliest closing time. Mark the PR ready
+  only when it can go through review and merge.
+- **After 14 days** the bot closes a PR still in draft. You always get at least seven full
+  days from the posted reminder, including for drafts already open when checks begin.
+- **Ready PRs are exempt.** Opening or reopening a draft, or moving a ready PR back to draft,
+  starts a new period. Pushes, comments, CI and Watchtower activity never restart it.
+
+If you're waiting for a maintainer decision, play-test, extended review, dependency or CI fix,
+explain the blocker and ask a maintainer to apply `keep-draft`. The label protects the draft
+until removed. Every 30 days the bot asks maintainers to revisit the blocker. Removing the
+label restores the usual schedule with a fresh reminder before any closure.
+
+A timeout leaves the branch and discussion intact. It gives nobody else a claim on the work.
+When ready, link the earlier PR and follow the [existing decisions](../CONTRIBUTING.md#when-a-proposal-or-pr-is-closed).
+
+**Maintainers** can run **Check draft PRs** manually for a preview. Before enabling the daily
+job's writes, create the `keep-draft` label, review the preview and apply any needed exemptions.
+Set the repository variable `DRAFT_PR_AUTOCLOSE` to `true` to enable reminders and closures.
+Unset it to return to previews. A missing label stops writes.
 
 ## Before you mark it ready
 

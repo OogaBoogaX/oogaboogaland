@@ -62,7 +62,8 @@ Watchtower comments on any open PR, draft or ready, that shares files with anoth
 
 A PR is yours until it merges or closes. Read [docs/pull-requests.md](docs/pull-requests.md) before you open one. It covers issues, reviews, the merge queue and deploys.
 
-- Finish the [submission checks](docs/pull-requests.md#before-you-mark-it-ready) promptly. Mark the PR **ready for review** (`gh pr ready`) when authorized and it can proceed to review and merge. If substantial work comes up, return it to draft. For a longer pause, follow the [draft guidance](docs/pull-requests.md#keeping-drafts-short). Small review fixes can stay ready.
+- Finish the [submission checks](docs/pull-requests.md#before-you-mark-it-ready) promptly. Mark the PR **ready for review** (`gh pr ready`) when authorized and it can proceed to review and merge. If substantial work comes up, return it to draft. Small review fixes can stay ready.
+- Drafts get a reminder after 7 days and close automatically after 14, with at least a week's notice. For a blocker, explain the [`keep-draft` exception](docs/pull-requests.md#keeping-drafts-short) to the person. Never mark a PR ready just to avoid closure.
 - Watchtower reviews a PR once it is **ready**, usually within 10 minutes, and again after each push. Start the watch when you mark it ready and after every push, without being asked.
 - Check each finding against the code, fix all that hold in one push, and watch again. Work authorized to go up as a PR covers these fixes. Ask the person only about a change to what they asked for.
 - A maintainer's PR merges by itself minutes after a clean review. Keep it a draft while anything must happen before it merges.

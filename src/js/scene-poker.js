@@ -905,6 +905,13 @@
   // Treads overlap vertically. During a hop, query under the walker using the support
   // height from just before the crew step changes the hop and then the root position.
   let supportBeforeStep=0, startedInAir=false;
+  // A fitted hip minus the standing leg length can land on the deck below
+  // and drop the visitor from a private suite. Locate sitters by their seat.
+  const locationFeet = () => {
+    if (seated && heroChair >= 0) return pokerPlaces[(heroChair / 9) | 0].y || 0;
+    if (blackjack.seat >= 0) return blackjackPlaces[blackjack.table].y || 0;
+    return avatar.camp.seat?.floor ?? avatar.root.position.y - avatar.baseY;
+  };
   const landingFeet=y=>avatar && (startedInAir || avatar.hop>0 || avatar.hopV>0) ? supportBeforeStep : y;
   const landingLevel=(x,z,y)=>BL.pokerGalleryLifts.inBank(x,z) || BL.pokerGalleryLifts.onLanding(x,z)?BL.pokerGalleryLifts.deckAt(y):landingFeet(y);
   const landingHeight=(x,z,y)=>(galleryLifts || BL.pokerGalleryLifts).heightAt(x,z,landingLevel(x,z,y));
@@ -5257,11 +5264,14 @@
       const visitorSeats = seatY<BL.pokerGalleryLifts.upper-1 ? basement.seatsAt(seatY) :
         seatY< -5 && Math.abs(rec.z)<12 ? NO_SEATS : seatY< -5 && rec.z>=26 ? basement.seatsAt(seatY) : rec.y > BL.pokerVault.FOOT ? salons.roofSeats :
         BL.pokerCrossing.worldZone(rec.x,rec.z)===BL.pokerCrossing.ZONE.BRIDGE ? crossingBridge.seats : room.wallSeats;
-      const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, .08);
+      const longSitter = cave.remoteSeated && cave.legForm && seatY < -5;
+      const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, longSitter ? .5 : .08);
       // Recognize the previous hip height as well when a visitor still has the older page open.
       const cushionY = seat && seat.floor + seat.top - cave.baseY;
-      if (seat && (Math.abs(seatY - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
+      const onFloor = longSitter && seat && Math.abs(seatY - seat.floor) < .01;
+      if (seat && (onFloor || Math.abs(seatY - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
           Math.abs(seatY - cushionY - .08 * cave.traits.height) < .07)) {
+        if (onFloor) cave.root.position.y = seat.floor + seat.top + .08 * cave.traits.height;
         BL.pokerModels.sitPose(cave, true);
         if(seat.slot)slots.pose(cave,seat.slot);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
@@ -5711,8 +5721,9 @@
     if(tubeRise>0)tubeHold(0);
     const pos=avatar.root.position, C=BL.pokerCrossing;
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
-    const landing=salon<0 && landingHeight(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
-    const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
+    const levelY=locationFeet();
+    const landing=salon<0 && landingHeight(pos.x,pos.z,levelY)!==-Infinity;
+    const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,levelY)!==-Infinity;
     // A fall can reach the marble before the whole body clears the rail.
     // Keep its floor through touchdown so freeLanding can find a clear step.
     promenade=privateFloor || landing || galleryLifts.moving || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
@@ -5723,7 +5734,7 @@
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
-      const p=avatar.root.position, feet=p.y-avatar.baseY;
+      const p=avatar.root.position, feet=locationFeet();
       // A flyer out over the water stays up on the rooftop until it falls in, and then comes back beside the bull.
       const apron=BL.pokerGalleryLifts.onLanding(p.x,p.z);
       if(roofLevel() && feet<=BL.pokerFloor.TOP+.3 && !apron &&
@@ -5750,7 +5761,7 @@
       }
     }
     freeLanding(dt,landed,oldX,oldZ);
-    const area=salon<0 && journey.area?journey.area:inTreasury()?"Genesis Vault":privateFloor?BL.pokerBasement.areaAt(pos.x,pos.z,pos.y-avatar.baseY,suiteVisit.index):
+    const area=salon<0 && journey.area?journey.area:inTreasury()?"Genesis Vault":privateFloor?BL.pokerBasement.areaAt(pos.x,pos.z,levelY,suiteVisit.index):
       galleryLifts.moving?"Aquarium Lift":galleryLifts.inShaft?"Jetpack shaft":landing && pos.y-avatar.baseY<-.28?
         (pos.y-avatar.baseY> -18?"Upper Gallery":"Aquarium Lounge"):"";
     if(area!==basementArea){
@@ -5838,11 +5849,11 @@
     for (let k = 0; k < RETURN_SLOTS; k++) if (elapsed >= returns[k]) { returns[k] = Infinity; crowd.returnGuest(0, BL.pokerModels.EXIT_Z - 1.8, Math.PI, camera.position); }
     // The Ooga driven here goes to the room with where it stands and its health; other players here are shown.
     // Follow the feet through either shaft. The camera can cross the ice independently.
-    if(privateFloor || suiteVisit.index>=0)suiteVisit.update(pos.x,pos.y-avatar.baseY,pos.z);
+    if(privateFloor || suiteVisit.index>=0)suiteVisit.update(pos.x,locationFeet(),pos.z);
     stepSuite();
-    const zoneY = galleryLifts.moving ? galleryLifts.deckY : pos.y-avatar.baseY;
+    const zoneY = galleryLifts.moving ? galleryLifts.deckY : locationFeet();
     const aquarium = salon < 0 && !tubeRise && zoneY < BL.pokerGalleryLifts.soffit &&
-      (privateFloor || landing || galleryLifts.moving || BL.pokerGalleryLifts.inBank(pos.x,pos.z) || pos.y-avatar.baseY < -2.3);
+      (privateFloor || landing || galleryLifts.moving || BL.pokerGalleryLifts.inBank(pos.x,pos.z) || zoneY < -2.3);
     if (!leaving) BL.net.setZone(aquarium ? suiteVisit.room?.zone || "emberden-aquarium" : "emberden");
     const drivenHere = people.player;
     BL.net.setBody(drivenHere ? drivenHere.traits.name : null);
@@ -5858,7 +5869,10 @@
         : drivenHere === avatar && blackjack.seat >= 0 ? (blackjackPlaces[blackjack.table].y || 0) + BL.pokerModels.sitY(avatar.traits.height) : p.y;
       // A longer standing leg must not move a seated player below the room's chair band.
       const hip = drivenHere === avatar && (seated && heroChair >= 0 || blackjack.seat >= 0) ? BL.pokerModels.wireHip(avatar) : drivenHere.baseY;
-      BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,y-hip,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
+      // Below the upper gallery slab the same pose belongs to the lower lounge.
+      const seat = drivenHere.camp.seat;
+      const sole = seat?.kind === "spectator" && seat.floor < -5 ? Math.max(seat.floor, y - hip) : y - hip;
+      BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,sole,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     if (drivenHere && !leaving && !liftRide && !galleryLifts.moving && !loungeChair && !seated && !blackjack.active) {
       const p = drivenHere.root.position;
       if (salon === 0 || roofLevel() && BL.pokerSalons.onDeck(p.x, p.z))
@@ -5910,7 +5924,7 @@
     // straight down keeps the last facing.
     const heard = (drivenHere || avatar).root.position, lx = camera.target.x - camera.position.x, lz = camera.target.z - camera.position.z, fl = Math.hypot(lx, lz);
     EAR.x = heard.x; EAR.z = heard.z;
-    EAR.y = heard.y - (drivenHere || avatar).baseY;
+    EAR.y = drivenHere && drivenHere !== avatar ? heard.y - drivenHere.baseY : locationFeet();
     EAR.car = liftRide?.passenger ? salons.car.position.y : null;
     const overIce = BL.pokerSalons.onDeck(heard.x,heard.z);
     const atClubFloor = BL.rollerMotion.withinVisit(heard.x,EAR.y,heard.z) ||

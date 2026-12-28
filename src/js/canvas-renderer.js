@@ -2482,7 +2482,8 @@
       matrixLivingGlobal = matrix ? matrix.livingGlobal ?? 1 : 1;
       matrixSurfaces = matrixLivingSurfaces = matrixArea = matrixSamples = matrixCulled = 0;
       matrixFrame++;
-      fogCulling = opts.fogCull === true;
+      // This sky has no fog at its foot (`fogRise`), so there what lies past the fog shows against it, and is drawn.
+      fogCulling = opts.fogCull === true && opts.fogRise === undefined;
       if (fog) {
         fogRgb[0] = fog[0] * 255;
         fogRgb[1] = fog[1] * 255;

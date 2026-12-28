@@ -4,6 +4,8 @@ Personal experiments need no OBL PR. For Ask first work, get a maintainer's
 written agreement on the issue before submitting the agreed scope.
 Finish the change, docs and local checks in your personal fork first.
 Open one draft from your fork to OBL's rock for final checks and coordination.
+Expect a reminder after 7 days in draft and automatic closure after 14.
+If blocked, explain why and ask a maintainer for keep-draft.
 Keep progress reports and early feedback on the issue.
 Sending an eligible joining file? Say so under "What this changes" and delete
 the rest. Ordinary Ooga updates go in your own ooga repository.

@@ -44,7 +44,7 @@
     // in the camera and keep only the instances in the light's reach when drawing the shadow map.
     tightStaticBounds: true, trimPassInstances: true,
     shadowCenter: { x: 0, y: 2, z: 60 }, shadowExtent: 52, clouds: 0.62,
-    fog: [0.04, 0.05, 0.088], fogNear: 34, fogFar: 362, sea: L.SEA, seaFog: true, hazeDrop: 0,
+    fog: [0.04, 0.05, 0.088], fogNear: 34, fogFar: 362, fogCull: true, fogRise: 0.06, sea: L.SEA, seaFog: true, hazeDrop: 0,
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.9
   };
   // The shadows' centre keeps to a grid this many metres square (`shadowCenter`, in `update`).

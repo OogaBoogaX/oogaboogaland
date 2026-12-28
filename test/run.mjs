@@ -42093,6 +42093,46 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
   record("keep pictures: a far ship keeps only the sizes of its picture the view can show, looks the same for it, and is whole again in the first frame from close by",
     v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
 } };
+const keepFog = { name: "keep fog", why: "rule: what the fog hides is left undrawn only where no one could see it: the castle keeps its outline on the sky, and a light that shines through the fog stays behind the wall before it", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const s = BL.scenes.keep, o = __ooga, S = BL.scene, P = WebGL2RenderingContext.prototype, clear = P.clear;
+    const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
+    let gl = null;
+    P.clear = function (...a) { gl = this; return clear.apply(this, a); };
+    performance.now = () => at; Date.now = () => day;
+    const all = { ...s.renderOpts, fogCull: false };
+    // Three draws, for a view to hold.
+    const shot = (root, camera, opts) => {
+      for (let i = 0; i < 3; i++) o.renderer.render(root, camera, opts);
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
+      return { a, drawn: o.renderer.stats.drawn };
+    };
+    // How many colour values differ by more than a trace of the sky's own colour in its haze.
+    const apart = (p, q) => p.reduce((n, v, i) => n + (Math.abs(v - q[i]) > 4), 0);
+    try {
+      const views = [[0, 28, 450, 0], [0, 28, 450, 5], [-380, 20, 60, 2], [0, 25, -500, 4], [500, 20, 0, 6]].map(([x, y, z, k]) => {
+        const a = k / 8 * Math.PI * 2, camera = { ...s.camera, position: { x, y, z }, target: { x: x + Math.sin(a) * 20, y: y + 1, z: z - Math.cos(a) * 20 } };
+        const whole = shot(s.root, camera, all), cut = shot(s.root, camera, s.renderOpts);
+        return { all: whole.drawn, drawn: cut.drawn, apart: apart(whole.a, cut.a) };
+      });
+      // A low wall past the fog's end, then a light behind it that shines through fog, then a tower in the wall's place.
+      const far = s.renderOpts.fogFar, camera = { ...s.camera, position: { x: 0, y: 2, z: 0 }, target: { x: 0, y: 2, z: -20 } };
+      const block = (w, h, z) => S.createNode({ geometry: BL.models.box({ w, h, d: 4, color: "#ffffff", offset: { y: h / 2 } }), position: { x: 0, y: 0, z } });
+      const stage = (...nodes) => { const root = S.createNode(); for (const n of nodes) S.addChild(root, n); S.updateWorld(root); return root; };
+      const wall = block(60, 12, -far - 60), light = block(4, 4, -far - 120), tower = block(20, 160, -far - 60), made = [wall, light, tower];
+      light.geometry.fogPierce = 1; light.geometry.castShadow = false;
+      const pair = root => { const p = shot(root, camera, all), q = shot(root, camera, s.renderOpts); return { all: p.drawn, drawn: q.drawn, apart: apart(p.a, q.a) }; };
+      const lone = pair(stage(wall)), lit = pair(stage(wall, light)), bare = pair(stage(light)), tall = pair(stage(tower));
+      const seen = apart(shot(stage(light), camera, all).a, shot(stage(), camera, all).a), outline = apart(shot(stage(tower), camera, all).a, shot(stage(), camera, all).a);
+      for (const n of made) o.renderer.releaseGeometry(n.geometry);
+      return { views, lone, lit, bare, tall, seen, outline };
+    } finally { P.clear = clear; performance.now = now; Date.now = date; }
+  })()`);
+  record("keep fog: views over the land draw less and look the same with what the fog hides left out; a low wall in it is left out, one before a light that shines through is not, and a tower keeps its outline on the sky",
+    r.views.every(v => v.drawn < v.all && v.apart === 0) && r.lone.drawn < r.lone.all && r.lone.apart === 0 && r.seen > 0 && r.lit.drawn === r.lit.all && r.lit.apart === 0
+      && r.bare.apart === 0 && r.outline > 0 && r.tall.drawn === r.tall.all && r.tall.apart === 0, JSON.stringify(r));
+} };
 const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebuilt and sent to the GPU every frame the visitor could not see it, a third of a phone's frame in Valhodl; and back from the halls it was measured where she had stood before, so she had no cloak; and the rest of her, six hundred thousand triangles, was still drawn into the shadows of views her shadow could not reach", run: async b => {
   const r = await b.evaluate(`(() => {
     const s = BL.scenes.keep, o = __ooga, frey = s.debug.keep.scene.frey, P = WebGL2RenderingContext.prototype, up = P.bufferSubData, store = P.texStorage2D, image = P.texImage2D;
@@ -42148,7 +42188,7 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
-scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures] });
+scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures, keepFog] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
@@ -47531,7 +47571,7 @@ scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerS
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
-scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+scene("poker", {label:"gallery lift circuit interiors",query:"character=w-s-bitcoin",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
   // Regression: the minute sweep painted every unused belly pose in the room.
   // Keep the steps a second wearer has shown even when the first is standing.
   const retained=await b.evaluate(`(()=>{
@@ -47691,15 +47731,24 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:0,dist:3.2});__ooga.advance(.4,.04);
       d.pilot.action();__ooga.advance(.65,.05);
       const s=a.camp.seat,p=d.camera.position,q=d.camera.target,range=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+      // Extended legs used to put a sitter below the upper slab or under the whole lounge.
+      const net=BL.net.state, before=net.zone;
+      d.crew.signature();__ooga.advance(.5,.05);
+      const long=!!a.legForm && a.camp.seat===s, zone=net.zone, at=BL.pokerBasement.worldY(net.self.x,net.self.y,net.self.z);
+      const area=document.getElementById("detached-destination-name").textContent;
+      d.crew.signature();__ooga.advance(.1,.05);
       d.pilot.action();__ooga.advance(.6,.04);
       const pos=a.root.position;
       const height=s && BL.pokerBasement.walkHeight(s.place.x,s.place.z,y)-y;
-      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08});
+      rows.push({seat:s?.place?.label,deck:s?.floor===y && Math.abs(height-s.place.top)<.001,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08,
+        long,before,zone,area,at,y});
     }
     return rows;
   })()`);
   record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
     seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  record("Ember Den: extending legs in a gallery seat keeps the voice room and reports the same deck",
+    seats.every(s=>s.long && s.before==="emberden-aquarium" && s.zone===s.before && s.area==="Whale Gallery" && Math.abs(s.at-s.y)<.001),JSON.stringify(seats));
   // Regression: the result strip cut through Deep Liquidity's last stop.
   // Measure the actual drawing commands, including transformed wheels and dice.
   const stops=await b.evaluate(`(()=>{
@@ -49905,7 +49954,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
 }, {
-  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and the zone change released the beanbag", run: async b => {
+  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and sent a fire bench sitter to the island, dropping HQ voice", run: async b => {
     const r = await b.evaluate(`(async () => {
       const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
@@ -49940,11 +49989,44 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         visit.dispose();
       }
       result.released = !player.camp.seat;
+      // Stay past the zone hold at both ends of every log and on each level of the outlooks.
+      const peers = [], failed = [];
+      for (const s of H.seats) {
+        if (s.kind !== "chair" && !H.benches.includes(s)) continue;
+        const level = s.floor === B.island.headquarters.basement.floor ? "hq-basement" : "hq";
+        B.pilot.navigate({ position: { ...s.walkAt, y: s.floor }, yaw: s.ry + Math.PI, pitch: .25, dist: 4 });
+        B.advance(.4, 1 / 30);
+        const before = net.zone, sat = crew.sitPlayer(s);
+        B.advance(.5, 1 / 30);
+        const visual = BL.crew.visualState(player), hip = player.root.position.y;
+        const held = player.camp.seat === s && !!player.legForm;
+        peers.push({ ...net.self, id: 9901 + peers.length, body: net.body, login: net.body, display: player.traits.display,
+          yaw: player.root.rotation.y, jet: 0, weapon: 0, visual: visual.slice(), visualBody: true, signature: visual.signature, hip });
+        const stood = crew.standPlayer();
+        if (!sat || !held || !stood || before !== level || net.zone !== level || net.blendTo !== level || net.blendT !== 1 || net.self.y !== s.floor)
+          failed.push({ seat: peers.length, sat, held, stood, before, level, zone: net.zone, voice: net.blendTo, t: net.blendT, y: net.self.y });
+      }
+      // Replay one sitter at a time as another visitor would see it.
+      B.pilot.release();
+      for (const peer of peers) {
+        peer.visualAt = BL.net.serverNow();
+        BL.net.remotes.set(peer.id, peer);
+        try {
+          B.advance(1 / 30);
+          const other = BL.remotePlayers.body(peer.id);
+          if (!other?.remoteSeated || !other.legForm || Math.abs(other.root.position.y - peer.hip) >= .001)
+            failed.push({ id: peer.id, hip: peer.hip, remote: other?.root.position.y });
+        } finally { BL.net.remotes.delete(peer.id); }
+      }
+      result.seats = peers.length;
+      result.failed = failed;
       return result;
     })()`);
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
+    record("HQ fire and outlooks: long legs keep the right floor, voice and seated height on both pages",
+      r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
 }] });
 // Native pointer-lock assertions need sole focus; another browser lane can

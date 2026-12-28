@@ -3379,12 +3379,69 @@ void main() {
     // (`fogEye`), in no pass. A geometry that shows through the fog (`fogPierce`) or is a picture is drawn as before. It
     // is the scene's to ask: only where nothing past the fog shows either (a fogged sky, `seaFog`, and no stars or
     // pierce geometry beyond), or a fogged wall dropped would let what lay behind it show.
-    let fogCull = Infinity;
+    // A sky that only starts in the fog's colour (`seaFog`) shows what rises into it: the scene gives the slope up from
+    // the eye it can tell from the fog (`fogRise`), and what stands higher is drawn, a large mesh only its pieces that
+    // do (`skyline`); so is what stands before a light in view that pierces the fog (`shines`, from the eye: x, y, z,
+    // distance and radius each): what the fog hides waits in `veiled`, its sphere in `veils`, until every light is known.
+    let fogCull = Infinity, fogRise = Infinity;
+    const SHINES = 256, shines = new Float64Array(SHINES * 5), veiled = [];
+    let shineCount = 0, veiledCount = 0, veils = new Float64Array(1024), unveiling = false;
     const fogEye = [0, 0, 0];
-    const pastFog = (geometry, s, o) => {
+    const fogHides = (geometry, s, o) => {
       if (fogCull === Infinity || geometry.fogPierce || geometry.imageSurface) return false;
       const dx = s[o] - fogEye[0], dy = s[o + 1] - fogEye[1], dz = s[o + 2] - fogEye[2], r = s[o + 3] + fogCull;
       return dx * dx + dy * dy + dz * dz > r * r;
+    };
+    const noteShine = (s, o) => {
+      const x = s[o] - fogEye[0], y = s[o + 1] - fogEye[1], z = s[o + 2] - fogEye[2], d = Math.hypot(x, y, z);
+      if (d <= fogCull || y - s[o + 3] > fogRise * Math.hypot(x, z) || !slotInFrustum(s, o, FRUSTUM)) return;
+      const i = shineCount++ * 5;
+      if (i >= shines.length) return;
+      shines[i] = x; shines[i + 1] = y; shines[i + 2] = z; shines[i + 3] = d; shines[i + 4] = s[o + 3];
+    };
+    const beforeShine = (s, o) => {
+      if (shineCount > SHINES) return true;
+      const x = s[o] - fogEye[0], y = s[o + 1] - fogEye[1], z = s[o + 2] - fogEye[2], r = s[o + 3], q = x * x + y * y + z * z, near = Math.sqrt(q) - r;
+      for (let i = 0; i < shineCount * 5; i += 5) {
+        const d = shines[i + 3];
+        if (d < near) continue;
+        const along = (x * shines[i] + y * shines[i + 1] + z * shines[i + 2]) / d, reach = r + shines[i + 4];
+        if (along > 0 && q - along * along < reach * reach) return true;
+      }
+      return false;
+    };
+    const pastFog = (node, s, o) => {
+      if (unveiling) return false;
+      if (fogRise !== Infinity && node.geometry.fogPierce) noteShine(s, o);
+      if (!fogHides(node.geometry, s, o)) return false;
+      if (fogRise === Infinity) return true;
+      if (node === mirror.node || node.geometry.reflector) return false;
+      const b = boundsOf(node.geometry), c = b.center, m = b.max, w = node.world;
+      const top = w[1] * c[0] + w[5] * c[1] + w[9] * c[2] + w[13] + Math.abs(w[1]) * (m[0] - c[0]) + Math.abs(w[5]) * (m[1] - c[1]) + Math.abs(w[9]) * (m[2] - c[2]);
+      if (top - fogEye[1] >= fogRise * (Math.hypot(s[o] - fogEye[0], s[o + 2] - fogEye[2]) - s[o + 3])) return false;
+      const i = veiledCount * 4;
+      if (i >= veils.length) { const grown = new Float64Array(veils.length * 2); grown.set(veils); veils = grown; }
+      veiled[veiledCount++] = node;
+      veils[i] = s[o]; veils[i + 1] = s[o + 1]; veils[i + 2] = s[o + 2]; veils[i + 3] = s[o + 3];
+      return true;
+    };
+    const unveil = () => {
+      unveiling = true;
+      if (shineCount) for (let i = 0; i < veiledCount; i++) if (beforeShine(veils, i * 4)) { culled--; collectForRender(veiled[i]); }
+      unveiling = false;
+      veiled.fill(null, 0, veiledCount);
+      veiledCount = 0;
+    };
+    // The camera's planes, and for a lone mesh wholly past the fog one more: up from the eye toward it at `fogRise`.
+    const SKYLINE = new Float64Array(28);
+    const skyline = (rec) => {
+      const s = rec.spheres;
+      if (fogRise === Infinity || !fogHides(rec.geometry, s, 0) || beforeShine(s, 0)) return FRUSTUM;
+      const dx = s[0] - fogEye[0], dz = s[2] - fogEye[2], k = fogRise / (Math.hypot(dx, dz) || 1);
+      SKYLINE.set(FRUSTUM);
+      SKYLINE[24] = -k * dx; SKYLINE[25] = 1; SKYLINE[26] = -k * dz;
+      SKYLINE[27] = k * (dx * fogEye[0] + dz * fogEye[2]) - fogEye[1];
+      return SKYLINE;
     };
     let cameraFeedLast = -Infinity, cameraFeedFrameAt = 0, cameraFeedFrameMs = 16.7, cameraFeedLastPriority = false;
     let cameraFeedLevel = 1, cameraFeedGoodMs = 0, cameraFeedBadMs = 0, cameraFeedHoldUntil = 0, cameraFeedDetail = 0;
@@ -5284,7 +5341,7 @@ void main() {
       // Capture-only instances append after the room's prefix. They must never
       // enter its main, shadow or mirror draws, even when sharing a geometry.
       if (collectingCapture) return;
-      if (pastFog(node.geometry, rec.spheres, idx * 4)) { rec.count--; culled++; return; }
+      if (pastFog(node, rec.spheres, idx * 4)) { rec.count--; culled++; return; }
       if (node.renderFlags & FLOOR_HIDDEN) rec.floorHiddenCount++;
       if (node.smokeOpacity === 0 || hiddenFromCamera(node)) {
         rec.cameraHiddenCount++;
@@ -6729,7 +6786,7 @@ void main() {
     // Pull the camera planes back through the exact uploaded pose. A range
     // is outside only if even its furthest corner misses a plane. Keep the
     // renderer's world-space margin for rounding, and join adjacent survivors.
-    const localPlanes = new Float64Array(24);
+    const localPlanes = new Float64Array(28);
     // The visible runs of one rigid mesh have the same VAO, pose and uniforms.
     // Batch only within that draw, in the original order, with bounded scratch.
     const runCounts = new Int32Array(64), runOffsets = new Int32Array(64), runInstances = new Int32Array(64).fill(1);
@@ -6738,8 +6795,8 @@ void main() {
       multiDraw.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, runCounts, 0, part.index, runOffsets, 0, runInstances, 0, runs);
     };
     const drawRanges = (part, first, count, w, planes) => {
-      const p = localPlanes, boxes = part.boxes, span = part.span;
-      for (let i = 0; i < 24; i += 4) {
+      const p = localPlanes, boxes = part.boxes, span = part.span, sides = planes.length;
+      for (let i = 0; i < sides; i += 4) {
         const x = planes[i], y = planes[i + 1], z = planes[i + 2];
         p[i] = x*w[0] + y*w[1] + z*w[2];
         p[i + 1] = x*w[4] + y*w[5] + z*w[6];
@@ -6751,7 +6808,7 @@ void main() {
       let start = first, runs = 0, corners = 0;
       for (let block = Math.floor(first / span); block * span < end; block++) {
         const at = block * 6;
-        for (let i = 0; i < 24; i += 4) {
+        for (let i = 0; i < sides; i += 4) {
           const x = p[i], y = p[i + 1], z = p[i + 2];
           if (x * boxes[at + (x > 0 ? 3 : 0)] + y * boxes[at + (y > 0 ? 4 : 1)] +
               z * boxes[at + (z > 0 ? 5 : 2)] + p[i + 3] < 0) {
@@ -6864,7 +6921,7 @@ void main() {
           if (next === programs.solidDepth && !g.depthOffset && !part.farCount) {
             // No material uniforms, offsets or alternate silhouettes in this path.
             gl.bindVertexArray(part.vao);
-            if (part.boxes && n === 1) drawRanges(part, first, count, rec.data, FRUSTUM);
+            if (part.boxes && n === 1) drawRanges(part, first, count, rec.data, skyline(rec));
             else drawPart(part, first, count, n);
             continue;
           }
@@ -7166,7 +7223,7 @@ void main() {
         if (part.boxes && n === 1 && meshPass && !rec.batch && !part.farCount && !g.projective &&
             !g.sway && !g.swing && !g.portalSurface && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise &&
             !g.frostPlane && !rec.instanceClip && !cameraFeedCapture) {
-          drawRanges(part, first, count, rec.data, cull ? FRUSTUM : MIRROR_FRUSTUM);
+          drawRanges(part, first, count, rec.data, cull ? skyline(rec) : MIRROR_FRUSTUM);
         } else drawPart(part, first, count, n);
         if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
       }
@@ -7904,6 +7961,8 @@ void main() {
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
+      fogRise = opts.fogRise ?? Infinity;
+      shineCount = veiledCount = 0;
       pictureRecords.length = 0;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       streaming = opts.streaming;
@@ -7923,6 +7982,7 @@ void main() {
         for (let i = 0; i < skippedNodes.length; i++) skippedNodes[i].visible = true;
         skippedNodes.length = 0;
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
+      if (veiledCount) unveil();
       streaming = null;
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       if (pictureRecords.length) paintAhead(camera);
