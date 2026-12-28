@@ -281,7 +281,17 @@
         ctx.restore();
       }
     };
+    // The full-size layers go after REST_S seconds with nothing to cover; the next use sizes them again.
+    const REST_S = 10;
+    let quiet = 0;
+    const dropBuffers = () => {
+      width = mask.width = rim.width = concealed.width = concealedRim.width = visible.width = apertureMask.width = wallLayer.width = 0;
+      height = mask.height = rim.height = concealed.height = concealedRim.height = visible.height = apertureMask.height = wallLayer.height = 0;
+      wallCached = false;
+      actorDepth = new Float32Array(0); actorColumns = new Int32Array(0);
+    };
     const ensureBuffers = (w, h) => {
+      quiet = 0;
       const nextScale = Math.min(1, 1024 / Math.max(w, h));
       const nextW = Math.max(1, Math.ceil(w * nextScale)), nextH = Math.max(1, Math.ceil(h * nextScale));
       if (nextW !== width || nextH !== height) {
@@ -820,6 +830,8 @@
       for (const child of node.children) drawNode(child);
     };
     const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false, preparedCap = null) => {
+      quiet += Math.max(0, dt);
+      if (width && quiet > REST_S) dropBuffers();
       state.contrast = cueContrast = Math.max(0, Math.min(1, contrast));
       glyphMaterial = effect;
       if (glyphMaterial) glyphTime = glyphMaterial.time;

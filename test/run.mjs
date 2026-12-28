@@ -36199,6 +36199,29 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
       && resumed.scene === "hub" && resumed.previewQuiet && resumed.live && resumed.actions === 1
       && held.padConnected && held.padReads >= 3 && held.padNeutral && resumed.padNoReplay && resumed.padQuiet, JSON.stringify({ held, pressed, resumed }));
 } };
+const hubCoverRests = { name: "hub cover rests", why: "regression: the seven screen-sized layers that outline a hidden Ooga stayed at full size for the whole visit after one use, 9 MB on a phone and 18 MB on a wide screen", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const canvas = document.createElement("canvas"), made = [], make = document.createElement;
+    canvas.width = 320; canvas.height = 180; canvas.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px";
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    document.createElement = function (...a) { const e = make.apply(this, a); if (a[0] === "canvas") made.push(e); return e; };
+    let cover;
+    try { cover = BL.cameraCover.create(canvas); } finally { document.createElement = make; }
+    try {
+      const camera = BL.scene.createCamera(), actor = BL.scene.createNode({ geometry: BL.models.box({ w: 1, h: 1, d: 1, color: "#fff" }) });
+      Object.assign(camera.position, { x: 0, y: 0, z: 4 }); Object.assign(camera.target, { x: 0, y: 0, z: 0 });
+      BL.scene.updateWorld(actor);
+      const full = () => made.filter((c) => c.width === 320 && c.height === 180).length;
+      const hidden = () => { ctx.clearRect(0, 0, 320, 180); cover.draw(camera, actor, false, true, () => false, () => [128, 128, 128]);
+        let ink = 0, sum = 0; const px = ctx.getImageData(0, 0, 320, 180).data; for (let i = 0; i < px.length; i++) { if (px[i]) ink++; sum = Math.imul(sum, 31) + px[i] | 0; } return { ink, sum, full: full() }; };
+      const idle = (seconds) => { for (let i = 0; i < seconds * 60; i++) cover.draw(camera, null, false, false, () => false, () => [128, 128, 128]); return full(); };
+      return { first: hidden(), soon: idle(5), again: hidden(), stillSoon: idle(9), late: idle(3), back: hidden() };
+    } finally { cover.dispose(); canvas.remove(); }
+  })()`);
+  record("hub cover rests: the outline's layers go after ten seconds with nothing hidden and draw the same outline when they come back",
+    r.first.ink > 0 && r.first.full === 7 && r.soon === 7 && r.stillSoon === 7 && r.late === 0 && r.back.full === 7 && r.again.sum === r.first.sum && r.back.sum === r.first.sum, JSON.stringify(r));
+} };
 const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock cut at a fixed camera must expose the right wall and preserve an independently outlined actor", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const canvas = document.createElement("canvas");
@@ -36234,7 +36257,7 @@ const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock
   })()`);
   record("hub rock mask: a stationary camera follows a moving cut and keeps independent actor cues", r.partial && r.actor > 0 && r.independent === r.actor * 2 && r.wall === 2 && r.moved && r.cached, JSON.stringify(r));
 } };
-scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubEntryHold, hubSlicedReturn, trip("hub")] });
+scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubCoverRests, hubEntryHold, hubSlicedReturn, trip("hub")] });
 const hubEntryFailure = async (b, stage) => {
   if (stage === "resume") await b.evaluate(`window.__resumeHud = __ooga.hud`);
   await tourGo(b, "lab");
@@ -51004,6 +51027,44 @@ scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZ
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
+// The Ember Den's gorillas wear clothes cut and fitted to them; leaving takes the clothes along.
+const DEN_CLOTHES = `(() => { const D = BL.clankerDress; return { body: D.surface("ape"), front: D.front("poker"), tie: D.tie("poker"), chest: D.painted(D.ref("ape").chestGeo || D.ref("ape").chest.geometry, "chest", "poker", false, "ape") }; })()`;
+const denClothes = { name: "den clothes", why: "regression: the Ember Den's gorilla clothes, the bodies they were fitted to and the painted copies of the fur stayed for the page's life, about 25 MB on every later scene", run: async (b) => {
+  const go = (id) => b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("${id}", null, true);
+    while ((B.transitioning || B.scene !== "${id}") && performance.now() - t0 < 60000) await new Promise(requestAnimationFrame);
+    if (B.scene !== "${id}") throw new Error("never reached ${id}"); })()`);
+  await go("poker");
+  await b.evaluate(`(() => { const worn = ${DEN_CLOTHES}, again = ${DEN_CLOTHES}; window.__denClothes = { worn, steady: Object.keys(worn).every((k) => worn[k] === again[k]) }; })()`);
+  await go("lab");
+  const r = await b.evaluate(`(() => { const { worn, steady } = window.__denClothes, now = ${DEN_CLOTHES}; delete window.__denClothes; return { steady, kept: Object.keys(worn).filter((k) => !worn[k] || worn[k] === now[k]) }; })()`);
+  record("den clothes: the gorillas' clothes are cut once a visit and let go when the visitor leaves the Ember Den", r.steady && !r.kept.length, JSON.stringify(r));
+} };
+// A gorilla's first lean of a visit may show a fit it already has or wait for one, but never cut one inside the frame:
+// `lean` asked once must not answer with a piece no earlier visit made.
+const leanFit = (home, away, outfit, weld) => ({ name: `lean fit ${home}`, why: "regression: a suit's lean was still called ready after the pieces it stood for were let go, so the gorilla's next lean cut its clothes again inside a frame", run: async (b) => {
+  const go = (id) => b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("${id}", null, true);
+    while ((B.transitioning || B.scene !== "${id}") && performance.now() - t0 < 60000) await new Promise(requestAnimationFrame);
+    if (B.scene !== "${id}") throw new Error("never reached ${id}"); })()`);
+  await b.evaluate(`window.__leanFit = { asks: (weld) => { const D = BL.clankerDress, r = D.look("ape:${outfit}", () => {}), at = Math.round((r.weldGeos.length - 1) * weld), got = [];
+    return { r, got, ask: () => { D.lean(r, at, (node, g) => got.push(g)); return got.length; } }; }, seen: new Set() }`);
+  const visit = (at = weld) => b.evaluate(`(async () => { const L = window.__leanFit, a = L.asks(${at}), front = BL.clankerDress.front(${/^suit/.test(outfit) ? Number(outfit.slice(4)) : JSON.stringify(outfit)});
+    const first = a.ask(), cut = a.got.filter((g) => !L.seen.has(g)).length, t0 = performance.now();
+    while (!a.ask() && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 30));
+    for (const g of a.got) L.seen.add(g); const same = L.front === front; L.front = front; return { first, cut, shown: a.got.length, same }; })()`);
+  if (await b.evaluate(`window.__ooga.scene`) !== home) await go(home);
+  const one = await visit();
+  // Then one asked for and still being made as the visitor leaves: held here until the next place is up.
+  await b.evaluate(`(() => { const T = BL.buildTasks, run = T.run, L = window.__leanFit, late = [];
+    T.run = (steps, scope, signal) => new Promise((done, fail) => late.push(() => run(steps, scope, signal).then(done, fail)));
+    try { L.asks(${weld + 0.2}).ask(); } finally { T.run = run; } L.late = async () => { for (const go of late) await go(); return late.length; }; })()`);
+  await go(away); const late = await b.evaluate(`window.__leanFit.late()`); await go(home);
+  const three = await visit(weld + 0.2), two = await visit();
+  await b.evaluate(`delete window.__leanFit`);
+  record(`lean fit ${home}: a leaning gorilla's clothes are never cut inside a frame, on the first visit or after coming back`,
+    one.first === 0 && one.shown > 1 && two.cut === 0 && two.shown > 1 && late === 1 && three.cut === 0 && three.shown > 1 && three.same === (home === "hub"), JSON.stringify({ one, two, late, three }));
+} });
+scene("lab", { query: "pos=0&hubcache=release", opts: PHONE_SIZE, steps: [denClothes, leanFit("poker", "lab", "poker", 0.1)] });
+scene("hub", { label: "kept clothes", query: "pos=0&hubcache=keep&islandworld=0", steps: [leanFit("hub", "lab", "suit0", 0.5)] });
 scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { play: '__ooga.pilot.possess(__ooga.cavemen.get("portlandhodl"))', required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
