@@ -4,8 +4,8 @@
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
   const LIMIT = 2 * 1024 * 1024;
-  const MAX_ART = 96 * 1024;
-  const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 32, meshes: 24, triangles: 8000 });
+  const MAX_ART = 128 * 1024;
+  const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 48, meshes: 24, triangles: 8000 });
   const meshLimits = { bytes: LIMIT, geometries: limits.meshes, verts: 40000, faces: 30000 };
   const PACK = "obl-interior-pack-1";
   const requireField = (ok, field) => { if (!ok) throw new Error("Invalid room " + field); };

@@ -19,7 +19,7 @@
     const foreground = [];
     const clearView = () => {
       delete document.body.dataset.landfall;
-      for (const node of foreground) node.cameraHidden = false;
+      for (const node of foreground) BL.scene.hideFromCamera(node, foreground, false);
       foreground.length = 0;
     };
     const stop = () => {
@@ -56,8 +56,8 @@
         // High clouds on the near arc can fill the frame. Leave their shared flight untouched.
         for (const cloud of clouds) {
           const node = cloud.node, p = node.position;
-          if (cloud.baseY > 0 && p.z + .42*p.x > 18 && !node.cameraHidden) {
-            foreground.push(node); node.cameraHidden = true;
+          if (cloud.baseY > 0 && p.z + .42*p.x > 18) {
+            foreground.push(node); BL.scene.hideFromCamera(node, foreground, true);
           }
         }
         route.hidden = true;

@@ -23,9 +23,12 @@ For a disposable pilot account on an enabled Worker, use the following steps.
    `node scripts/room-format.mjs --portable /path/to/room-data.json`,
    then use the destination preview below. Publication checks the full
    boundary and the shortest eligible entry, even for an upstairs room.
-   Both the submitted and normalized JSON must fit 96 KiB. The pilot
-   allows 32 nodes, 24 meshes and 8,000 instanced triangles. All picture,
-   vertex, face, motion and interaction checks still apply.
+   Both the submitted and normalized JSON must fit 128 KiB. You can
+   place up to 48 parts (nodes) using up to 24 meshes. Each placement
+   counts toward the 8,000-triangle limit, even when parts share a mesh.
+   All picture, vertex, face, motion and interaction checks still apply.
+   Wait for the updated Worker and page before publishing larger designs.
+   Older tabs may show the standard room until you reload.
 3. Keep your existing Home settings. Append one separate variation to
    `layouts` in `main-room/room.json`. For example, an existing claim with
    an empty Home might use this file.
@@ -281,7 +284,7 @@ format is `obl-interior-pack-1`. Its `geometries` field is canonical base64
 of the Ooga packer's output for an object containing just the geometry
 list. Everything else stays readable, including the seat anchors.
 
-Both 96 KiB checks apply to the complete published JSON, including base64.
+Both publication size checks apply to the complete JSON, including base64.
 The digest names its normalized bytes. The reader bounds mesh counts
 before allocating arrays, caps the expanded document at 2 MiB, and checks
 the same geometry, instances and swept clearances as for plain rooms.

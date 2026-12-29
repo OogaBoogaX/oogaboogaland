@@ -389,7 +389,9 @@
       }
     }
     offsets[count] = start;
-    return publish(geometry, { positions: precision === 64 ? Float64Array.from(verts) : Float32Array.from(verts), offsets, indices, colors, flags, kinds, columns: fields.done(), colorExtras: extras.done(count), count, maxCorners, maxColor });
+    // Exact points another packed mesh already holds (bifrost-echo.js draws a character's in its own colours) are shared.
+    const positions = precision === 32 ? Float32Array.from(verts) : verts instanceof Float64Array ? verts : Float64Array.from(verts);
+    return publish(geometry, { positions, offsets, indices, colors, flags, kinds, columns: fields.done(), colorExtras: extras.done(count), count, maxCorners, maxColor });
   };
   const NEGATIVE_ZERO = Object.freeze({});
   BL.compactGeometry = { enabled, pack, packQuads, unpack, select, createWriter, storageOf, createCursor, readFace, reader, createFields, readFields, copyFace, colorOf };

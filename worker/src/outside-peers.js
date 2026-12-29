@@ -36,6 +36,8 @@ export function outsidePeers(room) {
   return {
     clear,
     cursor(p) { return delivered.get(p) || 0; },
+    // How many players of other homes this one's page has in view.
+    count(p) { return seen.get(p)?.size || 0; },
     sees(p, id, generation) {
       return !!generation && profiles.get(id)?.generation === generation &&
         seen.get(p)?.get(id)?.generation === generation && !room.players.has(id);

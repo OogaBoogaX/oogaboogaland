@@ -1175,5 +1175,7 @@
     return body;
   }
   const dress={model:(k,wear)=>model(k,wear,k.traits.stoneIdentity),club};
-  scope.BL.oogaRig={model,club,dress,fitSkirt,refit,restPose,drape,poseGrip,supportArm,releaseSupport,reach,barReach,grasp,bar,hold,clearFeet};
+  // Whether each clone welds its own elbows from this body's arm meshes (`fitElbow`), which then stay plain lists.
+  const jointed=p=>wraps.has(p.torso.skins?.moving);
+  scope.BL.oogaRig={model,club,dress,fitSkirt,jointed,refit,restPose,drape,poseGrip,supportArm,releaseSupport,reach,barReach,grasp,bar,hold,clearFeet};
 })(window);

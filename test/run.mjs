@@ -5603,8 +5603,8 @@ const characterSourceFor = async (handle) => {
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" } };
+  for (const name of ["compact-geometry", ...CONTRIBUTOR_SOURCES]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5630,12 +5630,20 @@ const characterChecks = async () => {
     for (const geo of geometries) mirrorGeometries.add(geo);
     for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) mirrorGeometries.add(skin);
     const palette = [...geometries].every(geo => geo.faces.every(face => face.color && face.color.length === 3 && face.color.every(Number.isFinite)));
+    // Every fixed mesh of a finished Ooga, built here or restored, is held packed: its loose faces cost a phone about
+    // 15 MB across the island's crew. A jointed body's arms stay plain, since each clone welds its own elbows from them.
+    const bends = BL.oogaRig?.jointed(rebuilt.parts) ? ["armR", "armL", "forearmR", "forearmL"].map((key) => rebuilt.parts[key].geometry) : [];
+    for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) geometries.add(skin);
+    (function skins(node) { if (node.skins) for (const skin of Object.values(node.skins)) geometries.add(skin); node.children.forEach(skins); })(rebuilt.root);
+    const loose = [...geometries].filter((geo) => geo.faces.length && !geo.dynamic && !bends.includes(geo) && !BL.compactGeometry.storageOf(geo)).length;
     BL.models.release("character-rebuild", []); BL.models.setScope(null);
-    return { palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
+    return { loose, bends: bends.length > 0, baked: !!rebuilt.template?.baked, palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
       parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked && !c.source ? c.dress[key] === true : typeof c.dress[key] === "function")),
       tint, voice: !c.voice || typeof c.voice.poke === "string" && Array.isArray(c.voice.idle),
       display: c.display === undefined || typeof c.display === "string" && !!c.display.trim() && c.display.length <= 39 };
   });
+  record("characters: a finished Ooga's fixed meshes are all packed, built or restored, but for arms its clones weld", rows.every((row) => !row.loose) && rows.some((row) => row.baked) && rows.some((row) => !row.baked),
+    JSON.stringify(rows.filter((row) => row.loose).map((row) => [row.handle, row.loose])) + ` jointed ${rows.filter((row) => row.bends).length}, restored ${rows.filter((row) => row.baked).length} of ${rows.length}`);
   const unique = new Set(all.map((c) => c.handle.toLowerCase())).size === all.length;
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CHARACTER_FILES.length && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
@@ -35198,29 +35206,50 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
 const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
-    const night=(matches)=>{
-      const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
-      const show=N.create({root,site,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+    const S=BL.scene, sky=S.createNode({geometry:BL.hubModels.cloud(1),position:{x:site.place.x,y:60,z:site.place.z}}), logos=(count)=>site.logoBatches.every(b=>b.node.drawInstanceCount===count);
+    const night=(matches,sparks=400,flat=false)=>{
+      const root=S.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
+      const show=N.create({root,site,flat,clouds:[{node:sky}],camera:{position:{x:0,y:12,z:0},target:{x:site.place.x,y:50,z:site.place.z}},sparks:()=>sparks,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
         fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
-      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length};};
+      const at=(s,away)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update(away);return {on,up:root.children.filter(n=>n.visible).length,pictures:root.children.some(n=>n.geometry?.imageSurface)||!!show.works,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length,sparks:show.works?.sparks,year:show.dress?.year};};
       return {seen,at};
     };
     try {
       Date.now=()=>N.MIDNIGHT-3600000;
-      const a=night(false), hang=a.at(-3600), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      S.hideFromCamera(sky,"flight",true);
+      const a=night(false), hang=a.at(-3600), dressed=logos(0), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      const undressed=logos(undefined)&&sky.cameraHidden; S.hideFromCamera(sky,"flight",false);
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const g=night(false), gone=[g.at(-1),g.at(.1,true),g.at(2,true),g.at(4)], flat=night(false,400,true).at(2);
+      const shared={dressed,undressed:undressed&&!!sky.cameraHidden,gone,flat}; g.at(86400);
       Date.now=()=>N.MIDNIGHT-3600000;
       const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
       Date.now=()=>N.MIDNIGHT+3600000;
       const late=night(false), missed=late.at(3601);
-      return {hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const F=BL.fireworks, burst=(matches,sparks)=>{const n=night(matches,sparks), before=n.at(-30).sparks;let most=0,dark=0;for(let s=.25;s<F.SHOW-1;s+=.25){const k=n.at(s).sparks;most=Math.max(most,k);dark+=!k;}return {before,most,dark,after:n.at(F.SHOW+1).sparks};};
+      const light=burst(false,F.LITE), full=burst(false,F.FULL), none=burst(true,F.FULL);
+      let alone;
+      const W=BL.newYearSphere;
+      BL.fireworks=BL.newYearSphere=undefined;
+      try { const n=night(false); alone=[n.at(-1),n.at(.1),n.at(2),n.at(86400)]; } finally { BL.fireworks=F; BL.newYearSphere=W; }
+      return {light,full,none,alone,shared,caps:[F.LITE,F.FULL],hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
     } finally { Date.now=clock; }
   })()`);
-  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line, until 2 January clears it",
+  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line and the year on the Sphere, until 2 January clears it",
     !r.hang.board && r.half.board && r.again <= 1 && r.hang.y > r.half.y && r.half.y > r.last.y && r.last.y >= r.day.y && r.day.on && !r.day.board && r.toasts === 1
-      && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
+      && r.last.year === 2026 && r.land.year === 2027 && r.day.year === 2027 && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
   record("hub new year: only a page that saw midnight throws confetti, capped, and reduced motion neither moves nor throws",
     r.last.thrown === 0 && r.shower.thrown === 60 && r.missed.on && r.missed.thrown === 0 && r.missed.y === r.day.y
       && r.still.every(y => y === r.still[0]) && r.stood.y === r.day.y && r.calm === 0, JSON.stringify(r));
+  record("hub new year: the fireworks fill their 27 seconds and no more, within a phone's cap and the full one, and reduced motion gets none",
+    [r.light, r.full].every((s, i) => s.before === 0 && s.dark === 0 && s.after === 0 && s.most <= r.caps[i]) && r.full.most > r.caps[0] && r.none.most === 0,
+    JSON.stringify([r.light, r.full, r.none, r.caps]));
+  record("hub new year: the dress hides the painted ₿s and gives them and a cloud another owner hides back as they were, Cloud Hopper's empty sky shows and throws nothing, and Canvas 2D gets no batch of pictures",
+    r.shared.dressed && r.shared.undressed && r.shared.gone[0].up > 0 && r.shared.gone.slice(1, 3).every(s => s.up === 0 && s.sparks === 0 && s.thrown === 0) && r.shared.gone[3].up > 0 && r.shared.gone[3].thrown === 0
+      && r.shared.flat.up > 0 && !r.shared.flat.pictures && r.shared.gone[0].pictures, JSON.stringify(r.shared));
+  record("hub new year: the block, the count and the confetti run without the fireworks or the Sphere's dress",
+    r.alone[0].board && r.alone[1].on && r.alone[2].thrown === 60 && !r.alone[3].on && r.alone[3].kids === 0, JSON.stringify(r.alone));
 } };
 scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects, hubNewYear] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,

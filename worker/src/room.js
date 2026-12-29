@@ -1513,13 +1513,14 @@ export class Room extends DurableObject {
     if (this.casino && !this.splitCasino || this.aquarium && this.venueUnavailable)
       return new Response("Casino unavailable", { status: 503 });
     if (this.venue && (!this.venues.includes(this.venue) || this.hq && !this.bedrooms)) return new Response("Venue unavailable", { status: 503 });
-    if (this.aquarium || this.casino || this.venue || !this.env.ROOM) return this.acceptPlayer(request, who);
+    if (this.aquarium || this.casino || this.venue || !this.env.ROOM)
+      return this.inspect.crossing(this, request, who, () => this.acceptPlayer(request, who));
 
     // Serialize upgrades for this account only, including the peer's admission.
     // No seat or resume token survives in the other room. The destination owns
     // the socket directly, so poses and voice never pass through this queue.
     const prior = this.joins.get(who.id);
-    const join = this.joinRoom(request, who, prior);
+    const join = this.inspect.crossing(this, request, who, () => this.joinRoom(request, who, prior));
     this.joins.set(who.id, join);
     try { return await join; }
     finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
@@ -1528,8 +1529,10 @@ export class Room extends DurableObject {
   async joinRoom(request, who, prior) {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const params = new URL(request.url).searchParams;
-    if (prior && this.socketHome && !await this.socketHome.verify(who, request.headers))
-      return new Response("Admission expired", { status: 503 });
+    if (prior && this.socketHome) {
+      if (!await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+      who.from = who.seat.source;
+    }
     if (who.seat?.source) {
       const headers = new Headers(request.headers);
       headers.set("x-transfer-revision", String(who.seat.revision));
@@ -1752,6 +1755,7 @@ export class Room extends DurableObject {
   }
 
   refuseUpgrade(who, upgrade, server, reason) {
+    who.refused = reason;
     if (reason === "full") this.inspect.event("full", who);
     this.send(server, { t: "kick", reason });
     server.close(CLOSE_KICK, reason);
@@ -1783,8 +1787,8 @@ export class Room extends DurableObject {
     await audienceRoom.settled(this, who.id);
     if (back && this.players.get(who.id) === older) {
       if (this.env.EQUIPMENT_ENABLED === "1") {
-        try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return upgrade; } }
-        catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return upgrade; }
+        try { if (!await equipmentRoom.refresh(this, older)) { who.refused = "refused"; server.close(CLOSE_KICK, "revoked"); return upgrade; } }
+        catch { who.refused = "failed"; server.close(CLOSE_ERROR, "equipment-unavailable"); return upgrade; }
         if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
       }
       if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
@@ -4968,6 +4972,7 @@ export class Room extends DurableObject {
     const MAX_PLAYERS = this.homeSeats || this.capacity;
     const zones = {}, rows = detail ? [] : undefined;
     const meter = detail && this.inspect.meter;
+    const bodies = new Map();
     let held = 0, activeBodies = 0;
     let hub = 0, hidden = 0, driving = 0, speaking = 0, listening = 0, pulled = 0, maxPulled = 0, attachMax = 0;
     for (const p of this.players.values()) {
@@ -4975,7 +4980,7 @@ export class Room extends DurableObject {
       zones[zone] = (zones[zone] || 0) + 1;
       if (p.inHub) hub++;
       if (!p.visible) hidden++;
-      if (p.body) driving++;
+      if (p.body) { driving++; bodies.set(zone, (bodies.get(zone) || 0) + 1); }
       if (p.held) held++;
       else if (p.body) activeBodies++;
       const hears = Object.keys(p.voice.mids || {}).length, voice = p.voice.track ? "speaking" : p.voice.sub ? "listening" : "off";
@@ -4985,7 +4990,14 @@ export class Room extends DurableObject {
       if (!detail) continue;
       if (meter && !p.held) attachMax = Math.max(attachMax, meter.payloadBytes(JSON.stringify(this.attachment(p))));
       rows.push({ id: p.id, login: p.login, zone, held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
-        heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
+        heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId,
+        // Who they are being sent, as counts: bodies on this Room by the zone rule, and players of other homes that
+        // the movement link has put on their page. Nothing is sent to a held row.
+        home: p.seat ? "island:" + p.seat.home : null, linked: !!this.motion?.assignment?.(p), here: 0, across: !p.held && this.motion?.across?.(p) || 0 });
+    }
+    if (detail) {
+      const others = this.inspect.othersHere(bodies, seenTogether);
+      for (const row of rows) if (!row.held) row.here = others(row.zone, !!row.body);
     }
     const host = this.players.get(this.hostId);
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this), connected = this.players.size - held;

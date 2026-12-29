@@ -514,20 +514,36 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   assert.throws(publish, /window/);
   delete data.motions;
   data.nodes[0].position = [3.1, 0, -1.5];
-  data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
-  assert.equal(check(data).nodes, 33);
+  data.nodes = Array.from({ length: 48 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
+  assert.deepEqual(publish(), data);
+  data.nodes.push({ ...data.nodes[0], name: "extra" });
+  assert.equal(check(data).nodes, 49);
   assert.throws(publish, /publication budget/);
   const result = migrationReview(JSON.stringify(data), door);
   assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
   assert.ok(result.blockers.length);
-  assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
+
+test("rule: both submitted and normalized room JSON must fit 128 KiB", () => {
+  const { publication } = globalThis.BL.roomData;
+  const data = screen();
+  data.name = "Study panel";
+  data.nodes[0].day = 1e-6;
+  data.pictures = [{ width: 222, height: 147, channels: 3, pixels: Buffer.alloc(222 * 147 * 3).toString("base64") }];
+  const text = JSON.stringify(data);
+  assert.equal(Buffer.byteLength(text), 128 * 1024);
+  assert.deepEqual(publication(text), data);
+  assert.throws(() => publication(text + " "), /publication size/);
+  // The shorter number fits on input but expands to 0.000001 when normalized.
+  const short = text.replace("Study panel", "Study panels").replace("0.000001", "1e-6");
+  assert.throws(() => publication(short), /normalized publication size/);
 });
 
 test("contract: packed publication keeps the small revision and checks the expanded mesh at every visit", () => {
   const { publication, forDisplay, MAX_ART } = globalThis.BL.roomData;
   const data = screen(), mesh = data.geometries[0];
-  // More than 96 KiB in the editable file, even without whitespace.
-  mesh.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 1, 0, ...Array(21000).fill(0)]);
+  // The editable file exceeds the publication limit even without whitespace.
+  mesh.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 1, 0, ...Array(27000).fill(0)]);
   const source = JSON.stringify(data), packed = packRoom(source);
   assert.ok(source.length > MAX_ART && packed.length < MAX_ART);
   assert.throws(() => publication(source), /publication size/);
