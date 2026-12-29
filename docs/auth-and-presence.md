@@ -275,6 +275,8 @@ upper bunk alone. The Sleep action returns when the owner gets up.
 
 **Study beanbags.** The page reports itself hidden before it stops showing the hub and reverses that order on return. The room pauses the renewal deadline for a confirmed study seat while the tab is hidden. The socket’s idle and disconnect rules, admission checks and NPC priority still apply. The first read back confirms the seat or stands the player up.
 
+On a brief network interruption the held player record keeps a study seat. The page keeps a confirmed seated pose for up to 12 seconds and suspends furniture controls. Only a resumed connection for that player can recheck the seat after sending its pose. A hidden page can read its own returning seat once without taking a new one. Only a page which kept a confirmed bag sets `on: true` on this `i: -1` read. A routine poll, failed check, loss of admission, expired hold or fresh login releases the returning seat.
+
 A committed placement in the active room releases its beanbag reservations immediately, even when only the rug moved. On wake and roster refresh the room batches the ordinary renewal checks for occupied beanbags. The existing account sweep repeats them for hidden sitters because moderation can change without a publication notice. An unchanged study keeps eligible sitters. A blocked account, a quarantined revision or a changed or withdrawn design loses the reservation.
 
 While the room reports a seated visitor on seat 17 or 18 in the simple study, viewers use the existing head pitch and aim yaw for the seated look. The seat sets the sitter’s hip height on every page while the wire keeps the feet at or above the floor for room admission. The ownership flags determine which gear rests against the wall.

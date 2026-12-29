@@ -108,7 +108,12 @@ The room holds a player's current seat, book or bed on their socket, including
 its attachment across hibernation. Nearby players receive occupied positions
 and the corresponding island player IDs. Only the requesting player gets their
 own permission result. A study beanbag stays occupied while the connected
-player switches tabs. Leaving or disconnecting releases the position.
+player switches tabs. Leaving releases the position. During a network dropout
+only a confirmed study beanbag can follow the returning player. Its position
+and player ID remain visible to nearby players during the 10-second socket
+hold and briefly during revalidation, at most 12 seconds from the drop.
+The room releases it on expiry, a new session or a failed seat or access
+check. An ordinary room poll releases an unconfirmed seat.
 Offline interaction changes last only for the local visit.
 
 Only when all claimable bedrooms are claimed does the room service compare
@@ -160,6 +165,8 @@ same floor. The entrance passage carries audio only. The owner sees counts for b
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the source, time, projector state and recipients in memory.
 Only an explicit local preview supports a video ID and start time and loads the [embedded player](external-sources.md). An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Sharing continues when the owner walks away from the study within HQ or its basement. Stopping, leaving those zones, disconnecting or sleeping in any bedroom ends delivery.
+
+During a short network interruption the page may keep the existing browser capture open locally for up to 12 seconds from the last room reply. Transmission pauses. Automatic resumption requires the same resumed player, confirmed seat if seated, fresh room ownership and a new publication grant. Stopping in the browser or on the room bar cancels recovery. No new capture starts automatically.
 
 **Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout

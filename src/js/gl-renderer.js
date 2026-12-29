@@ -4480,7 +4480,7 @@ void main() {
         }
       }, 0, faceCount, slice);
       if (!triCount) return null;
-      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts);
+      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts), copied = verts !== geometry.verts;
       // The face being read: its corners' vertices, `readCorners` returning how many.
       const ids = new Uint32Array(widest);
       const readCorners = index => {
@@ -4684,7 +4684,7 @@ void main() {
           for (let index = from; index < end; index++) { const f = readFace(index); if (special(f)) writeFace(f, index); }
         }, firstSpecial, faceCount, slice);
       }
-      if (verts !== geometry.verts && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
+      if (copied && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
       corners = o / stride;
       let used = o === words.length ? words : words.subarray(0, o);
       if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);

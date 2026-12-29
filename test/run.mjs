@@ -25020,13 +25020,56 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         return !card.hidden && panel && card.contains(panel) && !panel.hidden && !!choice("Share screen");
       };
       const roaming = inHall("hq", room.floor) && inHall("hq-basement", H.basement.floor) && ops.join() === "watch";
+      // A dropout may reuse a live capture only after a fresh owner reply
+      // and publication. Exercise the real controls without opening a picker.
+      const capture = BL.screenShare, source = document.createElement("canvas").captureStream(0);
+      let picks = 0, forward, renew, recovered;
+      try {
+        BL.screenShare = { ...capture, select: async () => { picks++; return source; },
+          create: ({ send, watch }) => {
+            forward = send;
+            renew = watch;
+            return { volume() {}, update() {}, dispose() {} };
+          } };
+        await choice("Share screen").onclick();
+        const shared = { key, owner: true, media: { op: "tab", audio: false }, viewers: 1, listeners: 0, level: 2, projecting: true };
+        media.receive({ ...shared, at: 1 });
+        media.pause();
+        const sent = [];
+        const reconnect = () => media.connect(data => sent.push(typeof data === "string" ? JSON.parse(data).op : "frame"), true);
+        reconnect();
+        // A slow watch reply crosses a renewal tick. Keep one outstanding
+        // watch so a second empty reply cannot cancel the new publication.
+        const clock = Date.now, late = clock() + 3100;
+        try { Date.now = () => late; renew(); } finally { Date.now = clock; }
+        forward(new ArrayBuffer(4));
+        media.receive({ key, owner: true, level: 0 });
+        forward(new ArrayBuffer(4));
+        // The old publication is gone. The new one starts with the
+        // projector off, then acknowledges the host's restore command.
+        media.receive({ ...shared, at: 2, projecting: false });
+        media.receive({ ...shared, at: 2 });
+        forward(new ArrayBuffer(4));
+        const restored = source.active && media.sharing && picks === 1 && sent.join() === "watch,tab,project,frame";
+        media.pause();
+        document.querySelector(".bedroom-live button").click();
+        reconnect();
+        recovered = restored && !source.active && !media.sharing && sent.length === 4 && ops.join() === "watch,tab";
+      } finally {
+        BL.screenShare = capture;
+        for (const track of source.getTracks()) track.stop();
+      }
+      media.connect(data => ops.push(JSON.parse(data).op));
+      M.step(-1, hall, H.basement.floor);
+      media.receive({ key, owner: true, level: 0 });
+      const remounted = card.querySelector(".bedroom-media");
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
       const away = !document.querySelector(".hq-room-bar #bedroom-volume");
       controls.click();
       // Resting in a vacant bunk stops capture even without a furnished room.
       M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
-      const resting = !card.hidden && !card.contains(panel) && ops.at(-1) === "leave";
+      const resting = !card.hidden && remounted && !card.contains(remounted) && !card.contains(panel) && ops.at(-1) === "leave";
       M.step(-1, hall, H.basement.floor);
       const left = ["disc", "rainforest", "outside"].every(where => {
         if (card.hidden) {
@@ -25038,7 +25081,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         // lip of the window can still be within the room bounds.
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
-      }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
+      }) && recovered && resting && ops.join() === "watch,tab,watch,leave,watch,leave,watch,leave,watch,leave";
       // A visitor can set their own level before playback, with no host actions or socket command.
       rooms[0].owner = other;
       account = {};
@@ -42626,6 +42669,22 @@ const hallsMemory = { name: "keephalls memory", why: "regression: a phone arrivi
     return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
   record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
 } };
+const hallsPeer = { name: "keephalls another player", why: "regression: the keep's white mages read a player's character name as their body, so every frame threw and the page froze for anyone sharing the keep with another player", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, N = BL.net, L = BL.keepHallsLayout, id = 990139, name = "${KEEP_OOGA}" === "timechainb" ? "mhodl" : "timechainb", out = [];
+    try {
+      for (const floor of new Set(L.SEATS.map((q) => q.floor || 0))) {
+        const q = L.SEATS.find((seat) => (seat.floor || 0) === floor);
+        B.pilot.navigate({ position: { x: q.x + 1.5, y: floor, z: q.z + 1.5 }, yaw: 0, pitch: 0.3, dist: 6 }); B.advance(0.2, 1 / 60);
+        N.remotes.set(id, { id, login: "keep-peer", display: "Keep peer", body: name, bodyKind: "ooga", bodyName: name, zone: N.state.zone, poseZone: N.state.zone, x: q.x, y: floor, z: q.z, yaw: 0 });
+        let error = null; try { B.advance(0.2, 1 / 60); } catch (e) { error = e.message; }
+        const body = BL.remotePlayers.body(id);
+        out.push({ floor, shown: !!body && body.root.visible, error }); if (error) break;
+        N.remotes.delete(id); B.advance(0.1, 1 / 60);
+      }
+    } finally { N.remotes.delete(id); }
+    return out; })()`);
+  record("keephalls another player: the keep runs on with another player on each of its seated levels, their Ooga shown", r.length > 1 && r.every((v) => v.shown && !v.error), JSON.stringify(r));
+} };
 // What Valhodl's builders made, by name: read in its halls, and again once the visitor is elsewhere.
 const KEEP_MADE = `(() => { const lite = false, G = BL.keepGalleon; return {
   mountain: BL.keepStorjMountain.tiles(lite), hologram: BL.keepStall.holo("mallet"), guns: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), lids: G.lids(),
@@ -42637,7 +42696,7 @@ const keepLetsGo = { name: "keep lets go", why: "regression: Valhodl's caves, mo
   await keepGo(b, "keephalls");
   record("keep lets go: what Valhodl's builders made is made once a visit and let go when its visitor leaves", r.steady && !r.kept.length, JSON.stringify(r));
 } };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, keepLetsGo, trip("keephalls", null, "keep")] });
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, hallsPeer, keepLetsGo, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -57614,6 +57673,29 @@ const fogVeilChecks = BL => {
       && byShape(pic.cutout) && byShape(pic.alpha) && pic.opaque.fog.length === 1 && halfIn(pic.opaque.fog[0]) && pic.opaque.over.length === 0, JSON.stringify(pic));
 };
 
+// regression: a mesh that keeps the steps between its points had them made again inside a Canvas 2D frame after every
+// collection, 28 of Valhodl's at once (40 ms), since that renderer reads them each frame and held none.
+const keptPointsChecks = async BL => {
+  setFlagsFromString("--expose-gc");
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, fills = [], gc = runInNewContext("gc"), made = { drawn: 0, control: 0 };
+  // A weak reference lets go only between jobs.
+  const collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 0)); gc(); } };
+  const make = () => Float32Array.of(-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0);
+  const wall = name => { const spread = () => { made[name]++; return make(); }; spread.byteLength = 13;
+    return C.packQuads({ lines: [] }, { positions: make(), spread, kinds: [{ color: [229, 66, 50], emissive: 0 }], kind: new Uint16Array(1), most: 1 }); };
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, fillStyle: "", fill() { fills.push(this.fillStyle); }, fillRect: noop };
+  const scene = S.createNode(), camera = S.createCamera({ fov: 60, near: .1, far: 200 }), control = wall("control"), rows = [];
+  camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
+  S.addChild(scene, S.createNode({ geometry: wall("drawn"), position: { x: 0, y: 0, z: -8 } }));
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  const frame = () => { fills.length = 0; R.render(scene, camera, { clear: [0, 0, 0] }); rows.push([fills.length, made.drawn]); };
+  frame();
+  for (let i = 0; i < 2; i++) { await collect(); frame(); }
+  const undrawn = control.verts.length;
+  R.dispose();
+  record("canvas 2d kept points: a mesh that keeps only its steps is drawn frame after frame without its points being made again, though a collection takes an undrawn one's", undrawn === 12 && made.control === 1 && rows.every(([drawn]) => drawn > 0) && rows[0][1] === rows[2][1], JSON.stringify({ rows, made }));
+};
+
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
 // rule: the visitor hears only their own Ooga's footsteps (#181): one on each foot plant of the driven Ooga's walk,
 // none standing, in the air, on a ladder or afloat, and none for an Ooga it does not drive.
@@ -62419,12 +62501,15 @@ const roomSocketChecks = async BL => {
     closedToReturn && asked && kept, JSON.stringify({ code: firstSocket.closeCode, url: again && again.url, resumes: h.voice.resumes, restarts: h.voice.restarts - restartsBefore }));
   // A tab switch used to send an explicit release and stand the sitter up.
   const study = netFixture(BL, reply);
-  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"), { window: { BL: study.BL }, document: study.document });
+  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"),
+    { window: { BL: study.BL }, document: study.document, setTimeout, clearTimeout });
   await study.net.start();
-  const page = study.sockets[0], receive = msg => page.onmessage({ data: JSON.stringify(msg) });
+  let page = study.sockets[0];
+  const receive = msg => page.onmessage({ data: JSON.stringify(msg) });
   page.onopen();
   study.net.setHub(true);
-  receive({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true });
+  const studyWelcome = { t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true, resume: "study-1" };
+  receive(studyWelcome);
   let stood = 0;
   const chair = study.BL.bedroomUse.create({ key: "HQ-12", revision: "study" }, () => {}, () => stood++, () => {}, true);
   const snapshot = taken => receive({ ...study.sent.at(-1), ok: true, taken });
@@ -62449,6 +62534,43 @@ const roomSocketChecks = async BL => {
   record("room socket: a tab switch keeps the beanbag until a fresh snapshot says it is gone",
     messages.map(m => m.t).join() === "visible,hub,hub,visible,interior" && messages.at(-1).i === -1 &&
     seated && chair.held === -1 && stood === 1, JSON.stringify({ messages, seated, stood }));
+  // Regression: a network interruption stood up a confirmed sitter.
+  chair.request(17, true, () => true);
+  snapshot([[17, 71]]);
+  study.net.setBody("YellowBrokeIt");
+  study.net.setZone("hq");
+  const bagPose = new Int16Array(23);
+  const returnToStudy = resumed => {
+    page.onclose({ code: 1006, wasClean: false });
+    chair.step(1, true, true);
+    const waiting = !chair.ready && chair.held === 17 && !chair.allowed(18);
+    study.timers.at(-1).fn();
+    page = study.sockets.at(-1);
+    page.onopen();
+    receive({ ...studyWelcome, resumed });
+    return waiting;
+  };
+  const poses = [1002, 1003, 1142].map(gait => {
+    bagPose[17] = gait;
+    study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
+    switchTab(true);
+    study.sent.length = 0;
+    const waiting = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
+    const seated = study.sent.some(m => m.t === "pose" && m.v?.[17] === gait);
+    snapshot([[17, 71]]);
+    const hidden = !chair.ready && !study.BL.bedroomUse.recovering && chair.held === 17;
+    switchTab(false);
+    study.sent.length = 0;
+    chair.step(0, true, true);
+    const read = study.sent.at(-1);
+    if (read?.i === -1) snapshot([[17, 71], [18, 72]]);
+    const fresh = read?.i === -1 && !read.on && chair.taken[18] === 72 && !chair.allowed(18);
+    return { gait, waiting, seated, hidden, fresh, kept: chair.held === 17 && stood === 1 && chair.ready };
+  });
+  const freshLogin = returnToStudy(false);
+  record("room socket: only a resumed page with a confirmed study seat stays seated, even in the source tab",
+    poses.every(p => p.waiting && p.seated && p.hidden && p.fresh && p.kept) && freshLogin && chair.held === -1 && stood === 2,
+    JSON.stringify({ poses, freshLogin, held: chair.held, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];
@@ -64687,7 +64809,9 @@ const keepSnapshotChecks = () => {
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
   // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
   // Both in one context: `pack` takes plain records of its own.
-  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  // `forget` stands for a collection: nobody was holding what a weak reference held.
+  let forget = false;
+  const page = { URLSearchParams, TextEncoder, TextDecoder, WeakRef: class { constructor(held) { this.held = held; } deref() { return forget ? undefined : this.held; } } };
   runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
   const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
   const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
@@ -64699,10 +64823,21 @@ const keepSnapshotChecks = () => {
   const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
   const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
   // A page's corners count up, a face wound the other way round having its points in that order instead.
-  const plain = (g) => { const { faces, legacy, offsets, indices, positions, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
+  const plain = (g) => { const { faces, legacy, offsets, indices, positions, owner, byteLength, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
   record("keep snapshot: a page's faces arrive packed, column for column and corner for corner what packing the restored mesh makes, and none stands as an object",
     C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.indices.every((i, n) => i === n) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
       && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
+  // Valhodl's points cost a phone 25 MB while its meshes held them; hardly anything reads them once they are drawn.
+  const held = direct.verts, same = direct.verts === held && direct.compactGeometry.positions === held, copy = { ...direct };
+  forget = true;
+  const again = direct.verts, exact = again !== held && again.length === held.length && new Uint32Array(again.buffer).every((word, n) => word === new Uint32Array(held.buffer)[n]);
+  const known = C.storageOf(direct) === direct.compactGeometry;
+  forget = false;
+  const borrowed = C.storageOf({ ...direct }) === direct.compactGeometry && C.storageOf({ ...copy, verts: [0, 0, 0] }) === null;
+  let refused = false;
+  try { Object.assign(direct, { verts: [] }); } catch { refused = true; }
+  record("keep snapshot: a page keeps the steps between a mesh's points, not the points: they last while something holds them and come back bit for bit, and the mesh stays itself",
+    same && exact && known && borrowed && refused && direct.compactGeometry.byteLength < packed.compactGeometry.byteLength - held.byteLength / 2, JSON.stringify({ same, exact, known, borrowed, refused, bytes: [direct.compactGeometry.byteLength, packed.compactGeometry.byteLength, held.byteLength] }));
   // The lab's repeated outfits and character parts alone cost a phone 27 MB while every mesh held its own.
   const lists = ["positions", "offsets", "indices", "colors", "flags", "kinds"], twin = (move = 0) => { const g = P.unpack(saved, "many").next().value; g.verts[4000] += move; return C.pack(g, { immutable: true, renderOnly: true }); };
   const first = twin(), second = twin(), moved = twin(0.35), of = (g, k) => C.storageOf(g)[k], cut = { lines: [], refilled: true };
@@ -71339,6 +71474,7 @@ const unitChecks = async () => {
   walletShareChecks(BL);
   footstepChecks(BL);
   farmerChecks(BL);
+  await keptPointsChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();

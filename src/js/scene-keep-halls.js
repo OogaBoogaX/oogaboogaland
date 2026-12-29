@@ -741,9 +741,10 @@
   const magesSee = (mage, stand, cave) => {
     if (cave) { const p = cave.root.position; mageSees(mage, stand, cave, p.x, p.y - cave.baseY, p.z); }
     for (const rec of BL.net.remotes.values()) {
-      if (!rec.body || ZM.keepPlace(rec.zone) !== "byzantine-keep.halls") continue;
-      const p = rec.body.root.position;
-      mageSees(mage, stand, rec, p.x, p.y - rec.body.baseY, p.z);
+      const other = ZM.keepPlace(rec.zone) === "byzantine-keep.halls" ? remotes.body(rec.id) : null;
+      if (!other) continue;
+      const p = other.root.position;
+      mageSees(mage, stand, rec, p.x, p.y - other.baseY, p.z);
     }
   };
   const magesLife = (s, dt, elapsed, cave, feet, inKeep) => {

@@ -492,6 +492,27 @@ const hiddenStudy = async () => {
   return { privacy, DB, guest, room, study, revision, interiors };
 };
 
+test("regression: a room refresh before the returning socket's pose keeps its study seat for revalidation", async () => {
+  const { privacy, guest, room, revision, interiors } = await hiddenStudy();
+  const seat = guest.interior;
+  interiors.hold(room, guest);
+  guest.held = {};
+  privacy.leave(guest, true);
+  await privacy.refresh();
+  assert.equal(guest.bedroom, null);
+  assert.equal(guest.interior, seat);
+  guest.held = null;
+  privacy.pose(guest);
+  interiors.pose(room, guest);
+  await interiors.command(room, guest, { key, revision, slot: 0, seq: 2, i: -1, on: true });
+  assert.equal(guest.interior, seat);
+  assert.equal(seat.until, null, "the hidden tab confirmed the reservation");
+  interiors.hold(room, guest);
+  guest.visible = guest.inHub = true;
+  await interiors.command(room, guest, { key, revision, slot: 0, seq: 3, i: -1, on: false });
+  assert.equal(guest.interior, null, "a routine poll cannot retain an unconfirmed or forgotten grant");
+});
+
 test("regression: republishing a changed study releases the hidden guest's old beanbag", async () => {
   const { privacy, DB, guest, room, study, interiors } = await hiddenStudy();
   const { publication } = await import("../src/bedroom-layouts.js");

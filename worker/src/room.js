@@ -2015,7 +2015,7 @@ export class Room extends DurableObject {
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
     // partition too. A revocation still reaches the held record, and expiry calls drop.
     this.exitRollers(p,true);
-    interiors.leave(this, p);
+    interiors.hold(this, p);
     outlook.leave(this, p, true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).

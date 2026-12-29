@@ -10,6 +10,7 @@
   const storageOf = (geometry) => {
     const data = geometry.compactGeometry;
     // Some builders spread a template then replace its faces or vertices. A borrowed marker is not that mesh.
+    if (data && data.owner === geometry) return data;
     return data && geometry.verts === data.positions && geometry.faces === data.faces ? data : null;
   };
   // Colours that are not three whole bytes, kept exactly in one list for the mesh: an entry is its length, then its
@@ -272,15 +273,15 @@
   };
   // Lists every mesh of plain quads repeats, each the start of one long one: `step` 1 counts its corners, 4 its faces'
   // first corners, 0 is a field no face carries. `room` is the longest the caller knows it will ask for; none is made
-  // longer than its numbers can count.
+  // longer than its numbers can count. The meshes reading one keep it: it goes with the last of them.
   const runs = new Map();
   const run = (step, Type, length, room = length) => {
-    const key = `${step} ${Type.name}`;
-    let list = runs.get(key);
+    const key = `${step} ${Type.name}`, buffer = runs.get(key)?.deref();
+    let list = buffer && new Type(buffer);
     if (!list || list.length < length) {
       list = new Type(Math.max(length, Math.min(Math.max(room, list ? list.length * 2 : 4096), 256 ** Type.BYTES_PER_ELEMENT / step)));
       if (step) for (let i = 0; i < list.length; i++) list[i] = i * step;
-      runs.set(key, list);
+      runs.set(key, new WeakRef(list.buffer));
     }
     return list.subarray(0, length);
   };
@@ -288,12 +289,27 @@
   const shareRun = (list, step) => list.byteLength >= LEAST_SHARED && isRun(list, step) ? run(step, list.constructor, list.length) : share(list);
   const sharedLists = (fields) => ({ ...fields, positions: share(fields.positions), offsets: shareRun(fields.offsets, 4), indices: shareRun(fields.indices, 1),
     colors: share(fields.colors), flags: shareRun(fields.flags, 0), kinds: shareRun(fields.kinds, 0) });
-  const publish = (geometry, fields) => {
+  // Points that can be made again (`spread`) stand only while something reads them: `positions` are the first.
+  const respread = (positions, spread) => {
+    let last = new WeakRef(positions);
+    return () => {
+      let list = last.deref();
+      if (!list) { list = spread(); last = new WeakRef(list); }
+      return list;
+    };
+  };
+  const publish = (geometry, fields, spread = null) => {
     const { positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor } = fields;
-    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength: bytesOf(fields), legacy: new Map(), fill: 0 };
+    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength: bytesOf(fields), legacy: new Map(), fill: 0, owner: null };
     data.faces = legacyFaces(data);
     // Reassigning either throws (every module is strict); the typed positions themselves cannot refuse a write.
-    Object.defineProperty(geometry, "verts", { value: positions, enumerable: true, writable: false, configurable: false });
+    if (spread) {
+      const get = respread(positions, spread);
+      Object.defineProperty(data, "positions", { get, enumerable: true });
+      Object.defineProperty(geometry, "verts", { get, enumerable: true, configurable: false });
+      // Neither can be reassigned, so the mesh is known without spreading its points to compare them.
+      data.owner = geometry; data.byteLength += spread.byteLength - positions.byteLength;
+    } else Object.defineProperty(geometry, "verts", { value: positions, enumerable: true, writable: false, configurable: false });
     Object.defineProperty(geometry, "faces", { value: data.faces, enumerable: true, writable: false, configurable: false });
     geometry.compactGeometry = data;
     return geometry;
@@ -301,8 +317,9 @@
   // What `pack` makes of a mesh of quads, each on four vertices of its own in a row, without its faces ever standing
   // as objects (keep-snapshot.js). `kinds` are the distinct faces but for their corners, in the order they first come
   // up, `kind` each face's. The corners simply count up, so every such mesh reads them off one list, made at once as
-  // long as the largest of them, of `most` faces, needs.
-  const packQuads = (geometry, { positions, kinds, kind, most }) => {
+  // long as the largest of them, of `most` faces, needs. With `spread` the mesh keeps no points of its own: it makes
+  // the very same `positions` again, from `spread.byteLength` bytes, for whoever reads them next.
+  const packQuads = (geometry, { positions, spread = null, kinds, kind, most }) => {
     const count = kind.length, corners = count * 4;
     const offsets = run(4, indexType(corners), count + 1, most + 1), indices = run(1, indexType(corners - 1), corners, most * 4);
     const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), extras = extrasWriter(), fields = createKinds();
@@ -314,7 +331,7 @@
       faceKinds[n] = of[at]; flags[n] = fields.flags[of[at]];
     }
     return publish(geometry, { positions, offsets, indices, colors: share(colors), flags: shareRun(flags, 0), kinds: shareRun(faceKinds, 0), columns: fields.done(),
-      colorExtras: extras.done(count), count, maxCorners: 4, maxColor: kinds.reduce((widest, { color }) => Math.max(widest, color.length), 3) });
+      colorExtras: extras.done(count), count, maxCorners: 4, maxColor: kinds.reduce((widest, { color }) => Math.max(widest, color.length), 3) }, spread);
   };
   // Faces of a packed mesh as a mesh of their own on the same vertices: `picks` are its face numbers in order, and
   // `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as an object on the way,

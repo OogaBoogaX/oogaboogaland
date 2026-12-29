@@ -52,6 +52,7 @@
 .hq-claim .bedroom-media .sound-mixer-row, .hq-claim .bedroom-media .sound-mixer-row input { min-width: 0; }
 .hq-claim .bedroom-media [hidden], .bedroom-media p:empty, .bedroom-live small:empty { display: none; }
 .hq-claim .bedroom-media section { overflow: visible; }
+.bedroom-framing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 
 /* Access is a list of persistent settings. Only the Worker changes their state. */
 .hq-claim:has(.room-tools) > section:has(> p:empty + textarea[hidden]),

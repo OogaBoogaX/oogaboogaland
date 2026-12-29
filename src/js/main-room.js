@@ -958,8 +958,12 @@
         for (const row of rooms) {
           const door = doors.get(row.key), room = door?.room;
           if (!room || !unified && door.originalRoom) continue;
-          const interiors = preview || !!(BL.net.state.interiors && row.revision && !row.expiresAt && !row.revoked);
-          const signature = JSON.stringify(row) + (interiors ? ":interactive" : ""), old = sites.get(room);
+          // A poll during a brief dropout must not rebuild the same study
+          // under its sitter. The session still requires fresh permissions.
+          const old = sites.get(room);
+          const returning = old?.interiorActions && old.group.laptop && (BL.bedroomUse.recovering || BL.bedroomMedia.recovering);
+          const interiors = preview || !!((BL.net.state.interiors || returning) && row.revision && !row.expiresAt && !row.revoked);
+          const signature = JSON.stringify(row) + (interiors ? ":interactive" : "");
           const interior = interiorOf(row);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row, null, camera, renderer.size, interiors) : null, painted: !!interior, interior: renderer.kind === "webgl2" ? interior : null };
