@@ -51072,7 +51072,27 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+// The still scenery's faces, each a small object of its own, were the largest thing a phone held on the island.
+const hubPackedScenery = { name: "hub packed scenery", why: "regression: some 390,000 faces of the island's still scenery stood as objects for the whole visit, about 80 MB of a phone's memory", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, ground = __ooga.island.geometry.verts, seen = new Set(), out = { packed: 0, plain: 0, rebuilt: 0, left: [] };
+    (function walk(node) {
+      const g = node.geometry;
+      if (g && g.faces && !seen.has(g)) {
+        seen.add(g);
+        const packed = C.storageOf(g);
+        if (packed) { out.packed += packed.count; out.rebuilt += packed.legacy.size; }
+        // The roof over the ground is cut again as the view moves, and shares the ground's own points.
+        else if (g.faces.length > 500 && !g.dynamic && !g.characterPart && g.verts !== ground) { out.plain += g.faces.length; out.left.push(g.faces.length); }
+      }
+      for (const child of node.children) walk(child);
+    })(BL.scenes.hub.root);
+    out.left = out.left.sort((a, z) => z - a).slice(0, 8);
+    return out;
+  })()`);
+  record("hub packed scenery: the island's large still meshes stand packed from the first frame, but for a few made in idle time, and entering reads none back out as objects", r.packed > 600000 && r.plain < 20000 && r.rebuilt === 0, JSON.stringify(r));
+} };
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, hubPackedScenery, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;

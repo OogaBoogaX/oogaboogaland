@@ -108,7 +108,7 @@ const handleGame = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "game" });
     return text("Too many reconnects", 429);
   }
-  const extra = { "x-game-name": name };
+  const extra = { "x-game-name": name, "x-game-many": url.searchParams.get("many") === "1" ? "1" : "0" };
   if (kind === "ghost-hunt" && env.HUNT_MATCHES === "1" && hunts.enabled(env)) {
     const ticket = await env.ROOM.getByName("arcade").huntOffer(found.player.id, name);
     if (!ticket) return text("Enter the arena first", 403);

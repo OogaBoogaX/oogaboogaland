@@ -38,7 +38,7 @@ A kind, in `games.js`:
 | `limits` | `sockets` an instance takes, `chars` a message may be |
 | `buckets`, `bucketOf(t)` | each message type's token bucket (`rate` a second, `burst`) |
 | `parse(message)` | a page's message as the kind reads it: false closes the socket, null ignores the message |
-| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while it is not running, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
+| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `hears(id, m, now)` (whether player `id` needs to be handed `m`), `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while it is not running, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
 | `watchers` | optional: a page with no session may follow, as a watcher (below) |
 | `accounts` | optional: the host keeps a record per account for the game (below) |
 | `lobby` | optional: the Worker serves every venue's `summary` at `/api/games/<kind>` (below) |
@@ -74,9 +74,12 @@ A kind, in `games.js`:
   idle instance has no timer and hibernates, billed only while awake. It comes every `tickMs`, unless the game asks
   for its next one (`nextTickIn`): a poker table does; the ghost hunt does not, and ticks as it always has. The
   island's world never runs, and lives by the alarm alone (`wakeAt`).
-- **Handing on.** A game's `message` may answer `{ relay }` instead of `true`: the host then sends
-  `{ t: "r", id, m: relay }` to every other socket of the instance, nothing kept and no state sent. The page's link
-  hands each to its `relay(id, m)` (`gameNet.open`'s option).
+- **Handing on.** A game's `message` may answer `{ relay }` instead of `true`: the host then hands it to every other
+  socket of the instance, nothing kept and no state sent, and the page's link gives each to its `relay(id, m)`
+  (`gameNet.open`'s option). One message a page for each thing said would grow with the square of the crowd, so a page
+  that connects with `?many=1` (every page with a `relay`) gets what was said in one
+  `{ t: "rs", a: [[id, m], ...] }` at most every 100 ms: the first after a pause at once, and always ahead of a state,
+  so an old word never follows a newer row. A page from before that gets each at once as `{ t: "r", id, m }`.
 - **What goes out.** Every tick sends the motion frame. The whole state (`{ t: "state", now, s }`) goes every
   `stateEvery` ticks and at once on a change; a page joining gets `welcome { you, kind, now, tickMs }` and the state
   at once.
@@ -216,7 +219,14 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   clamped, are handed on to the other pages (`{ relay }`). The state carries every ship (`ships`, a row each,
   `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`, `max` her hull as fitted), every manned gun (`guns`, `[gunner, owner, kind, gun]`, one
   gunner a gun, the first claim keeping it) and each player's weapon (`arms`), so a page coming in sees them at once.
-- **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind`. A ship goes as
+- **A crowd.** The land takes 128 pages, every signed-in player there can be. The start of a blow, a ball, a ship's
+  moving and a player on her deck are handed only to those who may be within 800 m (`hears`; ships are drawn within
+  400 m), a page that has not said where it is getting them all. What ends a held strike goes to everyone, as does one
+  word a second of each player aboard, by which every page counts a ship's crew. The state of a ticking land carries `ships`, `guns`, `arms` and `lv`
+  every 2 s, at once on a change, and in the next state after a gun is manned or let go. Past 24 ships and rowboats a page tells of its own five times a second instead of
+  ten. A page refused for want of room says so once and runs the land's ships and enemies itself.
+  `node scripts/keep-load.mjs` measures what a crowd costs, offline.
+- **The ships kept.** One ship and one rowboat a player, at most 256 in all, kept by `owner:kind`. A ship goes as
   her owner steps off her. When their page is gone, she lies still with her crew aboard and goes after `GRACE` unless it is
   back and tells of her again, so a dropped connection costs nobody their voyage; a rowboat stays. Either goes `TTL` (an hour)
   after its owner's last `helm` or `use`, checked as the land ticks and as a player joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of

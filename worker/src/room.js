@@ -2405,6 +2405,7 @@ export class Room extends DurableObject {
       }
       p.zone = msg.name;
       if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
+      else if (from === "outside" || from === "between") this.authority?.leave(p, p.zone);
       if (this.bedrooms) p.outsidePose = false;
       // A fresh connection sends its cached pose before its zone.
       if (p.bedroom) {
