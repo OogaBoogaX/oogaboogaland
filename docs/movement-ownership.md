@@ -118,8 +118,36 @@ The island caller must verify the authenticated account, character ownership, cu
 place before admission and again before commit. Never pass a player-supplied command to this service. The
 `session` field is an opaque server-assigned connection ID of 16–64 URL-safe characters. It cannot be a cookie,
 resume key, provider credential or login token. Names of objects and the pool size come from server configuration.
-The directory accepts only the public outside zone. Private venues, games and locked rooms keep
+The directory accepts only the public `outside` label. Private venues, games and locked rooms keep
 their existing admission paths. A directory row grants no voice, pose visibility or permission to enter a venue.
+
+### The lands
+
+Players in a land stay on their numbered homes and keep the one membership they had outdoors, so walking into
+Valhodl moves nobody between servers. `linkedZone` in `worker/src/linked-zones.js` decides which zones the link
+carries: every land a numbered home serves. The destinations with a Room of their own, bedrooms and suites are never
+carried. In every message between the services the label stays `outside`; the player's real zone leads the appearance
+beside their pose (`outside-look.js`).
+
+- **Who is sent whom** is `seenTogether` in `protocol.js`, the same rule as inside one Room. Lands reuse each other's
+  coordinates, so both the motion node (`motion-interest.js`) and the receiving home (`outside-peers.js`) apply it.
+- **A changed land** clears the walker's own view. Homes that showed them are told once that they are elsewhere. They
+  appear in the new land with their first pose there, never at the coordinates they left.
+- **Distances** in a land reported in areas (Valhodl) are measured after `zone-map.js` puts the areas side by side.
+- **HQ's fence** is a volume of the island scene. `fenced` skips it for lands with coordinates of their own.
+- **Being linked is not being outdoors.** Corrections, landmark travel, duels and loose props ask for the zone
+  `outside` themselves.
+- `UNLINKED_LANDS`, from the release profile's `unlinkedLands`, leaves named lands out. Their players then see only
+  those on their own home.
+
+Voice follows [the same lands](voice-coordinator.md#voice-across-island-partitions-and-public-floors), and so do actions:
+
+- **Reactions, chat bubbles, shots and swings** go from home to home once (`outside-events.js`), marked with the zone
+  they were made in. Only pages that have the player in view in that place are sent them.
+- **Health, a raised hand and the revision of a saved hat and wardrobe** ride in the appearance text, sent again when
+  one changes on a player who stands still. A late arrival, a lost message or a restarted home needs nothing more.
+- **The hat and wardrobe themselves** are read from D1 by each home that shows the player, once a revision
+  (`outside-gear.js`), in one query for everyone it lacks. A failed read is tried again after five seconds.
 
 ## Island socket lifecycle
 

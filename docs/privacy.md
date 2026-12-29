@@ -288,8 +288,8 @@ supplies its own shot path. The resolver keeps the last melee recovery time
 with the duel's rate counters and discards the paths.
 
 On numbered island homes the staging pilot can relay approved public chat, emoji and cosmetic
-weapon animations directly to the homes of eligible outside observers. The private batch includes
-account IDs and movement generations for routing. Rooms queue up to 64 events in memory and
+weapon animations directly to the homes of eligible observers outdoors or in the same public land. The private
+batch includes account IDs, movement generations and the zone of the action for routing. Rooms queue up to 64 events in memory and
 drop stale events after two seconds. Neither private messages nor block lists are sent on this
 path. There is no additional history or browser storage.
 
@@ -494,8 +494,8 @@ The two private movement owners (up to 32 with automatic placement) keep the las
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
 With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
-A numbered home shares an accepted outdoor pose and its public drawing details
-only with the relevant movement services and observers. Owners keep the latest
+A numbered home shares an accepted pose outdoors or in a public land, with its zone, public drawing details,
+health, raised hand and the revision of the saved hat and wardrobe, only with the relevant movement services and observers. Owners keep the latest
 appearance for each live generation in memory and request it again on recovery.
 The pose path excludes private interiors, cameras, private pet positions, voice
 data, messages and door permissions. The site roster reports the HQ floor without

@@ -107,7 +107,11 @@ rollback profile omits the route or names the smaller size. This grants no
 new admissions.
 
 The optional `venues` list selects among `casino`, `arcade`, `studio`,
-`sphere` and `hq`. The aquarium retains its original presence boundary. Never shrink
+`sphere` and `hq`. The optional `unlinkedLands` list names lands whose
+players stay unseen from other numbered homes (`LANDS` in
+`worker/src/linked-zones.js`, for example `["byzantine-keep"]` for Valhodl).
+It undoes the link for one land without changing where anyone is placed. The
+aquarium retains its original presence boundary. Never shrink
 the pool or withdraw a route with live, held or returning accounts. To turn
 off the handoff optimization alone set `transfer` to false. To return to
 local voice set `voice` to false with suppression and transfer off.

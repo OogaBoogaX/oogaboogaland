@@ -1,6 +1,6 @@
 // Only explicit saves and admission/wake/sweep read D1. Pose traffic never does. The promise
 // queue orders HTTP saves; revision checks also guard reads finishing after a newer write.
-import { equipmentCommand, equipmentEnabled, equipmentFitSize, equipmentRecord, fitsEveryHead } from "./equipment-model.js";
+import { equipmentCommand, equipmentEnabled, equipmentFitSize, equipmentLook, equipmentRecord, fitsEveryHead } from "./equipment-model.js";
 import { readEquipment, writeEquipment } from "./equipment-store.js";
 import { insideBedroom } from "./main-room.js";
 
@@ -63,7 +63,7 @@ const queue = (room, step) => {
   room.equipmentQueue = operation.catch(() => {});
   return operation.finally(() => { room.equipmentPending--; });
 };
-const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equipment.selection, size: p.equipment.size, wardrobe: p.equipment.wardrobe || null, ...(p.equipment.trip ? { trip: p.equipment.trip } : {}) });
+const row = p => equipmentLook(p.id, p.equipment);
 const own = (room, p, move = 0) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment, ...(move ? { move } : {}) }); };
 const publish = (room, p, move = 0) => {
   if (!p.equipment || !p.equipmentReady) return;
@@ -90,6 +90,7 @@ const apply = (room, p, record, tell = true, move = 0) => {
     // The full private equipment record stays with the local owner.
     if (tell && p.equipmentReady) room.roster?.changed();
     if (tell) publish(room, p, move);
+    room.motion?.tick();
   }
   return changed;
 };

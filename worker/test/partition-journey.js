@@ -2,6 +2,7 @@
 // Replace authentication and media handles here, never in a deployed Worker.
 import { Room } from "../src/room.js";
 import { routeUpgrade } from "../src/socket-home.js";
+import { seenTogether } from "../src/protocol.js";
 import { enabled as huntPilot } from "../src/hunt-matches.js";
 export { GameHost } from "../src/game-host.js";
 export { SiteRoster } from "../src/site-roster.js";
@@ -25,6 +26,7 @@ export class Island extends Room {
     return super.send(ws, frame, ...args);
   }
   lostFrame() { return !!this.lost; }
+  linkStats() { return this.motion.stats(); }
   loadOwner(owner) { this.loaded = owner; }
   motionPressure(owner) {
     if (owner !== this.loaded) return super.motionPressure(owner);
@@ -70,7 +72,7 @@ async function connect(env, id, query, observe) {
     if (typeof event.data !== "string") return;
     const frame = JSON.parse(event.data);
     if (frame.t === "welcome") welcome = frame;
-    observe?.(frame);
+    observe?.(frame, event.data.length);
   });
   ws.accept();
   for (let i = 0; i < 100 && !welcome; i++) await pause(10);
@@ -156,25 +158,34 @@ async function ramp(env, count) {
     while (pages.length < n) {
       const id = 10001 + pages.length;
       const seen = new Uint8Array(count);
-      const observer = { seen, correction: null, repaired: false };
+      const observer = { seen, correction: null, repaired: false, frames: 0, bytes: 0, zones: new Map(), swung: new Set(), hurt: new Set() };
       const set = (peer, mask, on) => {
         const slot = peer - 10001;
         if (peer === id || slot < 0 || slot >= count) return;
         if (on) seen[slot] |= mask;
         else seen[slot] &= ~mask;
       };
-      const observe = m => {
+      const observe = (m, size) => {
+        if (m.outside) {
+          observer.frames++;
+          observer.bytes += size;
+        }
         if (m.t === "welcome") for (const p of m.players) set(p.id, 1, true);
         if (m.t === "join") set(m.p.id, 1, true);
         if (m.t === "leave") set(m.id, 1, false);
         if (m.t === "outside-correction") observer.correction = m;
+        if (m.t === "swing") observer.swung.add(m.id);
+        if (m.t === "hp" && m.v === 55) observer.hurt.add(m.id);
         if (hq && m.t === "site-roster") {
           if (m.full || m.unavailable) observer.traveller = null;
           for (const row of m.changes || []) if (row.id === 10001) observer.traveller = row.left ? null : row;
         }
         if (!m.outside) return;
         if (m.outside.reset) for (let i = 0; i < count; i++) seen[i] &= 1;
-        for (const p of m.outside.add) set(p.id, 2, true);
+        for (const p of m.outside.add) {
+          set(p.id, 2, true);
+          observer.zones.set(p.id, p.zone);
+        }
         for (const key of m.outside.remove) set(key, 2, false);
         if (id === 10002) for (let i = 0; i < m.ps.length; i += 5) {
           if (m.ps[i] === 10001 && Math.abs(m.ps[i + 1] - .123) < .0001) observer.repaired = true;
@@ -222,6 +233,51 @@ async function ramp(env, count) {
   actor.ws.send(JSON.stringify({ t: "pose", x: .123, y: c.y, z: c.z, yaw: c.yaw }));
   await until(() => watcher.observer.repaired, 10000, "Missing final step");
   requireState(await watcher.room.lostFrame(), "Missing loss injection");
+  // The same crowd outdoors, all in Valhodl, then spread over the lands. Everyone is sent the other homes' players of
+  // their own place and no one else, and each stage's walking is measured on the way.
+  const lands = {};
+  const spread = ["outside", "byzantine-keep", "dsb-outside", "lab.hall", "factory.hall", "repos", "bifrost.chamber", "byzantine-keep.y6r1"];
+  for (const [stage, zoneOf] of Object.entries({ outside: () => "outside", valhodl: () => "byzantine-keep",
+    spread: i => spread[i % spread.length], back: () => "outside" })) {
+    const from = Date.now(), zones = pages.map((_, i) => zoneOf(i));
+    const step = (page, i, n) => page.ws.send(JSON.stringify(zones[i] === "outside" ?
+      { t: "pose", x: .123 + n * .05, y: c.y, z: c.z, yaw: 0 } : { t: "pose", x: i % 16 + n * .05, y: 0, z: 30 + (i >> 4), yaw: 0 }));
+    for (const [i, page] of pages.entries()) {
+      page.ws.send(JSON.stringify({ t: "zone", name: zones[i] }));
+      step(page, i, 0);
+    }
+    const company = () => pages.every(({ home, observer }, i) => pages.every((q, j) => {
+      if (i === j) return true;
+      if (home === q.home) return observer.seen[j] === 1;
+      return seenTogether(zones[i], zones[j]) ? observer.seen[j] === 2 && observer.zones.get(q.id) === zones[j] : !observer.seen[j];
+    }));
+    await until(company, 30000, "Wrong company: " + stage);
+    const settled = Date.now() - from;
+    const total = async () => {
+      const homesStats = await Promise.all([...homes].map(name => env.ROOM.getByName(name).linkStats()));
+      const sum = key => homesStats.reduce((n, s) => n + (s[key] || 0), 0);
+      return { calls: sum("linkCalls"), moves: sum("moves"), failures: sum("failures"),
+        frames: pages.reduce((n, p) => n + p.observer.frames, 0), bytes: pages.reduce((n, p) => n + p.observer.bytes, 0) };
+    };
+    const before = await total();
+    for (let n = 1; n <= 20; n++) {
+      for (const [i, page] of pages.entries()) step(page, i, n);
+      await pause(200);
+    }
+    const after = await total();
+    requireState(company(), "Company lost while walking: " + stage);
+    lands[stage] = { settled };
+    for (const key in after) lands[stage][key] = after[key] - before[key];
+    if (stage !== "valhodl") continue;
+    // All in one land, everyone swings and is hurt, and everyone else is shown it.
+    const acted = Date.now();
+    for (const { ws } of pages) {
+      ws.send('{"t":"swing"}');
+      ws.send('{"t":"hp","v":55,"ko":false}');
+    }
+    await until(() => pages.every(({ observer }) => observer.swung.size === count - 1 && observer.hurt.size === count - 1), 10000, "Actions lost in a full land");
+    lands[stage].acted = Date.now() - acted;
+  }
   let visit;
   if (hq) {
     requireState(env.PERSONAL_BEDROOMS === "1" && env.CHARACTER_REPOS === "1" && env.DESTINATION_HQ === "1" &&
@@ -320,7 +376,7 @@ async function ramp(env, count) {
     visit.drained = true;
   }
   return Response.json({ sockets: count, homes: homes.size, owners: active.owners.filter(o => o.seats).length,
-    moves: active.balancing.moves, seen: count - 1, repaired: true, drained: true, hq: visit });
+    moves: active.balancing.moves, seen: count - 1, repaired: true, drained: true, lands, hq: visit });
 }
 
 export default {

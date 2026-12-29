@@ -1,8 +1,10 @@
 // Remote bodies are a listener-specific view, never Room players. Only public
 // fields and committed poses go to browsers. Keep their independent cursors
 // through graph refreshes and clear them on a zone change or an ambiguous lease.
-import { hqPrivate } from "./hq-fence.js";
-import { readLook } from "./outside-look.js";
+import { fenced } from "./linked-zones.js";
+import { lookZone, readLook, sameStatus, WELL } from "./outside-look.js";
+import { outsideGear } from "./outside-gear.js";
+import { seenTogether } from "./protocol.js";
 
 export function outsidePeers(room) {
   const profiles = new Map(), seen = new Map();
@@ -14,6 +16,15 @@ export function outsidePeers(room) {
     frame.outside = { reset, add, remove };
     return room.send(p.ws, frame);
   };
+  // What an account wears, to each page here that has them in view and has not been told.
+  const gear = outsideGear(room, dress => {
+    for (const [p, known] of seen) if (!p.held && room.players.get(p.id) === p)
+      for (const [id, row] of dress) {
+        const peer = known.get(id);
+        if (peer && peer.gear < row.revision && !room.players.has(id) && room.send(p.ws, { t: "equipment", ...row }))
+          peer.gear = row.revision;
+      }
+  });
   function clear(p) {
     delivered.delete(p);
     if (seen.delete(p)) send(p, true, [], [], []);
@@ -29,13 +40,15 @@ export function outsidePeers(room) {
     install(plan) {
       profiles.clear();
       for (const p of plan.profiles) if ("island:" + p.home !== room.islandName) profiles.set(p.id, p);
+      gear.keep(profiles);
     },
     receive(p, rows, cursor) {
       let known = seen.get(p);
       const reset = !known;
       if (reset) seen.set(p, known = new Map());
-      const add = [], remove = [], ps = [];
+      const add = [], remove = [], ps = [], after = [];
       let poses;
+      gear.tick();
       for (const id of known.keys()) {
         if (profiles.has(id) && !room.players.has(id)) continue;
         known.delete(id);
@@ -45,29 +58,48 @@ export function outsidePeers(room) {
         const actor = profiles.get(row.id);
         if (!actor || room.players.has(row.id) || actor.owner !== row.owner || actor.generation !== row.generation) continue;
         const { id, login, display, body } = actor;
-        if (hqPrivate(row.x, row.y, row.z)) {
+        // A player who has left for another place comes once more, with that place's name.
+        const zone = lookZone(row.look);
+        if (!seenTogether(p.zone, zone) || fenced(zone, row.x, row.y, row.z)) {
           if (known.delete(id)) remove.push(id);
           continue;
         }
+        // A look of only the zone says nothing of the rest.
+        let status = WELL;
         if (row.look) {
           // Up to one decoded sample per approved profile, shared by all
           // listeners here. Never pass the control row to stateOf.
+          const bare = row.look.endsWith(";");
           let sample = looks.get(actor);
           if (sample?.look !== row.look) {
             const pose = readLook(row.look);
-            if (!pose || !!pose.g !== body.startsWith("gorilla:")) continue;
+            if (!pose || !bare && !!pose.g !== body.startsWith("gorilla:")) continue;
             pose.id = id;
             sample = { look: row.look, pose };
             looks.set(actor, sample);
           }
           (poses ||= []).push(sample.pose);
+          status = bare ? null : sample.pose.status || WELL;
         }
         const prior = known.get(id);
-        if (!prior || prior.generation !== actor.generation || prior.body !== body ||
+        if (!prior || prior.generation !== actor.generation || prior.body !== body || prior.zone !== zone ||
             prior.display !== display || prior.login !== login) {
-          add.push({ id, login, display, body, generation: actor.generation, zone: "outside",
-            x: row.x, y: row.y, z: row.z, yaw: row.yaw });
-          known.set(id, actor);
+          status ||= prior?.status || WELL;
+          const { gear: _, ...shown } = status;
+          add.push({ id, login, display, body, generation: actor.generation, zone,
+            x: row.x, y: row.y, z: row.z, yaw: row.yaw, ...(sameStatus(status, WELL) ? {} : shown) });
+          known.set(id, { generation: actor.generation, login, display, body, zone, status, gear: prior?.gear || 0 });
+        } else if (status && status !== prior.status) {
+          const { hp, ko, hand, handTone, handEmoji } = status, was = prior.status;
+          if (hp !== was.hp || ko !== was.ko) after.push({ t: "hp", id, v: hp, ko });
+          if (hand !== was.hand || handTone !== was.handTone || handEmoji !== was.handEmoji)
+            after.push({ t: "hand", id, on: hand, tone: handTone, e: handEmoji });
+          prior.status = status;
+        }
+        const peer = known.get(id), dress = peer.gear < peer.status.gear && gear.get(id, peer.status.gear);
+        if (dress) {
+          after.push({ t: "equipment", ...dress });
+          peer.gear = dress.revision;
         }
         ps.push(id, row.x, row.y, row.z, row.yaw);
       }
@@ -78,6 +110,7 @@ export function outsidePeers(room) {
         seen.delete(p);
         return 0;
       }
+      for (const message of after) room.send(p.ws, message);
       delivered.set(p, cursor);
       return ps.length / 5;
     }

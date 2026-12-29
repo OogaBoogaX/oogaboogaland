@@ -776,7 +776,7 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   // Two numbered homes share public outside sound. A change to a
   // private route alone must update both generations of the page.
   const route = routes.get(2);
-  routes.set(2, { ...route, source: "island:2", outside: true, paused: true });
+  routes.set(2, { ...route, source: "island:2", at: "outside", paused: true });
   upstairs.room.siteVoiceChanged();
   assert.deepEqual(plan(), [2], "outside sound still reaches the listener");
   assert.deepEqual(a.sent.findLast(m => m.t === "link-pause").paused, [2]);
@@ -828,6 +828,57 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.equal(downstairs.room.siteVoiceSummary(q).gen, 0);
   q.suite = { index: 1 };
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
+});
+
+test("regression: players on different homes hear each other in every land as in one Room, and nobody elsewhere (#1993)", async () => {
+  const one = await harness(), two = await harness(), together = await harness(), routes = new Map();
+  await one.join(1, "a");
+  await two.join(2, "b");
+  await together.join(1, "a");
+  await together.join(2, "b");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const p = one.room.players.get(1), q = two.room.players.get(2);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const place = (player, [zone, blendTo = null, blendK = 0]) => Object.assign(player, { zone, blendTo, blendK });
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+  };
+  const spots = [["outside"], ["between"], ["rainforest"], ["rainforest-under"], ["outside", "rainforest-under", 7], ["outside", "disc", 20],
+    ["bifrost"], ["bifrost.chamber"], ["repos"], ["disc"], ["mirror"], ["lab.hall"], ["lab.cleanroom"], ["factory.hall"], ["factory.hangar"],
+    ["byzantine-keep"], ["byzantine-keep.y6r1"], ["byzantine-keep.halls"], ["dsb-outside"], ["dsb-maxis"], ["dsb-farmer.shop"], ["dsb-farmer.ranch"]];
+  let heard = 0;
+  for (const a of spots) for (const b of spots) {
+    place(p, a); place(q, b);
+    place(together.room.players.get(1), a); place(together.room.players.get(2), b);
+    share();
+    const expected = [...together.room.voicePlan().get(1)], where = a + " to " + b;
+    assert.deepEqual([...one.room.voicePlan().get(1)], expected, where);
+    assert.equal((await one.room.siteBridge().resolve(p, new Set([2]))).size, expected.length, where);
+    assert.equal(two.room.siteBridge().listeners(q), together.room.voicePlan().get(2).length, where);
+    heard += expected.length;
+  }
+  assert.ok(heard > spots.length && heard < spots.length ** 2);
+  // The speaker's own Room goes by where the speaker is now, whatever the directory still says.
+  place(p, ["byzantine-keep"]); place(q, ["byzantine-keep"]);
+  share();
+  place(q, ["lab.hall"]);
+  assert.equal((await one.room.siteBridge().resolve(p, new Set([2]))).size, 0, "left for another land");
+  // A venue with a Room of its own keeps its sound, and so does a land left out of the link.
+  for (const zone of ["hq", "sphere", "arcade.hall", "emberden", "dsb-studio", "none"]) {
+    place(p, [zone]); place(q, [zone]);
+    share();
+    assert.deepEqual([...one.room.voicePlan().get(1)], [], zone);
+  }
+  env.UNLINKED_LANDS = "lab";
+  place(p, ["lab.hall"]); place(q, ["lab.hall"]);
+  share();
+  assert.deepEqual([...one.room.voicePlan().get(1)], []);
 });
 
 test("regression: the listener staying on a casino floor keeps the same linked track for a round trip, never a new grant", async t => {

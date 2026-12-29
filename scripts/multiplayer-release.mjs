@@ -5,10 +5,11 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
+import { LANDS } from "../worker/src/linked-zones.js";
 
 const here = fileURLToPath(new URL("..", import.meta.url));
 const modes = ["legacy", "roster", "partitioned", "drain"];
-const keys = new Set(["mode", "sha", "siteLimit", "capacity", "owners", "suppress", "voice", "transfer", "venues", "drainVenues"]);
+const keys = new Set(["mode", "sha", "siteLimit", "capacity", "owners", "suppress", "voice", "transfer", "venues", "drainVenues", "unlinkedLands"]);
 const venues = { casino: "emberden-casino", arcade: "arcade", studio: "dsb-studio", sphere: "timechain-sphere", hq: "island-hq" };
 const publicVenues = Object.freeze(Object.keys(venues).filter(name => name !== "hq"));
 const islandFlags = ["MOVEMENT_HOST", "SITE_ROSTER_ENABLED", "SITE_VOICE", "VOICE_TRANSFER", "VOICE_WIDE",
@@ -29,7 +30,7 @@ export function validateProfile(environment, profile, sha) {
       ". Confirm the exact release and its approved profile before dispatching.");
   }
   const { mode, siteLimit = 32, capacity = 32, owners = 48, voice = mode !== "legacy", suppress = false,
-    transfer = voice && mode === "partitioned", venues: open = publicVenues, drainVenues = [] } = profile;
+    transfer = voice && mode === "partitioned", venues: open = publicVenues, drainVenues = [], unlinkedLands = [] } = profile;
   const split = mode === "partitioned" || mode === "drain";
   requireCondition(Number.isInteger(siteLimit) && siteLimit >= 32 && siteLimit <= 1000 &&
     Number.isInteger(capacity) && capacity >= 32 && capacity <= 1000 &&
@@ -37,16 +38,18 @@ export function validateProfile(environment, profile, sha) {
   requireCondition([voice, suppress, transfer].every(v => typeof v === "boolean") &&
     (!transfer || voice && mode === "partitioned") && (!suppress || voice && split) &&
     (mode !== "legacy" || !voice), "Incompatible voice settings");
-  requireCondition(split || ["siteLimit", "capacity", "owners", "venues", "drainVenues"].every(k => !(k in profile)),
+  requireCondition(split || ["siteLimit", "capacity", "owners", "venues", "drainVenues", "unlinkedLands"].every(k => !(k in profile)),
     "Unpartitioned profile cannot set placement");
   requireCondition(Array.isArray(open) && open.every(v => typeof v === "string" && Object.hasOwn(venues, v)) &&
     new Set(open).size === open.length && Array.isArray(drainVenues) && drainVenues.every(v => open.includes(v)) &&
     new Set(drainVenues).size === drainVenues.length, "Invalid destination selection");
-  return { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues };
+  requireCondition(Array.isArray(unlinkedLands) && unlinkedLands.every(l => l !== "outside" && LANDS.has(l)) &&
+    new Set(unlinkedLands).size === unlinkedLands.length, "Invalid unlinked lands");
+  return { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues, unlinkedLands };
 }
 
 export function releaseConfigs(environment, profile, { root = here, sha, base } = {}) {
-  const { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues } =
+  const { mode, split, siteLimit, capacity, owners, voice, suppress, transfer, open, drainVenues, unlinkedLands } =
     validateProfile(environment, profile, sha);
   const production = environment === "production";
   const expected = readJsonc(pathToFileURL(join(root, "wrangler." + environment + ".jsonc")));
@@ -133,6 +136,7 @@ export function releaseConfigs(environment, profile, { root = here, sha, base } 
   requireCondition(!bedrooms || v.DESTINATION_HQ === "1" && v.DESTINATION_ADMISSION === "1",
     "Personal bedrooms require HQ destination admission");
   if (drainVenues.length) v.DESTINATION_DRAIN = drainVenues.map(name => venues[name]).join(",");
+  if (unlinkedLands.length) v.UNLINKED_LANDS = unlinkedLands.join(",");
   v.SITE_VOICE = voice ? "1" : "0";
   v.VOICE_WIDE = voice ? "1" : "drain";
   v.VOICE_TRANSFER = transfer ? "1" : "drain";

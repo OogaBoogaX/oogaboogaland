@@ -7,6 +7,7 @@ import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
 import { MAX_OWNERS } from "../src/motion-batches.js";
+import { ZONE_NAME } from "../src/protocol.js";
 import { channel } from "./channel.js";
 import { unpack } from "./envelope.js";
 import { nodeOf } from "./groups.js";
@@ -587,7 +588,7 @@ export class MotionNode extends DurableObject {
     for (const item of listeners) {
       const key = item?.key, p = item?.position;
       if (!this.#view.allows(key) || seen.has(key.id) || !Number.isFinite(p?.x) ||
-          !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
+          !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.zone !== undefined && !ZONE_NAME.test(p.zone) ||
           item.ack !== undefined && (!Number.isSafeInteger(item.ack) || item.ack < 0) ||
           item.target !== undefined && (!Number.isSafeInteger(item.target) || item.target < 1)) return refuse("stale");
       seen.add(key.id);

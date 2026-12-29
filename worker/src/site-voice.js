@@ -1,14 +1,12 @@
 // Private Room-to-Room microphone resolution. The roster never sees media references. Public
-// outside listeners share an acoustic space. Other eligible pairs require the island's mutual link.
-import { inVoice, voiceLinked } from "./protocol.js";
+// listeners outdoors and in the lands the homes link share their place's sound, as in one Room. Other eligible pairs
+// require the island's mutual link.
+import { inVoice, placesOverlap, voiceLinked, voicePlaces } from "./protocol.js";
+import { linkedZone } from "./linked-zones.js";
 import { accountRoom, splitIsland } from "./socket-home.js";
 import { STUDIO_ZONE, studioCanSpeak, studioHostAllowed } from "./studio-policy.js";
 
 const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
-const outside = p => p.zone === "outside" && !!p.body && !p.blendTo && !p.voice.passive;
-// A paused account's links carry nothing either way (bedroom-privacy.js). Sound outside stays public.
-const hears = (p, q, links) => !p.call && (outside(p) && q.outside ||
-  !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
 const bounded = async call => {
   let timer;
   try {
@@ -24,6 +22,11 @@ const bounded = async call => {
 
 export function siteVoice(room) {
   const name = room.ctx.id.name;
+  // Where a player is heard by others standing there, or "" for one heard by link alone.
+  const at = p => p.body && !p.call && !p.voice.passive && linkedZone(p.zone, room.env) ? voicePlaces(p) : "";
+  // A paused account's links carry nothing either way (bedroom-privacy.js). A place's own sound stays public.
+  const hears = (p, q, links) => !p.call && (placesOverlap(at(p), q.at) ||
+    !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
   const remote = key => room.env.ROOM.getByName(key);
   const island = () => name === "island" ? room : remote("island");
   const routes = () => room.roster.voices();
@@ -273,17 +276,17 @@ export function siteVoice(room) {
   function summary(p) {
     if (!publicPlayer(p) || !seated(p)) return null;
     return { audio: 1 | (inVoice(p) ? 2 : 0) | (p.muted ? 4 : 0) | (p.call ? 8 : 0),
-      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p), paused: !!p.linksPaused };
+      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), at: at(p), paused: !!p.linksPaused };
   }
   function observe(p) {
     const v = summary(p);
-    const tag = v && [v.audio, v.listener, v.gen, v.outside, v.paused].join("/");
+    const tag = v && [v.audio, v.listener, v.gen, v.at, v.paused].join("/");
     if (tag !== p.siteVoiceTag) { p.siteVoiceTag = tag; room.roster.changed(); }
   }
-  // Indoor listeners can hear remote accounts only by mutual link. Never
-  // walk the complete site roster for every attendee of a packed venue.
+  // In a venue with a Room of its own, remote accounts are heard only by mutual link.
+  // Never walk the complete site roster for every attendee of a packed venue.
   function candidates(p) {
-    return outside(p) ? routes().keys() : ready && room.links.get(p.id);
+    return at(p) ? routes().keys() : ready && room.links.get(p.id);
   }
   function plan(desired, listener, requested) {
     const sources = routes();
@@ -345,16 +348,16 @@ export function siteVoice(room) {
     const receiver = routes().get(listener);
     if (!receiver?.listener || receiver.source !== owner || owner === name ||
         !Array.isArray(requests) || !requests.length || requests.length > 64) return [];
-    const linked = requests.filter(q => !receiver.outside || !routes().get(q.id)?.outside);
+    const linked = requests.filter(q => !placesOverlap(receiver.at, routes().get(q.id)?.at));
     const confirmed = linked.length ? await bounded(island().linkViewOf(listener)) : null;
     if (receiver !== routes().get(listener)) return [];
     const result = [];
     for (const q of requests) {
       const p = room.players.get(q.id);
       if (!local(p) || !q.gen || sourceGen(p) !== q.gen ||
-          !(receiver.outside && outside(p) || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
+          !(placesOverlap(receiver.at, at(p)) || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
       const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track };
-      if (room.env.VOICE_VERIFY_ROOM === "1" && receiver.outside && outside(p)) {
+      if (room.env.VOICE_VERIFY_ROOM === "1" && p.zone === "outside" && placesOverlap(receiver.at, at(p))) {
         const lease = p.roomVoice;
         if (!lease || lease.version !== q.gen || lease.expiresAt <= Date.now()) continue;
         row.proof = { key: lease.key, epoch: lease.epoch, version: lease.version, expiresAt: lease.expiresAt };
@@ -367,7 +370,7 @@ export function siteVoice(room) {
   function versions(listenerRoom) {
     const rows = [];
     for (const p of room.players.values()) {
-      if (local(p) && sourceGen(p)) rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
+      if (local(p) && sourceGen(p)) rows.push({ id: p.id, gen: sourceGen(p), at: at(p), paused: !!p.linksPaused });
       else if (p.held && otherFloor && listenerRoom === otherFloor) {
         // The five-second liveness check can beat even the roster update.
         const lift = liftNotice(p);

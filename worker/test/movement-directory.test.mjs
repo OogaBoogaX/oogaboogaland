@@ -297,7 +297,7 @@ test("contract: split admission reserves one trusted home per account across ret
 });
 
 test("regression: a failed page send cannot acknowledge remote membership or a final position", () => {
-  const p = { id: 1 }, frames = [];
+  const p = { id: 1, zone: "outside" }, frames = [];
   let writable = true;
   const peers = outsidePeers({ players: new Map([[1, p]]), islandName: "island:1",
     send(_, frame) { if (writable) frames.push(frame); return writable; } });
