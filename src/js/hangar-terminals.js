@@ -1,5 +1,5 @@
 // The Lightning Jet Hangar's terminals on stands by the runway, and the film show they start, on the static fire
-// test's pattern (`hangar-fire.js`): pictures painted once a page life and laid on the stands' screens and the big
+// test's pattern (`hangar-fire.js`): pictures painted when first drawn and laid on the stands' screens and the big
 // screen, nothing allocated a frame.
 //
 // Each terminal turns through its pages, `HOLD` seconds each with a blink of blank screen between, the three a page
@@ -61,17 +61,23 @@
     c.width = w; c.height = h;
     return c;
   };
-  // A canvas as a picture of `w` by `h` metres facing +z, opaque, or with `over` see-through and blended over what is
+  // Store the long film as JPEGs. Its frames can release the painting canvases after encoding.
+  const filmAsset = (canvas) => {
+    const image = new Image();
+    image.src = canvas.toDataURL("image/jpeg", 0.86);
+    return { width: canvas.width, height: canvas.height, load: () => image };
+  };
+  // A canvas, or a `painted` one (models.js), as a picture of `w` by `h` metres facing +z, opaque, or with `over` see-through and blended over what is
   // behind it; `bright` its bloom.
   const plane = (canvas, w, h, bright, over = false, jpeg = false) => {
-    const image = new Image();
-    image.src = jpeg ? canvas.toDataURL("image/jpeg", 0.86) : canvas.toDataURL("image/png");
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { rect: [-w / 2, -h / 2, w, h], bright };
+    if (jpeg) geo.imageSurface.asset = filmAsset(canvas);
+    else Object.assign(geo.imageSurface, canvas.fallback ? canvas : { fallback: () => canvas });
     if (over) Object.assign(geo.imageSurface, { cutout: true, soft: true, blend: "alpha" });
     return geo;
   };
-  const ready = (geo) => {
+  const frameReady = (geo) => {
     const image = geo.imageSurface.asset.load();
     return image.complete && image.naturalWidth > 0;
   };
@@ -202,12 +208,12 @@
       write(g, MOODS[f][0], cx, 164, 17, MOODS[f][1], "center");
       write(g, f >= 3 ? "DO NOT POKE" : "POKE AT YOUR OWN RISK", cx, 187, 9, INK.dim, "center");
     },
-    // The film archive's card: DISPLAY lit by turns.
-    display: (g, f) => {
+    // The film archive's card: DISPLAY lit by turns, over the years `span` it holds.
+    display: (g, f, span) => {
       head(g, "FILM ARCHIVE");
       reelFace(g, 62, 112, 40, INK.amber);
       write(g, "JET HISTORY", 116, 74, 21, INK.text);
-      write(g, years(), 116, 100, 14, INK.amber);
+      write(g, span, 116, 100, 14, INK.amber);
       g.fillStyle = f ? INK.amber : INK.bar; g.fillRect(116, 120, 172, 36);
       g.strokeStyle = INK.amber; g.lineWidth = 2; g.strokeRect(116, 120, 172, 36);
       poly(g, [[132, 128], [148, 138], [132, 148]], f ? INK.bg : INK.amber);
@@ -260,15 +266,16 @@
       write(g, "ON THE BIG SCREEN, UP THE RUNWAY", W / 2, 146, 10, "#c9a46a", "center");
     }
   };
-  // Every page's frames, painted the first time a terminal wants them, kept for the page life.
-  const pages = new Map();
+  // Every page's frames, each painted the first time a terminal shows it. A page is made with all its frames at once
+  // (`create`), so the years read here are the same on both of the archive's, whatever the feed says by the time each is
+  // painted.
+  const pages = BL.models.scopedMap();
   const page = (name, frame) => {
     const key = `${name}:${frame}`;
     let geo = pages.get(key);
     if (geo) return geo;
-    const canvas = sheet(W, H);
-    PAINT[name](canvas.getContext("2d"), frame);
-    geo = plane(canvas, HM.KIOSK.w, HM.KIOSK.h, 0.45);
+    const span = name === "display" ? years() : "";
+    geo = plane(BL.models.painted(W, H, (g) => PAINT[name](g, frame, span)), HM.KIOSK.w, HM.KIOSK.h, 0.45);
     pages.set(key, geo);
     return geo;
   };
@@ -704,7 +711,7 @@
   const SHINE = { leader: 0.65, title: 0.25, card: 0.25, picture: 0.75, end: 0.25 };
   // The film's frames, painted a frame or two before they are wanted and kept for the page life, a reading's new ones
   // added beside the old.
-  const frames = new Map();
+  const frames = BL.models.scopedMap();
   const frameOf = (e, w, h) => {
     let geo = frames.get(e.key);
     if (geo) return geo;
@@ -784,9 +791,8 @@
       return { nodes, steps, pics: steps.map(() => []), turned: [0, 0], at: [-1, -1], blink: [0, 0], offset: i * DESK_STEP, seed: 977 + i * 13 };
     });
     const paintDesk = (d, n) => d.pics[n].length || D.monitors.forEach(([, w], m) => {
-      const [kind, v] = d.steps[n][m], canvas = sheet(Math.round(w * DESK_PX), Math.round(D.h * DESK_PX));
-      DESK_PAINT[kind](canvas.getContext("2d"), canvas.width, canvas.height, v, BL.math.mulberry32(d.seed + n * 2 + m));
-      const geo = plane(canvas, w, D.h, 0.45);
+      const [kind, v] = d.steps[n][m];
+      const geo = plane(BL.models.painted(Math.round(w * DESK_PX), Math.round(D.h * DESK_PX), (g, W, H) => DESK_PAINT[kind](g, W, H, v, BL.math.mulberry32(d.seed + n * 2 + m))), w, D.h, 0.45);
       d.pics[n].push(geo);
       live.push(geo);
     });
@@ -951,7 +957,7 @@
       let geo = X.light, shine = 1;
       if (phase === "film" && splice <= 0) {
         const e = film[index], f = frames.get(e.key);
-        if (f && ready(f)) { geo = f; shine = SHINE[e.kind]; }
+        if (f && frameReady(f)) { geo = f; shine = SHINE[e.kind]; }
       }
       slide.geometry = geo;
       slide.visible = lit;
@@ -980,8 +986,8 @@
         else { grain[shownGrain].position.x = pic.x + wx; grain[shownGrain].position.y = pic.y + wy; }
       }
       light.level = lit ? lamp * shine * (1 - flick) : 0;
-      // The desks: each monitor its pair's picture, turned on by however many presses it has had, once that has
-      // loaded, blank while it blinks; and the next desk's painted.
+      // The desks: each monitor its pair's picture, turned on by however many presses it has had,
+      // blank while it blinks; and the next desk's painted.
       for (let i = 0; i < desks.length; i++) {
         const d = desks[i], n = Math.floor((clock + d.offset) / DESK_HOLD);
         for (let m = 0; m < d.nodes.length; m++) {
@@ -990,7 +996,6 @@
           const k = (n + d.turned[m]) % d.steps.length, pic = d.pics[k][m];
           if (k === d.at[m] && node.visible) continue;
           if (!pic) { paintDesk(d, k); continue; }
-          if (!ready(pic)) continue;
           d.at[m] = k;
           node.geometry = pic;
           node.visible = true;

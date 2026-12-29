@@ -20,7 +20,7 @@
   // The bridges and the air between lands are the public air joining them, and Merge Rock (`repos`) is one of those
   // lands. Every zone not named here is excluded.
   const HUB_OUTDOOR = new Set(["outside", "between", "sphere", "rainforest", "bifrost", "repos"]);
-  const HUB_UNDER = new Set(["rainforest-under", "hq", "hq-basement"]);
+  const HUB_UNDER = new Set(["rainforest-under", "hq", "hq-basement", "disc"]);
   // The hub's reason from its immediate zone, whether the body is inside the Sphere's shell (its wall being the
   // entrance), and whether it has started down a level (`descending`: the hub's voice levels say so, including the air
   // off the island's edge and HQ's entrance ramps while their zone still reads `outside`). A level crossing is excluded

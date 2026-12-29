@@ -3,29 +3,11 @@
   const BL = window.BL;
   const { box, lathe, tube, torus, merge, moved, turnedX, turnedY, turnedZ, cached } = BL.models;
   const { createNode, addChild } = BL.scene;
-  const b = (w, h, d, color, x, y, z, emissive) => box({ w, h, d, color, emissive, offset: { x, y, z } });
-  const onHead = (k, geo) => addChild(k.parts.head, createNode({ scale: { x: k.h, y: k.h, z: k.h }, geometry: geo }));
-  const byH = (make) => {
-    const memo = new Map();
-    return (h) => {
-      if (!memo.has(h)) memo.set(h, make(h / 16));
-      return memo.get(h);
-    };
-  };
-  const arms = (k, sleeve, from, hand) => {
-    const v = BL.models.makeVox(), s = k.color(sleeve), f = hand ? k.color(hand) : k.skinJ;
-    v.fill(-1, 3, 0, 1, -1, 3, f);
-    v.fill(0, 2, 2, 7, 0, 2, from <= 7 ? s : k.skinJ);
-    if (from > 2 && from <= 7) v.fill(0, 2, 2, from - 1, 0, 2, k.skinJ);
-    v.fill(-1, 3, 8, 10, -1, 3, s);
-    k.parts.armR.geometry = k.parts.armL.geometry = k.vg(v, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
-  };
-  const legs = (k, cloth, boot) => {
-    const v = BL.models.makeVox();
-    v.fill(0, 3, 2, 4, 0, 3, k.color(cloth));
-    v.fill(0, 3, 0, 1, 0, 5, k.color(boot));
-    k.parts.legR.geometry = k.parts.legL.geometry = k.vg(v, { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
-  };
+  // OBL helper b 993be0e9537ab419805ae65003777ac0afdd4325b6540b87ef3181885bccb0b2
+  // OBL helper onHead 9d70539937efd99696b9f92e68a663d185c2656be4ec5f16f3ebc5c1c977b459
+  // OBL helper byH 047a19abb1a7622d50032e865d8c79b454bacdc4d426f2c111f763d46f4bfe2e
+  // OBL helper arms cb1a616b055c404513ac1e3ae2f27040f3d7db2fcdf816ab35e664f51cd011fd
+  // OBL helper legs 190d4e156765bdfb0184a56b887a69186d522f71a2022f0b4ef0b83d6d036373
   const hat = cached(() => merge(
     lathe({ profile: [[0.52, 0.44], [0.5, 0.48], [0.3, 0.5], [0.27, 0.7], [0.19, 0.95], [0.1, 1.15], [0.03, 1.3], [0, 1.32]], segments: 8, color: "#4b2c8a" }),
     lathe({ profile: [[0.305, 0.5], [0.31, 0.57], [0.285, 0.58], [0.28, 0.51]], segments: 8, color: "#f2c230" }),

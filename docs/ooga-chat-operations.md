@@ -3,7 +3,160 @@
 How Ooga Chat's backend (`docs/ooga-chat-backend.md`) is measured, watched, released and rolled back (#669). The
 repository holds the instruments, the caps, the local control-plane figures, the cost model and this runbook. The
 staging load runs, the device matrix, billing alerts and the sign-off are the owner's, and their results are recorded
-here as runs are made. Nothing below has been run against staging or production yet.
+here as runs are made. The operator [tests membership alerts manually each quarter](#verify-membership-alert-delivery)
+in staging and production.
+
+## Chat hosting
+
+The island Worker refreshes the private OogaBoogaX roster every ten minutes. The standalone app
+uses the same decision through the bridge. Starting a chat never contacts GitHub.
+
+### Provision each environment
+
+1. Register two private GitHub Apps owned by OogaBoogaX, one for staging and one for production.
+   Install each on OogaBoogaX. Request only organization **Members** read access. Disable webhooks.
+   Keep both separate from character publishing, sign-in and the public totem token.
+2. For each island Worker create one encrypted secret named `CHAT_MEMBERS_APP`. Its JSON object has
+   `environment` (exactly `staging` or `production`), `appId` and `installationId` (positive JSON
+   integers from GitHub), and `privateKey` (the App’s PEM string). Check that the two App IDs,
+   installation IDs and keys differ. Submit the entire JSON together through the secure input of
+   `wrangler secret put CHAT_MEMBERS_APP --config wrangler.<env>.jsonc`. Keep secrets out of shell
+   arguments, files in the checkout, logs, issues and both standalone Workers.
+3. Each tick checks the installation, owner, suspension and permissions. Warm Workers reuse an
+   [installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+   in memory and renew before the next tick could cross its expiry. A rejected token gets one fresh
+   attempt from the first page. The Worker counts [active members](https://docs.github.com/en/rest/orgs/members#list-organization-members)
+   independently of the paginated read. It requires a larger count than the public list as evidence
+   of private access. If every member becomes public, this check will stop refreshes. Investigate
+   with an organization owner before changing the check.
+
+### Verify hosting and recover App access
+
+Both environments use their own App. The legacy `CHAT_MEMBERS_TOKEN` bindings and rotation reminder
+were removed and both personal tokens revoked. Keep `CHAT_MEMBERS_APP` in place and
+`fetch_redirect_error` enabled. Deploy island changes through Actions, staging first.
+
+- After a credential change, [check D1](#respond-to-a-membership-alert) after the next refresh and
+  again after more than an hour without a redeploy or secret change. Confirm token renewal and
+  compare the roster count privately with GitHub's authenticated active count.
+- Verify a private member outside the original seed can start Voice Only in Ooga Chat and Go Live
+  on the island. End the first chat and wait out the five-minute start limit. A nonmember without
+  a grant can join but cannot start either mode. Check My View before flight, while hovering and
+  after returning. Repeat the expiry and hosting checks on production with approval.
+- Restore the affected environment's known-good App configuration if needed. To rotate its signing
+  key, generate a second key on that App, replace the full secret with the new PEM, confirm a fresh
+  successful sync and then revoke the old key.
+
+### Membership monitors
+
+In Cloudflare **Observability → Monitors**, check both rules below for each environment. Substitute
+`staging` or `production` for `<env>`. Each pair watches the island Worker `oogaboogaland-<env>`
+and emails the Cloudflare account operator. The repeat interval is one hour. **Act on the first email**
+and [check the roster deadline](#respond-to-a-membership-alert).
+
+### Failure alerts
+
+`Ooga Chat <env> membership refresh failures` checks [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#alert-on-application-events)
+every five minutes. Two or more matches in a rolling 25 minutes trigger the alert. The saved query
+scales each five-minute count by five so the average of five buckets equals their total.
+
+```sql
+SELECT (COUNT(*) * 5) AS "value"
+FROM "logs"."workersLogs"
+WHERE (("attributes"['$workers.scriptName'] = 'oogaboogaland-<env>')
+  AND ("message" LIKE '%Chat host roster refresh failed%'))
+```
+
+Keep the 25-minute average threshold at `>= 2`, errors unsampled and `invocation_logs` off.
+Update both filters if the redacted exception changes. A stopped job can leave this rule quiet.
+
+### Missing-refresh alerts
+
+`Ooga Chat <env> membership refresh missing` checks the preceding 22 minutes every 22 minutes.
+It fires when the average count of successful runs is zero, even without an exception. Keep the account
+filter when checking the query.
+
+```sql
+SELECT SUM(IF(toMinute(timestamp) % 10 = 3, 1, 0)) AS value
+FROM events.workersInvocations
+WHERE accountTag = '<account-id>' AND scriptName = 'oogaboogaland-<env>'
+  AND isPreview = 0 AND invocationType = 'cron' AND status = 'success'
+```
+
+The minute filter selects the `3,13,23,33,43,53 * * * *` UTC trigger and excludes the island's
+other schedules. Update both monitors if the schedule changes. This trigger also refreshes revision
+moderators. The invocation result alone cannot confirm a roster write. Depending on timing, the
+first empty window can take nearly 44 minutes to detect, plus email delivery time.
+
+### Respond to a membership alert
+
+1. **Check time remaining immediately.** In the affected island's D1 console (`oogaboogaland-staging`
+   or `oogaboogaland-production`), run this read-only query. A failed refresh leaves the last
+   verified snapshot intact. The hour starts at `checked_at`, which is in milliseconds.
+
+   ```sql
+   SELECT datetime(checked_at / 1000, 'unixepoch') AS checked_utc,
+          datetime(checked_at / 1000 + 3600, 'unixepoch') AS expires_utc,
+          checked_at / 1000 + 3600 - unixepoch() AS seconds_left,
+          json_array_length(github_ids) AS members
+   FROM chat_host_roster WHERE singleton = 1;
+   ```
+
+   With no row or no time left, membership-based Voice Only and Go Live starts return 503.
+   [Explicit grants and revocations](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/ooga-chat-hosts.md#host-access)
+   still apply. Escalate to the island maintainer immediately if the roster is missing, expired
+   or unlikely to refresh before the deadline. Never advance the timestamp by hand or publish membership data.
+2. **For failures**, find the matching exception and Worker version. Check GitHub availability and
+   rate limits, the [App installation and permissions](#provision-each-environment), the
+   environment's secret and key, and D1 binding `DB`, migration `0041_chat_host_roster.sql` and
+   write errors. Restore the affected configuration. Keep the private membership check intact.
+3. **For missing runs**, check the deployed island's Cron Triggers and recent events against
+   `wrangler.<env>.jsonc`. Restore a missing or changed schedule through the island deployment
+   workflow. If runs failed, inspect both scheduled tasks and follow the failure steps. If D1
+   keeps advancing, check the monitor's account, Worker, minute filter and invocation data.
+4. **Confirm recovery.** Check that `checked_utc` advances on two successive ten-minute runs and
+   the count matches GitHub privately. Confirm no new matching errors, a positive 22-minute
+   invocation count and both monitors clear after their windows pass. Record the environment,
+   UTC times, cause and repair without secrets, member details or raw logs.
+
+### Verify membership alert delivery
+
+**Every three months**, the Cloudflare account operator manually tests all four alerts.
+The reminder on the operator's Mac starts March 23, 2027 at 9 AM Central and repeats every
+three months. It prompts the operator to start the drill. The live monitors keep running
+between drills.
+
+We [chose manual verification in #1772](https://github.com/OogaBoogaX/oogaboogaland/issues/1772#issuecomment-8006815635).
+
+Test **failed refreshes and missing refreshes in staging first**. Once both pass, repeat in
+production. For each environment, follow these steps.
+
+1. Confirm both saved monitors are enabled with the filters, thresholds, intervals and account
+   email above. [Check D1](#respond-to-a-membership-alert) and preview the live queries. Expect
+   no matching failures and at least one successful run in the last 22 minutes. Investigate any
+   live incident before starting a drill.
+2. Make a temporary **TEST** copy of one monitor at a time. Include the environment and alert
+   type in its name. Keep the same timing, threshold and recipient. Leave live monitors, cron,
+   credentials and D1 untouched.
+   - **Failure** — change only the copy's expression to `(COUNT(*) + 2) * 5 AS value` to simulate
+     two matches per five-minute bucket. Use the last pre-test `expires_utc` as the deadline.
+   - **Missing** — first confirm a positive count. In the copy's `IF` condition append
+     `AND toUnixTimestamp(timestamp) < <cutoff>` replacing `<cutoff>` with Unix seconds just after a
+     successful refresh. Record that refresh's `expires_utc` before the next run. The copy
+     ignores later runs. Wait for the first evaluation with a full empty window.
+3. Wait for scheduled evaluation. A case passes only if the matching TEST email reaches the
+   operator's inbox before the recorded deadline. Record the environment, alert type, trigger
+   time, receipt time, deadline (all UTC) and result. Omit addresses, secrets and member data.
+4. Delete the TEST copy even if the drill fails. Confirm the live settings are unchanged and
+   `checked_utc` advances. If mail is late or missing, check evaluation history, query results,
+   the destination and spam filtering. Fix the problem and repeat that case before moving on.
+
+Mark the quarterly check complete once all four emails have arrived on time and all test copies are gone.
+
+On 23 December 2026 both [failure emails](https://github.com/OogaBoogaX/oogaboogaland/issues/1735#issuecomment-8000471143)
+arrived within four minutes of triggering. The [missing-refresh emails](https://github.com/OogaBoogaX/oogaboogaland/issues/1735#issuecomment-8003857385)
+arrived 25 min 21 s before simulated expiry on staging and 27 min 59 s before it on production.
+These were controlled tests with live refreshes running.
 
 ## The launch envelope
 
@@ -32,7 +185,8 @@ cookie, an address, audio, chat or private text, a position, an avatar fetch's c
 **The edge's metric lines** (`worker/chat/src/metrics.js`). The edge Worker writes one JSON line to Workers Logs for each
 notable answer: a socket upgrade (refused or not), a media call, a sign-in start or callback, a donation call, and any
 error status anywhere. A public read that succeeds is not logged, so the volume follows sign-ins, sockets and media, not
-page loads. Each line is `{ ooga: "chat", v: 1, env, route, status, close?, signin? }`. `route` is a fixed name
+page loads. This includes successful appearance polls, file reads and cache revalidations. Errors on
+those routes use the fixed name `public`. Each line is `{ ooga: "chat", v: 1, env, route, status, close?, signin? }`. `route` is a fixed name
 (`audience`, `commons`, `media:<op>`, `auth:<provider>:start|callback|consent`, `donations:<op>`, `me`, `logout`, `native`, `bootstrap`,
 `health`, `version`, `public`, `avatar`, or `…:unknown`). `close` is a refused socket's close code (4401 signed out, 4403
 not allowed, 4429 limited, 4503 off). `signin` is the callback's result (`ok`, `denied`, `failed`, `unavailable`,
@@ -90,6 +244,8 @@ monitor polling `/api/chat/health` once a minute.
 
 | Alert | Threshold | Action |
 |---|---|---|
+| [Membership refresh failures](#failure-alerts) | At least two errors in 25 minutes | [Check D1 expiry](#respond-to-a-membership-alert), GitHub App access and D1 writes |
+| [Membership refresh missing](#missing-refresh-alerts) | Zero successful runs in the 22-minute window | [Check D1 expiry](#respond-to-a-membership-alert), cron schedule and events |
 | Unsafe cleanup | any `cleanupExpired`, or health `media.cleanup` `backlog` for 10 minutes | an outdoor subscription may still be open: turn `outdoor` off (kill switch below), check the SFU, then drain |
 | SFU degraded | health `media.sfu` `degraded` for 5 minutes, or `sfu429` sustained | stop new speakers (`speak` off on the edge); check Cloudflare Realtime status |
 | Repeated authorization failures | edge lines with `close` 4401 or `signin` `failed` over 20 a minute for 10 minutes, or `closeAuth` climbing | check the OAuth apps and the session table; look for a bad client release |

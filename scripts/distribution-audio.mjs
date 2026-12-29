@@ -12,14 +12,14 @@ export function externalizeAudio(html, root, out) {
   const context = { window: {} };
   vm.runInNewContext(source, context);
   const data = context.window.BL.dsbAudioData;
-  if (!Array.isArray(data.voices) || data.voices.length !== 4 || typeof data.music !== "string") throw new Error("distribution: invalid DSB recordings");
+  if (!Array.isArray(data.voices) || data.voices.length !== 4) throw new Error("distribution: invalid DSB recordings");
   mkdirSync(join(out, "audio"), { recursive: true });
   const asset = (encoded) => {
     const bytes = Buffer.from(encoded, "base64"), name = `dsb-${hash(bytes, "hex")}.mp3`;
     writeFileSync(join(out, "audio", name), bytes);
     return `/audio/${name}`;
   };
-  const descriptor = { external: true, voices: data.voices.map(asset), music: asset(data.music) };
+  const descriptor = { external: true, voices: data.voices.map(asset) };
   const replacement = `window.BL.dsbAudioData = ${JSON.stringify(descriptor)};`;
   const updated = script[1].replace(source, replacement);
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
@@ -28,16 +28,22 @@ export function externalizeAudio(html, root, out) {
     .replace(oldPolicy, `script-src 'sha256-${hash(updated, "base64")}'`);
 }
 
-// Keep the deferred playlist descriptors small. The hosted recording is byte-identical to its reviewed AAC source.
-export function externalizeLoungeTrack(src, text, out) {
-  const key = /^js\/lounge-track-([a-z]+)\.js$/.exec(src)[1];
-  const context = { window: {} };
-  vm.runInNewContext(text, context);
-  const bytes = Buffer.from(context.window.BL.loungeMusic[key], "base64");
-  if (bytes.toString("ascii", 4, 8) !== "ftyp") throw new Error("Invalid lounge recording: " + key);
-  const name = `lounge-${key}-${hash(bytes, "hex").slice(0, 16)}.m4a`;
+// A hunt track is the only module in its group. Give the deferred loader the MP3
+// itself so it can fetch the current and next tracks without parsing megabytes of JS.
+// The page's markup picks the file, so it is read as text and never run: a deploy's build runs reviewed files only.
+export function stageHuntTrack(group, parts, out) {
+  const key = group.slice("halloween-track-".length);
+  if (parts.length !== 1 || !/^[a-z]+$/.test(key)) throw new Error("Invalid hunt group: " + group);
+  // Site builds keep the assignment on its own line. In the packed portable
+  // page the same statement follows the BL declaration on a single line.
+  const found = [...parts[0].matchAll(/(?:^ *|(?<=;))\(BL\.ghostMusic *= *BL\.ghostMusic *\|\| *\{\}\)\.([a-z]+) *= *"([A-Za-z0-9+/=]+)";(?=$|\})/gm)];
+  if (found.length !== 1 || found[0][1] !== key) throw new Error("Invalid hunt recording: " + key);
+  const encoded = found[0][2], bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("ascii", 0, 3) !== "ID3" || bytes.toString("base64") !== encoded) throw new Error("Invalid hunt recording: " + key);
+  const name = `${group}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
+  mkdirSync(join(out, "audio"), { recursive: true });
   writeFileSync(join(out, "audio", name), bytes);
-  return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
+  return "/audio/" + name;
 }
 
 // Split an ADTS program without re-encoding it.
@@ -82,15 +88,16 @@ function publishMusic(out, prefix, { parts, ...metadata }) {
 export function stageQuartet(root, out) {
   // The original two movements share a master. Join at packet boundaries
   // before splitting so the decoder preroll follows the complete program.
-  const files = ["concert.aac", "minuetto.aac", "lento.aac"];
+  const files = ["concert.aac", "minuetto.aac", "lento.aac", "lark.aac", "adagio.aac"];
   const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
   // Offline score alignment belongs only to the hosted concert. Keep its
-  // timeline out of the portable Minuet and out of the AAC cache key.
-  const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
-  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts. They go in the
+  // timeline out of the portable Minuet, out of the AAC cache key and out of the room's script.
+  const score = Buffer.from(JSON.stringify(JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"))));
+  // It and the recorded violin and cello tuning between pieces (CREDITS.md) are fetched once the quartet starts. They go in the
   // program's own hashed folder, under its one immutable _headers rule (Cloudflare reads at most 100).
   const recordings = publishMusic(out, "quartet", program), folder = JSON.parse(recordings).url;
-  const tuning = {};
+  const scoreName = `score-${hash(score, "hex").slice(0, 16)}.json`, tuning = {};
+  writeFileSync(join(out, folder, scoreName), score);
   for (const take of ["violin", "cello"]) {
     const bytes = readFileSync(join(root, "src/audio/quartet", `tuning-${take}.mp3`));
     const name = `tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
@@ -98,7 +105,7 @@ export function stageQuartet(root, out) {
     tuning[take] = folder + name;
   }
   return "\nwindow.BL.pokerMusicSpace.recordings = " + recordings + ";" +
-    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";" +
+    "\nwindow.BL.pokerMusicSpace.score = " + JSON.stringify(folder + scoreName) + ";" +
     "\nwindow.BL.pokerMusicSpace.tuning = " + JSON.stringify(tuning) + ";";
 }
 
@@ -111,18 +118,50 @@ export function stageJazz(text, out) {
   }) + ";";
 }
 
-// The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.
+// The table pack has a tiny deferred descriptor; only the enabled table player fetches its recordings, which share one
+// hashed folder and so one _headers rule.
 export function externalizePokerFoley(text, out) {
   const context = { window: {} };
   vm.runInNewContext(text, context);
-  const data = context.window.BL.pokerFoleyData, clips = {};
-  mkdirSync(join(out, "audio"), { recursive: true });
+  const data = context.window.BL.pokerFoleyData, digest = createHash("sha256"), files = [], clips = {};
   for (const [key, encoded] of Object.entries(data.clips)) {
     const bytes = Buffer.from(encoded, "base64");
     if (!/^[a-z]+$/.test(key) || bytes.toString("ascii", 0, 3) !== "ID3") throw new Error("Invalid poker recording: " + key);
-    const name = `poker-${key}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
-    writeFileSync(join(out, "audio", name), bytes);
-    clips[key] = `/audio/${name}`;
+    digest.update(key).update("\0").update(bytes);
+    files.push([key, bytes]);
+  }
+  const folder = `poker-${digest.digest("hex").slice(0, 16)}`;
+  mkdirSync(join(out, "audio", folder), { recursive: true });
+  for (const [key, bytes] of files) {
+    writeFileSync(join(out, "audio", folder, `${key}.mp3`), bytes);
+    clips[key] = `/audio/${folder}/${key}.mp3`;
   }
   return `window.BL.pokerFoleyData ||= ${JSON.stringify({ external: true, clips })};`;
+}
+
+// Stage a flat map of base64 MP3 clips into one content-hashed folder under audio/<prefix>-<hash>/ so
+// Cloudflare's _headers needs only one wildcard rule for the entire bundle.
+export function externalizeClipBundle(text, out, prop, prefix) {
+  const context = { window: {} };
+  vm.runInNewContext(text, context);
+  const data = context.window.BL?.[prop];
+  if (!data || typeof data !== "object") throw new Error(`distribution: missing BL.${prop}`);
+  const entries = Object.entries(data).sort(([a], [b]) => a.localeCompare(b));
+  const digest = createHash("sha256");
+  const files = [];
+  for (const [key, encoded] of entries) {
+    if (!/^[A-Za-z0-9]+$/.test(key) || typeof encoded !== "string") throw new Error(`Invalid ${prefix} clip: ${key}`);
+    const bytes = Buffer.from(encoded, "base64");
+    digest.update(key).update("\0").update(bytes);
+    files.push([key, bytes]);
+  }
+  const folder = `${prefix}-${digest.digest("hex").slice(0, 16)}`;
+  const dir = join(out, "audio", folder);
+  mkdirSync(dir, { recursive: true });
+  const clips = {};
+  for (const [key, bytes] of files) {
+    writeFileSync(join(dir, `${key}.mp3`), bytes);
+    clips[key] = `/audio/${folder}/${key}.mp3`;
+  }
+  return `window.BL = window.BL || {}; window.BL.${prop} = ${JSON.stringify(clips)};`;
 }

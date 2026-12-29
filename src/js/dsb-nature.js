@@ -25,11 +25,12 @@
     }
     return best;
   };
-  const create=({root,land,renderer,camera,weather})=>{
+  const createSteps=function* ({root,land,renderer,camera,weather},slice){
     const group=S.createNode({sightHidden:true}), placements=[], fields=[], occupied=[];
     S.addChild(root,group);
     const coast=[...land.coast,land.coast[0]], contacts={};
     for(const kind of Object.keys(TYPES)) {
+      if(slice)yield* BL.buildTasks.pause(slice);
       const v=BL.dressing.mediterranean(kind).verts,points=[];
       for(let i=0;i<v.length;i+=3)if(Math.abs(v[i+1])<.001)points.push([v[i],v[i+2]]);
       contacts[kind]=points;
@@ -120,6 +121,7 @@
     for(const kind of ["olive","cypress","rock","shrub","cover","grass","flowers","meadow"]) {
       const spec=TYPES[kind],rng=mulberry32(SEED^fnv1a(kind));let count=0;
       for(let attempt=0;attempt<spec.cap*60&&count<spec.cap;attempt++) {
+        if(slice && !(attempt&63))yield* BL.buildTasks.pause(slice);
         const centre=clusters[Math.floor(rng()*clusters.length)],angle=rng()*Math.PI*2,spread=Math.sqrt(rng())*(kind==="olive"?13:kind==="flowers"?4.5:9);
         let x=centre[0]+Math.cos(angle)*spread,z=centre[1]+Math.sin(angle)*spread;
         // One olive in three is a sapling.
@@ -198,5 +200,11 @@
     const dispose=()=>{if(disposed)return;disposed=true;S.removeChild(root,group);while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);placements.length=fields.length=occupied.length=0;stats.total=stats.visible=stats.gulls=0;};
     return {group,placements,fields,stats,allowed,rehome,update,dispose};
   };
-  BL.dsbNature={create,SEED};
+  const create = options => {
+    const steps = createSteps(options, null);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+  BL.dsbNature={create,createSteps,SEED};
 })();

@@ -3,13 +3,13 @@
 // data, never HTML or a script; links are https only; tipping details are checked to be well formed (checksums
 // included) and are only ever shown and copied, never paid. Mainnet Bitcoin only.
 // `clean(value)` answers `{ profile, errors }`: the normal form, and per field a short reason it was refused (an
-// empty `errors` is a profile to keep). `sayingError(text)` and the field readers (`xHandle`, `npub`, `link`, `lnurl`,
+// empty `errors` is a profile to keep). `sayingError(text)` and the field readers (`npub`, `link`, `lnurl`,
 // `onchain`, `silentPayment`, `display`) answer one value each, for the editor to say what is wrong as it is typed.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
-  // The sayings feed the character's idle lines as its file's `voice.idle` does (character-catalog-schema.js: 24 at
+  // The sayings feed the character's idle lines as its file's `voice.idle` does (24 at
   // most, 160 characters each), and a bubble shows them a bubble at a time (fx.say).
   const SAYINGS_MAX = 24, SAYING_MAX = 160, BIO_MAX = 280, LINKS_MAX = 4, LABEL_MAX = 24, URL_MAX = 200;
   // The island's display name rule, shared by every page and both Workers (worker/src/db.js `sanitizeDisplay`): any
@@ -17,8 +17,7 @@
   // spaces; never angle brackets, controls, direction characters, the blank braille cell, nor any character Unicode
   // draws as nothing (Default_Ignorable_Code_Point: Hangul fillers, variation selectors, the grapheme joiner), which
   // would show as an empty name or hide inside a word. Two of those belong to emoji and stay there: the joiner U+200D
-  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji. Ooga
-  // Chat's name field (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
+  // only between two emoji (an emoji's skin tone or U+FE0F before it), and U+FE0F only right after an emoji.
   const DISPLAY_MIN = 3, DISPLAY_MAX = 24;
   const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
   const DISPLAY_RULE = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces, punctuation or symbols like ₿.`;
@@ -146,13 +145,6 @@
   };
 
   // The field readers: each the normal form, or null.
-  const xHandle = (value) => {
-    let s = String(value ?? "").trim();
-    const url = /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/(@?[A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/i.exec(s);
-    if (url) s = url[1];
-    s = s.replace(/^@/, "");
-    return /^[A-Za-z0-9_]{1,15}$/.test(s) ? s : null;
-  };
   const npub = (value) => {
     const s = String(value ?? "").trim().replace(/^nostr:/i, "").toLowerCase();
     const d = bech32(s);
@@ -205,7 +197,11 @@
   };
 
   const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  const FIELD = { x: [xHandle, "An X username, like @satoshi."], npub: [npub, "Not a valid Nostr public key (npub1…)."],
+  // An X account is shown only by signing in with it (worker/src/x-link.js), so of X's own addresses a link takes a post's
+  // alone.
+  const X_HOST = /(?:^|\.)(?:x|twitter)\.com\.?$/, X_POST = /^\/(?:\w{1,15}|i\/web)\/status\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/;
+  const otherX = (href) => { const { hostname, pathname } = new URL(href); return X_HOST.test(hostname) && !X_POST.test(pathname); };
+  const FIELD = { npub: [npub, "Not a valid Nostr public key (npub1…)."],
     lnurl: [lnurl, "An LNURL (lnurl1…) or a Lightning Address (name@domain)."],
     onchain: [onchain, "Not a valid mainnet Bitcoin address (bc1…, 1… or 3…)."], silent: [silentPayment, "Not a valid mainnet Silent Payments address (sp1q…)."] };
 
@@ -248,6 +244,7 @@
           const url = typeof row.url === "string" ? link(row.url) : null;
           const labelError = textError(label, LABEL_MAX);
           if (!url) errors[`links.${i}`] = "An https:// address.";
+          else if (otherX(url)) errors[`links.${i}`] = "Connect X to show your X account. Only links to posts work here.";
           else if (labelError) errors[`links.${i}`] = `Label: ${labelError}`;
           else links.push(label ? { label, url } : { url });
         });
@@ -260,5 +257,5 @@
   const linkText = (row) => row.label || row.url.replace(/^https:\/\//, "").replace(/\/$/, "");
 
   BL.profilePolicy = Object.freeze({ SAYINGS_MAX, SAYING_MAX, BIO_MAX, LINKS_MAX, LABEL_MAX, URL_MAX, DISPLAY_MIN, DISPLAY_MAX,
-    DISPLAY_RULE, clean, display, displayLoose, sayingError, xHandle, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
+    DISPLAY_RULE, clean, display, displayLoose, sayingError, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
 })();

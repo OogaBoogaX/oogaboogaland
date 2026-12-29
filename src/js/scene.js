@@ -2,13 +2,17 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { mat4 } = BL.math;
+  // Nodes acquire many different shapes. Give the optional pose fields
+  // general slots before writing the numeric defaults. Otherwise V8 boxes
+  // the angles on each read in updateLocal, even on unposed scenery.
+  const restPose = { poseYaw: 0, poseLean: 0, poseLeanY: 0, poseTip: 0 };
   const createNode = (options = {}) => ({
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0 },
-    poseYaw: 0,
-    poseLean: 0,
-    poseLeanY: 0,
-    poseTip: 0,
+    poseYaw: null,
+    poseLean: null,
+    poseLeanY: null,
+    poseTip: null,
     scale: { x: 1, y: 1, z: 1 },
     geometry: null,
     glow: 1,
@@ -24,8 +28,13 @@
     cullY: 0,
     cullZ: 0,
     cullR: 0,
-    world: mat4.create(),
-    local: mat4.create(),
+    // One WebGL traversal stamp and the inherited visibility and Matrix flags.
+    renderMemo: -1,
+    renderFlags: 0,
+    // A clone or pool may supply its own matrix storage.
+    world: options?.world ?? mat4.create(),
+    local: options?.local ?? mat4.create(),
+    ...restPose,
     ...options
   });
   const addChild = (parent, ...children) => {
@@ -46,6 +55,11 @@
     // A node carrying a quaternion turns by it instead of its Euler rotation
     if (node.quaternion) mat4.fromTQS(node.local, node.position, node.quaternion, node.scale);
     else mat4.fromTRS(node.local, node.position, node.rotation, node.scale);
+    // A rider follows the animated saddle while its collision and presence stay at ground level.
+    const offset = node.poseOffset;
+    if (offset) {
+      node.local[12] += offset.x; node.local[13] += offset.y; node.local[14] += offset.z;
+    }
     // A body pose turns both the part and its pivot in the parent's frame.
     // It must not change the authored gait or the character's facing direction.
     if (node.poseYaw) {
@@ -77,10 +91,37 @@
       }
     }
   };
+  // Only the renderer sees cosmetic poses. Nested views (including a Canvas
+  // reflection) share the outer pose. Restore even the cached world matrices
+  // before aiming, picking or a later simulation step can read them.
+  let drawing = false, posed = null;
+  const withDrawPoses = render => (root, camera, opts, rigs) => {
+    if (drawing) return render(root, camera, opts, rigs);
+    drawing = true;
+    try { return render(root, camera, opts, rigs); }
+    finally {
+      drawing = false;
+      while (posed) {
+        const pose = posed;
+        posed = pose.next;
+        pose.next = null;
+        pose.active = false;
+        pose.restore();
+        updateWorld(pose.root, pose.root.parent?.world || null);
+      }
+    }
+  };
   const updateWorld = (node, parentWorld) => {
     if (!node.visible) return;
     // A node may bring itself up to date first (a clanker's body taking its driver's pose: clanker-body.js).
     if (node.beforeWorld) node.beforeWorld(parentWorld);
+    if (drawing && node.drawPose && !node.drawPose.active) {
+      const pose = node.drawPose;
+      pose.active = true;
+      pose.next = posed;
+      posed = pose;
+      pose.apply();
+    }
     updateLocal(node);
     if (parentWorld) mat4.multiply(node.world, parentWorld, node.local);
     else node.world.set(node.local);
@@ -90,7 +131,8 @@
   const traverseVisible = (node, fn) => {
     if (!node.visible) return;
     fn(node);
-    for (const child of node.children) traverseVisible(child, fn);
+    const children = node.children;
+    for (let i = 0; i < children.length; i++) traverseVisible(children[i], fn);
   };
   const createCamera = ({ fov = 50, near = 0.2, far = 60, orthoMix = 0, orthoHeight = 0 } = {}) => ({
     fov: fov * Math.PI / 180,
@@ -194,5 +236,5 @@
     for (const tw of tweens) tw.alive = false;
     tweens.length = 0;
   };
-  BL.scene = { createNode, addChild, removeChild, updateLocal, updateWorld, traverseVisible, createCamera, cameraProjection, boundsOf, matrixModeOf, hiddenFromCamera, hideFromCamera, hiddenFromCutaway, addTween, stepTweens, tweenCount, clearTweens };
+  BL.scene = { createNode, addChild, removeChild, updateLocal, updateWorld, withDrawPoses, traverseVisible, createCamera, cameraProjection, boundsOf, matrixModeOf, hiddenFromCamera, hideFromCamera, hiddenFromCutaway, addTween, stepTweens, tweenCount, clearTweens };
 })();

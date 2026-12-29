@@ -289,7 +289,7 @@
         side:i%3?1:-1,delay:random()*.38,drift:random()*2-1,phase:random()*TAU,
         rate:2.2+random()*3,power:.16+.84*random()});
     }
-    const update=(t,w,calm,stormX,stormZ,lipZ)=>{
+    const update=(t,w,calm,stormX,stormZ)=>{
       const since=t+10,phase=since*TAU/60;
       event.position.x=w?w.offsetX:0;event.position.z=w?w.offsetZ:0;
       cloud.position.x=feedX+stormX;cloud.position.z=feedZ+stormZ;
@@ -346,7 +346,8 @@
           n.rotation.z=.08*cosAngle;
         }
       }
-      const intensity=calm?.72:1, direction=lipZ>-50?1:-1;
+      const weir=w?.spillZ!=null,lipZ=weir?w.spillZ-w.offsetZ:null;
+      const intensity=calm?.72:1, direction=!weir || lipZ>-50?1:-1;
       // Reuse the same pool for the smaller bow spray on ascent. All ages
       // are absolute so a slow frame cannot detach the splash from the body.
       // Carry the churn from the feeding patch to the trailing flukes.
@@ -386,15 +387,17 @@
           n.smokeOpacity=smooth(0,.18,y)*(1-smooth(1.53,2.77,age));
         }
       }
-      // Shoal at the weir: the front slows and steepens, then feeds the falling sheet.
+      // At a weir the front slows and feeds the falling sheet. In open
+      // water it travels on with its foam until both dissipate.
       crest.visible=!!w && hit>=.18 && hit<5.4;
       if(crest.visible){
         const u=Math.min(1,(hit-.18)/3.45), swell=smooth(.18,1.15,hit)*(1-smooth(3.65,5.4,hit));
-        crest.position.x=w.hitX+(weirX-w.hitX)*u;crest.position.y=top+.10;crest.position.z=-50+(lipZ+50)*u;
+        crest.position.x=w.hitX+(weirX-w.hitX)*u;crest.position.y=top+.10;
+        crest.position.z=-50+(weir?(lipZ+50)*u:6*(hit-.18));
         crest.scale.x=3+(w.spillSpan*.79-3)*u;crest.scale.z=direction*(.55+.64*u);
         crest.scale.y=.02+(.86+4.15*u*u*u)*swell*intensity;crest.smokeOpacity=1-smooth(4.4,5.4,hit);
       }
-      spill.visible=!!w && hit>=3.34 && hit<13.5;
+      spill.visible=weir && hit>=3.34 && hit<13.5;
       drain.visible=lip.visible=spill.visible;
       if(spill.visible){
         const strength=smooth(3.34,4.09,hit)*(1-smooth(4.34,12.6,hit));
@@ -438,10 +441,10 @@
       }
       // The heave travels with the wave. Tufts break free ahead of it and
       // the wind carries spray back over the edge as the surge subsides.
-      white.visible=!!w && hit>=0 && hit<10;
+      white.visible=!!w && hit>=0 && hit<(weir?10:5.4);
       if(white.visible){
-        const u=Math.min(1,Math.max(0,(hit-.18)/3.45)),arrival=smooth(2.8,3.89,hit);
-        const push=1-smooth(4.06,9.9,hit);
+        const u=Math.min(1,Math.max(0,(hit-.18)/3.45)),arrival=weir?smooth(2.8,3.89,hit):0;
+        const push=1-smooth(4.06,weir?9.9:5.4,hit);
         for(const f of plumes){
           const n=f.node,impact=f.burst,a=hit-f.delay;
           n.visible=impact?a>=0 && a<2.87:hit>.45;
@@ -462,7 +465,7 @@
             const height=surge*(1-arrival)+(spill.visible?lip.scale.y*runHeight(x):0)*arrival;
             n.position.x=w.hitX+(weirX-w.hitX)*u+x*((1-arrival)*crest.scale.x+arrival*spill.scale.x);
             n.position.y=top+height*(arrival+(1-arrival)*edge)+(.04+.24*flare)*push;
-            n.position.z=-50+(lipZ+50)*u+direction*((1-arrival)*(-1.74*x*x)+arrival*(runOut(x)+.13)+f.drift*.33);
+            n.position.z=(weir?-50+(lipZ+50)*u:crest.position.z)+direction*((1-arrival)*(-1.74*x*x)+arrival*(runOut(x)+.13)+f.drift*.33);
             n.scale.x=(.95+1.48*flare)*(.76+.3*u);
             n.scale.y=(.34+flare*(.41+1.37*arrival))*push*intensity+.03;
             n.smokeOpacity=smooth(.45,1.68,hit)*push*intensity*edge*(.56+.39*flare);

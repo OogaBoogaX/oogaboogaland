@@ -83,8 +83,7 @@ export const contributorsSnapshot = async (env, { fetcher = fetch, now = Date.no
     const reply = await bridgeCall(env, "cast");
     const rows = reply.ok && reply.result && Array.isArray(reply.result.rows) ? reply.result : null;
     memory.castOk = !!rows;
-    if (rows) memory.cast = { rows: rows.rows, revision: String(rows.revision || "").slice(0, 32), portraits: rows.portraits || null,
-      catalogRevision: rows.catalogRevision, catalogGeneration: rows.catalogGeneration };
+    if (rows) memory.cast = { rows: rows.rows, revision: String(rows.revision || "").slice(0, 32) };
   }
   if (now - memory.statsAt >= STATS_EVERY_MS) {
     memory.statsAt = now;
@@ -107,39 +106,42 @@ export const contributorsSnapshot = async (env, { fetcher = fetch, now = Date.no
     stale: statsState !== "ok" || castState !== "ok",
     sources,
     cast: memory.cast ? memory.cast.rows : null,
-    ...(memory.cast?.portraits ? { portraits: memory.cast.portraits, catalogRevision: memory.cast.catalogRevision,
-      catalogGeneration: memory.cast.catalogGeneration } : {}),
     stats: stats ? stats.stats : null,
   };
 };
 
 export const handlePublic = async (request, env, url, deps) => {
-  if (url.pathname.startsWith("/api/chat/public/portraits/")) {
+  // Older Chat builds still ask for these. Keep their local fallback without calling the bridge.
+  if (url.pathname === "/api/chat/public/characters/catalog" || url.pathname.startsWith("/api/chat/public/portraits/")) {
     if (!["GET", "HEAD"].includes(request.method)) return refusal("method_not_allowed", 405);
-    const match = /^\/api\/chat\/public\/portraits\/([a-f0-9]{64})\/([a-f0-9]{64})\.png$/.exec(url.pathname);
-    if (!match) return refusal("not_found", 404);
-    if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
-    if (!env.OBL || typeof env.OBL.fetch !== "function") return refusal("unavailable", 503, { retryable: true, retryAfter: 15 });
-    const headers = new Headers({ "x-ooga-chat-environment": env.ENVIRONMENT });
-    const etag = request.headers.get("if-none-match");
-    if (etag) headers.set("if-none-match", etag);
-    try { return await env.OBL.fetch(new Request(`https://island.invalid/portraits/${match[1]}/${match[2]}.png`, { method: request.method, headers })); }
-    catch { return refusal("unavailable", 503, { retryable: true, retryAfter: 15 }); }
+    return request.method === "HEAD" ? new Response(null, { status: 404, headers: { "cache-control": "no-store" } })
+      : json({ error: "catalog_disabled" }, 404);
   }
-  // The island's published character catalog, passed through as it serves it (its own size bound, no-store and checks),
-  // for the 3D view to dress the cast as the island does; a compatibility query only refuses, as on the island.
-  if (url.pathname === "/api/chat/public/characters/catalog") {
-    if (!["GET", "HEAD"].includes(request.method)) return refusal("method_not_allowed", 405);
-    const baseline = url.searchParams.get("baseline"), engine = url.searchParams.get("engine");
-    if (baseline !== null && !/^[a-f0-9]{40}$/.test(baseline) || engine !== null && !/^[a-z0-9-]{1,64}$/.test(engine)) return refusal("malformed", 400);
+  const base = "/api/chat/public/appearance";
+  if (url.pathname === base || url.pathname.startsWith(base + "/")) {
+    if (request.method !== "GET") return refusal("method_not_allowed", 405);
+    const file = /^\/(pack|json)\/([a-f0-9]{64})$/.exec(url.pathname.slice(base.length));
+    const handles = url.searchParams.get("handles");
+    const payload = file ? { format: file[1], digest: file[2] } : url.pathname !== base ? null :
+      url.searchParams.get("decisions") === "1" ? { decisions: true } :
+      handles && handles.length <= 1600 ? { handles } : null;
+    if (!payload) return refusal("not_found", 404);
+    // Only convey a match for this exact digest. The island still checks
+    // publication authority before deciding whether to send a 304.
+    if (file && request.headers.get("if-none-match")?.replace(/^W\//, "") === '"' + payload.digest + '"') payload.revalidate = true;
     if (!(await allowed(env.CHAT_PUBLIC_LIMITER, clientIp(request)))) return refusal("rate_limited", 429, { retryable: true, retryAfter: 60 });
-    if (!env.OBL || typeof env.OBL.fetch !== "function") return refusal("unavailable", 503, { retryable: true, retryAfter: 15 });
-    const query = new URLSearchParams();
-    if (baseline !== null) query.set("baseline", baseline);
-    if (engine !== null) query.set("engine", engine);
-    const search = query.size ? `?${query}` : "";
-    try { return await env.OBL.fetch(new Request(`https://island.invalid/catalog${search}`, { method: request.method, headers: { "x-ooga-chat-environment": env.ENVIRONMENT } })); }
-    catch { return refusal("unavailable", 503, { retryable: true, retryAfter: 15 }); }
+    const reply = await bridgeCall(env, "appearance", payload);
+    const result = reply.ok && reply.result;
+    if (!(result?.bytes instanceof ArrayBuffer)) return refusal("unavailable", 503);
+    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    // A 304 keeps the cached representation's type. A pack URL can
+    // legitimately serve either packed bytes or the JSON fallback.
+    if (result.status !== 304) headers["content-type"] = result.packed ? "application/octet-stream" : "application/json";
+    if (file && (result.status === 200 || result.status === 304)) {
+      headers.etag = '"' + payload.digest + '"';
+      headers["cache-control"] = "private, no-cache, must-revalidate";
+    }
+    return new Response(result.status === 304 ? null : result.bytes, { status: result.status, headers });
   }
   if (url.pathname !== "/api/chat/public/contributors") return refusal("not_found", 404);
   if (request.method !== "GET" && request.method !== "HEAD") return refusal("method_not_allowed", 405);

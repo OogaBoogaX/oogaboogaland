@@ -13,7 +13,7 @@
   const HALF_SPAN = WALL_X - INSET, RISE = RIDGE - FOOT;
   const RADIUS = (HALF_SPAN * HALF_SPAN + RISE * RISE) / (2 * RISE), CENTRE_Y = RIDGE - RADIUS, HALF_ANGLE = Math.asin(HALF_SPAN / RADIUS);
   // The table lamps hang under the purlin over x = +-LAMP_X, so the facet joins put one there.
-  const LAMP_X = 11, LAMP_ANGLE = Math.asin(LAMP_X / RADIUS);
+  const LAMP_X = BL.pokerFloor.SQUARE, LAMP_ANGLE = Math.asin(LAMP_X / RADIUS);
   // Facet joins on one side, ridge to foot: five facets a side (three on the lite set), the lamp row's join in both.
   const JOINS = Object.freeze({
     full: Object.freeze([0, LAMP_ANGLE / 2, LAMP_ANGLE, LAMP_ANGLE + (HALF_ANGLE - LAMP_ANGLE) / 3, LAMP_ANGLE + 2 * (HALF_ANGLE - LAMP_ANGLE) / 3, HALF_ANGLE]),

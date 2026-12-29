@@ -22,11 +22,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = w; canvas.height = h;
     paint(canvas.getContext("2d"), w, h);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const W = w / h, x0 = -W / 2, y0 = -foot;
     const geo = { verts: [x0, y0, 0, x0 + W, y0, 0, x0 + W, y0 + 1, 0, x0, y0 + 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, y0, W, 1], cutout: true, soft: true, blend, bright: blend === "add" ? 0.9 : 0 };
+    geo.imageSurface = { fallback: () => canvas, rect: [x0, y0, W, 1], cutout: true, soft: true, blend, bright: blend === "add" ? 0.9 : 0 };
     return geo;
   };
   let parts = null;

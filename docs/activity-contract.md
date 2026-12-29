@@ -11,15 +11,22 @@ test helper for repeatable activity windows.
 
 On hub arrival, working Oogas start beside the banana pile and chilling Oogas
 gather around the campfire, filling clear places in the inner ring before using
-outer rings. Sleeping Oogas get separate HQ and basement beds, newest activity
-first; the longest-inactive sleepers overflow into separate rainforest sleeping
+outer rings. Automatic sleep reserves each claimed HQ or basement room for its
+owner's Ooga, including the original Den, Office and HQ 4. If the owner has a
+live claim elsewhere, their Ooga sleeps there and the original bed stays empty.
+The crew leaves a claimed room empty when its owner is awake, away or has no
+roster Ooga. Players can still choose to use a bunk with guest permission.
+Other sleeping Oogas take shared beds in order of most recent activity.
+The longest-inactive sleepers overflow into separate rainforest sleeping
 spots, then, once the forest is full, onto the chamber floor under the lake,
 taken in one fixed order (the Nth overflow sleeper takes the Nth spot) and
 searched once a page only as far as sleepers need them. The search uses the
 rainforest's original scenery transforms, so passing players and shaking trees
-cannot change the cached order. Each visit keeps its own bed reservations. A visitor
-arrives awake where they last stood in this browser, or round the pile on a first
-visit, regardless of activity and without changing their contribution timestamps.
+cannot change the cached order. Each visit keeps its own bed reservations. Visitors
+arrive awake regardless of activity, with their contribution timestamps unchanged.
+Opening `/` starts them beside the pile. Opening a zone starts them at its entrance.
+Reloading an existing history entry or restoring a discarded tab can return them
+to their last free standing position in that place.
 
 Roster activity labels use yellow **clankin**, orange **chillin**, and gray **sleepin**.
 A separate dot before the name is green when `cave.humanControlled` is true and gray
@@ -70,9 +77,24 @@ merged it, so merging an old pull request today is activity today.
 
 ## Activity and contribution counts
 
-Activity and the counts are two different things. Activity is everything
-Oogatron sees, and it alone sets an Ooga's state and the cave it works at: a push
-to a pull request's branch, a comment or a merge wakes an Ooga at once.
+Activity sets an Ooga's state and the cave it works at. A push to a pull
+request's branch, a comment or a merge wakes an Ooga.
+
+With [fork activity](https://github.com/OogaBoogaX/oogaboogaland/issues/1997)
+enabled on Oogatron, a contributor can also wake their Ooga before opening a PR.
+Push a commit GitHub attributes to you to any branch of your own public OBL fork.
+The [hour starts when GitHub first receives the push](https://github.com/OogaBoogaX/oogaboogaland/issues/2000).
+If you commit locally at 09:00 and push at 14:00, your Ooga clanks until 15:00
+unless newer activity arrives. A later poll keeps the original push time.
+Creating a fork, syncing upstream or copying the same commit to another
+branch does not start another hour.
+
+Schema 3 can carry `obl_fork_activity`, an array of `{ login, last_seen_at }`
+rows. The page and the hosted island take the newest time for each existing
+Ooga and its OBL cave. The bake and the Ooga Chat feed preserve these rows
+separately. They never add repository chips, contribute to the recent ticker,
+change who qualifies as a contributor or increase any count. An eventual PR
+and merge follow the same counting rules as before.
 
 The counts (the Contributions number on a roster strip, its kinds, its repository
 chips, the "most contributions" sort and the jumbotron's leaderboards) follow
@@ -88,7 +110,7 @@ GitHub's contribution graph, within the OogaBoogaX repositories alone:
   total, and the snapshot carries a
   `merges` count and leaderboard of their own.
 
-Oogatron keeps both from one store: every distinct event is activity
+For upstream work, every distinct event is activity
 (`counted`), and its `tally` is what the counts read. See Oogatron's README,
 How activity is counted.
 
@@ -123,8 +145,8 @@ to that owner. This is contribution attribution, not an OAuth identity alias;
 see [Contributor onboarding](contributor-onboarding.md#confirmed-contribution-attribution).
 
 GitHub handles match without case;
-the public aliases `ottoz0r` and `drneski` map to the `bc1gui` and `DrNeski`
-characters (each declared as `github` in its character file). Unknown handles
+a character's handle is its owner's login, so `ottoz0r` and `drneski` map to the
+`ottoz0r` and `DrNeski` characters. Unknown handles
 do not create new characters through the activity adapter. Merge reconciliation
 and the server-verified sign-in fallback handle onboarding separately; see
 [Contributor onboarding](contributor-onboarding.md). Each character stores at most 64 repositories.
@@ -154,9 +176,13 @@ contribution, including non-commit events. An omitted `repo` defaults to Entropy
 The page paints from a baked snapshot, then polls. The Pages workflow runs on
 every push to `rock` and every ten minutes: it fetches `/v2/stats` from the
 Oogatron worker, rebuilds the bundled page, and deploys it. While the tab is
-visible, `oogatron-live.js` polls the same `/v2/stats` endpoint once a minute and
-feeds each payload to the jumbotron and `applySnapshot`; a failed poll keeps the
-baked snapshot, and `?oogatron=0` or `?nosim=1` turns polling off. The request is
+visible, `oogatron-live.js` checks `/v2/stats` once a minute. Where the room
+offers shared readings (`ROOM_FEEDS`), another player's refresh can supply
+the next check early. The page takes one newer broadcast that will still be
+under 45 seconds old at that check and skips the corresponding tick. Only
+the scheduled check can ask the room or fetch stats. Each good reading feeds
+the jumbotron and `applySnapshot`. A failed poll keeps the last good snapshot,
+and `?oogatron=0` or `?nosim=1` turns polling off. The request is
 a plain read-only GET that sends nothing about the visitor. Oogatron's worker
 syncs from GitHub every minute, so new activity reaches an open page within a
 few minutes. The UI never manufactures recent contribution activity when a row

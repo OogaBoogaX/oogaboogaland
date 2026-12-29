@@ -108,6 +108,7 @@
     galleries: view(4, 17, -16, 0, 0.14, 17)
   };
   const RENDER_OPTS = {
+    singlePassLighting: true,
     clear: [0.07, 0.05, 0.04], sky: [0.42, 0.3, 0.2], ground: [0.16, 0.11, 0.08],
     direct: [0.6, 0.45, 0.32], directStrength: 0.35, ambientFloor: 0.34,
     sun: { x: 0.25, y: 0.9, z: 0.3 }, shadowCenter: { x: 0, y: 6, z: -4 }, shadowExtent: 30,
@@ -969,7 +970,7 @@
       open: () => donations.state.open,
       testNetwork: () => donations.testNetwork,
       limits: () => donations.state.limits,
-      rate: () => BL.donationRate.current || donations.state.tally?.rate,
+      rate: () => BL.donationRate.current,
       watchRate: () => BL.donationRate.watch(),
       request: (value) => donations.createRequest(value),
       bananasFor: gameMod.bananasFor,
@@ -1109,14 +1110,15 @@
       ? [["Tips cooked", gameMod.formatLarge(c.tips), "count"], ["Bananas out", gameMod.formatLarge(c.bananas), "ok"], ["Last tip", c.last ? `${rounded(c.last)} sats` : "None yet", "sats"]]
       : [["Donations", t ? sats(t.count) : "No reading yet", "count"], ["Bananas donated", t ? bananaCount(t.bananas) : "-", "ok"], ["Last tip", t ? t.last ? `${sats(t.last)} sats` : "None yet" : "-", "sats"]];
     setData(s.cookBoard, !donations.real ? "DONATIONS (SIMULATED)" : donations.testNetwork ? "DONATIONS (TEST)" : "DONATIONS", cooked, 1.9);
-    // The donations board, on the wall and, when its figures or its face change, in the board dialog's picture.
+    // The donations board, on the wall and, when its figures or its face change, for the board dialog's picture.
     if (s.corner) {
       const rows = boardRows(), view = s.boardView;
       if (setFigures(s.boardValues, rows) || view.painted !== s.boardNote) {
         view.painted = s.boardNote;
         view.note = donations.real ? "Every donation recorded by the shared feed. Banana totals use each donation's own recorded exchange rate; the current rate applies to new invoices."
           : "The tips this browser has seen, simulated. Each browser counts its own.";
-        FM.paintBoard(view.canvas, s.boardNote, rows);
+        view.rows = rows;
+        view.stale = true;
         view.version++;
       }
     }
@@ -1305,7 +1307,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   // A tip, wherever the visitor stands in the hall: counted at once, its bananas on the shared level, thanked, and
   // queued for the cooker, which turns it into those bananas before everyone's eyes.
@@ -1337,7 +1339,7 @@
   // An on-chain payment seen before its block: true when the kiosk holding its invoice shows it.
   const onSeen = (id, sats, due, left, pricing) => !!(scene.booth.flow && scene.booth.flow.seen(id, sats, due, left, pricing));
 
-  const build = () => {
+  const build = function* (slice) {
     const L = LAYOUT, s = {
       bays: [], gallery: [], tunnels: [], placeOf: new Map(), crew: [], sats: null,
       forgeHeat: 0, switchBusy: 0, spin: 0, hopper: 0, glow: 0, overflowFlash: 0, beam: 0, dirty: true, refreshAt: 0, peers: null,
@@ -1368,6 +1370,29 @@
     s.coreRings = [0, 1, 2].map(() => createNode({ position: { x: L.core.x, y: 0, z: L.core.z }, geometry: FM.coreRing(), visible: false, sightHidden: true }));
     s.arcs = FM.teslaArcs().map((shapes) => createNode({ geometry: shapes[0], visible: false, sightHidden: true }));
     addChild(root, ...s.coreRings, ...s.arcs);
+    // A separate crown over the node, with no connection to the demo
+    // channel or payment indicators. One shared arc per ring segment.
+    const sparks = [], rand = math.mulberry32(210000);
+    for (let i=0; i<12; i++) {
+      const point = j => {
+        const a = j*Math.PI/36, radius = 5.7 + (j===0 || j===12 ? 0 : rand()*.48);
+        return [radius*Math.cos(a), j===0 || j===12 ? 0 : rand()*.74-.37, radius*Math.sin(a)];
+      };
+      if (!i) sparks.push(point(0));
+      sparks.push(point(i+1));
+    }
+    const lines = [];
+    for(let j=1;j<sparks.length;j++) lines.push(models.beam(...sparks[j-1], ...sparks[j], .078, j%3?"#80f9f4":"#fff4b4", 1));
+    const arc = models.merge(...lines);
+    arc.castShadow = false;
+    s.crown = createNode({position:{x:L.core.x,y:9.5,z:L.core.z},visible:false,sightHidden:true});
+    addChild(root,s.crown);
+    for(let j=0;j<6;j++){
+      const part = createNode({geometry:arc});
+      part.rotation.y=j*Math.PI/3;
+      addChild(s.crown,part);
+    }
+    yield* BL.buildTasks.pause(slice);
     const peer = FM.peerPipes();
     addChild(root, createNode({ geometry: peer.pipe }), createNode({ geometry: peer.glow, sightHidden: true }));
     // Banners of the bolt hung either side of the core from the high lines' decks, as the concept hangs them.
@@ -1396,6 +1421,7 @@
     s.coreLabel = labelNode(root, L.core.x, L.core.chamber[1] + 1.1, L.core.z + 3.3);
     setBoard(labelNode(root, L.forge.x, 4.5, L.ring.z + L.ring.outer + 0.8), "ON-CHAIN FORGE", "(Open / Close)", true);
     // Featured bays: frame, two capacitors and a label on a group at the deck's centre.
+    yield* BL.buildTasks.pause(slice);
     const caps = FM.capacitor();
     L.bays.forEach((b, index) => {
       const node = createNode({ position: { x: FM.stationX(b), y: b.y, z: FM.stationZ(b) } });
@@ -1413,6 +1439,7 @@
       s.bays.push({ bay: true, index, letter: b.letter, node, frame, capL, capR, status, label: lbl, line: null, state: "empty", build: 0, flashL: 0, sputter: 0, gorilla: null });
     });
     // Peer tunnels, each behind its line.
+    yield* BL.buildTasks.pause(slice);
     const tunnels = FM.tunnels();
     L.tunnels.forEach((t, i) => {
       const node = createNode({ position: { x: t.x, y: t.y, z: t.z }, rotation: { x: 0, y: t.turn, z: 0 } });
@@ -1453,11 +1480,13 @@
       // Through the shield, the hangar as it stands, from its own stand-in (`hangar-window.js`; WebGL only, the glimpse
       // staying behind it and in its place on Canvas 2D).
       if (renderer.kind !== "canvas2d" && BL.hangarWindow) {
+        yield* BL.buildTasks.pause(slice);
         const HD = BL.hangarModels.LAYOUT.door;
         s.hangar.window = BL.hangarWindow.create({ group: node, pieces: BL.hangarModels.doorWindow(), beyond: BL.hangarWindow.across(HD.x, HD.y, HD.z, HD.turn, D.plane), plane: D.plane });
       }
     }
     // Gallery stands along the top decks.
+    yield* BL.buildTasks.pause(slice);
     const gcaps = FM.galleryCaps();
     for (const g of L.galleries) {
       for (let i = 0; i < g.stations; i++) {
@@ -1491,6 +1520,7 @@
     moveNode.back.geometry = move.back;
     // The treasury: the gold under the glass, the crate the belt fills, a cart and a crate of gold, and the belt's
     // nuggets, each hidden until a fee sets it off.
+    yield* BL.buildTasks.pause(slice);
     const TRE = FM.TRE, trGeo = FM.treasuryBody(), trNode = createNode({ position: { x: tr.x, y: tr.y, z: tr.z } });
     s.pile = createNode({ position: { x: 0, y: TRE.top, z: TRE.vz }, geometry: FM.goldPile() });
     s.fill = createNode({ position: { x: TRE.crate[0], y: 0.1, z: TRE.crate[1] }, geometry: FM.hopperFill() });
@@ -1510,6 +1540,7 @@
     // The cooker: a chest that squashes as it gulps and chews, holding its jaw on the hinge, the porthole, the gears and
     // the heap of caught sats; the stack, chute and sign stand still round it, and the board of donations hangs under
     // the sign.
+    yield* BL.buildTasks.pause(slice);
     const ck = L.cooker, COOK = FM.COOK, ckGeo = FM.cookerBody(), fix = FM.cookerFixtures(), ckNode = createNode({ position: { x: ck.x, y: ck.y, z: ck.z } });
     s.chest = createNode();
     const ckBody = createNode({ geometry: ckGeo.body });
@@ -1540,7 +1571,7 @@
       s.kioskGlow = createNode({ geometry: kiosk.glow });
       addChild(kioskNode, kioskBody, createNode({ geometry: kiosk.iron }), s.kioskGlow, s.kioskScreen);
       s.kiosk = kioskNode;
-      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted once
+      // The donations board between the study hall and the kiosk: its timber, iron, candles and ivy, the face painted when first drawn
       // and its figures, which `refreshBoards` paints.
       const BD = FM.BOARD, board = FM.donationBoard(), bp = L.board;
       boardNode = createNode({ position: { x: bp.x, y: bp.y, z: bp.z }, rotation: { x: 0, y: bp.turn, z: 0 } });
@@ -1549,8 +1580,10 @@
       s.boardValues = createNode({ position: { x: BD.values[0], y: BD.values[1], z: BD.values[2] } });
       addChild(s.boardFace, s.boardValues);
       addChild(boardNode, boardBody, createNode({ geometry: board.iron }), createNode({ geometry: board.trim }), createNode({ geometry: board.glow }), s.boardFace);
-      // The board as the board dialog shows it, one picture of its face and figures that `refreshBoards` paints.
-      s.boardView = { title: "Banana Donation Board", help: "", canvas: document.createElement("canvas"), count: 1, index: 0, version: 0,
+      // The board as the board dialog shows it, one picture of its face and the figures `refreshBoards` last set (`rows`),
+      // painted when the dialog asks for it.
+      const boardPicture = document.createElement("canvas");
+      s.boardView = { title: "Banana Donation Board", help: "", rows: null, stale: false, get canvas() { if (this.stale) { this.stale = false; FM.paintBoard(boardPicture, this.painted, this.rows); } return boardPicture; }, count: 1, index: 0, version: 0,
         caption: "Banana Donation Board", note: "", painted: null, wide: true, go() {} };
       s.glassCorners = [];
       for (const [u, v] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) for (let i = 0; i < 3; i++) s.glassCorners.push(G.at[i] + G.right[i] * u * G.w / 2 + G.up[i] * v * G.h / 2);
@@ -1559,6 +1592,7 @@
     const lkNode = createNode({ position: { x: lk.x, y: lk.y, z: lk.z } });
     s.lamp = createNode({ position: { x: 0, y: lk.tower + 1, z: 0 }, rotation: { x: 0, y: 0, z: FM.LOOKOUT_BEAM.pitch }, geometry: FM.lookoutLamp().on });
     s.beam = createNode({ geometry: FM.lookoutBeam(), sightHidden: true });
+    yield* BL.buildTasks.pause(slice);
     const optics = FM.lookoutOptics();
     addChild(s.lamp, createNode({ geometry: optics.frame }), createNode({ geometry: optics.lens }), s.beam);
     const lkBody = createNode({ geometry: FM.lookoutTower() });
@@ -1566,6 +1600,7 @@
     s.lookoutLabel = labelNode(lkNode, 0, 2.6, 2.3);
     // The study hall in the right wall, facing into the hall: locked for now.
     const stNode = createNode({ position: { x: st.x, y: st.y, z: st.z }, rotation: { x: 0, y: -Math.PI / 2, z: 0 } });
+    yield* BL.buildTasks.pause(slice);
     const hallGeo = FM.studyHall();
     const stBody = createNode({ geometry: hallGeo.stone });
     addChild(stNode, stBody, createNode({ geometry: hallGeo.glow }));
@@ -1588,6 +1623,7 @@
     s.fruit = { t: new Float32Array(FRUIT_CAP).fill(-1), jx: new Float32Array(FRUIT_CAP), jy: new Float32Array(FRUIT_CAP), spin: new Float32Array(FRUIT_CAP) };
     // The throws: from the chamber's side facing the cooker, and in through the way out, into the mouth; from the
     // chute's lip straight up into the ceiling intake.
+    yield* BL.buildTasks.pause(slice);
     const core = L.core, mx = ck.x + COOK.mouth[0], my = ck.y + COOK.mouth[1], mz = ck.z + COOK.mouth[2], bearing = Math.atan2(mz - core.z, mx - core.x), shieldZ = HALL.front - 0.6;
     s.tossCore = toss(core.x + Math.cos(bearing) * 2.9, 9, core.z + Math.sin(bearing) * 2.9, mx, my, mz, 11.2);
     s.tossGate = toss(0, LAYOUT.entrance.y + 1.6, shieldZ - 0.2, mx, my, mz, 9);
@@ -1636,6 +1672,7 @@
     // with, and the shield hangs across it at the balcony's back edge, the lab's phase plane humming as the one
     // outside does. Past the rim hangs the picture of the island the hub took on the way in, or with no visit
     // from the hub, the island drawn simply.
+    yield* BL.buildTasks.pause(slice);
     const e = LAYOUT.entrance, tunnel = FM.exitTunnel(), view = world.factoryView;
     const mouth = createNode({ position: { x: 0, y: e.y, z: FM.EXIT_Z } }), exit = createNode({ geometry: tunnel.timber });
     addChild(root, mouth);
@@ -1825,7 +1862,22 @@
     return false;
   };
 
-  const enter = (ctx) => {
+  // The first updates swap Tess's detail tiers and open the hangar view. These
+  // meshes are absent from the ordinary visible-tree upload until then.
+  const prepareEntryGeometrySteps = function* (slice) {
+    if (renderer.kind !== "webgl2") return;
+    const pending = new Set();
+    greeter.liveGeometry(pending);
+    if (scene.hangar?.window) for (const batch of scene.hangar.window.root.children) pending.add(batch.geometry);
+    for (const geometry of pending) {
+      yield* BL.buildTasks.pause(slice);
+      yield* renderer.prepareGeometrySteps(geometry, slice, false);
+    }
+  };
+  const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
+  const enterSteps = function* (ctx, boot = false) {
+    const slice = { until: performance.now() + 20, budget: 20, work: 0 };
+    if (BL.clankerBody?.on) yield* BL.clankerModel.prepareSteps("ape", slice, true);
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 55, near: 0.3, far: 150 });
     root = createNode();
@@ -1916,7 +1968,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "reset") { game.resetAll(); location.reload(); }
       else if (action === "leave") hud.toast("Walk through the shield to return to the island.");
@@ -1932,15 +1983,19 @@
     fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 14, z: -4 } });
     dust = BL.dressing.motes({ count: 240, span: 22, low: 0.5, high: 16 });
     addChild(root, dust.node);
+    yield* BL.buildTasks.pause(slice);
     const dressed = dressing(), lit = lighting();
     addChild(root, ...BL.dressing.nodes(dressed, { glow: 1 }), createNode({ geometry: lit.frame }), createNode({ geometry: lit.glass, sightHidden: true }));
-    scene = build();
+    scene = yield* build(slice);
+    scene.blockSky = ctx.pulse;
     scene.donationLink = donationRequest.url;
     showMode(scene);
+    yield* BL.buildTasks.pause(slice);
     hireCrew(scene);
     // Whoever walked in stays themselves: their Ooga stands on the balcony facing the core, under the visitor's
     // control. A page that opens here takes `character=` instead, as the island does, and otherwise the visitor's own
     // or assigned Ooga (`preferredCharacter`): there is no view without one.
+    yield* BL.buildTasks.pause(slice);
     const asked = ctx.from === null ? new URLSearchParams(location.search).get("character")?.trim().toLowerCase() : null;
     // Walked in through the island's shield, or the hangar door's from the hangar, the hall comes on under the last
     // frame of the place left, which dissolves away.
@@ -1958,7 +2013,7 @@
       // Keep the visitor's weapons and magazines across the doorway. The
       // factory has no banana pile, so its private pile level stays zero.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, ladders: LAYOUT.ladders, onBodyMove: resolveLanding, clipProjectileTarget, absorbProjectile, reloadPolicy, useNear: (x, z, reach, feet) => {
+      const shared = { headCeiling: () => HALL.h, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, ladders: LAYOUT.ladders, onBodyMove: resolveLanding, clipProjectileTarget, absorbProjectile, reloadPolicy, useNear: (x, z, reach, feet) => {
         if (nearKiosk(x, z, reach, feet)) return true;
         // Space talks to the guide when she offers it (she flies, so she judges her reach), or pokes Kortik beside his
         // stool; on a ladder, or anywhere else, it stays the visitor's own.
@@ -2002,6 +2057,7 @@
       for (const t of scene.tunnels) t.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
       if (scene.hangar) scene.hangar.phase.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
     }
+    yield* BL.buildTasks.pause(slice);
     unsubscribeAccount = BL.net.subscribe(accountChanged);
     // Other signed-in players in the hall, as the Oogas they drive.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true });
@@ -2028,6 +2084,7 @@
     refreshBoards(scene);
     leaving = exitHeld = toHangar = hangarHeld = false;
     actPrompt = false;
+    yield* BL.buildTasks.pause(slice);
     greeter = BL.factoryGreeter.create({ parent: root, input, fx, feed,
       visitor: () => people && people.player === avatar ? avatar : null,
       demoRunning: () => feed.reading.contract === "obl.factory.demo.v1" || feed.reading.contract === null && !!shared.mock, coarse: COARSE, camera, quality: () => renderer.quality,
@@ -2035,6 +2092,7 @@
     // When Kortik shouts for Tess, she answers back if she is at work; where the hall has the Lightning Jet Hangar's
     // door, he shouts at his sister through it now and then, and she answers from behind it.
     // His board's sounds come from where he sits.
+    yield* BL.buildTasks.pause(slice);
     kortik = BL.kortik.create({ fx, onShout: () => greeter && greeter.retort(), onSound: (name, n) => hearAt(name, SPOTS.board, 1, n), onSis: FM.hangarEntry() ? sisAnswers : null });
     addChild(root, kortik.node);
     // Kortik himself takes pokes; his board frames itself and says what it is, as the stations do.
@@ -2047,6 +2105,8 @@
     // Sent from the island's dialog to tip: on to the kiosk's glass at the first frame, once the pilot has placed the view.
     scene.toKiosk = ctx.place === "kiosk" && scene.corner;
 
+    // Boot prepares these in the director's separately measured upload phase.
+    if (!boot) yield* prepareEntryGeometrySteps(slice);
     factoryScene.root = root;
     factoryScene.camera = camera;
     factoryScene.input = input;
@@ -2342,6 +2402,15 @@
     const cc = FM.coreChamber(), chamberGeo = s.glow > 0.35 ? s.surge > 0.45 ? cc.surge : s.lime > 0.4 ? cc.lime : cc.lit : cc.dark;
     if (s.chamber.geometry !== chamberGeo) s.chamber.geometry = chamberGeo;
     surgeFrame(s, dt);
+    const sky=s.blockSky, crown=s.crown;
+    crown.visible=sky?.power>.01;
+    if(crown.visible){
+      const wave=sky.calm?0:sky.age;
+      crown.rotation.y=wave*.45;
+      const span=sky.calm?1:1+.14*Math.sin(wave*1.6);
+      crown.scale.x=crown.scale.z=span;
+      for(let j=0;j<6;j++)crown.children[j].glow=sky.power*(1.6+.84*Math.sin(j*1.0472-wave*2));
+    }
     limeFrame(s, dt);
     glowNear(elapsed);
     const L = RENDER_OPTS.lights, B = LIGHT_BASE;
@@ -2605,14 +2674,14 @@
     const { pause } = BL.buildTasks;
     yield* FM.buildSteps(slice);
     for (const read of [...FM.BULK, FM.coreChamber, FM.forgeFire, FM.forgeSign, FM.forgeWave, FM.switchScreens, FM.rebalancerRing, FM.rebalancerFlow, FM.lookoutLamp, FM.galleryCaps, FM.capacitor, FM.cookerPort, FM.forgeShafts, FM.teslaArcs, FM.exitTunnel, BL.kortikModels.station, BL.kortikModels.geometries]) {
-      meshesIn(read(), out);
+      meshesIn(read.steps ? yield* read.steps(slice) : read(), out);
       yield* pause(slice);
     }
     for (const geometry of out) {
       // One upload cannot be cut short, so the hall's rock goes up under the crossing's held frame instead: a stumble
       // in a free walk shows where a held frame a little longer does not. The hangar's door window stays there for the same reason.
       if (geometry.faces.length > WARM_FACES) { out.delete(geometry); continue; }
-      gl.prepareGeometry(geometry);
+      yield* gl.prepareGeometrySteps(geometry, slice);
       yield* pause(slice);
     }
     return null;
@@ -2628,18 +2697,21 @@
     // Voice zone: the Factory group, which its tunnel on the island shares (`factory`).
     voiceZone: "factory.hall",
     micKey: true,
-    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
+    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, enterSteps, prepareEntryGeometrySteps, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },
+    // The island holds the hall's meshes on the GPU (`factoryKeep`), so they stay there while it is built again.
+    carries: (id, set) => { if (id === "hub") factoryScene.allGeometry(set); },
     // The island, released, took the builders it kept warm with it: the next visit makes new meshes, so it lets go of these.
     cachesReleased() { if (world) world.factoryKeep = null; },
+    get walkingToHub() { return walk.phase === WALK_OFF; },
     get inMotion() {
       return !!scene && !!(walk.phase || leaving || scene.booth.mode || scene.cook.phase || scene.tipCount || scene.cook.out || scene.fruitNode.instanceCount || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
   });
   BL.scenes = BL.scenes || {};
-  factoryScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "Lightning Factory · " + help.title; return help; };
+  factoryScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "Lightning Factory · " + help.title; return help; };
   factoryScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   BL.scenes.factory = factoryScene;
 })();

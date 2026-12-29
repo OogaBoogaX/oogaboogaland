@@ -84,9 +84,7 @@
       img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = Math.round(clamp(alphaAt(u, v, rand), 0, 1) * 255);
     }
     ctx.putImageData(img, 0, 0);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
-    return { image, w, h };
+    return canvas;
   };
   const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
   const WHITE = [232, 250, 255], CYAN = [80, 205, 255], BLUE = [40, 110, 255], AMBER = [255, 176, 46], CREAM = [255, 236, 200], VIOLET = [170, 120, 255], NIGHT = [70, 60, 200], GOLD = [255, 205, 70], ORANGE = [255, 128, 20];
@@ -140,9 +138,9 @@
     })
   }));
   const soft = (which, bright) => cached(() => {
-    const { image, w, h } = pictures()[which];
+    const canvas = pictures()[which];
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright };
     return geo;
   });
   const coreGeometry = soft("core", 0.95), haloGeometry = soft("halo", 0.4), channelGeometry = soft("channel", 0.8), pulseGeometry = soft("pulse", 1);

@@ -1,0 +1,75 @@
+name: Check Watchtower reviews
+
+# Posts the "Watchtower review" status (docs/review-check.md): which PRs need a clean review, and whether they have one.
+on:
+  pull_request_target:
+    branches: [rock]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  workflow_run:
+    # The first signals a review posted, edited or dismissed; the second a commit rock's merge queue is testing.
+    workflows: [Signal character changes, Signal merge queue]
+    types: [completed]
+  schedule:
+    # Expires a wait while nothing else happens. GitHub runs only some of these, so every other event sweeps too.
+    - cron: '9,29,49 * * * *'
+  workflow_dispatch:
+    inputs:
+      switch:
+        description: 'Admins only: turn the requirement off for every PR, or on again'
+        type: choice
+        options: ['leave as it is', 'off', 'on']
+        default: 'leave as it is'
+      pr:
+        description: 'PR number; empty checks every waiting PR'
+        type: string
+        required: false
+      head:
+        description: 'For an override: the full SHA of the commit to let through'
+        type: string
+        required: false
+      reason:
+        description: 'Admins only: let that commit through without a review, and why. Posted on the PR'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One at a time, queued commits too, so an older look at a PR never posts over a newer one.
+  group: review-check
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  review:
+    name: Post the review status
+    if: >-
+      vars.CHARACTER_APP_CLIENT_ID != '' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review' || github.event.workflow_run.event == 'merge_group')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # Only rock's code ever sees the token. PR files are read as text through the API.
+          ref: rock
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Repository-scoped status token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.CHARACTER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHARACTER_APP_PRIVATE_KEY }}
+          permission-contents: read
+          # Write only records an admin's override as a comment.
+          permission-pull-requests: ${{ github.event_name == 'workflow_dispatch' && 'write' || 'read' }}
+          permission-statuses: write
+      - run: node scripts/review-check.mjs
+        env:
+          REVIEW_CHECK_TOKEN: ${{ steps.app.outputs.token }}
+          REVIEW_CHECK_APP: ${{ steps.app.outputs.app-slug }}

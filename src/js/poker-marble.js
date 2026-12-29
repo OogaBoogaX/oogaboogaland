@@ -7,18 +7,24 @@
   // Call only after all carving, colouring and merges are complete.
   const staticMesh = geometry => BL.compactGeometry
     ? BL.compactGeometry.pack(geometry, { immutable: true, renderOnly: true, precision: 64 }) : geometry;
+  // A painted picture's canvas, its context already in the painter's own `width` x `height`. A touch device paints it at
+  // `share` of that size: its screen shows no more, and the picture is held twice, here and on the GPU.
+  // `?trim=1` gives any device the touch device's Ember Den, `?trim=0` the full one.
+  const TRIM = new URLSearchParams(window.location?.search || "").get("trim");
+  const compact = () => TRIM === "1" || TRIM !== "0" && window.matchMedia("(pointer: coarse)").matches;
+  const picture = (width, height, share = 0.5) => {
+    const canvas = document.createElement("canvas"), k = compact() ? share : 1;
+    canvas.width = Math.ceil(width * k); canvas.height = Math.ceil(height * k);
+    if (k !== 1) canvas.getContext("2d").scale(canvas.width / width, canvas.height / height);
+    return canvas;
+  };
   // Project a mineral photograph down the three local axes, turning the grain between faces.
   const mineralAtlas = (source, size, whiteGround = false) => {
     const atlas = M.cached(() => {
-      const canvas = document.createElement("canvas"),
-        ctx = canvas.getContext("2d");
-      canvas.width = 3;
-      canvas.height = 1;
-      ctx.fillStyle = whiteGround ? "#fffefa" : "#eceff1";
-      ctx.fillRect(0, 0, 3, 1);
-      const paper = { canvas, version: 0 },
-        image = new Image();
-      image.onload = () => {
+      let canvas = null;
+      const image = new Image();
+      const paint = () => {
+        const ctx = canvas.getContext("2d");
         canvas.width = size * 3;
         canvas.height = size;
         for (let i = 0; i < 3; i++) {
@@ -32,7 +38,24 @@
           ctx.fillStyle = "rgba(255,255,253,.83)";
           ctx.fillRect(0, 0, canvas.width, size);
         }
-        paper.version++;
+      };
+      // The photograph loads at once; its canvas is painted for the first mesh drawn with it, plain if that comes first.
+      const paper = {
+        version: 0,
+        get canvas() {
+          if (canvas) return canvas;
+          canvas = document.createElement("canvas");
+          if (image.complete && image.naturalWidth) { paint(); return canvas; }
+          const ctx = canvas.getContext("2d");
+          canvas.width = 3;
+          canvas.height = 1;
+          ctx.fillStyle = whiteGround ? "#fffefa" : "#eceff1";
+          ctx.fillRect(0, 0, 3, 1);
+          return canvas;
+        }
+      };
+      image.onload = () => {
+        if (canvas) { paint(); paper.version++; }
       };
       image.src = source();
       return paper;
@@ -40,7 +63,7 @@
     return (geometry, min, max) => {
       const paper = atlas();
       geometry.imageSurface = {
-        canvas: paper.canvas, atlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1],
+        get canvas() { return paper.canvas; }, atlas: true, sharedAtlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1], rests: true,
         get version() { return paper.version; }
       };
     };
@@ -136,5 +159,5 @@
   // A faintly glowing brass plate, bottom edge at y 0 and back at z 0, facing +z.
   const plaque = ({ w = 0.7, h = 0.34 } = {}) => once(["plaque", w, h].join(":"), () =>
     M.bevelBox({ w, h, d: 0.035, color: BRASS, emissive: 0.25, bevel: 0.012, offset: { y: h / 2, z: 0.0175 } }));
-  BL.pokerMarble = Object.freeze({ WHITE, VEIN, SHADE, GOLD, CREAM, BRASS, slab, column, plinth, plaque, setLite, staticMesh, mineralAtlas });
+  BL.pokerMarble = Object.freeze({ WHITE, VEIN, SHADE, GOLD, CREAM, BRASS, slab, column, plinth, plaque, setLite, staticMesh, mineralAtlas, compact, picture });
 })();

@@ -242,7 +242,7 @@
 
   const breathe = (cave, root, fx, elapsed, awake = true) => {
     const gear = cave.parts.nativeHeadgear;
-    if (!cave.traits.gasMask || !awake || !cave.root.visible || (gear?.length && !gear[0].visible)) {
+    if (fx?.smokeFree || !cave.traits.gasMask || !awake || !cave.root.visible || (gear?.length && !gear[0].visible)) {
       cave.maskBreath?.hide(); return;
     }
     if (!cave.maskBreath) {

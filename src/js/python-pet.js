@@ -58,6 +58,7 @@
       }
       tongue = BL.models.characterGeometry({ verts, faces: forkFaces.map(f => ({ ...f, i: f.i.map(i => i-fork) })), lines: [] });
     }
+    let whole = true;
     const sections = stops.map((lo, n) => {
       const hi = stops[n+1], start = lo*sides, verts = [];
       const end = hi === undefined ? (flick ? fork : v.length/3) : (hi+1)*sides;
@@ -77,12 +78,15 @@
         for (let j = 0; j < sides; j++) {
           const k = (j+1)%sides;
           const edge = edgeFaces.find(f => f.i.includes(rim+j) && f.i.includes(rim+k));
+          if (!edge) whole = false;
           faces.push({ ...edge, i: [rim+j, rim+k, rim+sides+k, rim+sides+j] });
         }
         faces.push({ ...edgeFaces[0], i: circle.map((_,j) => rim+sides+j) });
       }
       return { geometry: BL.models.characterGeometry({ verts, faces, lines: [] }), ring: lo };
     });
+    // A published mesh of the same size whose rings are not joined cannot bend: it is drawn as any other pet.
+    if (!whole) return null;
     let routes;
     return { line, sections, tongue, length, width, span, lead, routes: () => routes || (routes = travel(mesh,
       line.map(p => p.map((v,k) => v+offset[k])), wrap, width, length, offset, circle)) };
@@ -250,14 +254,22 @@
       pet.eye.y = head.position.y+.02*Math.cos(look)+.166*Math.sin(look);
       pet.eye.z = head.position.z+forward*Math.cos(head.rotation.y);
     };
-    return { reset, advance, pose };
+    // The ground under the track moved (a ship's deck, crew.js `DECK`): the whole track goes with it, in body lengths.
+    const at = { x: 0, z: 0 };
+    const move = (deck, scale, x, z) => { at.x = x*scale; at.z = z*scale; deck.move(at, "x", "z"); at.x /= scale; at.z /= scale; };
+    const carry = (deck, scale) => {
+      for (let i = 0; i < count; i++) { move(deck, scale, xs[i], zs[i]); xs[i] = at.x; zs[i] = at.z; }
+      move(deck, scale, tipX, tipZ); tipX = at.x; tipZ = at.z;
+    };
+    return { reset, advance, carry, pose };
   };
   const create = cave => {
     const pet = cave.pet, dog = pet.node, wrapped = dog.skins.neck;
     // Both bakes use 84 spine rings followed by 445 rigid head and detail vertices.
     if (!dog.geometry || dog.geometry.verts.length !== ((skull+1)*sides+445)*3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
     let bank = cache.get(dog.geometry);
-    if (!bank) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
+    if (bank === undefined) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
+    if (!bank) return null;
     const track = groundTrack(bank, dog), coil = BL.scene.createNode({ visible: false });
     BL.scene.addChild(cave.parts.torso, coil);
     let heading = dog.rotation.y, sniff = 0, scale = dog.scale.x;
@@ -282,6 +294,7 @@
       coil.position.x = (dx * c - dz * s - pet.side * cos + pet.back * sin) * weight;
       coil.position.z = (dx * s + dz * c + pet.side * sin + pet.back * cos) * weight;
     };
+    const spot = { x: 0, z: 0 };
     const update = dt => {
       const root = cave.root, p = dog.position;
       coil.visible = false;
@@ -345,7 +358,14 @@
       p.y = cave.baseY + pet.feet + pet.lift;
       dog.rotation.z = 0;
     };
-    return { update };
+    const carry = deck => {
+      heading += deck.turn;
+      if (!Number.isFinite(x)) return;
+      track.carry(deck, scale);
+      spot.x = x*scale; spot.z = z*scale; deck.move(spot, "x", "z");
+      x = spot.x/scale; z = spot.z/scale;
+    };
+    return { update, carry };
   };
   BL.pythonPet = { create };
 })();

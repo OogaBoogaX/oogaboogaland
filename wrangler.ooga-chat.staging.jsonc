@@ -20,8 +20,13 @@
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
-    // Only these paths run the Worker; an unknown one under them answers a JSON 404, never the app's HTML.
-    "run_worker_first": ["/api/*", "/auth/*", "/donations/*"]
+    // Room codes live at the root. Let the Worker see them before 404.html sends the browser home.
+    // Serve the app shell and its files directly. A code never contains a dot or a second slash.
+    "run_worker_first": [
+      "/*", "!/", "!/js/*", "!/css/*", "!/art/*", "!/icons/*",
+      "!/sw.js", "!/manifest.webmanifest", "!/build.json", "!/favicon.ico", "!/favicon-32.png", "!/favicon-64.png",
+      "!/apple-touch-icon.png", "!/apple-touch-icon-precomposed.png"
+    ]
   },
   "vars": {
     "ENVIRONMENT": "staging",

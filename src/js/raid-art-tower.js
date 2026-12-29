@@ -567,7 +567,7 @@
   };
 
   // One climb screen's geometries, cached by stage and screen.
-  const sectors = new Map();
+  const sectors = BL.models.scopedMap();
   const fitted = new Set();
   const sector = (stage, screen) => {
     if (stage.kind !== "climb") throw new Error(`raid-art-tower: ${stage.id} is not a climb`);
@@ -581,7 +581,7 @@
     return list;
   };
   const byStage = (build) => {
-    const cache = new Map();
+    const cache = BL.models.scopedMap();
     return (stage) => cache.get(stage.id) || cache.set(stage.id, build(stage)).get(stage.id);
   };
   const lifts = byStage((stage) => records(stage, "lifts", 6).map((lift) => {

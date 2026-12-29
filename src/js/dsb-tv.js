@@ -34,36 +34,76 @@
   // Bitmap text uses the shared alphabet, but live strings never enter the mesh cache.
   const screenGeometry = (lines) => {
     const geo = { verts: [], faces: [], lines: [], castShadow: false };
-    const glyphs = BL.hubModels.SIGN_GLYPHS, cell = 0.057;
-    for (let row = 0; row < lines.length; row++) {
-      const value = lines[row].slice(0, 25), color = row === 0 ? [73, 221, 217] : row === 2 ? [255, 223, 56] : [193, 221, 211];
-      for (let i = 0; i < value.length; i++) {
-        if (value[i] === " ") continue;
-        const glyph = glyphs[value[i]] || glyphs[value[i].toLowerCase()] || glyphs["0"], sx = 3 / glyph[0].length;
-        for (let y = 0; y < 5; y++) for (let x = 0; x < glyph[y].length; x++) if (glyph[y][x] === "1") {
-          const a = -2.85 + (i * 4 + x * sx) * cell, b = 1.36 - row * 0.4 - y * cell, n = geo.verts.length / 3;
-          geo.verts.push(a, b, 0, a + cell * sx * 0.85, b, 0, a + cell * sx * 0.85, b + cell * 0.85, 0, a, b + cell * 0.85, 0);
-          geo.faces.push({ i: [n, n + 1, n + 2, n + 3], color, emissive: 0.8 });
+    const glyphs = BL.hubModels.SIGN_GLYPHS;
+    const rect = (x,y,w,h,color) => {
+      const n=geo.verts.length/3;
+      geo.verts.push(x,y,0, x+w,y,0, x+w,y+h,0, x,y+h,0);
+      geo.faces.push({i:[n,n+1,n+2,n+3],color,emissive:.85});
+    };
+    // The face is 5.35 x 2.1 m. Keep the title large, centre the lettering
+    // and show an ellipsis when the full name needs the playlist.
+    const teal=[73,235,222],gold=[255,212,65],white=[232,243,223],rose=[255,107,137];
+    const row=(text,y,size,color,limit)=>{
+      let value=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/\s+/g," ").trim();
+      if(value.length>limit)value=value.slice(0,limit-3).trimEnd()+"...";
+      const cell=Math.min(size,5.52/(value.length*4-1));
+      for(let i=0;i<value.length;i++){
+        if(value[i]===" ")continue;
+        const glyph=glyphs[value[i]]||glyphs["?"],sx=3/glyph[0].length;
+        for(let v=0;v<5;v++)for(let u=0;u<glyph[v].length;u++)if(glyph[v][u]==="1"){
+          rect((i*4+u*sx-(value.length*4-1)*.5)*cell,y+(2-v)*cell*1.2,cell*sx*.91,cell*1.09,color);
         }
       }
+    };
+    row(lines[0],1.12,.049,teal,22);
+    for(const side of [-1,1])for(let i=0;i<5;i++){
+      const h=[.095,.21,.32,.16,.09][i];
+      rect(side*(2.15+.117*i)-.034,1.15-h/2,.068,h,i<2?rose:gold);
     }
+    row(lines[1],.51,.107,gold,24);
+    row(lines[2],-.126,.064,white,26);
+    rect(-2.7,-.49,5.4,.022,[66,131,139]);
+    row(lines[3],-.87,.056,teal,25);
     return geo;
   };
-  const create = (screen, renderer, { play = () => {}, radioStatus = () => "", onOpen: notify = () => {} } = {}) => {
+  const create = (screen, renderer, { play = () => {}, radioStatus = () => "", onTrack, onOpen: notify = () => {} } = {}) => {
     const onOpen=on=>{BL.dsbMenuShell.present(dialog,on);notify(on);};
     const dialog = document.getElementById("dsb-tv"), channel = document.getElementById("dsb-tv-channel"), closeButton = document.getElementById("dsb-tv-close");
     const el = (id) => document.getElementById("dsb-tv-" + id);
     let streamStatus = radioStatus(), returnFocus = null;
-    let disposed = false, timer = 0, watchdog = 0, controller = null, key = "", lastGood = false, seen = false, polledAt = -Infinity;
+    let fresh = false, disposed = false, timer = 0, watchdog = 0, controller = null, key = "", lastGood = false, seen = false, polledAt = -Infinity;
     let song = { title: "Waiting for song info", artist: "" }, queue = [], history = [], note = "", status = "Connecting to the station";
+    // A payment or queue entry is not a play. Keep the identity across retries
+    // and wait for live audio if the station snapshot beats the player to air.
+    let playKey="",announced="",requested=false,requestUntil=0;
     const list = (node, entries, empty) => {
       node.replaceChildren();
-      for (const item of entries.length ? entries : [null]) { const li = document.createElement("li"); li.textContent = item ? label(item) : empty; node.appendChild(li); }
+      if(!entries.length){
+        const li=document.createElement("li");li.className="empty";li.textContent=empty;node.appendChild(li);
+      }
+      for(const item of entries){
+        const li=document.createElement("li"),title=document.createElement("strong"),artist=document.createElement("span");
+        title.textContent=item.title||"Untitled track";artist.textContent=item.artist;
+        li.append(title,artist);node.appendChild(li);
+      }
     };
     const render = () => {
-      el("status").textContent = streamStatus + " · " + status; el("song").textContent = song.title || "Untitled track"; el("artist").textContent = song.artist; el("note").textContent = note;
-      list(el("queue"), queue, "No listener requests queued"); list(el("history"), history, "No recent tracks available");
-      const lines = ["Noderunners Radio", streamStatus.startsWith("LIVE") ? "LIVE - Now playing" : streamStatus.startsWith("Radio offline") ? "OFFLINE - local loop" : lastGood ? "Last station info" : "Connecting", song.title, song.artist, queue.length ? "Next " + label(queue[0]) : "Choose a song via DSB TV", "Walk closer to open TV", "Space or tap to tune in"], nextKey = lines.join("\n");
+      const local=streamStatus.startsWith("Radio offline"),live=streamStatus.startsWith("LIVE");
+      if(live&&fresh&&playKey!==announced){
+        if(requested||announced)onTrack?.(requested);
+        announced=playKey;
+      }
+      const signal=local?"LOCAL LOOP":!fresh&&lastGood?"LAST STATION INFO":live&&fresh?(requested?"LIVE - REQUEST":"LIVE  -  NOW PLAYING"):live?"LIVE RADIO":fresh?"ON THE STATION":"TUNING IN";
+      el("signal").textContent=signal;
+      el("play").hidden=live||streamStatus.startsWith("Connecting");
+      el("play").textContent=local?"Retry radio":"Play radio";
+      el("status").textContent=(live?"":streamStatus+" · ")+status;
+      const title=local?"Harbor loop":song.title||"Untitled track",artist=local?"DSB Land":song.artist;
+      el("song").textContent=title;el("artist").textContent=artist;el("note").textContent=local?"":note;
+      list(el("queue"),queue,fresh?"No requests yet.":"Waiting for the station queue.");
+      el("pick").hidden=!fresh||queue.length>0;
+      list(el("history"),history,"No recent tracks available.");
+      const lines=[signal,title,artist,local?"RADIO OFFLINE":fresh&&queue.length?"NEXT - "+(queue[0].title||queue[0].artist||"UNTITLED"):"REQUEST A SONG ON DSB TV"], nextKey=lines.join("\n");
       if (key !== nextKey) { key = nextKey; const old = screen.geometry; screen.geometry = screenGeometry(lines); if (old) renderer.releaseGeometry(old); }
     };
     const poll = async () => {
@@ -77,11 +117,22 @@
         if (disposed) return;
         const now = results[0];
         if (now.status !== "fulfilled") throw new Error("No song information");
-        ({song,note,queue}=station(now.value));
+        const next=station(now.value);
+        const current=now.value.now_playing;
+        requested=current.requested===true;
+        // Bound a request even if the visitor turns away and polling pauses.
+        const remaining=current.started+current.duration_s-now.value.server_time;
+        requestUntil=polledAt+Math.min(2*POLL_MS,Number.isFinite(remaining)?Math.max(0,remaining*1000):Infinity);
+        playKey=JSON.stringify([next.song.artist,next.song.title,Number.isFinite(current.started)?current.started:null,requested]);
+        ({song,note,queue}=next);
         const recent = results[1];
-        if (recent.status === "fulfilled" && recent.value && Array.isArray(recent.value.history)) history = recent.value.history.slice(0, 6).map(track);
-        lastGood = true; status = recent.status === "fulfilled" ? "Live station info - updates every 15 seconds while you watch" : "Live song info - history temporarily unavailable";
-      } catch { if (!disposed) status = lastGood ? "Station info offline - showing last received tracks; retrying" : "Station info unavailable - retrying. The official jukebox is still available."; }
+        if (recent.status === "fulfilled" && recent.value && Array.isArray(recent.value.history)) {
+          history = recent.value.history.slice(0, 6).map(track);
+          // The station includes the current play at the head of its history.
+          if(history.length&&history[0].title===song.title&&history[0].artist===song.artist)history.shift();
+        }
+        fresh = lastGood = true; status = recent.status === "fulfilled" ? "Playlist updates every 15 seconds while you watch." : "Recently played is temporarily unavailable.";
+      } catch { fresh=false; if (!disposed) status = lastGood ? "Station info offline - showing last received tracks; retrying" : "Station info unavailable - retrying. The official jukebox is still available."; }
       finally { clearTimeout(watchdog); watchdog = 0; controller = null; if (!disposed) render(); }
     };
     const requests = new Map(); let searchBusy = false, paymentTimer = 0, paymentEpoch = 0, invoice = "", searchResults = [];
@@ -141,25 +192,36 @@
     el("search").addEventListener("click", search); el("query").addEventListener("keydown", queryKey); el("results").addEventListener("click", resultClick); el("copy").addEventListener("click", copy); el("cancel-invoice").addEventListener("click", cancelInvoice);
     el("query").value = ""; el("request-status").textContent = "Search for a song to request it with sats."; el("search").disabled = false; cancelInvoice();
     let route="main";
-    const back = () => { route="main"; channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; channel.focus(); };
-    const select = () => { route="radio"; el("menu").hidden = true; channel.setAttribute("aria-expanded", "true"); el("radio").hidden = false; el("welcome").hidden = true; el("back").focus(); };
-    const jukebox=()=>{select();route="jukebox";el("query").focus();el("query").scrollIntoView({block:"center"});};
+    const showRoute = name => {
+      route=name;dialog.scrollTop=0;
+      for(const id of ["main","radio","request"]){
+        const button=el(id+"-route");
+        if(id===(name==="jukebox"?"request":name))button.setAttribute("aria-current","page");
+        else button.removeAttribute("aria-current");
+      }
+      el("lists").hidden=name==="jukebox";
+    };
+    const back = () => { showRoute("main"); channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; channel.focus(); };
+    const select = () => { showRoute("radio"); el("menu").hidden = true; channel.setAttribute("aria-expanded", "true"); el("radio").hidden = false; el("welcome").hidden = true; el("radio-route").focus(); };
+    const jukebox=()=>{select();showRoute("jukebox");el("query").focus();el("query").scrollIntoView({block:"nearest"});};
     const close = () => { if (dialog.open) {dialog.close();onOpen(false);if(returnFocus?.isConnected)returnFocus.focus();} };
     const keydown = (event) => { event.stopPropagation();if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } };
     const cancel = (event) => { event.preventDefault(); close(); };
+    el("pick").addEventListener("click",jukebox);
     el("play").addEventListener("click", play);el("request-route").addEventListener("click",jukebox);el("radio-route").addEventListener("click",select);el("main-route").addEventListener("click",back);
     el("back").addEventListener("click", back); channel.addEventListener("click", select); closeButton.addEventListener("click", close); dialog.addEventListener("cancel", cancel); dialog.addEventListener("keydown", keydown);
     BL.qr.drawTo(el("qr"), JUKEBOX);
     render();
     return {
-      open: (initial="main") => { if (disposed || dialog.open) return;route="main"; channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; returnFocus=document.activeElement;dialog.showModal();onOpen(true);closeButton.focus();if(initial==="radio")select();if(initial==="jukebox"||invoice){jukebox();if(invoice)el("invoice").scrollIntoView({block:"nearest"});} },
+      open: (initial="main") => { if (disposed || dialog.open) return;showRoute("main"); channel.setAttribute("aria-expanded", "false"); el("radio").hidden = true; el("welcome").hidden = false; el("menu").hidden = false; returnFocus=document.activeElement;dialog.showModal();onOpen(true);closeButton.focus();if(initial==="radio")select();if(initial==="jukebox"||invoice){jukebox();if(invoice)el("invoice").scrollIntoView({block:"nearest"});} },
       close,
       // Each frame: whether the scene sees the screen. A poll is due POLL_MS after the last one began, and only while wanted.
       update:(inView=false)=>{const next=radioStatus();if(next!==streamStatus){streamStatus=next;render();}seen=inView;if(!disposed&&!timer&&!controller&&(seen||dialog.open)&&!document.hidden)timer=setTimeout(poll,Math.max(0,polledAt+POLL_MS-performance.now()));},
       get stats(){return {disposed,route,timers:Number(!!timer)+Number(!!watchdog)+Number(!!paymentTimer),requests:requests.size,invoice:!!invoice,paymentEpoch};},
+      get requested(){return fresh&&requested&&streamStatus.startsWith("LIVE")&&performance.now()<requestUntil;},
       get isOpen() { return dialog.open; },
       get status() { return status; },
-      dispose: () => { disposed = true; close();el("request-route").removeEventListener("click",jukebox);el("radio-route").removeEventListener("click",select);el("main-route").removeEventListener("click",back); cancelInvoice(); for (const abort of requests.keys()) abort.abort(); requests.clear(); el("play").removeEventListener("click",play); el("search").removeEventListener("click", search); el("query").removeEventListener("keydown", queryKey); el("results").removeEventListener("click", resultClick); el("copy").removeEventListener("click", copy); el("cancel-invoice").removeEventListener("click", cancelInvoice); el("results").replaceChildren(); searchResults.length = 0; clearTimeout(timer); clearTimeout(watchdog);timer=watchdog=0; if (controller) controller.abort(); el("back").removeEventListener("click", back); channel.removeEventListener("click", select); closeButton.removeEventListener("click", close); dialog.removeEventListener("cancel", cancel); dialog.removeEventListener("keydown", keydown); if (screen.geometry) renderer.releaseGeometry(screen.geometry); screen.geometry = null; el("queue").replaceChildren(); el("history").replaceChildren(); }
+      dispose: () => { disposed = true; close();el("pick").removeEventListener("click",jukebox);el("request-route").removeEventListener("click",jukebox);el("radio-route").removeEventListener("click",select);el("main-route").removeEventListener("click",back); cancelInvoice(); for (const abort of requests.keys()) abort.abort(); requests.clear(); el("play").removeEventListener("click",play); el("search").removeEventListener("click", search); el("query").removeEventListener("keydown", queryKey); el("results").removeEventListener("click", resultClick); el("copy").removeEventListener("click", copy); el("cancel-invoice").removeEventListener("click", cancelInvoice); el("results").replaceChildren(); searchResults.length = 0; clearTimeout(timer); clearTimeout(watchdog);timer=watchdog=0; if (controller) controller.abort(); el("back").removeEventListener("click", back); channel.removeEventListener("click", select); closeButton.removeEventListener("click", close); dialog.removeEventListener("cancel", cancel); dialog.removeEventListener("keydown", keydown); if (screen.geometry) renderer.releaseGeometry(screen.geometry); screen.geometry = null; el("queue").replaceChildren(); el("history").replaceChildren(); }
     };
   };
   BL.dsbTv = { create, clean, station, results, validInvoice };

@@ -6,12 +6,12 @@
 //   COIN_DRONE   fodder, a flier. It hovers DRONE_HOVER where it came in, bobbing DRONE_BOB, then dives at the nearest
 //                Ooga's point at DRONE_V on a curve, swooping up as DRONE_LIFT bends its fall; it frees off the screen or
 //                DRONE_TOP over its top. While it hovers `evx` holds the height it came in at.
-//   LOBBYIST     fodder, a prone sniper (its box low over its feet). LOBBY_FIRST after it appears, and then whenever its
-//                timer is out and the nearest Ooga is within LOBBY_RANGE, it fires an aimed pair LOBBY_PAIR apart, then
-//                rests LOBBY_GAP.
+//   LOBBYIST     fodder, a prone sniper (its box low over its feet). LOBBY_FIRST after it appears (LOBBY_LOOKOUT for attr 1), then when its
+//                timer is out, it fires a pair LOBBY_PAIR apart down one lane, then rests LOBBY_GAP. The nearest
+//                Ooga must stay within LOBBY_RANGE for the whole warning.
 //   BOND_MORTAR  an emplacement and a machine, `emplaced` (raid-enemies.js's `emplaceWait`: shut until the screen brings
-//                it in, then open). Every MORTAR_GAP (its first MORTAR_FIRST after it opens) it lobs a shell, a LOB that
-//                bursts into two shots, onto the nearest Ooga's feet when that Ooga is within MORTAR_RANGE along x.
+//                it in, then open). Every MORTAR_GAP (its first MORTAR_FIRST after it opens) it lobs a shell at the feet seen
+//                at the start of the warning, within MORTAR_RANGE along x. Attr 1 leads a runner before locking on. It bursts into two shots.
 //   VENT         a shot's tier and a machine, with no hit points, so nothing destroys it: a rig's exhaust stack whose
 //                mouth kills to stand on, as a shot does. Every VENT_GAP (its first VENT_FIRST in) it puffs VENT_PUFFS
 //                shots of steam straight up, VENT_PUFF_GAP apart, which pass through ledges and stop only at solid.
@@ -43,18 +43,18 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { ENEMY } = BL.raidStages;
-  const { FLAG, register, lobAt, bossBreak, dieStart, dieFade, release, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, tell, TELL_FOR } = BL.raidEnemies;
+  const { FLAG, register, lobAt, bossBreak, dieStart, dieFade, release, canWarn, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, tell, TELL_FOR } = BL.raidEnemies;
 
   const TUNE = Object.freeze({
     DRONE_HOVER: 1, DRONE_BOB: 0.15, DRONE_BOB_T: 0.8, DRONE_V: 3.5, DRONE_LIFT: 5, DRONE_TOP: 1,
-    LOBBY_FIRST: 1.5, LOBBY_RANGE: 7, LOBBY_PAIR: 0.25, LOBBY_GAP: 2.4,
-    MORTAR_FIRST: 1, MORTAR_RANGE: 8, MORTAR_GAP: 2.6, SHELL_FLIGHT: 1.2,
-    VENT_FIRST: 1, VENT_PUFFS: 3, VENT_PUFF_GAP: 0.2, VENT_GAP: 2.6, VENT_MOUTH: 0.1,
+    LOBBY_FIRST: 1.5, LOBBY_LOOKOUT: 0.6, LOBBY_RANGE: 7, LOBBY_PAIR: 0.25, LOBBY_GAP: 2.4,
+    MORTAR_FIRST: 1, MORTAR_LEAD: 0.55, MORTAR_RANGE: 8, MORTAR_GAP: 2.6, SHELL_FLIGHT: 1.2,
+    VENT_FIRST: 1, VENT_OFFSET: 0.55, VENT_ECHO: 0.95, VENT_PUFFS: 3, VENT_PUFF_GAP: 0.28, VENT_GAP: 2.6, VENT_MOUTH: 0.1,
     // The balloon's tethers, [dx, dy] from its record to each winch's feet on the deck, left to right.
     TETHERS: Object.freeze([Object.freeze([-3, -3.5]), Object.freeze([0, -3.5]), Object.freeze([2.5, -3.5])]),
     BALLOON_SWAY: 0.4, BALLOON_SWAY_CUT: 0.5, BALLOON_SWAY_T: 5, BALLOON_RISE: 0.5,
     BALLOON_DROP: 1.2, BALLOON_DROP_Y: 0.6, BALLOON_DRONE: 6, BALLOON_DRONES: 2,
-    BALLOON_V: 1, BALLOON_LEFT: 1, BALLOON_RIGHT: 7, BALLOON_FREE_Y: 1, BALLOON_BOB: 0.4, BALLOON_BOB_T: 3,
+    BALLOON_V: 0.8, BALLOON_LEFT: 1.5, BALLOON_RIGHT: 6.5, BALLOON_FREE_Y: 1, BALLOON_BOB: 0.4, BALLOON_BOB_T: 3,
     BALLOON_SHOT: 1.4, BALLOON_RING_EVERY: 6, BALLOON_LATE_HP: 8, BALLOON_LATE_V: 1.6, BALLOON_LATE_SHOT: 0.9,
     BALLOON_SWELL: 0.5
   });
@@ -74,42 +74,56 @@
   const DRONE_DESTROYED = 3;
   const LOOK = Object.freeze({ COIN_DRONE: Object.freeze({ hover: 1, dive: 2 }) });
   const droneInit = (ctx, i) => { const s = ctx.state; s.evx[i] = s.ey[i]; s.evy[i] = 0; s.eTimer[i] = TUNE.DRONE_HOVER; next(s, i); };
-  const droneHover = (ctx, i, dt) => {
+  // Keep both parts of the flight in one hot routine. A short dive alone can stay unoptimised,
+  // boxing each change of position and velocity on the climb.
+  const droneFly = (ctx, i, dt) => {
     const s = ctx.state;
+    if (s.eRoutine[i] === LOOK.COIN_DRONE.dive) {
+      s.ex[i] += s.evx[i] * dt; s.ey[i] += s.evy[i] * dt; s.evy[i] += TUNE.DRONE_LIFT * dt;
+      if (ctx.offScreen(i) || s.ey[i] > ctx.bounds[3] + TUNE.DRONE_TOP) ctx.free(i);
+      return;
+    }
     s.eTimer[i] -= dt;
     s.ey[i] = s.evx[i] + TUNE.DRONE_BOB * Math.sin(TWO_PI * (TUNE.DRONE_HOVER - s.eTimer[i]) / TUNE.DRONE_BOB_T);
+    // While hovering, evy and evz hold the point the drone will dive at, even if another Ooga moves closer.
+    if (s.eTimer[i] <= TELL_FOR && (!s.attack || !canWarn(ctx, i))) s.eTimer[i] = TELL_FOR + dt;
+    else if (s.eTimer[i] <= TELL_FOR && !(s.eFlags[i] & FLAG.WIND)) {
+      const p = ctx.nearest(i);
+      if (p < 0) s.eTimer[i] = TELL_FOR + dt;
+      else { s.evy[i] = s.px[p]; s.evz[i] = s.py[p] + ctx.RULES.PLAYER_POINT[s.pPose[p]]; }
+    }
     if (s.eTimer[i] > 0) { tell(s, i, s.eTimer[i] <= TELL_FOR, false); if (ctx.offScreen(i)) ctx.free(i); return; }
     tell(s, i, false, false);
-    const p = ctx.nearest(i);
-    if (p < 0) { s.evx[i] = 0; s.evy[i] = -TUNE.DRONE_V; }
-    else {
-      const dx = s.px[p] - s.ex[i], dy = s.py[p] + ctx.RULES.PLAYER_POINT[s.pPose[p]] - s.ey[i], d = Math.sqrt(dx * dx + dy * dy);
-      if (d > 0) { s.evx[i] = dx / d * TUNE.DRONE_V; s.evy[i] = dy / d * TUNE.DRONE_V; } else { s.evx[i] = 0; s.evy[i] = -TUNE.DRONE_V; }
-    }
+    const dx = s.evy[i] - s.ex[i], dy = s.evz[i] - s.ey[i], d = Math.sqrt(dx * dx + dy * dy);
+    if (d > 0) { s.evx[i] = dx / d * TUNE.DRONE_V; s.evy[i] = dy / d * TUNE.DRONE_V; } else { s.evx[i] = 0; s.evy[i] = -TUNE.DRONE_V; }
+    s.evz[i] = 0;
     next(s, i);
-  };
-  const droneDive = (ctx, i, dt) => {
-    const s = ctx.state;
-    s.ex[i] += s.evx[i] * dt; s.ey[i] += s.evy[i] * dt; s.evy[i] += TUNE.DRONE_LIFT * dt;
-    if (ctx.offScreen(i) || s.ey[i] > ctx.bounds[3] + TUNE.DRONE_TOP) ctx.free(i);
   };
 
   // LOBBYIST: 0 sets it up, 1 lies aiming; `eBurst` 1 while the second of a pair is due.
-  const lobbyInit = (ctx, i) => { const s = ctx.state; s.eTimer[i] = TUNE.LOBBY_FIRST; s.eBurst[i] = 0; next(s, i); };
+  const lobbyInit = (ctx, i) => {
+    // Lookouts on exposed crossings are already in position. The opening pair still gets the full warning.
+    const s = ctx.state;
+    s.eTimer[i] = s.eAttr[i] === 1 ? TUNE.LOBBY_LOOKOUT : TUNE.LOBBY_FIRST;
+    s.eBurst[i] = 0; next(s, i);
+  };
   const lobbyAim = (ctx, i, dt) => {
     const s = ctx.state;
     ctx.fall(i, dt);
     const p = ctx.nearest(i);
-    if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
     s.eTimer[i] -= dt;
+    // Reserve a full warning on entering range. Both shots cover the lane shown at its start.
+    if (!s.attack || p < 0 || !canWarn(ctx, i)) {
+      s.eBurst[i] = 0; s.eTimer[i] = Math.max(s.eTimer[i], TELL_FOR + dt);
+    } else if (!s.eBurst[i]) {
+      const dx = s.px[p] - s.ex[i], dy = s.py[p] - s.ey[i];
+      if (dx * dx + dy * dy > TUNE.LOBBY_RANGE * TUNE.LOBBY_RANGE) {
+        s.eTimer[i] = Math.max(s.eTimer[i], TELL_FOR + dt);
+      } else if (!(s.eFlags[i] & FLAG.WIND)) s.eAim[i] = ctx.aimAt(i, p);
+    }
     if (s.eTimer[i] <= 0) {
-      if (s.eBurst[i] === 1) {
-        if (p >= 0 && s.attack) ctx.shootFrom(i);
-        s.eBurst[i] = 0; s.eTimer[i] = TUNE.LOBBY_GAP;
-      } else if (p >= 0 && s.attack) {
-        const dx = s.px[p] - s.ex[i], dy = s.py[p] - s.ey[i];
-        if (dx * dx + dy * dy <= TUNE.LOBBY_RANGE * TUNE.LOBBY_RANGE) { ctx.shootFrom(i); s.eBurst[i] = 1; s.eTimer[i] = TUNE.LOBBY_PAIR; }
-      }
+      ctx.shootFrom(i);
+      s.eBurst[i] ^= 1; s.eTimer[i] = s.eBurst[i] ? TUNE.LOBBY_PAIR : TUNE.LOBBY_GAP;
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     if (ctx.offScreen(i)) ctx.free(i);
@@ -120,10 +134,18 @@
   const mortarLob = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
-    if (s.eTimer[i] <= 0) {
-      s.eTimer[i] = TUNE.MORTAR_GAP;
+    // Commit to a patch of ground when the warning starts. Moving to the next lift can dodge the shell.
+    if (s.eTimer[i] <= TELL_FOR) {
       const p = ctx.nearest(i);
-      if (p >= 0 && s.attack && Math.abs(s.px[p] - s.ex[i]) <= TUNE.MORTAR_RANGE) lobAt(ctx, i, 1, s.px[p], s.py[p], TUNE.SHELL_FLIGHT);
+      if (p < 0 || !s.attack || !canWarn(ctx, i) || Math.abs(s.px[p] - s.ex[i]) > TUNE.MORTAR_RANGE) s.eTimer[i] = TELL_FOR + dt;
+      else if (!(s.eFlags[i] & FLAG.WIND)) {
+        const lead = s.eAttr[i] === 1 ? s.pvx[p] * TUNE.MORTAR_LEAD : 0;
+        s.evx[i] = Math.max(ctx.bounds[0], Math.min(ctx.bounds[1], s.px[p] + lead));
+        s.evz[i] = s.py[p];
+      } else if (s.eTimer[i] <= 0) {
+        lobAt(ctx, i, 1, s.evx[i], s.evz[i], TUNE.SHELL_FLIGHT);
+        s.eTimer[i] = TUNE.MORTAR_GAP;
+      }
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     emplaceLeave(ctx, i);
@@ -131,24 +153,38 @@
 
   // VENT: 0 sets it up, 1 waits, 2 puffs `eBurst` shots of steam up from its mouth.
   const VENT_WAIT = 1;
-  const ventInit = (ctx, i) => { const s = ctx.state; s.eTimer[i] = TUNE.VENT_FIRST; next(s, i); };
+  // Offset the second stack on a shared landing so the steam sweeps across in two waves.
+  const ventInit = (ctx, i) => {
+    const s = ctx.state;
+    s.eTimer[i] = TUNE.VENT_FIRST + (s.eAttr[i] === 1 ? TUNE.VENT_OFFSET : 0);
+    next(s, i);
+  };
   const ventWait = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
+    // Keep the visible warning intact when a stack scrolls in or the player respawns.
+    if (!s.attack || !canWarn(ctx, i)) s.eTimer[i] = Math.max(s.eTimer[i], TELL_FOR + dt);
     if (s.eTimer[i] <= 0) { s.eBurst[i] = TUNE.VENT_PUFFS; s.eTimer[i] = 0; next(s, i); }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     if (ctx.offScreen(i)) ctx.free(i);
   };
   const ventPuff = (ctx, i, dt) => {
     const s = ctx.state;
+    if (!s.attack || !canWarn(ctx, i)) {
+      s.eBurst[i] = 0; s.eTimer[i] = TUNE.VENT_FIRST; s.eRoutine[i] = VENT_WAIT;
+      tell(s, i, false, false);
+      if (ctx.offScreen(i)) ctx.free(i);
+      return;
+    }
     s.eTimer[i] -= dt;
     if (s.eTimer[i] <= 0) {
-      if (s.attack) { ctx.at[0] = s.ex[i]; ctx.at[1] = s.ey[i] + TUNE.VENT_MOUTH; ctx.spawnAt(ENEMY.SHOT, UP); }
+      ctx.at[0] = s.ex[i]; ctx.at[1] = s.ey[i] + TUNE.VENT_MOUTH; ctx.spawnAt(ENEMY.SHOT, UP);
       s.eBurst[i]--;
-      if (s.eBurst[i] > 0) s.eTimer[i] += TUNE.VENT_PUFF_GAP;
+      // A staggered vent leaves a gap after its pair. The last puff gets a fresh warning.
+      if (s.eBurst[i] > 0) s.eTimer[i] += s.eAttr[i] === 1 && s.eBurst[i] === 1 ? TUNE.VENT_ECHO : TUNE.VENT_PUFF_GAP;
       else { s.eTimer[i] = TUNE.VENT_GAP; s.eRoutine[i] = VENT_WAIT; }
     }
-    tell(s, i, s.eRoutine[i] !== VENT_WAIT || s.eTimer[i] <= TELL_FOR, false);
+    tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     if (ctx.offScreen(i)) ctx.free(i);
   };
 
@@ -229,7 +265,7 @@
   };
 
   register(ENEMY.COIN_DRONE, {
-    routines: [droneInit, droneHover, droneDive, dieStart, dieFade, release], destroyed: DRONE_DESTROYED,
+    routines: [droneInit, droneFly, droneFly, dieStart, dieFade, release], destroyed: DRONE_DESTROYED,
     hp: 1, tier: 0, points: 200, origin: 0, tells: true, charge: LOOK.COIN_DRONE.dive
   });
   register(ENEMY.LOBBYIST, {
@@ -246,7 +282,7 @@
   });
   register(ENEMY.TETHER, {
     routines: [begin, hold, dieStart, dieFade, release], destroyed: TETHER_DESTROYED, flags: FLAG.MACHINE,
-    hp: 6, tier: 1, points: 1000, origin: 0.35
+    hp: 4, tier: 1, points: 1000, origin: 0.35
   });
   register(ENEMY.BALLOON, {
     releases: ["TETHER", "COIN_DRONE"],

@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {}, EPS = 1e-5;
-  const create = ({ island, slots = BL.caves.slots, sealed = [] }) => {
+  const createSteps = function* ({ island, slots = BL.caves.slots, sealed = [] }, slice = null) {
     const contexts = [], byCave = new Map(), column = { caveIndex: 0, floor: 0, ceiling: 0 };
     const stats = { caves: 0, seals: 0, faces: 0, ceilingRisers: 0 };
     const descriptor = (kind, slot, mouth, caveIndex) => {
@@ -50,8 +50,10 @@
       if (slot.status === "dark") continue;
       byCave.set(index + 1, descriptor("cave", slot, mouth, index + 1)); stats.caves++;
     }
-    const vertices = island.geometry.verts, unit = island.unit;
-    for (const face of island.geometry.faces) {
+    const vertices = island.geometry.verts, unit = island.unit, faceAt = BL.compactGeometry.reader(island.geometry, ["matrixCave", "headquartersWindowReveal", "windowIndex"]);
+    for (let index = 0, count = island.geometry.faces.length; index < count; index++) {
+      const face = faceAt(index);
+      if (slice && BL.buildTasks.due(slice, 255)) yield* BL.buildTasks.pause(slice);
       const context = byCave.get(face.matrixCave);
       if (!context || face.i.length < 3 || face.headquartersWindowReveal || face.windowIndex !== undefined) continue;
       const points = face.i.map((index) => [vertices[index * 3], vertices[index * 3 + 1], vertices[index * 3 + 2]]), a = points[0], b = points[1], c = points[2];
@@ -82,6 +84,7 @@
       }
     }
     for (const context of contexts) {
+      if (slice) yield* BL.buildTasks.pause(slice);
       const mouth = context.source.mouth, sr = Math.sin(mouth.ry), cr = Math.cos(mouth.ry);
       let minX = Infinity, maxX = -Infinity, back = Infinity;
       for (const face of context.faces) for (const point of face.points) {
@@ -133,5 +136,6 @@
     }
     return { contexts, stats };
   };
-  BL.caveGuides = { create };
+  const create = (options) => { const steps = createSteps(options); let step; do { step = steps.next(); } while (!step.done); return step.value; };
+  BL.caveGuides = { create, createSteps };
 })();

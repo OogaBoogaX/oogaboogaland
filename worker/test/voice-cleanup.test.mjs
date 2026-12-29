@@ -18,7 +18,7 @@ const roomClass = () => {
   runInNewContext(source, context);
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, context.CAST_ROWS, protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex(context.CAST_ROWS);
   return context.Room;
 };
 const room = (sfu) => {
@@ -76,6 +76,34 @@ test("regression: an alarm's cleanup runs after its sweep, a few jobs at once, n
   await alarm;
   assert.equal(most, CLEANUP_PARALLEL);
   assert.equal(r.cleanupJobs.length, 0);
+});
+
+test("regression: a burst visits untouched sessions promptly and keeps uncertain closes for a later sweep", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const seen = new Set();
+  let attempts = 0;
+  const r = room({ closeTracks: async id => {
+    attempts++;
+    seen.add(id);
+    if (id === "listener44") throw Object.assign(new Error("already gone"), { status: 410 });
+    await Promise.resolve();
+    now += 5000 / CLEANUP_PARALLEL;
+    throw Object.assign(new Error("still connecting"), { status: 425 });
+  } });
+  for (let i = 0; i < 45; i++) r.cleanupJobs.push(job("listener" + i));
+  await r.retryCleanup();
+  assert.ok(seen.size > 0 && seen.size < 45);
+  assert.ok(r.cleanupAt > now && r.cleanupAt < now + protocol.SWEEP_MS);
+  await r.retryCleanup("listener44"); // a request finishes one of the untouched sessions
+  for (let wake = 0; wake < 4 && seen.size < 45; wake++) {
+    now = r.cleanupAt;
+    await r.retryCleanup();
+  }
+  assert.equal(seen.size, 45);
+  assert.equal(attempts, 45, "never retry an earlier failure in a continuation");
+  assert.equal(r.cleanupJobs.length, 44);
+  assert.equal(r.cleanupAt, now + protocol.SWEEP_MS);
 });
 
 test("a merge keeps the job's first time, so a job the SFU keeps refusing is given up after CLEANUP_MS", async () => {

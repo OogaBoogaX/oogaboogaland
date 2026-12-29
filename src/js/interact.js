@@ -90,11 +90,11 @@
         }
       }
       if (!best) return null;
-      const prop = best.owner.prop;
-      if (preciseHover && best.owner.kind === "prop"
-        && (prop === "bush" || prop === "tree" || prop === "palm" || prop === "canopy")) {
-        // Broad foliage pick spheres can cover a board outside the visible leaves. Use the
-        // same mesh hit as hover, so the tap goes to what the cursor actually points at.
+      const { kind, prop } = best.owner;
+      if (preciseHover && (kind === "pile" || kind === "prop"
+        && (prop === "bush" || prop === "tree" || prop === "palm" || prop === "canopy"))) {
+        // The pile and foliage have pick spheres that extend well past their edges.
+        // Use the same mesh hit as hover so a tap reaches the visible target.
         if (!weaponTargets.ray(visibleHit, ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz,
             camera.far, ignoreCave, null, true)) return null;
         out.node = visibleHit.node;

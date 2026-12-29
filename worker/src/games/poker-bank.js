@@ -1,15 +1,21 @@
 // A signed-in player's poker chips, one total kept between sessions and across the Ember Den's tables (D1 `poker_chips`).
-// A table draws chips out as a player sits down or tops up (`buy`) and pays back what they leave with (`cash`); nothing
-// else changes a total, and no page ever names one. Between the two it says what each seat holds (`hold`). Only `buy`, and the cashier's `top` for a player at no table, make
+// Tables draw chips on sitting or topping up (`buy`) and return stacks on leaving (`cash`). Slots reserve the exact
+// wager (`stake`) and return the award through `cash`. No page names a total. Between draws a table reports each
+// seat's chips (`hold`). Only `buy`, and the cashier's `top` for a player at no table, make
 // chips: free ones, up to the player's `full` in all, and only for a player with no chips at another table, so nobody at it or
 // over is given any. `full` is FREE until they have held BIG in all, on and off the tables, and BIG from then on (`unlocked`).
+//
+// A private room's chips are its own (`house`): drawn as they are asked for and gone with the seat, no wallet touched. Only
+// a sitting there from when its chips were the player's is paid back, what it held then.
 //
 // A wallet is `{ chips, play }`: the chips off the tables, and for each table (`venue`) the sitting that drew some, `{ sid,
 // chips, op, got }`: the sitting's own id, what it held when it last drew, its last draw's number and what that gave. Each
 // change can be asked for again safely (a table that restarts asks again): a draw already made answers what it gave, and
 // a sitting already paid back is paid nothing more.
 //
-// `free` counts every free chip a player is given, for the leaderboard (poker-chips.js).
+// `free` counts every free chip a player is given and has not paid back, for the leaderboard (poker-chips.js). A player at no
+// table settles up (`settle`) by paying back what they can of it from their chips: their total and `free` fall together,
+// so their place on the leaderboard never moves, and once it is all paid back their chips are their score.
 import "../../../src/js/poker-rules.js";
 
 /** The total a player is topped up to for free, and the one that, once reached, they are topped up to from then on. */
@@ -18,6 +24,8 @@ const MAX = 1000000000, TRIES = 8;
 // The chips in play anywhere but this sitting, as last known.
 const outside = (play, op) => Object.entries(play).reduce((n, [venue, at]) => venue === op.venue && at.sid === op.sid ? n : n + at.chips, 0);
 const fullOf = (w) => w.unlocked ? BIG : FREE;
+// What a private room answers: as many of its own chips as were asked for, and the most any of its tables starts with to come.
+const houseOf = (op) => ({ got: op.t === "buy" ? op.want : 0, chips: BIG, away: false, out: 0, full: 0, given: 0 });
 const others = (play, venue) => Object.keys(play).some((v) => v !== venue);
 /** The free chips a player could have now, holding `hold` at `venue` and `chips` off the tables. */
 const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, fullOf(w) - w.chips - hold);
@@ -57,6 +65,7 @@ const judge = (w, op, was, now) => {
  * whether the player holds any at another table, how many are in play but for this sitting, their `full`, and every free chip
  * they were ever given. */
 export const apply = (w, op, now = Date.now()) => {
+  if (op.house && op.t !== "cash") return houseOf(op);
   const was = { chips: w.chips, play: JSON.parse(JSON.stringify(w.play)) }, got = change(w, op);
   if (!w.unlocked) judge(w, op, was, now);
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w), given: w.free };
@@ -68,7 +77,7 @@ const change = (w, op) => {
   if (op.t === "cash") {
     if (at && at.sid === op.sid) {
       // (a draw the table never heard of is still the player's: `op.op` is the last one it did)
-      w.chips = Math.min(MAX, w.chips + op.stack + (at.op > op.op ? at.got : 0));
+      w.chips = Math.min(MAX, w.chips + (op.house ? Math.min(op.stack, at.chips) : op.stack) + (at.op > op.op ? at.got : 0));
       delete w.play[op.venue];
     }
     return got;
@@ -86,11 +95,19 @@ const change = (w, op) => {
     if (!Object.keys(w.play).length && w.chips < fullOf(w)) { got = fullOf(w) - w.chips; w.chips += got; w.free += got; }
     return got;
   }
+  // Settling up: the free chips paid back from those off the tables, as many as they hold, answering how many.
+  if (op.t === "settle") {
+    if (!Object.keys(w.play).length) { got = Math.min(w.chips, w.free); w.chips -= got; w.free -= got; }
+    return got;
+  }
   // A sitting here that was never paid back (its table's record lost): its chips as last known come home first.
   if (at && at.sid !== op.sid) { w.chips = Math.min(MAX, w.chips + at.chips); delete w.play[op.venue]; }
   if (at && at.sid === op.sid && at.op === op.op) got = at.got;
   else {
-    const free = freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
+    // A slot pull draws its exact stake from chips off the tables. No
+    // partial bets or free top-ups. A retry above still gets its receipt.
+    if (op.t === "stake" && w.chips < op.want) return 0;
+    const free = op.t === "stake" ? 0 : freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
     got = own + Math.min(op.want - own, free);
     w.chips -= own;
     if (got > own) w.free += got - own;
@@ -102,6 +119,7 @@ const change = (w, op) => {
 const blank = () => ({ chips: 0, play: {}, free: 0, unlocked: 0 });
 /** Runs a table's change on the player's row; null for an account that is gone. Throws when the database does not answer. */
 export const run = async (db, op, now = Date.now()) => {
+  if (op.house && op.t !== "cash") return houseOf(op);
   for (let i = 0; i < TRIES; i++) {
     const row = await db.prepare("SELECT chips, play, free, unlocked, line, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
     const w = row ? { chips: row.chips, play: JSON.parse(row.play), free: row.free, unlocked: row.unlocked, ...(row.line ? { line: JSON.parse(row.line) } : null) } : blank(), before = JSON.stringify(w);

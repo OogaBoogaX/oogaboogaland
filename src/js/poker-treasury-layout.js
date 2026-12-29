@@ -4,6 +4,7 @@
   const BL=globalThis.BL=globalThis.BL || {};
   // The ice follows both side elevations of the casino, including its blackjack wing.
   const sideX=24.42,westExtension=12;
+  const doorFrame=Object.freeze({front:-35.56,back:-37.012});
   const bounds=Object.freeze({x0:-sideX-westExtension,x1:sideX,z0:-72.5,z1:-37,ceiling:8.4,deck:9.9});
   const width=bounds.x1-bounds.x0,centerX=(bounds.x0+bounds.x1)/2,centerZ=(bounds.z0+bounds.z1)/2;
   const pokerX=11,rowGap=15,blackjackX=bounds.x0+8.5;
@@ -140,19 +141,29 @@
   // Register the outer corners against the same rail profile, then split
   // the gap from the west couch's inner end to the brass stage rim.
   const sofaX=-pokerX-extension-(2.76-2.17),barX=(sofaX+2.17-6.15)/2;
-  const wings=[{x:barX,z:stageZ,w:2.72,d:1.77},
-    {x:pokerX,z:stageZ,w:2.95,d:1.86,tableZ:1.18,tableW:1.18,tableD:.62,lampX:2.77,lampZ:-.28}];
+  const inward=Math.PI/18;
+  const booth={x:pokerX,z:stageZ,w:2.95,d:1.86,yaw:-inward,tableZ:1.18,tableW:1.18,tableD:.62};
+  const wings=[{x:barX,z:stageZ,w:2.72,d:1.77},booth];
   // Keep the front table south of the patrol aisle with the same walkable
   // gap between table and cushions as in the three perimeter lounges.
   const sofa={x:sofaX,z:stageZ-.37,w:2.41,d:1.78};
   const coffee={w:1.35,d:.46,z:.84,frontScale:1.24},loungeSolids=[];
-  const couches=[...lounges,{x:sofa.x,z:sofa.z+1.06,yaw:0},
+  const couches=[...lounges,{x:sofa.x,z:sofa.z+1.06,yaw:inward},
     {x:0,z:crossAisles[0]+coffee.z+coffee.d+1,yaw:Math.PI,front:true}];
-  // The couches face the four cardinal directions. Share their footprints
-  // and the turned oval tables between visitors and the guards.
+  // Guards route around axis-aligned bounds. Keep the local dimensions of the
+  // angled furniture too so visitors can walk the full gap in front of the seats.
+  const footprint=(bay,z,w,d,oval)=>{
+    const sin=Math.sin(bay.yaw),cos=Math.cos(bay.yaw);
+    if(Math.abs(bay.yaw)===inward){
+      const s=Math.abs(sin);
+      return {x:bay.x+sin*z,z:bay.z+cos*z,w:w*cos+d*s,d:d*cos+w*s,oval,turn:{sin,cos,w,d}};
+    }
+    const sx=Math.round(sin),sz=Math.round(cos);
+    return {x:bay.x+sx*z,z:bay.z+sz*z,w:sx?d:w,d:sx?w:d,oval};
+  };
+  booth.table=footprint(booth,booth.tableZ,booth.tableW,booth.tableD,true);
   for(const bay of couches){
-    const sx=Math.round(Math.sin(bay.yaw)),sz=Math.round(Math.cos(bay.yaw));
-    const piece=(z,w,d,oval)=>loungeSolids.push({x:bay.x+sx*z,z:bay.z+sz*z,w:sx?d:w,d:sx?w:d,oval});
+    const piece=(z,w,d,oval)=>loungeSolids.push(footprint(bay,z,w,d,oval));
     if(bay.front)piece(-1.83,2.93,.89,false);
     else piece(-2.06,2.24,.76,false);
     piece(coffee.z,coffee.w*(bay.front?coffee.frontScale:1),coffee.d,true);
@@ -162,7 +173,15 @@
   const facing=couches.at(-1),brim=stageZ+3.02,table=facing.z-coffee.z-coffee.d;
   const view=Object.freeze({x:facing.x,z:(brim+table)/2-.2,w:4.6,d:(table-brim)/2+2.4});
   const behind=facing.z+1.83+.89+.8+.6;
-  const outline=Object.freeze({wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
+  // Each table's rug, an oval of semi-axes `a` across the table and `b` along it, and where the six lie in hall metres.
+  const rug=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
+  const carpets=[];
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])carpets.push({x,z,a:rug.poker.a,b:rug.poker.b});
+    carpets.push({x:blackjackX,z,a:rug.blackjack.b,b:rug.blackjack.a});
+  }
+  const outline=Object.freeze({rug,carpets,wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
   // Offset the concave returns into the deck to meet its inset rail tangentially.
@@ -185,6 +204,8 @@
     return false;
   };
   const rail=Object.freeze({path,liftTurn,pierOffset,south,top,topHalf,topY,onTop,lanternSpacing});
+  // Pages opened before the vault rebuild can still send treasury actions.
+  // The Worker validates their indices, reach and expiry against this layout.
   const stations=[
     ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
     ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
@@ -202,5 +223,5 @@
     }
     return -1;
   };
-  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,westExtension,endZ,deck,lift,rail,stations,near,duration:2000});
+  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,doorFrame,westExtension,endZ,deck,lift,rail,stations,near,duration:2000});
 })();

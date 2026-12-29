@@ -1,14 +1,39 @@
 // Read identity declarations as data. In particular, never execute PR JavaScript
 // in the pull_request_target job, even in a Node vm (which is not a sandbox).
 import { LOGIN } from "../worker/src/contributor-policy.js";
+import "../src/js/contributor-identities.js";
 
-export const declaredIdentity = (source) => {
+// Equipment registrations need a hook on the dress object itself. Comments,
+// quoted examples and nested helpers cannot establish one in the writer job.
+const declaresHat = (dress) => {
+  if (dress?.[0] !== "{" || dress.at(-1) !== "}") return false;
+  let depth = 0;
+  for (let i = 0; i < dress.length; i++) {
+    const token = dress[i];
+    if (depth === 1 && (i === 1 || dress[i - 1] === ",") && (token === "hat" || token === "hatNodes")) {
+      if (dress[i + 1] === "(") return true;
+      if (dress[i + 1] === ":") {
+        if (dress[i + 2] === "function") return true;
+        const end = dress[i + 2] === "(" ? dress.indexOf(")", i + 3) : i + 2;
+        if (end > i && dress[end + 1] === "=" && dress[end + 2] === ">") return true;
+      }
+    }
+    if (["{", "(", "["].includes(token)) depth++;
+    if (["}", ")", "]"].includes(token)) depth--;
+  }
+  return false;
+};
+
+export const declaredIdentity = (source, { requireHat = false } = {}) => {
   if (typeof source !== "string" || source.length > 1024 * 1024) throw new Error("Character source is too large");
   const tokens = [];
   for (let i = 0; i < source.length;) {
     const c = source[i];
     if (/\s/.test(c)) { i++; continue; }
-    if (source.startsWith("//", i)) { const end = source.indexOf("\n", i); i = end < 0 ? source.length : end; continue; }
+    if (source.startsWith("//", i)) {
+      while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i++;
+      continue;
+    }
     if (source.startsWith("/*", i)) {
       const end = source.indexOf("*/", i + 2);
       if (end < 0) throw new Error("Unclosed comment");
@@ -55,9 +80,16 @@ export const declaredIdentity = (source) => {
     if (!LOGIN.test(login) || login.includes("--")) throw new Error(`Invalid ${name}`);
     return login;
   };
+  if (requireHat && !declaresHat(fields.get("dress"))) throw new Error("Missing declared hat hook");
   return { handle: literal("handle"), github: literal("github") };
 };
 
+// An Ooga's handle is its owner's GitHub login, so no player's login can ever be another Ooga's name. The five handles
+// from before the rule pass only with the owner each had, until their files are renamed.
+export const checkHandle = ({ handle, github }) => {
+  if (!github || github.toLowerCase() === handle.toLowerCase() || globalThis.BL.contributorIdentities.formerOf(github) === handle) return;
+  throw new Error(`${handle} must be named by its owner's GitHub login, ${github} (docs/contributor-onboarding.md, Identity ownership)`);
+};
 export const mayAuthorIdentity = (author, character, previous, maintainer) => {
   if (maintainer) return true;
   const me = author.toLowerCase(), owner = (character.github || character.handle).toLowerCase();

@@ -10,6 +10,10 @@
     && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
   const point = n => Number.isInteger(n) && Math.abs(n) <= 20000; // centimetres, matching rescue's 200 m save boundary
   const worldId = s => typeof s === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(s);
+  // Private companions only. Match a session to a login already on the room
+  // roster for drawing. This label neither authenticates nor grants ownership.
+  const companionBody = (epoch, generation, login) =>
+    "player:" + generation + ":" + BL.math.fnv1a(epoch + ":" + generation + ":" + login.toLowerCase()).toString(36);
   // Real scene/voice zones use dsb-*; older staged fixtures used dsb or dsb:*.
   const zoneId = s => typeof s === "string" && s.length <= 64 && /^dsb(?:-[a-z0-9-]{1,20}(?:\.[a-z0-9-]{1,16})?|:[A-Za-z0-9_.:-]{1,58})?$/.test(s);
   // dog: home slot, birth generation, breed, activity, x/y/z cm, yaw milliradians.
@@ -96,5 +100,5 @@
       },
     };
   };
-  BL.rescueShared = { LIMITS, integer, exact, point, worldId, zoneId, validate, delta, applyDelta, create };
+  BL.rescueShared = { LIMITS, integer, exact, point, worldId, companionBody, zoneId, validate, delta, applyDelta, create };
 })();

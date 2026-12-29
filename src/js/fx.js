@@ -40,16 +40,16 @@
   // speaker's place calls `next`. A beat is its array of rows.
   const ROW_MAX = 44, ROWS = 2, ROW_H = 12, MORE_W = 8;
   const readTime = (letters) => 1.6 + letters * 0.06;
-  const beatsOf = (text) => {
+  const beatsOf = (text, most = ROW_MAX, tall = ROWS) => {
     const out = [];
     for (const part of String(text).split("\n")) {
       let row = "", rows = [];
       for (const word of part.split(" ")) {
         if (!word) continue;
         // Room for the trailing "..." a beat gets when another follows.
-        if (row && row.length + word.length + 1 > ROW_MAX - 3) {
+        if (row && row.length + word.length + 1 > most - 3) {
           rows.push(row); row = "";
-          if (rows.length === ROWS) { out.push(rows); rows = []; }
+          if (rows.length === tall) { out.push(rows); rows = []; }
         }
         row += (row ? " " : "") + word;
       }
@@ -94,7 +94,7 @@
     if (rows === 1) c.fillText(Array.isArray(text) ? text[0] : text, cx, mid);
     else for (let r = 0; r < rows; r++) c.fillText(text[r], cx, mid + (r - (rows - 1) / 2) * ROW_H);
   };
-  const boxFor = (key, text, tw, more) => {
+  const boxFor = (key, text, tw, more, paint = paintBox) => {
     let box = boxes.get(key);
     if (!box) {
       if (boxes.size >= BOX_CACHE) {
@@ -108,14 +108,15 @@
       }
       box.key = key;
       boxes.set(key, box);
-      paintBox(box, text, tw, more, boxDpr);
-    } else if (box.dpr !== boxDpr) paintBox(box, text, tw, more, boxDpr);
+      paint(box, text, tw, more, boxDpr);
+    } else if (box.dpr !== boxDpr) paint(box, text, tw, more, boxDpr);
     box.used = boxFrame;
     return box;
   };
   // `key` names the words as drawn: a speaker's bubble carries its own (`showBeat`); a scene's line is its own text.
-  const drawBubble = (ctx, text, x, y, alpha, tw, more = false, bob = 0, key = null) => {
+  const drawBubble = (ctx, text, x, y, alpha, tw, more = false, bob = 0, key = null, look = null, beside = 0) => {
     if (key === null) key = (Array.isArray(text) ? text.join("\n") : text) + (more ? "\u0001" : "");
+    if (look) return look.draw(ctx, boxFor(look.id + key, text, tw, more, look.paint), x, y, alpha, more, bob, boundW, boundH, beside);
     const box = boxFor(key, text, tw, more);
     const px = 3, bw = box.bw, bh = box.bh;
     const bx = Math.round(Math.max(8, Math.min(boundW - bw - 8, x - bw / 2)) / px) * px;
@@ -139,7 +140,9 @@
     ctx.globalAlpha = 1;
     return by + bh + 2 * px;
   };
-  const create = ({ root, renderer, camera, overlay, tickerAt, particleReserve = 0, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null }) => {
+  // `speech`, a land's own look for its bubbles in place of these (keep-speech.js): `fit(width)` how many letters a row takes,
+  // `rows` a beat, `measure` a row's width, `paint` a box, `draw` it.
+  const create = ({ root, renderer, camera, overlay, tickerAt, particleReserve = 0, smokeFree = false, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null, speech = null }) => {
     const overlayCtx = overlay.getContext("2d");
     const visibility = BL.characterVisibility.create({ root, renderer, camera, occluded: characterOccluded, renderOpts });
     const speechScreen = { x: 0, y: 0 };
@@ -225,7 +228,7 @@
       }
     };
     const puff = (x, y, z, vx, vy, vz, life, pooledOnly = false) => {
-      if (pooledOnly && !particlePool.length) return;
+      if (smokeFree || pooledOnly && !particlePool.length) return;
       const p = spawnParticle(SMOKE_TRAIL, x, y, z, vx, vy, vz, life, 1.2);
       if (p) p.smoke = true;
     };
@@ -253,8 +256,17 @@
       const rows = b.beats[i];
       b.beat = i; b.rows = rows; b.t = 0; b.letters = 0; b.tw = 0;
       b.key = rows.join("\n") + (i + 1 < b.beats.length ? "\u0001" : "");
-      for (const row of rows) { b.letters += row.length; b.tw = Math.max(b.tw, measureBubble(row)); }
+      for (const row of rows) { b.letters += row.length; b.tw = Math.max(b.tw, (speech ? speech.measure : measureBubble)(row)); }
       b.life = i < b.beats.length - 1 ? readTime(b.letters) : b.hold ? Infinity : b.dur;
+    };
+    const beatsFor = (text) => {
+      if (!speech) return beatsOf(text);
+      let most = speech.fit(cssW), beats = beatsOf(text, most, speech.rows);
+      // A line of one beat has its rows evened out, so no word is left alone on the last; narrower than its longest word
+      // (and the "..."'s room), no row could change.
+      const least = Math.max(...String(text).split(/\s/).map((word) => word.length));
+      if (beats.length === 1 && beats[0].length > 1) while (most > least) { const next = beatsOf(text, --most, speech.rows); if (next.length > 1 || next[0].length > beats[0].length) break; beats = next; }
+      return beats;
     };
     const bubbleOf = (cave) => bubbles.find((b) => b.cave === cave);
     // A speaker's bubble holds still against their sway (a hover's bob, a walk's step) so it stays readable: it
@@ -273,7 +285,7 @@
     // A speaker says one line at a time: a new one replaces what they were saying. `hold` keeps its last beat up, for
     // dialogue that stays on screen until the place moves on.
     const say = (cave, text, dur = 2.4, hold = false) => {
-      const beats = beatsOf(text);
+      const beats = beatsFor(text);
       if (!beats.length) return;
       let b = bubbleOf(cave);
       if (!b) {
@@ -283,13 +295,16 @@
       b.beats = beats; b.dur = dur; b.hold = hold;
       showBeat(b, 0);
     };
+    // Said at a place. The bubble, or null: its `at` may be moved, and with `beside`, in a land with a look of
+    // its own, it stands that many metres to one side of it.
     const sayAt = (x, y, z, text, dur = 2) => {
-      const beats = beatsOf(text);
-      if (!beats.length) return;
+      const beats = beatsFor(text);
+      if (!beats.length) return null;
       if (bubbles.length >= MAX_BUBBLES) bubbles.shift();
-      const b = { cave: null, at: { x, y, z }, beats, beat: 0, rows: null, key: "", letters: 0, tw: 0, t: 0, life: 0, dur, hold: false, sx: 0, sy: 0, placed: false };
+      const b = { cave: null, at: { x, y, z }, beats, beat: 0, rows: null, key: "", letters: 0, tw: 0, t: 0, life: 0, dur, hold: false, beside: 0, sx: 0, sy: 0, placed: false };
       showBeat(b, 0);
       bubbles.push(b);
+      return b;
     };
     // Goes on to the next beat of a speaker's line. False once the line is on its last beat, or the speaker says
     // nothing.
@@ -358,14 +373,14 @@
       paintSpeech(ctx, text, x, y, alpha, cave, tw, more, bob, null);
     };
     // A speaker with a nameplate of its own over the head (remote-players.js) lifts its bubble by `speechLift` pixels.
-    const paintSpeech = (ctx, text, x, y, alpha, cave, tw, more, bob, key) => {
+    const paintSpeech = (ctx, text, x, y, alpha, cave, tw, more, bob, key, beside = 0) => {
       const space = (hud ? hud.tooltip.speechSpace(cave) : 0) + (cave && cave.speechLift || 0);
-      const bottom = drawBubble(ctx, text, x, y - space, alpha, tw, more, bob, key);
+      const bottom = drawBubble(ctx, text, x, y - space, alpha, tw, more, bob, key, speech, beside);
       if (hud) hud.tooltip.belowSpeech(cave, bottom);
     };
-    // drawExtra paints between the bubbles and the ticker.
+    // drawExtra paints between the bubbles and the ticker, or under both in a land with a look of its own (`speech`).
     const drawOverlay = (dt, drawExtra) => {
-      visibility.begin();
+      visibility.begin(dt);
       if (hud) hud.tooltip.beginFrame();
       const w = cssW, h = cssH;
       const dpr = overlayDpr(w, h, window.devicePixelRatio || 1,
@@ -425,6 +440,8 @@
         ctx.fillText("z", pos.x + Math.sin(p.t * 3) * 6, pos.y);
       }
       ctx.globalAlpha = 1;
+      // Bubbles with a look of their own lie over what the scene draws, not under it.
+      if (speech) drawExtra(ctx, project, drawSpeech);
       for (let i = bubbles.length - 1; i >= 0; i--) {
         const b = bubbles[i];
         b.t += dt;
@@ -435,17 +452,23 @@
           }
           showBeat(b, b.beat + 1);
         }
-        let pos;
+        let pos, beside = 0;
         if (b.cave) {
           if (!visibility.anchor(b.cave, speechScreen)) { b.placed = false; continue; }
           pos = steady(b, speechScreen, dt);
         } else if (!(pos = project(b.at.x, b.at.y, b.at.z))) continue;
+        else if (speech && b.beside) {
+          speechScreen.x = pos.x; speechScreen.y = pos.y;
+          const up = projectRaw(b.at.x, b.at.y + 1, b.at.z);
+          if (up) beside = b.beside * Math.max(0, speechScreen.y - up.y);
+          pos = speechScreen;
+        }
         // The box fades in with the line's first beat and out with its last; the beats between follow on in it.
         const more = b.beat + 1 < b.beats.length;
         const fade = Math.min(1, b.beat ? 1 : b.t / 0.2, more ? 1 : (b.life - b.t) / 0.3);
-        paintSpeech(ctx, b.rows, pos.x, pos.y, fade, b.cave, b.tw, more, Math.floor(b.t * 2.5) % 2, b.key);
+        paintSpeech(ctx, b.rows, pos.x, pos.y, fade, b.cave, b.tw, more, Math.floor(b.t * 2.5) % 2, b.key, beside);
       }
-      drawExtra(ctx, project, drawSpeech);
+      if (!speech) drawExtra(ctx, project, drawSpeech);
       if (hud) hud.tooltip.update();
       // Drop an earlier notice when a scene hides its ticker; it must not
       // linger over the game or reappear when the visitor leaves it.
@@ -497,7 +520,7 @@
     };
     const stats = () => ({ particles: particles.length, pool: particlePool.length, bubbles: bubbles.length, zzz: zzz.length, damageNumbers: damageCount });
     return {
-      camera, liteSmoke: renderer?.kind === "canvas2d",
+      camera, smokeFree, liteSmoke: renderer?.kind === "canvas2d",
       spawnParticle, burst, puff, clearParticles, say, sayAt, next, more, said, hush, speech: bubbleOf, zzzAt, damageNumber, showTicker, drawOverlay, warmVisibility, warmBlockers: visibility.warm, update: stepParticles, trimPool, reset, dispose, stats,
       // The overlay's projection without the scene's visibility gate, into one reused point (remote-players.js nameplates).
       projectRaw,

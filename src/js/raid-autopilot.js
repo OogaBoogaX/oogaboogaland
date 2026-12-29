@@ -80,11 +80,17 @@
     memo[MEMO.ROOM_TIME] = now;
     // A shot's flight into the room, from the muzzle (standing or now in the air: the pose's forward point's reach, which a
     // shot straight up into the room starts at) to where it meets the back wall's depth.
-    const pose = air ? POSE.JUMP : POSE.STAND, speed = s.pWeapon[0] === WEAPON.BEAM ? TUNE.BEAM_V : s.pRapid[0] ? TUNE.RAPID_V : TUNE.SHOT_V;
+    const pose = air ? POSE.JUMP : POSE.STAND, speed = BL.raidSim.shotSpeed(s.pWeapon[0], s.pRapid[0]) * TUNE.ROOM_SHOT_SCALE;
     const flight = ((1 - ROOM.HIT_DEPTH) * TUNE.ROOM_DEPTH - TUNE.MUZZLE[pose][0][0]) / speed;
     let item = -1, guard = -1, goal = -1, near = 0, best = 0;   // each distance counts once its slot is set
     for (let i = 0; i < ENEMY_SLOTS; i++) {
       const t = s.eType[i];
+      // Duck under incoming high shots on the front line. Keep the jump available
+      // for rolling barrels, and stand back up to fire into the room once clear.
+      if (t === ENEMY.SHOT && !air && s.phase !== PHASE.BOSS && s.ez[i] < 0.24 && s.ey[i] > s.py[0] + 0.55) {
+        const dx = x - s.ex[i];
+        if (Math.abs(dx) < 0.38 || (Math.abs(dx) < 1 && dx * s.evx[i] > 0)) return IN.DOWN;
+      }
       if (t === ENEMY.ITEM || HP_OF[t] === 0 || s.eRoutine[i] >= DESTROYED[t] || s.eFlags[i] & FLAG.GHOST) {
         memo[MEMO.SLOTS + 2 * i] = -1; memo[MEMO.SLOTS + 2 * i + 1] = -1;   // a slot freed or dead forgets what it saw
         if (t === ENEMY.ITEM && (item < 0 || Math.abs(s.ex[i] - x) < Math.abs(s.ex[item] - x))) item = i;
@@ -317,7 +323,10 @@
   // Right or left toward TO[0] from player 0's x, or neither within `near`: the x comes from the state and the aim through
   // TO, so no computed number is passed to a call (see LIFT_AT).
   const TO = new Float64Array(1);
-  const towards = (s, near) => TO[0] - s.px[0] > near ? IN.RIGHT : TO[0] - s.px[0] < -near ? IN.LEFT : 0;
+  const towards = (s, near) => {
+    const dx = TO[0] - s.px[0];
+    return dx > near ? IN.RIGHT : dx < -near ? IN.LEFT : 0;
+  };
   const climbPilot = (sim) => {
     const s = sim.state, st = sim.stage, memo = sim.pilot;
     if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
@@ -751,15 +760,34 @@
   // about its origin, and in BOX[4] the seconds its origin is led by), FS a spot (x, feet, a jump's rise over the feet, and
   // the span a spot is sought in, from and to), MV a move (next node, move, takeoff from and to, aim, edge).
   const LN = new Float64Array(5), BOX = new Float64Array(5), FS = new Float64Array(5), MV = new Float64Array(6), MEET = new Float64Array(1);
-  // The shot line LN, from its muzzle to where it enters BOX (slot i's), crosses no solid cell, stays on the screen and
-  // meets no other machine's or shut enemy's bullet box first (one that spends the shot: a boss's shut hull before its
-  // part); fodder in the way is left to die. Counted in whole steps, so no number is a phi of an integer and a fraction.
-  const lineClear = (s, st, i) => {
+  // Sample the shot from muzzle to target in whole steps. Stay on screen and clear of solid cells.
+  const terrainClear = (s, st) => {
     const left = s.camX, right = s.camX + SCREEN_X, bottom = s.camY, topY = st.kind === "climb" ? s.camY + SCREEN_Y : st.rows * CELL;
-    for (let k = 0, n = Math.floor(LN[4] / LINE_STEP); k <= n; k++) {
-      const x = LN[0] + LN[2] * k * LINE_STEP, y = LN[1] + LN[3] * k * LINE_STEP;
-      if (x < left || x >= right || y < bottom || y >= topY || cellRun(s, st, Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) return false;
+    const x = LN[0], y = LN[1], dx = LN[2], dy = LN[3], n = Math.floor(LN[4] / LINE_STEP);
+    const endX = x + dx * n * LINE_STEP, endY = y + dy * n * LINE_STEP;
+    // Screen bounds are convex. Check only the first and last samples.
+    if (x < left || x >= right || y < bottom || y >= topY ||
+        endX < left || endX >= right || endY < bottom || endY >= topY) return false;
+    // A level or vertical shot visits every cell between the two ends.
+    // Keep the exact sample points on diagonals, which can clip a corner.
+    if (!dy) {
+      const row = Math.floor(y / CELL), last = Math.floor((dx < 0 ? x : endX) / CELL);
+      for (let c = Math.floor((dx < 0 ? endX : x) / CELL); c <= last; c++) if (cellRun(s, st, c, row) === KIND.SOLID) return false;
+    } else if (!dx) {
+      const col = Math.floor(x / CELL), last = Math.floor((dy < 0 ? y : endY) / CELL);
+      for (let r = Math.floor((dy < 0 ? endY : y) / CELL); r <= last; r++) if (cellRun(s, st, col, r) === KIND.SOLID) return false;
+    } else {
+      for (let k = 0; k <= n; k++) {
+        const c = Math.floor((x + dx * k * LINE_STEP) / CELL), r = Math.floor((y + dy * k * LINE_STEP) / CELL);
+        if (cellRun(s, st, c, r) === KIND.SOLID) return false;
+      }
     }
+    return true;
+  };
+  // Keep the frequent terrain walk separate from the armour test. A machine or a shut
+  // enemy before slot i spends the shot, while fodder in the way is left to die.
+  const lineClear = (s, st, i) => {
+    if (!terrainClear(s, st)) return false;
     for (let j = 0; j < ENEMY_SLOTS; j++) {
       const t = s.eType[j];
       if (j === i || HP_OF[t] === 0 || s.eRoutine[j] >= DESTROYED[t] || s.eFlags[j] & FLAG.GHOST || !(s.eFlags[j] & (FLAG.SHUT | FLAG.MACHINE))) continue;
@@ -768,7 +796,11 @@
       let lo = 0 * LN[4], hi = LN[4];   // 0 as a fraction would be, so lo is never an integer and a fraction by turns
       if (LN[2] === 0) { if (LN[0] < ox + b[0] || LN[0] >= ox + b[1]) continue; }
       else { const p = (ox + b[0] - LN[0]) / LN[2], q = (ox + b[1] - LN[0]) / LN[2], near = p < q ? p : q, far = p < q ? q : p; if (near > lo) lo = near; if (far < hi) hi = far; }
-      if (LN[3] === 0) { if (LN[1] <= oy + b[2] || LN[1] > oy + b[3]) continue; }
+      if (LN[3] === 0) {
+        // A level Cork shot needs room to spiral past armour on its way to a mounted target.
+        const margin = s.pWeapon[0] === WEAPON.CORK && (s.eFlags[j] & FLAG.SHUT) ? TUNE.CORK_R : 0;
+        if (LN[1] <= oy + b[2] - margin || LN[1] > oy + b[3] + margin) continue;
+      }
       else { const p = (oy + b[2] - LN[1]) / LN[3], q = (oy + b[3] - LN[1]) / LN[3], near = p < q ? p : q, far = p < q ? q : p; if (near > lo) lo = near; if (far < hi) hi = far; }
       if (lo < hi) return false;
     }
@@ -1099,10 +1131,7 @@
     if (diag && face * (x - memo[SIDE.SPOT_X]) > 0) return back;   // past the spot: the step back
     if (kind === SHOT.JUMP) { memo[MEMO.NODE] = -1; return s.prevInput & IN.JUMP ? 0 : IN.JUMP; }
     FS[0] = diag ? x + face * TUNE.RUN * FIXED : x; FS[1] = s.py[0];
-    // Aimed every step at the spot, not only on a step that can fire, which changes no button: asked that often, the aim
-    // and its helpers reach the engine's optimizing tier within a fight's first seconds instead of running long in its
-    // slower tiers, where every fraction they work out is a new heap number (the campaign's heap check counts them).
-    const hit = aimed(s, st, memo, i, kind, face) && fire !== 0;
+    const hit = fire !== 0 && aimed(s, st, memo, i, kind, face);
     const bits = kind === SHOT.PRONE ? IN.DOWN : kind === SHOT.UP ? IN.UP : kind === SHOT.DIAG_UP ? dir | IN.UP : kind === SHOT.DIAG_DOWN ? dir | IN.DOWN : 0;
     return bits | (hit ? fire : 0);
   };
@@ -1121,23 +1150,83 @@
   };
   // The shots taken facing the target where they stand (the diagonals step to and fro instead).
   const backTurn = (kind) => kind === SHOT.STAND || kind === SHOT.PRONE || kind === SHOT.JUMP;
+  // Keep the enemy scan independent of changes in the pilot's route and fight plan.
+  // A truck can override the whole input. Otherwise keep following the route.
+  // Read the button once so the first high target does not change the
+  // input lookups in the pilot's movement loop.
+  const AIM_LEVEL = -1, AIM_HIGH = -2, UP_BUTTON = IN.UP;
+  const roadThreat = (s, st, air, fire) => {
+    const x = s.px[0], y = s.py[0], muzzle = y + FORWARD;
+    // The threat it fires at on its way: the nearest live enemy on the screen, up when it is above (as the climb's).
+    let threat = -1, far = 0;
+    for (let i = 0; i < ENEMY_SLOTS; i++) {
+      const t = s.eType[i];
+      // Give a rolling truck room. Back up on level ground as the cab approaches, never over a ledge.
+      // The normal fight planner takes over when the vault door opens.
+      if (!air && t === ENEMY.REPO_TRUCK && s.eFlags[i] & FLAG.SHUT && s.ex[i] > x && s.ex[i] <= s.camX + SCREEN_X) {
+        const gap = s.ex[i] + RULES.BOXES[TIER_OF[t]][POSE.STAND][0] - x;
+        if (gap < 1 && cellAt(st, Math.floor((x - CELL) / CELL), Math.round(y / CELL) - 1) !== KIND.EMPTY) return IN.LEFT;
+        return s.pFace[0] > 0 ? fire : 0;
+      }
+      if (HP_OF[t] === 0 || s.eRoutine[i] >= DESTROYED[t] || s.eFlags[i] & (FLAG.SHUT | FLAG.GHOST) || s.ex[i] < s.camX || s.ex[i] > s.camX + SCREEN_X) continue;
+      const d = Math.abs(s.ex[i] - x) + Math.abs(s.ey[i] + ORIGIN_OF[t] - muzzle);
+      if (threat < 0 || d < far) { threat = i; far = d; }
+    }
+    if (threat < 0) return AIM_LEVEL;
+    const dy = s.ey[threat] + ORIGIN_OF[s.eType[threat]] - muzzle;
+    return dy > 0.5 && Math.abs(s.ex[threat] - x) < dy ? AIM_HIGH : AIM_LEVEL;
+  };
+  const pursueTarget = (sim, plan, node, tgt, up, fire) => {
+    const s = sim.state, st = sim.stage, memo = sim.pilot, x = s.px[0];
+    // The fight: the spot worked out again when the target is new, has moved, or the pilot stands on another node; a
+    // target no spot reaches, or one unhurt for GIVE_UP seconds at its spot, is passed by for a while.
+    let fight = true;
+    if (memo[SIDE.TGT] !== tgt) {
+      memo[SIDE.TGT] = tgt; memo[SIDE.SINCE] = s.time; memo[SIDE.ARRIVED] = -1; memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+      const same = memo[SIDE.SOLVED] === tgt && s.ex[tgt] === memo[SIDE.SOLVED_X] && s.ey[tgt] === memo[SIDE.SOLVED_Y] && memo[SIDE.SPOT_NODE] >= 0 && plan.kind[memo[SIDE.SPOT_NODE]] === K_RUN;
+      if (same) memo[SIDE.FROM] = -1;   // the spot it worked out for this target before: only the way there again
+      else memo[SIDE.SPOT_NODE] = -1;
+    }
+    if (s.eHp[tgt] < memo[SIDE.HP]) { memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.SINCE] = s.time; }
+    // Unhurt GIVE_UP seconds at the spot (from the later of its arrival and its last hit), or GIVE_UP_WALK on the way.
+    const at = memo[SIDE.ARRIVED] >= 0, since = at && memo[SIDE.ARRIVED] > memo[SIDE.SINCE] ? memo[SIDE.ARRIVED] : memo[SIDE.SINCE];
+    if (s.time - since > (at ? GIVE_UP : GIVE_UP_WALK)) { memo[SIDE.IGNORE + tgt] = s.time + IGNORE_FOR; fight = false; cacheDrop(sim, plan, tgt); }
+    const moved = Math.abs(s.ex[tgt] - memo[SIDE.TX]) > 1e-5 || Math.abs(s.ey[tgt] - memo[SIDE.TY]) > 1e-5;
+    // On another node with the target where it was and a spot on a run, only the way there is found again.
+    const spot = memo[SIDE.SPOT_NODE], rerouted = fight && spot >= 0 && !moved && memo[SIDE.FROM] !== node && plan.kind[spot] === K_RUN && routeTo(plan, memo, s, node);
+    if (fight && !rerouted && (spot < 0 || moved || memo[SIDE.FROM] !== node) && !solveFight(sim, plan, tgt, node)) {
+      memo[SIDE.IGNORE + tgt] = -(node + 2); fight = false;
+    }
+    let bits = -1;
+    if (fight) {
+      if (memo[SIDE.SPOT_NODE] !== node) {
+        const e = memo[SIDE.EDGE];
+        MV[0] = plan.eTo[e]; MV[1] = plan.eMove[e]; MV[2] = plan.eTx0[e]; MV[3] = plan.eTx1[e]; MV[4] = plan.eAx[e]; MV[5] = e;
+        memo[SIDE.ARRIVED] = -1;
+        bits = make(s, plan, memo, node, up | fire);
+      } else if (Math.abs(x - memo[SIDE.SPOT_X]) > (memo[SIDE.KIND] === SHOT.UP || memo[SIDE.KIND] === SHOT.DIAG_UP || memo[SIDE.KIND] === SHOT.DIAG_DOWN ? SPOT_NEAR : AT_SPOT) ||
+        (backTurn(memo[SIDE.KIND]) && s.pFace[0] !== memo[SIDE.FACE] && memo[SIDE.FACE] * (x - memo[SIDE.SPOT_X]) > -AT_SPOT / 2)) {
+        // Walking back to the spot from the target's side, facing away, it goes on to half AT_SPOT past the spot, so the
+        // step that turns it to the target (and a belt carrying it that way) leaves it at the spot still.
+        memo[SIDE.ARRIVED] = -1;
+        TO[0] = memo[SIDE.SPOT_X] - (s.pFace[0] !== memo[SIDE.FACE] ? memo[SIDE.FACE] * AT_SPOT / 2 : 0); bits = towards(s, 0) | up | fire;   // firing on the way, as the route does
+      } else {
+        if (memo[SIDE.ARRIVED] < 0) memo[SIDE.ARRIVED] = s.time;
+        bits = fightAt(s, st, memo, tgt, fire);
+      }
+    }
+    memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+    return bits;
+  };
   const sidePilot = (sim) => {
     const s = sim.state, st = sim.stage, memo = sim.pilot;
     if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
     const plan = PLANS[memo[MEMO.PLAN]];
     if (plan.NB) readLevels(s, st, plan);
     const fire = s.prevInput & IN.FIRE ? 0 : IN.FIRE, x = s.px[0], y = s.py[0], air = s.pPose[0] === POSE.JUMP;
-    const muzzle = y + FORWARD, boss = s.phase === PHASE.BOSS;
-    // The threat it fires at on its way: the nearest live enemy on the screen, up when it is above (as the climb's).
-    let threat = -1, far = 0;
-    for (let i = 0; i < ENEMY_SLOTS; i++) {
-      const t = s.eType[i];
-      if (HP_OF[t] === 0 || s.eRoutine[i] >= DESTROYED[t] || s.eFlags[i] & (FLAG.SHUT | FLAG.GHOST) || s.ex[i] < s.camX || s.ex[i] > s.camX + SCREEN_X) continue;
-      const d = Math.abs(s.ex[i] - x) + Math.abs(s.ey[i] + ORIGIN_OF[t] - muzzle);
-      if (threat < 0 || d < far) { threat = i; far = d; }
-    }
-    let up = 0;
-    if (threat >= 0) { const dy = s.ey[threat] + ORIGIN_OF[s.eType[threat]] - muzzle; if (dy > 0.5 && Math.abs(s.ex[threat] - x) < dy) up = IN.UP; }
+    const threat = roadThreat(s, st, air, fire);
+    if (threat >= 0) return threat;
+    const up = threat === AIM_HIGH ? UP_BUTTON : 0, boss = s.phase === PHASE.BOSS;
     const node = air ? -1 : nodeNow(s, st, plan), tgt = pickTarget(s, memo, boss, node);
     if (air) {
       const n = memo[MEMO.NODE];
@@ -1159,51 +1248,10 @@
     }
     memo[MEMO.NODE] = -1; memo[MEMO.AIM] = -1;
     if (tgt >= 0 && node >= 0) {
-      // The fight: the spot worked out again when the target is new, has moved, or the pilot stands on another node; a
-      // target no spot reaches, or one unhurt for GIVE_UP seconds at its spot, is passed by for a while.
-      let fight = true;
-      if (memo[SIDE.TGT] !== tgt) {
-        memo[SIDE.TGT] = tgt; memo[SIDE.SINCE] = s.time; memo[SIDE.ARRIVED] = -1; memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
-        const same = memo[SIDE.SOLVED] === tgt && s.ex[tgt] === memo[SIDE.SOLVED_X] && s.ey[tgt] === memo[SIDE.SOLVED_Y] && memo[SIDE.SPOT_NODE] >= 0 && plan.kind[memo[SIDE.SPOT_NODE]] === K_RUN;
-        if (same) memo[SIDE.FROM] = -1;   // the spot it worked out for this target before: only the way there again
-        else memo[SIDE.SPOT_NODE] = -1;
-      }
-      if (s.eHp[tgt] < memo[SIDE.HP]) { memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.SINCE] = s.time; }
-      // Unhurt GIVE_UP seconds at the spot (from the later of its arrival and its last hit), or GIVE_UP_WALK on the way.
-      const at = memo[SIDE.ARRIVED] >= 0, since = at && memo[SIDE.ARRIVED] > memo[SIDE.SINCE] ? memo[SIDE.ARRIVED] : memo[SIDE.SINCE];
-      if (s.time - since > (at ? GIVE_UP : GIVE_UP_WALK)) { memo[SIDE.IGNORE + tgt] = s.time + IGNORE_FOR; fight = false; cacheDrop(sim, plan, tgt); }
-      const moved = Math.abs(s.ex[tgt] - memo[SIDE.TX]) > 1e-5 || Math.abs(s.ey[tgt] - memo[SIDE.TY]) > 1e-5;
-      // On another node with the target where it was and a spot on a run, only the way there is found again.
-      const spot = memo[SIDE.SPOT_NODE], rerouted = fight && spot >= 0 && !moved && memo[SIDE.FROM] !== node && plan.kind[spot] === K_RUN && routeTo(plan, memo, s, node);
-      if (fight && !rerouted && (spot < 0 || moved || memo[SIDE.FROM] !== node) && !solveFight(sim, plan, tgt, node)) {
-        memo[SIDE.IGNORE + tgt] = -(node + 2); fight = false;
-      }
-      let bits = -1;
-      if (fight) {
-        if (memo[SIDE.SPOT_NODE] !== node) {
-          const e = memo[SIDE.EDGE];
-          MV[0] = plan.eTo[e]; MV[1] = plan.eMove[e]; MV[2] = plan.eTx0[e]; MV[3] = plan.eTx1[e]; MV[4] = plan.eAx[e]; MV[5] = e;
-          memo[SIDE.ARRIVED] = -1;
-          // Aimed on the way too, its answer unused, which changes no button (as `fightAt`'s every step): the aim's
-          // helpers stay in the optimizing tier however few steps the pilot spends at its spots.
-          FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
-          bits = make(s, plan, memo, node, up | fire);
-        } else if (Math.abs(x - memo[SIDE.SPOT_X]) > (memo[SIDE.KIND] === SHOT.UP || memo[SIDE.KIND] === SHOT.DIAG_UP || memo[SIDE.KIND] === SHOT.DIAG_DOWN ? SPOT_NEAR : AT_SPOT) ||
-          (backTurn(memo[SIDE.KIND]) && s.pFace[0] !== memo[SIDE.FACE] && memo[SIDE.FACE] * (x - memo[SIDE.SPOT_X]) > -AT_SPOT / 2)) {
-          // Walking back to the spot from the target's side, facing away, it goes on to half AT_SPOT past the spot, so the
-          // step that turns it to the target (and a belt carrying it that way) leaves it at the spot still.
-          memo[SIDE.ARRIVED] = -1;
-          FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
-          TO[0] = memo[SIDE.SPOT_X] - (s.pFace[0] !== memo[SIDE.FACE] ? memo[SIDE.FACE] * AT_SPOT / 2 : 0); bits = towards(s, 0) | up | fire;   // firing on the way, as the route does
-        } else {
-          if (memo[SIDE.ARRIVED] < 0) memo[SIDE.ARRIVED] = s.time;
-          bits = fightAt(s, st, memo, tgt, fire);
-        }
-      }
-      memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+      const bits = pursueTarget(sim, plan, node, tgt, up, fire);
       if (bits >= 0) return bits;
-      memo[SIDE.TGT] = -1;
-    } else memo[SIDE.TGT] = -1;
+    }
+    memo[SIDE.TGT] = -1;
     if (HELD[0] === 1 && node >= 0) {
       // The boss's parts on the screen all shut: it holds where it stands (against a belt, too).
       if (memo[SIDE.HOLD_NODE] !== node) { memo[SIDE.HOLD_NODE] = node; memo[SIDE.HOLD_X] = x; }
@@ -1220,7 +1268,8 @@
   // the feet guessed from the pose it stands in, and TUNE.MUZZLE), meets a shut enemy's bullet box before any other
   // live one's: wasted (an emplacement not yet open or shut for good, a boss's shut hull), so the pilot holds that shot.
   // Walked LINE_STEP at a time to the screen's edge or a solid cell, unled; the fan's spread and the corkscrew's circle
-  // are taken as their line. Looked at only while a shut enemy stands on the screen.
+  // are taken as their line. At a camera edge, hold outward fire too: even an open
+  // target cannot be hit if the muzzle starts beyond the bounds.
   const UNIT_X = [1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2, 0, Math.SQRT1_2], UNIT_Y = [0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2];
   const shotWasted = (s, st, bits) => {
     const left = s.camX, right = s.camX + SCREEN_X, bottom = s.camY, top = st.kind === "climb" ? s.camY + SCREEN_Y : st.rows * CELL;
@@ -1229,12 +1278,14 @@
       const t = s.eType[j];
       if (HP_OF[t] > 0 && s.eRoutine[j] < DESTROYED[t] && s.eFlags[j] & FLAG.SHUT && s.ex[j] >= left - 1 && s.ex[j] <= right + 1) any = true;
     }
-    if (!any) return false;
+    if (!any && s.px[0] >= left + CELL && s.px[0] < right - CELL) return false;
     const lr = (bits & IN.RIGHT ? 1 : 0) - (bits & IN.LEFT ? 1 : 0), ud = (bits & IN.UP ? 1 : 0) - (bits & IN.DOWN ? 1 : 0);
     const was = s.pPose[0], face = lr !== 0 ? lr : s.pFace[0], right1 = face > 0;
     if (was === POSE.WATER && ud < 0) return false;   // ducked: nothing fires
     const pose = poseOf(was === POSE.JUMP ? KIND.EMPTY : was === POSE.WATER ? KIND.WATER : KIND.LEDGE, lr, ud, false), aim = aimOf(right1, lr, ud, pose);
     const m = TUNE.MUZZLE[pose][right1 ? aim : (12 - aim) & 7], x0 = s.px[0] + face * m[0], y0 = s.py[0] + m[1], ux = UNIT_X[aim], uy = UNIT_Y[aim];
+    if (ux < 0 && x0 < left || ux > 0 && x0 >= right) return true;
+    if (!any) return false;
     for (let k = 0; k < 400; k++) {
       const x = x0 + ux * k * LINE_STEP, y = y0 + uy * k * LINE_STEP;
       if (x < left || x >= right || y < bottom || y >= top || cellRun(s, st, Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) return false;

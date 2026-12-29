@@ -1,4 +1,4 @@
-// Den-local interpretation of the existing mempool and block feeds. The survey
+// Den-local interpretation of the existing mempool and block feeds. The block
 // rehearsal has its own clock and never publishes an event to the island.
 (() => {
   "use strict";
@@ -6,7 +6,7 @@
   // Refract a grid of rays through crossing swells once. Where the rays
   // converge, their footprints pile up to produce the fine lines on the stone.
   // The slow counter-drift of two projections breaks up their repetition.
-  const sunlight=M.cached(()=>{
+  const sunlight=M.cachedSteps(function* (slice){
     const size=256,n=2*size,flux=new Float32Array(size*size);
     const canvas=document.createElement("canvas");canvas.width=canvas.height=size;
     const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(size,size);
@@ -16,6 +16,7 @@
       waves.push([Math.cos(a),Math.sin(a),k,rand()*6.28,1.55/k/Math.sqrt(2+i)]);
     }
     for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      if(!i && !(j&7))yield* BL.buildTasks.pause(slice);
       const x=i*.5,y=j*.5;
       let u=x,v=y;
       for(let k=0;k<waves.length;k++){
@@ -28,6 +29,7 @@
       flux[q+c]+=(1-h)*l;flux[q+d]+=h*l;
     }
     for(let i=0;i<flux.length;i++){
+      if(!(i&4095))yield* BL.buildTasks.pause(slice);
       const x=(i%size)/128-1,y=Math.floor(i/size)/128-1;
       const fade=Math.max(0,1-x*x-y*y);
       const data=pixels.data,j=i*4;
@@ -67,40 +69,17 @@
     }
     g.fogPierce=1;g.castShadow=false;return BL.pokerMarble.staticMesh(g);
   };
-  const buildSteps=function* (add,root,lite,slice){
-    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice);
-    const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice);
-    const group=school(lite),schools=[];
-    for(let j=0;j<25;j++)schools.push(add(group));
-    const pools=[],curtains=[];
-    if(!lite){
-      const light=sunlight(),rays=shafts();
-      yield* BL.buildTasks.pause(slice);
-      for(const y of [-14.4,-27.6]){
-        for(const s of [-1,1])for(let j=0;j<4;j++){
-          const n=add(light,-6+s*21,y+.046,-24+j*20);
-          n.rotation.x=-pi/2;n.scale.y=24;
-          pools.push(n);
-        }
-        for(const z of [-26,34,40]){
-          const n=add(light,-6,y+.044,z);
-          n.rotation.x=-pi/2;n.scale.y=17;
-          pools.push(n);
-        }
-      }
-      for(let i=0;i<4;i++){
-        const a=i*pi*.5,d=i%2?42:49;
-        for(const s of [-1,1]){
-          const n=add(rays,-6+Math.sin(a)*d+Math.cos(a)*s*16,-14,6+Math.cos(a)*d-Math.sin(a)*s*16,a);
-          n.scale.x=32;n.scale.y=36;
-          curtains.push(n);
-        }
-      }
-    }
+  // The bay stays live upstairs while the gallery reef is still unloaded.
+  const create=(crossing,volcano)=>{
+    const updateBay=(now,calm)=>{
+      const t=calm?0:now%86400;
+      crossing.update(t,now%900,calm);
+      volcano.update(t);
+      return t;
+    };
     const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
-      ping:0,cues:0,dim:1,life,models,schools,pools};
-    const dive=BL.pokerOceanDive.create(models,current);
-    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,preview=-Infinity,approach=0,rate=0,distance=0,seen="";
+      cues:0,dim:1};
+    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,seen="";
     const stats=(e,now)=>{
       if(!Number.isFinite(e.inflow) || e.inflow<0)return;
       current.inflow=e.inflow;sample=now;
@@ -118,27 +97,69 @@
       if(!current.rehearsal && now-when<25)return;
       current.height=height;current.age=0;current.rehearsal=true;when=now;
     };
-    const summon=now=>{preview=now;};
-    const update=(dt,now,calm)=>{
-      const age=current.age=Math.max(0,now-when),t=calm?0:now%86400;
+    const sampleAt=now=>{
+      current.age=Math.max(0,now-when);
       current.fresh=now-sample<90;
       current.visitor=now-guest<36;
-      const tide=now-preview<85?now-preview+58:now%900;
+    };
+    return Object.assign(current,{stats,block,replay,sampleAt,crossing,volcano,updateBay});
+  };
+  const buildSteps=function* (add,root,lite,slice,current,outlets){
+    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets,current.volcano);
+    const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice,current.crossing);
+    const group=school(lite),schools=[];
+    for(let j=0;j<25;j++)schools.push(add(group));
+    const pools=[],curtains=[];
+    if(!lite){
+      const light=yield* sunlight.steps(slice),rays=shafts();
+      yield* BL.buildTasks.pause(slice);
+      for(const y of [-14.4,-27.6]){
+        for(const s of [-1,1])for(let j=0;j<4;j++){
+          const n=add(light,-6+s*21,y+.046,-24+j*20);
+          n.rotation.x=-pi/2;n.scale.y=24;
+          pools.push(n);
+        }
+        for(const z of [-26,34,40]){
+          const n=add(light,-6,y+.044,z);
+          n.rotation.x=-pi/2;n.scale.y=17;
+          pools.push(n);
+        }
+      }
+      const water=add(light,-6,models.basin.level+.018,1);
+      water.rotation.x=-pi/2;water.scale.y=22;
+      pools.push(water);
+      for(let i=0;i<4;i++){
+        // Keep the moving light sheets beyond the glass, including the landings.
+        const a=i*pi*.5,d=i%2?42:i===2?57:49,z=i%2?16:6;
+        for(const s of [-1,1]){
+          const n=add(rays,-6+Math.sin(a)*d+Math.cos(a)*s*16,-14,z+Math.cos(a)*d-Math.sin(a)*s*16,a);
+          n.scale.x=32;n.scale.y=36;
+          curtains.push(n);
+        }
+      }
+    }
+    let approach=0,rate=0,distance=0;
+    const update=(dt,now,calm,sky)=>{
+      current.sampleAt(now);
+      const age=current.age,t=current.updateBay(now,calm);
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
-      life.update(t,dive.region>0?200:calm?(tide<141?60:200):tide,calm,calm?0:approach);
-      models.update(t,age,dive.update(dt,calm),calm,dive.mask);
+      life.update(t,calm,calm?0:approach);
+      const whale=life.leviathan.body;
+      const shadow=whale.visible && !calm ? Math.max(0,1-Math.abs(whale.position.x+6)/65) : 0;
+      models.update(t,age,calm);
       current.scatter=!calm && age>3 && age<12?Math.sin(pi*.5*Math.min(1,(age-3)/1.5,(12-age)/6)):0;
-      current.dim=1-.53*current.scatter;
+      current.dim=(1-.53*current.scatter)*(1-.27*shadow);
       const storm=calm?0:Math.max(0,Math.cos(t*.103))**36;
       for(let i=0;i<pools.length;i++){
         const p=pools[i],k=t*.28+i;
         p.scale.x=24+1.7*Math.sin(k);p.rotation.y=.41*i+.12*Math.sin(k*.6);
-        p.smokeOpacity=(.68+.22*Math.cos(k)+storm*.18)*current.dim;
+        p.smokeOpacity=(.68+.22*Math.cos(k)+storm*.18)*current.dim*(1-BL.math.clamp((p.position.z-3)/14,0,1));
+        p.glow=1+(sky?.power?sky.power*(calm?.4:1+.62*Math.cos(i*.67-sky.age)):0);
       }
       for(let i=0;i<curtains.length;i++){
         const shaft=curtains[i];
         shaft.rotation.z=.12*Math.cos(t*.14+i);
-        shaft.smokeOpacity=.64+.18*Math.sin(t*.33+i)+.17*storm;
+        shaft.smokeOpacity=(.64+.18*Math.sin(t*.33+i)+.17*storm)*(1-BL.math.clamp((shaft.position.z-4)/22,0,1));
       }
       const demand=current.fresh?Math.min(1,current.inflow/3000):.23;
       rate+=(demand-rate)*Math.min(1,dt*.64);
@@ -151,15 +172,21 @@
         const a=i*2.4+t*.21,arc=i*.48+age*.43;
         p.x=-6+((calm?0:distance)+i*27)%69-34.5;
         p.y=-6-(i*7%24)+Math.sin(a);p.z=54+4*Math.sin(2*a);
+        if(shadow){
+          const gap=p.x-whale.position.x;
+          p.y+=Math.tanh(p.y+16)*shadow*5.5*Math.max(0,1-Math.abs(gap)/28);
+        }
         if(fold){
           p.x+=(Math.cos(arc)*11-6-p.x)*fold;
           p.y+=(-16+7*Math.sin(arc)-p.y)*fold;
         }
+        // The entire formation has to clear the rock, even during a block.
+        p.y=BL.pokerOceanModels.channelY(p.y,p.z);
         n.glow=burst?1.7:.79+.16*Math.cos(a);
+        if(sky?.power)n.glow+=sky.power*(calm?.32:.88+.71*Math.sin(i*.96-sky.age*1.9));
       }
     };
-    return Object.assign(current,{stats,block,replay,summon,update,dive,near:dive.near,use:dive.use,view:dive.view,
-      close:dive.close,dispose:dive.dispose});
+    return Object.assign(current,{life,models,schools,pools,update});
   };
-  BL.pokerOcean=Object.freeze({buildSteps});
+  BL.pokerOcean=Object.freeze({create,buildSteps});
 })();

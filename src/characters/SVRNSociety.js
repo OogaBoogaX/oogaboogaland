@@ -196,9 +196,7 @@
           const v = makeVox();
           v.fill(0, 3, 2, 4, 0, 3, k.skinJ);
           v.fill(0, 3, 1, 1, 0, 3, shoe);
-          v.fill(0, 3, 0, 0, 0, 5, sole);
-          v.set(side < 0 ? 3 : 0, 0, 6, sole);
-          v.set(side < 0 ? 1 : 2, 0, 6, sole);
+          // OBL helper shoeSole 16268cb8e1f6683ba75d2e1f84fd118d2a731aa7e9b3baed4b03907adf3f5804
           return v;
         };
         k.parts.legR.geometry = k.vg(foot(-1), { x: -2 * u, y: -5 * u, z: -2.5 * u });

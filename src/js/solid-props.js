@@ -3,28 +3,50 @@
 // `shoulderAt` and `isActive`.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
-  const { mat4 } = BL.math;
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
+  const { mat4, outwardBoxes } = BL.math;
   const EPS = 1e-7, geometries = new WeakMap();
   // Props use their render mesh or an explicit collision shell; a shared local-space tree preserves openings in
   // arches and branches without voxelizing each placed copy or rebuilding triangles when a prop moves.
+  // One node is a 32-byte record: its box rounded outward to float32, its range and its children.
+  const flat = (nodes) => {
+    const boxes = new Float64Array(nodes.length * 6), link = new Int32Array(nodes.length * 4), whole = nodes.length ? nodes[0].box : null;
+    for (let n = 0; n < nodes.length; n++) {
+      boxes.set(nodes[n].box, n * 6);
+      link[n * 4] = nodes[n].from; link[n * 4 + 1] = nodes[n].to; link[n * 4 + 2] = nodes[n].left; link[n * 4 + 3] = nodes[n].right;
+    }
+    return { length: nodes.length, box: outwardBoxes(boxes), link, whole };
+  };
+  const misses = (b, at, q) => !(b[at] <= q[3] + EPS && b[at + 3] >= q[0] - EPS && b[at + 1] <= q[4] + EPS && b[at + 4] >= q[1] - EPS && b[at + 2] <= q[5] + EPS && b[at + 5] >= q[2] - EPS);
   const geometryOf = (geometry) => {
     geometry = geometry.collisionGeometry || geometry;
     let cached = geometries.get(geometry);
     if (cached) return cached;
     const vertices = geometry.verts, triangles = [], bounds = [], order = [], gorillaStep = [], supportOnly = [], ragePass = [];
-    for (const face of geometry.faces) for (let i = 1; i + 1 < face.i.length; i++) {
-      const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
-      const ux = vertices[b] - vertices[a], uy = vertices[b + 1] - vertices[a + 1], uz = vertices[b + 2] - vertices[a + 2];
-      const vx = vertices[c] - vertices[a], vy = vertices[c + 1] - vertices[a + 1], vz = vertices[c + 2] - vertices[a + 2];
-      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
-      order.push(order.length);
-      gorillaStep.push(face.gorillaStep ? 1 : 0);
-      supportOnly.push(face.supportOnly ? 1 : 0);
-      ragePass.push(face.ragePass ? 1 : 0);
-      triangles.push(a, b, c);
-      bounds.push(Math.min(vertices[a], vertices[b], vertices[c]), Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]),
-        Math.max(vertices[a], vertices[b], vertices[c]), Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]));
+    const cursor = BL.compactGeometry?.storageOf(geometry) ? BL.compactGeometry.createCursor(geometry) : null;
+    for (let index = 0; index < geometry.faces.length; index++) {
+      const face = cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : geometry.faces[index];
+      for (let i = 1; i + 1 < face.i.length; i++) {
+        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
+        const ux = vertices[b] - vertices[a], uy = vertices[b + 1] - vertices[a + 1], uz = vertices[b + 2] - vertices[a + 2];
+        const vx = vertices[c] - vertices[a], vy = vertices[c + 1] - vertices[a + 1], vz = vertices[c + 2] - vertices[a + 2];
+        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
+        order.push(order.length);
+        gorillaStep.push(face.gorillaStep ? 1 : 0);
+        supportOnly.push(face.supportOnly ? 1 : 0);
+        ragePass.push(face.ragePass ? 1 : 0);
+        triangles.push(a, b, c);
+        bounds.push(Math.min(vertices[a], vertices[b], vertices[c]), Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]),
+          Math.max(vertices[a], vertices[b], vertices[c]), Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]));
+      }
+    }
+    // All levels of this tree sort the same triangle centres. Form their keys once,
+    // and share the stable sort workspace down the two disjoint branches.
+    const centres = new Float64Array(order.length * 3), scratch = BL.math.sortScratch(order.length);
+    for (let i = 0; i < centres.length; i++) {
+      const at = (i / 3 | 0) * 6 + i % 3;
+      centres[i] = bounds[at] + bounds[at + 3];
     }
     const nodes = [];
     const build = (from, to) => {
@@ -39,22 +61,47 @@
         let axis = 0;
         if (box[4] - box[1] > box[3] - box[0]) axis = 1;
         if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
-        const sorted = order.slice(from, to).sort((a, b) => bounds[a * 6 + axis] + bounds[a * 6 + axis + 3] - bounds[b * 6 + axis] - bounds[b * 6 + axis + 3]);
-        for (let i = 0; i < sorted.length; i++) order[from + i] = sorted[i];
+        BL.math.sortByKey(order, from, to, centres, 3, axis, scratch);
         const middle = (from + to) >>> 1;
         node.left = build(from, middle); node.right = build(middle, to);
       }
       return index;
     };
     if (order.length) build(0, order.length);
-    cached = { vertices, triangles: new Uint32Array(triangles), order: new Uint32Array(order), gorillaStep: Uint8Array.from(gorillaStep), supportOnly: Uint8Array.from(supportOnly), ragePass: Uint8Array.from(ragePass), nodes };
+    cached = { vertices, triangles: new Uint32Array(triangles), order: new Uint32Array(order), gorillaStep: Uint8Array.from(gorillaStep), supportOnly: Uint8Array.from(supportOnly), ragePass: Uint8Array.from(ragePass), nodes: flat(nodes) };
     geometries.set(geometry, cached);
     return cached;
+  };
+  // Maximum height of a triangle over a circular footprint, including contacts along its edges and the
+  // steepest point inside the disk.
+  const triangleTop = (triangle, x, z, radius, direction) => {
+    const ax = triangle[0], ay = triangle[1] * direction, az = triangle[2];
+    const bx = triangle[3] - ax, by = triangle[4] * direction - ay, bz = triangle[5] - az, cx = triangle[6] - ax, cy = triangle[7] * direction - ay, cz = triangle[8] - az;
+    const determinant = bx * cz - bz * cx;
+    if (Math.abs(determinant) < 1e-12) return -Infinity;
+    const gx = (by * cz - cy * bz) / determinant, gz = (bx * cy - cx * by) / determinant, length = Math.hypot(gx, gz), scale = length ? radius / length : 0;
+    const px = x + gx * scale - ax, pz = z + gz * scale - az, u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
+    let top = u >= -EPS && v >= -EPS && u + v <= 1 + EPS ? ay + gx * px + gz * pz : -Infinity;
+    for (let edge = 0; edge < 3; edge++) {
+      const p = edge * 3, q = (edge + 1) % 3 * 3, dx = triangle[q] - triangle[p], dz = triangle[q + 2] - triangle[p + 2], dy = (triangle[q + 1] - triangle[p + 1]) * direction;
+      const length2 = dx * dx + dz * dz;
+      if (!length2) continue;
+      const ex = x - triangle[p], ez = z - triangle[p + 2], middle = (ex * dx + ez * dz) / length2, rx = ex - dx * middle, rz = ez - dz * middle, remaining = radius * radius - rx * rx - rz * rz;
+      if (remaining < -1e-12) continue;
+      const half = Math.sqrt(Math.max(0, remaining) / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
+      if (lo <= hi) top = Math.max(top, triangle[p + 1] * direction + dy * (dy > 0 ? hi : lo));
+    }
+    return top;
   };
   const create = () => {
     const entries = [], registered = new Map(), transforms = new WeakMap(), stack = new Int32Array(64), triangle = new Float64Array(9), query = new Float64Array(6);
     const clipA = new Float64Array(15), clipB = new Float64Array(15);
     let shoulderPolygons = new Float64Array(0), shoulderAcross = new Float64Array(0), shoulderSeen = new Uint8Array(0), shoulderQueue = new Int32Array(0);
+    const growShoulder = (need) => {
+      const size = Math.max(256, need * 2), polygons = new Float64Array(size * 15), across = new Float64Array(size * 2);
+      polygons.set(shoulderPolygons); across.set(shoulderAcross);
+      shoulderPolygons = polygons; shoulderAcross = across; shoulderSeen = new Uint8Array(size); shoulderQueue = new Int32Array(size);
+    };
     const stats = { nodes: 0, active: 0, transforms: 0, triangles: 0, queries: 0, triangleTests: 0, candidates: 0 };
     let generation = 0;
     // Broad phase: a uniform XZ grid of entry indices over the union of entry boxes, rebuilt by counting sort
@@ -72,18 +119,28 @@
     // handles every unrelated node. Registered nodes' local/world are written only here and by that traversal,
     // from exactly the shadowed inputs, so while the shadow still matches the matrices hold what a recompute
     // would write and the fromTRS/multiply is skipped.
-    const transformState = () => ({ stamp: 0, active: false, version: 0, parent: null, parentVersion: -1, values: new Float64Array(13) });
-    const refreshWorld = (node) => {
+    const transformState = () => ({ stamp: 0, active: false, version: 0, parent: null, parentState: null, parentVersion: -1, values: new Float64Array(13) });
+    const stateOf = (node) => {
       let state = transforms.get(node);
       if (!state) { state = transformState(); transforms.set(node, state); }
+      return state;
+    };
+    const refreshWorld = (node, state) => {
       if (state.stamp === generation) return state.active;
       state.stamp = generation;
-      const active = node.visible && (!node.parent || refreshWorld(node.parent));
+      // Cache the parent lookup, not the relationship. A reparented branch
+      // must consult the new ancestor even when both versions happen to match.
+      if (state.parent !== node.parent) {
+        state.parent = node.parent;
+        state.parentState = node.parent ? stateOf(node.parent) : null;
+        state.parentVersion = -1;
+      }
+      const active = node.visible && (!node.parent || refreshWorld(node.parent, state.parentState));
       state.active = active;
       if (!active) return false;
       const values = state.values, p = node.position, r = node.rotation, s = node.scale, q = node.quaternion;
-      const parentVersion = node.parent ? transforms.get(node.parent).version : 0;
-      const changed = !state.version || state.parent !== node.parent || state.parentVersion !== parentVersion
+      const parentVersion = state.parentState ? state.parentState.version : 0;
+      const changed = !state.version || state.parentVersion !== parentVersion
         || values[0] !== p.x || values[1] !== p.y || values[2] !== p.z || values[3] !== s.x || values[4] !== s.y || values[5] !== s.z
         || values[6] !== r.x || values[7] !== r.y || values[8] !== r.z || values[9] !== (q ? q[0] : 0) || values[10] !== (q ? q[1] : 0)
         || values[11] !== (q ? q[2] : 0) || values[12] !== (q ? q[3] : 0);
@@ -91,7 +148,7 @@
       values[0] = p.x; values[1] = p.y; values[2] = p.z; values[3] = s.x; values[4] = s.y; values[5] = s.z;
       values[6] = r.x; values[7] = r.y; values[8] = r.z; values[9] = q ? q[0] : 0; values[10] = q ? q[1] : 0;
       values[11] = q ? q[2] : 0; values[12] = q ? q[3] : 0;
-      state.parent = node.parent; state.parentVersion = parentVersion; state.version++;
+      state.parentVersion = parentVersion; state.version++;
       if (node.quaternion) mat4.fromTQS(node.local, node.position, node.quaternion, node.scale);
       else mat4.fromTRS(node.local, node.position, node.rotation, node.scale);
       if (node.parent) mat4.multiply(node.world, node.parent.world, node.local);
@@ -112,12 +169,7 @@
           const geometry = geometryOf(node.geometry);
           if (geometry.nodes.length) {
             const count = geometry.triangles.length / 3;
-            if (count > shoulderSeen.length) {
-              shoulderPolygons = new Float64Array(count * 15);
-              shoulderAcross = new Float64Array(count * 2);
-              shoulderSeen = new Uint8Array(count); shoulderQueue = new Int32Array(count);
-            }
-            const entry = { node, geometry, world: mat4.create(), inverse: mat4.create(), inverseStale: true, box: new Float64Array(6), span: new Int32Array(4), active: false, initialized: false, orientation: 1, shoulderOnly,
+            const entry = { node, geometry, state: stateOf(node), boxVersion: -1, world: mat4.create(), inverse: mat4.create(), inverseStale: true, box: new Float64Array(6), span: new Int32Array(4), active: false, initialized: false, orientation: 1, shoulderOnly,
               gorillaSteps: node.gorillaSteps || node.geometry.gorillaSteps, gorillaStepAll: !!node.gorillaStepAll, ragePass };
             entries.push(entry); registered.set(node, entry); gridDirty = true;
             stats.triangles += geometry.triangles.length / 3;
@@ -139,20 +191,22 @@
     const sync = () => {
       generation++;
       stats.active = stats.transforms = 0;
-      for (const entry of entries) {
-        entry.active = refreshWorld(entry.node);
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index];
+        entry.active = refreshWorld(entry.node, entry.state);
         if (!entry.active) continue;
         const world = entry.node.world;
-        let changed = !entry.initialized;
-        for (let i = 0; i < 16 && !changed; i++) changed = world[i] !== entry.world[i];
-        if (changed) {
+        // The version covers every ancestor. Only a successful box build
+        // consumes it, so a temporarily singular prop stays inactive.
+        if (entry.state.version !== entry.boxVersion) {
           const determinant = world[0] * (world[5] * world[10] - world[6] * world[9]) - world[4] * (world[1] * world[10] - world[2] * world[9]) + world[8] * (world[1] * world[6] - world[2] * world[5]);
           // Opening crates can collapse their scale to zero before removal (|determinant| < 1e-12).
           if (Math.abs(determinant) < 1e-12) { entry.active = false; continue; }
           entry.orientation = determinant < 0 ? -1 : 1;
           // Animated parts move every frame; invert only when a query first needs the new pose.
+          entry.boxVersion = entry.state.version;
           entry.world.set(world); entry.inverseStale = true; entry.initialized = true;
-          const box = entry.geometry.nodes[0].box;
+          const box = entry.geometry.nodes.whole;
           const x = (box[0] + box[3]) / 2, y = (box[1] + box[4]) / 2, z = (box[2] + box[5]) / 2;
           const hx = (box[3] - box[0]) / 2, hy = (box[4] - box[1]) / 2, hz = (box[5] - box[2]) / 2;
           for (let axis = 0; axis < 3; axis++) {
@@ -268,27 +322,6 @@
       }
       stats.triangleTests++;
     };
-    // Maximum height of a triangle over a circular footprint, including contacts along its edges and the
-    // steepest point inside the disk.
-    const triangleTop = (x, z, radius, direction) => {
-      const ax = triangle[0], ay = triangle[1] * direction, az = triangle[2];
-      const bx = triangle[3] - ax, by = triangle[4] * direction - ay, bz = triangle[5] - az, cx = triangle[6] - ax, cy = triangle[7] * direction - ay, cz = triangle[8] - az;
-      const determinant = bx * cz - bz * cx;
-      if (Math.abs(determinant) < 1e-12) return -Infinity;
-      const gx = (by * cz - cy * bz) / determinant, gz = (bx * cy - cx * by) / determinant, length = Math.hypot(gx, gz), scale = length ? radius / length : 0;
-      const px = x + gx * scale - ax, pz = z + gz * scale - az, u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
-      let top = u >= -EPS && v >= -EPS && u + v <= 1 + EPS ? ay + gx * px + gz * pz : -Infinity;
-      for (let edge = 0; edge < 3; edge++) {
-        const p = edge * 3, q = (edge + 1) % 3 * 3, dx = triangle[q] - triangle[p], dz = triangle[q + 2] - triangle[p + 2], dy = (triangle[q + 1] - triangle[p + 1]) * direction;
-        const length2 = dx * dx + dz * dz;
-        if (!length2) continue;
-        const ex = x - triangle[p], ez = z - triangle[p + 2], middle = (ex * dx + ez * dz) / length2, rx = ex - dx * middle, rz = ez - dz * middle, remaining = radius * radius - rx * rx - rz * rz;
-        if (remaining < -1e-12) continue;
-        const half = Math.sqrt(Math.max(0, remaining) / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
-        if (lo <= hi) top = Math.max(top, triangle[p + 1] * direction + dy * (dy > 0 ? hi : lo));
-      }
-      return top;
-    };
     const surfaceAt = (x, z, y, maxStep, radius, ignore, direction, out = null, skipGorillaSteps = false, accept = null, skipRageProps = false) => {
       stats.queries++;
       if (out) out.node = null;
@@ -304,17 +337,17 @@
         localQuery(entry, x - radius, low, z - radius, x + radius, high, z + radius);
         let size = 1; stack[0] = 0;
         while (size) {
-          const node = entry.geometry.nodes[stack[--size]];
-          if (!overlaps(node.box, query[0], query[1], query[2], query[3], query[4], query[5])) continue;
-          if (node.left >= 0) { stack[size++] = node.left; stack[size++] = node.right; continue; }
-          for (let i = node.from; i < node.to; i++) {
+          const node = stack[--size], tree = entry.geometry.nodes, link = tree.link;
+          if (misses(tree.box, node * 6, query)) continue;
+          if (link[node * 4 + 2] >= 0) { stack[size++] = link[node * 4 + 2]; stack[size++] = link[node * 4 + 3]; continue; }
+          for (let i = link[node * 4]; i < link[node * 4 + 1]; i++) {
             const index = entry.geometry.order[i];
             if (direction < 0 && entry.geometry.supportOnly[index] || skipGorillaSteps && entry.geometry.gorillaStep[index]
               || skipRageProps && entry.geometry.ragePass[index]) continue;
             transformTriangle(entry, index);
             const ny = ((triangle[5] - triangle[2]) * (triangle[6] - triangle[0]) - (triangle[3] - triangle[0]) * (triangle[8] - triangle[2])) * entry.orientation;
             if (ny * direction <= 1e-10) continue;
-            const top = triangleTop(x, z, radius, direction);
+            const top = triangleTop(triangle, x, z, radius, direction);
             if (top <= limit + EPS && top > best) {
               best = top;
               if (out) out.node = entry.node;
@@ -331,10 +364,10 @@
       localQuery(entry, x, y, z, x, entry.box[4] + EPS, z);
       let winding = 0, size = 1; stack[0] = 0;
       while (size) {
-        const node = entry.geometry.nodes[stack[--size]];
-        if (!overlaps(node.box, query[0], query[1], query[2], query[3], query[4], query[5])) continue;
-        if (node.left >= 0) { stack[size++] = node.left; stack[size++] = node.right; continue; }
-        for (let i = node.from; i < node.to; i++) {
+        const node = stack[--size], tree = entry.geometry.nodes, link = tree.link;
+        if (misses(tree.box, node * 6, query)) continue;
+        if (link[node * 4 + 2] >= 0) { stack[size++] = link[node * 4 + 2]; stack[size++] = link[node * 4 + 3]; continue; }
+        for (let i = link[node * 4]; i < link[node * 4 + 1]; i++) {
           const index = entry.geometry.order[i];
           if (entry.geometry.supportOnly[index] || skipGorillaSteps && entry.geometry.gorillaStep[index]
             || skipRageProps && entry.geometry.ragePass[index]) continue;
@@ -349,7 +382,7 @@
             if (cross < -1e-12 || Math.abs(cross) <= 1e-12 && !(dz > 0 || dz === 0 && dx < 0)) { covered = false; break; }
           }
           if (!covered) continue;
-          const height = triangleTop(x, z, 0, 1);
+          const height = triangleTop(triangle, x, z, 0, 1);
           if (height > y + EPS) winding -= sign * entry.orientation;
         }
       }
@@ -370,10 +403,10 @@
         localQuery(entry, x0, y0, z0, x1, y1, z1);
         let size = 1; stack[0] = 0;
         while (size) {
-          const node = entry.geometry.nodes[stack[--size]];
-          if (!overlaps(node.box, query[0], query[1], query[2], query[3], query[4], query[5])) continue;
-          if (node.left >= 0) { stack[size++] = node.left; stack[size++] = node.right; continue; }
-          for (let i = node.from; i < node.to; i++) {
+          const node = stack[--size], tree = entry.geometry.nodes, link = tree.link;
+          if (misses(tree.box, node * 6, query)) continue;
+          if (link[node * 4 + 2] >= 0) { stack[size++] = link[node * 4 + 2]; stack[size++] = link[node * 4 + 3]; continue; }
+          for (let i = link[node * 4]; i < link[node * 4 + 1]; i++) {
             const index = entry.geometry.order[i];
             if (entry.geometry.supportOnly[index] || skipGorillaSteps && entry.geometry.gorillaStep[index]
               || skipRageProps && entry.geometry.ragePass[index]) continue;
@@ -393,7 +426,7 @@
             if (side < -tolerance) {
               // A cap can overlap the body's edge while its centre is outside the mesh. Horizontal
               // travel separates that contact along the cap's boundary, rather than its vertical normal.
-              if (Math.hypot(nx, nz) > tolerance || Number.isFinite(triangleTop(x, z, 0, 1))) return false;
+              if (Math.hypot(nx, nz) > tolerance || Number.isFinite(triangleTop(triangle, x, z, 0, 1))) return false;
               let nearest = Infinity, separating = 0;
               for (let edge = 0; edge < 3; edge++) {
                 const a = edge * 3, b = (edge + 1) % 3 * 3;
@@ -563,16 +596,17 @@
         localQuery(entry, x0, bottomY, z0, x1, y + height, z1);
         let size = 1, count = 0, nearest = -1; stack[0] = 0;
         while (size) {
-          const node = entry.geometry.nodes[stack[--size]];
-          if (!overlaps(node.box, query[0], query[1], query[2], query[3], query[4], query[5])) continue;
-          if (node.left >= 0) { stack[size++] = node.left; stack[size++] = node.right; continue; }
-          for (let i = node.from; i < node.to; i++) {
+          const node = stack[--size], tree = entry.geometry.nodes, link = tree.link;
+          if (misses(tree.box, node * 6, query)) continue;
+          if (link[node * 4 + 2] >= 0) { stack[size++] = link[node * 4 + 2]; stack[size++] = link[node * 4 + 3]; continue; }
+          for (let i = link[node * 4]; i < link[node * 4 + 1]; i++) {
             const index = entry.geometry.order[i];
             if (entry.geometry.supportOnly[index] || skipRageProps && entry.geometry.ragePass[index]) continue;
             transformTriangle(entry, index);
             const top = Math.max(triangle[1], triangle[4], triangle[7]);
             if (top <= bottomY + EPS || Math.min(triangle[1], triangle[4], triangle[7]) >= y + height - EPS) continue;
             const start = count * 15, contact = count * 2;
+            if (count >= shoulderSeen.length) growShoulder(count + 1);
             shoulderAcross[contact] = Infinity; shoulderAcross[contact + 1] = -Infinity;
             let distance = Infinity;
             if (bottomY < y && top > y + EPS) {
@@ -623,6 +657,6 @@
   };
   // A mesh's shared collision tree, built ahead of its first `add` (a released hub's return builds its large ones behind
   // the fade, a mesh a task).
-  const prepare = (geometry) => { geometryOf(geometry); };
-  BL.solidProps = { create, prepare };
+  // The offline prop catalog also reads the prepared collision triangles for the server.
+  BL.solidProps = { create, prepare: geometryOf, triangleTop };
 })();

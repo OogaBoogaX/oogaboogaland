@@ -6,11 +6,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "../worker/src/ooga-manifest.js";
 import { checkBaked } from "./character-bake.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, REPO = /^[A-Za-z0-9._-]{1,100}$/, SHA = /^[a-f0-9]{40}$/;
-export const MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4;
+export { MANIFEST_BYTES, CHARACTERS_PER_REPO };
 
 const api = async (path) => {
   const headers = { accept: "application/vnd.github+json", "user-agent": "oogaboogaland-character-repo" };
@@ -36,14 +37,11 @@ export const readRepository = async (full) => {
   if (info.owner?.type !== "User") throw new Error("A character repository belongs to a person's own account");
   const login = info.owner.login, head = await api(`repos/${owner}/${repo}/commits/${encodeURIComponent(info.default_branch)}`);
   if (!SHA.test(head.sha || "")) throw new Error("No head commit");
-  const manifest = JSON.parse(await file(login, info.name, head.sha, "ooga.json", MANIFEST_BYTES));
-  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters) || !manifest.characters.length
-    || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters")
-    || !manifest.characters.every((h) => NAME.test(h)) || new Set(manifest.characters.map((h) => h.toLowerCase())).size !== manifest.characters.length)
-    throw new Error("ooga.json: { \"standard\": 1, \"characters\": [up to four handles] }");
+  const manifest = parseManifest(await file(login, info.name, head.sha, "ooga.json", MANIFEST_BYTES));
+  if (!manifest.characters.length) throw new Error("ooga.json names no characters to import");
   const out = [];
   for (const handle of manifest.characters) {
-    const text = await file(login, info.name, head.sha, `characters/${handle}/character.json`, 2 * 1024 * 1024);
+    const text = await file(login, info.name, head.sha, characterPath(manifest.standard, handle), 2 * 1024 * 1024);
     const problem = checkBaked(text);
     if (problem) throw new Error(`${handle}: ${problem}`);
     const data = JSON.parse(text), c = data.character;

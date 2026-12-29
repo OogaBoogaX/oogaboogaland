@@ -96,15 +96,20 @@
     const inv = r.invoice, b = r.bananas, rate = r.rate;
     if (typeof r.request !== "string" || !inv || typeof inv.id !== "string" || typeof inv.bolt11 !== "string" && inv.bolt11 != null || !isNumber(inv.expires)) return { error: "invalid" };
     invoiceMessageMax = body.handle === undefined ? 80 : MESSAGE_MAX;
-    if (ownInvoices.has(inv.id)) ownRequestSats.delete(ownInvoices.get(inv.id));
-    ownInvoices.set(inv.id, r.request);
+    if (ownInvoices.has(inv.id)) ownRequestSats.delete(ownInvoices.get(inv.id).request);
+    ownInvoices.set(inv.id, { request: r.request, lightningUntil: inv.bolt11 ? inv.expires * 1000 : 0 });
     ownRequestSats.set(r.request, sats);
     if (ownInvoices.size > OWN_MAX) {
       const oldest = ownInvoices.keys().next().value;
-      ownRequestSats.delete(ownInvoices.get(oldest));
+      ownRequestSats.delete(ownInvoices.get(oldest).request);
       ownInvoices.delete(oldest);
     }
     if (ownRequestSats.size > OWN_MAX) ownRequestSats.delete(ownRequestSats.keys().next().value);
+    // Don't wait for the first payment on a long-silent connection. The QR can show immediately.
+    if (inv.bolt11 && live) {
+      if (!socket || state.synced && Date.now() - lastHeard >= PAYING) resume();
+      else if (state.synced) watchSocket();
+    }
     return {
       request: r.request,
       invoice: { id: inv.id, bolt11: inv.bolt11 || null, expires: inv.expires },
@@ -122,6 +127,7 @@
     if (handle !== undefined) body.handle = sanitize(handle, HANDLE_MAX).replace(/^@+/, "").trim() || "anon";
     return call("/donations/note", body);
   };
+  // Asking for an address leaves Lightning payable on Back, so its shorter socket wait lasts until payment or expiry.
   // Switches a request's invoice to on-chain as well: `{ address, sats }`, the address and what to send there (more than
   // the invoice when the store adds a network fee), checked, or `{ error }` (`expired` once the invoice has).
   const onchain = async (request) => {
@@ -143,7 +149,7 @@
   // Only this page's own paid invoices enter its remembered-name suggestions, even after leaving a kiosk.
   const receivedOwnInvoice = (id) => {
     if (!ownInvoices.has(id)) return false;
-    ownRequestSats.delete(ownInvoices.get(id));
+    ownRequestSats.delete(ownInvoices.get(id).request);
     ownInvoices.delete(id);
     return true;
   };
@@ -153,7 +159,7 @@
   // API's last word on whether donations are open, and `state.network` the network it takes payments on, each null
   // before it has said. `state.tally` is its latest tally, null before the first.
   const SOCKET_MIN = 1000, SOCKET_MAX = 60000, PLAYED = 64, RECENT_MAX = 20, RECENT_KEEP = 2 * RECENT_MAX;
-  const state = { open: null, network: null, connected: false, attempts: 0, donations: 0, tally: null, board: null, boardSats: null, recent: null, limits: null };
+  const state = { open: null, network: null, connected: false, synced: false, attempts: 0, donations: 0, tally: null, board: null, boardSats: null, recent: null, limits: null };
   const limitsOf = (v) => v && Number.isSafeInteger(v.minSats) && v.minSats > 0
     && Number.isSafeInteger(v.maxSats) && v.maxSats >= v.minSats
     && Number.isSafeInteger(v.lightningMaxSats) && v.lightningMaxSats > 0 && v.lightningMaxSats <= v.maxSats
@@ -166,7 +172,7 @@
     return () => readers.delete(reader);
   };
   const played = new Array(PLAYED).fill(""), handlers = { donation: null, status: null, pile: null, board: null, seen: null };
-  let socket = null, timer = 0, backoff = SOCKET_MIN, after = "", playedAt = 0, live = false;
+  let socket = null, previous = null, timer = 0, watchTimer = 0, lastHeard = 0, backoff = SOCKET_MIN, after = "", playedAt = 0, live = false;
   const donationOf = (d) => {
     if (!d || typeof d.id !== "string" || !d.id || d.id.length > 64 || !Number.isInteger(d.sats) || d.sats <= 0 || !isNumber(d.at)) return null;
     return { id: d.id, sats: d.sats, handle: sanitize(d.handle, HANDLE_MAX), message: carried(d.sats, d.message), at: d.at };
@@ -212,7 +218,7 @@
     for (const h of t.hours) if (hours.length < TALLY_HOURS && Array.isArray(h) && isNumber(h[0]) && isNumber(h[1]) && isNumber(h[2])) hours.push([h[0], Math.max(0, h[1]), Math.max(0, h[2])]);
     return { count: Math.max(0, t.count), sats: Math.max(0, t.sats), bananas: Math.max(0, t.bananas), last: Math.max(0, t.last), hours, rate: rateOf(t.rate) };
   };
-  const onMessage = (text) => {
+  const onMessage = (text, current) => {
     let data;
     try {
       data = JSON.parse(text);
@@ -220,7 +226,10 @@
       return;
     }
     if (!data || typeof data !== "object") return;
-    backoff = SOCKET_MIN;
+    if (current) {
+      lastHeard = Date.now();
+      backoff = SOCKET_MIN;
+    } else if (state.connected && data.type !== "seen" && data.type !== "donation") return;
     if (data.type === "status" && typeof data.open === "boolean") {
       state.open = data.open;
       if (!state.recent) state.recent = [];
@@ -275,7 +284,15 @@
       notify();
     } else if (data.type === "tally") {
       const tally = tallyOf(data);
-      if (tally) { state.tally = tally; notify(); }
+      if (tally) {
+        state.tally = tally;
+        if (current) {
+          state.synced = true;
+          closeSocket(previous);
+          previous = null;
+        }
+        notify();
+      }
     } else if (data.type === "seen" && typeof data.id === "string" && data.id && Number.isInteger(data.sats) && data.sats > 0 && Number.isInteger(data.due) && data.due > 0 && Number.isInteger(data.left) && data.left >= 0) {
       // An on-chain payment seen before its block: everything received on that invoice so far, its amount, and what
       // is left to send, the network fee for a second payment included (0 once it is all there).
@@ -290,6 +307,53 @@
     timer = window.setTimeout(connect, backoff * (0.8 + Math.random() * 0.4));
     backoff = Math.min(SOCKET_MAX, backoff * 2);
   };
+  // The server only pushes, and even its five-minute price check can be silent. A fresh connection
+  // reads the figures again and replays missed tips. Keep listening while away (seen isn't replayed).
+  const QUIET = 360000, PAYING = 30000, STARTING = 20000;
+  const closeSocket = (ws) => {
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    ws.close();
+  };
+  const dropSocket = () => {
+    window.clearTimeout(watchTimer);
+    watchTimer = 0;
+    closeSocket(socket);
+    socket = null;
+    state.connected = state.synced = false;
+    if (live) notify();
+  };
+  const resume = () => {
+    if (!live || document.hidden || socket && !state.synced && watchTimer) return;
+    window.clearTimeout(timer);
+    // Keep one listener for non-replayed on-chain notices until the replacement has a
+    // valid tally, even if its first attempt fails. Only the replacement can end the wait.
+    if (state.connected && !previous) {
+      previous = socket;
+      socket = null;
+    }
+    dropSocket();
+    connect();
+  };
+  const stalled = () => {
+    watchTimer = 0;
+    if (document.hidden) return;
+    if (state.synced) return resume();
+    dropSocket();
+    retry();
+  };
+  const watchSocket = () => {
+    window.clearTimeout(watchTimer);
+    let delay = STARTING;
+    if (state.synced) {
+      delay = QUIET;
+      const now = Date.now();
+      for (const invoice of ownInvoices.values()) {
+        if (invoice.lightningUntil > now) { delay = PAYING; break; }
+      }
+    }
+    watchTimer = window.setTimeout(stalled, delay);
+  };
   const connect = () => {
     timer = 0;
     if (!live || socket) return;
@@ -302,11 +366,15 @@
       return;
     }
     socket = ws;
+    watchSocket();
     ws.onopen = () => { state.connected = true; };
-    ws.onmessage = (e) => onMessage(e.data);
+    ws.onmessage = (e) => {
+      onMessage(e.data, socket === ws);
+      if (socket === ws && state.synced) watchSocket();
+    };
     ws.onclose = () => {
-      if (socket === ws) socket = null;
-      state.connected = false;
+      if (ws === previous) { previous = null; return; }
+      dropSocket();
       retry();
     };
     ws.onerror = () => {};
@@ -347,6 +415,8 @@
     }
     if (typeof WebSocket === "undefined") return;
     live = true;
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
     connect();
   };
   // Each donation reaches `onDonation(donation, bananas)`, `bananas` the API's `{ exact, rounded }` in real mode and
@@ -358,17 +428,17 @@
     subscribed = true;
     begin();
     return () => {
+      if (live) {
+        document.removeEventListener("visibilitychange", resume);
+        window.removeEventListener("online", resume);
+      }
       subscribed = live = false;
       window.clearTimeout(simTimer);
       window.clearTimeout(timer);
       simTimer = timer = 0;
-      if (socket) {
-        const ws = socket;
-        socket = null;
-        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
-        ws.close();
-      }
-      state.connected = false;
+      dropSocket();
+      closeSocket(previous);
+      previous = null;
     };
   };
   // The page's own Worker reaches the API: real mode from now on. The answer can come after the simulator has started,

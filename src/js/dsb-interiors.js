@@ -3,7 +3,8 @@
   "use strict";
   const BL=window.BL, {addChild,removeChild}=BL.scene;
   // Only implemented interiors register here. Later venues supply the same room contract.
-  const definitions=[{id:"meme-factory",building:"Meme Factory House",ambience:"meme-factory",build:BL.memeFactoryRoom.build},{id:"dsb-studio",building:"DSB Studio Stage",ambience:"studio",build:BL.dsbStudio.build},{id:"maxis-club",building:"Maxis Club Theater",ambience:"studio",build:BL.maxisClub.build},{id:"without-rulers",building:"Without Rulers Shop",ambience:"shop",build:BL.withoutRulersShop.build},{id:"proof-of-ink",building:"Proof Of Ink",ambience:"shop",build:BL.proofOfInkRoom.build},{id:"big-bitcoin",building:"Big Bitcoin",ambience:"shop",build:BL.bigBitcoinRoom.build},{id:"stackchain-magazine",building:"Stackchain Magazine",ambience:"shop",build:BL.stackchainRoom.build},{id:"svrn-society",building:"VACANT 2",label:"SVRN Society",ambience:"shop",build:BL.svrnRoom.build},{id:"puppy-rescue",building:"VACANT 21",label:"Free Puppies Rescue",ambience:"shop",build:BL.rescueRoom.build},{id:"free-wallets",building:"VACANT 20",label:"Free Hardware Wallets",ambience:"shop",build:BL.walletsRoom.build}];
+  const definitions=[{id:"meme-factory",building:"Meme Factory House",ambience:"meme-factory",build:BL.memeFactoryRoom.build},{id:"dsb-studio",building:"DSB Studio Stage",ambience:"studio",build:BL.dsbStudio.build},{id:"maxis-club",building:"Maxis Club Theater",ambience:"cinema",build:BL.maxisClub.build},{id:"without-rulers",building:"Without Rulers Shop",ambience:"shop",build:BL.withoutRulersShop.build},{id:"proof-of-ink",building:"Proof Of Ink",ambience:"shop",build:BL.proofOfInkRoom.build},{id:"big-bitcoin",building:"Big Bitcoin",ambience:"shop",build:BL.bigBitcoinRoom.build},{id:"stackchain-magazine",building:"Stackchain Magazine",ambience:"shop",build:BL.stackchainRoom.build},{id:"svrn-society",building:"VACANT 2",label:"SVRN Society",ambience:"shop",build:BL.svrnRoom.build},{id:"puppy-rescue",building:"VACANT 21",label:"Free Puppies Rescue",ambience:"shop",build:BL.rescueRoom.build},{id:"free-wallets",building:"VACANT 20",label:"Free Hardware Wallets",ambience:"shop",build:BL.walletsRoom.build},
+    {id:"farmer-bills",building:BL.dsbVacancies.provisions.buildingId,label:"Farmer Bill’s",ambience:"provisions",build:BL.farmerRoom.build}];
   const create=({root,exterior,land,weather,relocate,lock,onChange})=>{
     const rooms=new Map(),registry=new Map(),entries=[];
     const exteriorGround=land.groundAt||land.heightAt;
@@ -21,6 +22,8 @@
     const near=(position,point,radius)=>Math.hypot(position.x-point.x,position.z-point.z)<radius&&Math.abs(position.y-point.y)<4;
     const target=(position,yaw=null)=>{
       if(active){
+        const portal=active.room.portal;
+        if(portal&&near(position,portal.point,2.35))return portal;
         if(!near(position,active.room.exit,2.4))return null;
         // Explicit door clicks omit yaw; keyboard/context actions must face the visible door.
         if(yaw!==null){
@@ -29,8 +32,13 @@
         }
         return active.definition;
       }
-      for(let i=0;i<entries.length;i++)if(near(position,entries[i].entry,2.5))return entries[i];
-      return null;
+      // Choose the closest live entrance when approach radii overlap.
+      let closest=null,best=2.5*2.5;
+      for(let i=0;i<entries.length;i++){
+        const e=entries[i],p=e.entry,dx=position.x-p.x,dz=position.z-p.z,d=dx*dx+dz*dz;
+        if(d<best&&Math.abs(position.y-p.y)<4){closest=e;best=d;}
+      }
+      return closest;
     };
     const roomFor=definition=>{
       let room=rooms.get(definition.id);
@@ -38,13 +46,16 @@
       return room;
     };
     const swap=definition=>{
+      const returning=active?.definition.parent;
+      const arriving=returning?.room.portal.back;
+      if(returning)definition=returning.definition;
       if(active)active.room.root.visible=false;
       active=definition?{definition,room:roomFor(definition)}:null;
       exterior.visible=!active;weather.setInterior(!!active);audio.update(weather.shared.state.muted);audio.setActive(!!active,active?.definition.ambience);
       if(active){active.room.root.visible=true;active.room.sync?.();}
-      onChange(active?active.room.lighting:null,active?(active.definition.label||active.definition.building.name):"DSB LAND · CHORA");
-      const point=active?active.room.spawn:pending.returnPoint;
-      relocate(point,active?active.room.spawnYaw:pending.building.yaw,active?active.room.followDistance:7);
+      onChange(active?active.room.lighting:null,active?(active.definition.title||active.definition.label||active.definition.building.name):"DSB LAND · CHORA");
+      const point=arriving||(active?active.room.spawn:pending.returnPoint);
+      relocate(point,arriving?Math.PI:active?active.room.spawnYaw:pending.building.yaw,active?active.room.followDistance:7);
     };
     const request=(position,yaw=null)=>{
       if(fade>0)return true;
@@ -55,7 +66,11 @@
       if(disposed)return;
       if(fade>0){
         fade=Math.max(0,fade-dt);
-        if(!swapped&&fade<=.18){swap(active?null:pending);swapped=true;}
+        if(!swapped&&fade<=.18){
+          if(active&&pending===active.room.portal)swap({...pending,parent:active});
+          else swap(active?null:pending);
+          swapped=true;
+        }
         if(fade===0){pending=null;lock(false);}
       }
       audio.update(weather.shared.state.muted);
@@ -71,12 +86,14 @@
       }
       return true;
     };
-    const clampCamera=(p,focus)=>{
+    const clampCamera=(p,focus,feet,actor)=>{
       if(!active){p.y=Math.max(p.y,exteriorGround(p.x,p.z)+1);return;}
-      const b=active.room.bounds;
+      const room=active.room,b=room.bounds;
       p.x=Math.max(b.minX+.2,Math.min(b.maxX-.2,p.x));p.z=Math.max(b.minZ+.2,Math.min(b.maxZ-.2,p.z));
-      p.y=Math.max(active.room.groundAt(p.x,p.z)+.74,Math.min(active.room.ceiling-.7,p.y));
-      active.room.clampCamera?.(p,focus);
+      const floor=room.layered?room.groundAt(p.x,p.z,feet,feet,actor):room.groundAt(p.x,p.z);
+      const roof=room.layered?Math.min(room.ceiling,room.ceilingAt?.(p.x,p.z,feet,actor)??room.ceiling):room.ceiling;
+      p.y=Math.max(floor+.74,Math.min(roof-.7,p.y));
+      room.clampCamera?.(p,focus,feet,actor);
     };
     return {registry,rooms,audio,
       get lighting(){return active?.room.lighting||null;},request,target,update,walkable,clampCamera,

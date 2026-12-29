@@ -4,8 +4,8 @@ The island runs as two Cloudflare Workers in the account `1e5c1e8f7c343bf6cabced
 
 | Worker | Address | Config | Deploys |
 |---|---|---|---|
-| `oogaboogaland-staging` | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | `wrangler.staging.jsonc` | on every merge to `rock` (once at the end of a merge queue burst), or by hand (`cloudflare-staging.yml`) |
-| `oogaboogaland-production` | https://oogabooga.land (www redirects there; the workers.dev address serves the page signed out) | `wrangler.production.jsonc` | by hand on `rock` (`cloudflare-production.yml`) |
+| `oogaboogaland-staging` | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | `wrangler.staging.jsonc` | by hand on any branch (`cloudflare-staging.yml`) |
+| `oogaboogaland-production` | https://oogabooga.land (www redirects there; `workers_dev` is off, since that address would pass by the zone's firewall and rate rules) | `wrangler.production.jsonc` | by hand on `rock` (`cloudflare-production.yml`) |
 
 The two share code and nothing else: each has its own D1 database, room, OAuth App, Realtime app, secrets and rate-limit counters. Everything below is done once per Worker.
 
@@ -17,12 +17,15 @@ Ooga Chat (`ooga.chat`) has two more Workers of its own, `ooga-chat-staging` and
 |---|---|---|
 | D1 database | `oogaboogaland-staging`, `oogaboogaland-production`; accounts, Tess and shared game high scores | `d1_databases` (`database_id`), migrations in `worker/migrations` |
 | Rate limiters | `AUTH_LIMITER` 10 sign-ins a minute per IP; `ROOM_LIMITER` 20 room connections and `VOICE_LIMITER` 120 voice calls a minute per player; `VOICE_ICE_LIMITER` 6 TURN credential requests per minute per player; `TESS_LIMITER` 5 questions to Tess a minute per IP; `HIGHSCORE_LIMITER` 120 public score reads per IP or submissions per account per minute, on separate keys; `GAME_LIMITER` 20 hosted-game connections a minute per player; `GAME_WATCH_LIMITER` 60 hosted-game watcher connections a minute per IP | `ratelimits` (staging namespaces 2001–2009, production 1001–1009) |
-| Durable Object | `Room`, one named `island`; `GameHost` (binding `GAMES`), one a hosted game's instance, named only from `worker/src/games.js` (`docs/game-host.md`), with `/game/*` in `run_worker_first`. Optional vars: `GAME_LOCATION_HINT`, the region a new instance is made in (else near whoever first connects, and it stays there), and on staging `GAME_DEBUG_IDS` | `durable_objects`, `migrations` (v1 `Room`, v2 `GameHost`) |
+| Durable Object | `Room`, one named `island`; `GameHost` (binding `GAMES`), one a hosted game's instance, named only from `worker/src/games.js` (`docs/game-host.md`), with `/game/*` in `run_worker_first`. Optional vars: `GAME_LOCATION_HINT`, the region a new instance is made in (else near whoever first connects, and it stays there), and on staging `GAME_DEBUG_IDS` | `durable_objects`, `migrations` (v1 `Room`, v2 `GameHost`; v7 `SiteRoster` on staging alone, bound as `ROSTER` but disabled unless `SITE_ROSTER_ENABLED` is set to `"1"`) |
 | Durable Object inspector | `Inspector` (binding `INSPECTOR`), one named `global`, migration `v3`, with `/inspect` in `run_worker_first`. Off until the optional secret `INSPECTOR_IDS` names the numeric GitHub ids that may open `<site>/inspect` (`wrangler secret put INSPECTOR_IDS --config wrangler.<env>.jsonc`; unset, empty or malformed: off, and no object reports). See "The Durable Object inspector" in `docs/auth-and-presence.md` | `durable_objects`, `migrations` |
-| Cron | daily 04:00 UTC, purges expired sessions and Tess's questions not asked for 90 days | `triggers` |
+| Revision moderation | Optional island secret `REVISION_MODERATORS_TOKEN` for [OBL Maintain and Admin sync](open-joining.md#revision-moderator-sync). The manual `TEAM_IDS` grant also covers account actions and global pauses. |
+| Private poker room hosts | Optional secret `TEAM_IDS`: the team's numeric GitHub ids, comma-separated, who may open a game in Ember Den's six suites (`wrangler secret put TEAM_IDS --config wrangler.<env>.jsonc`). Unset or empty: nobody can | secret |
+| Chat hosting | Each island Worker uses its own `CHAT_MEMBERS_APP` secret. Both personal tokens have been retired. See [App setup, verification and recovery](ooga-chat-operations.md#chat-hosting). | Worker secret |
+| Cron | Daily cleanup, public Ooga installation scans and separate refreshes for chat hosting and revision moderation | `triggers` |
 | Service binding | `DONATIONS` → `bananapayserver-staging`'s `PageApi` on staging, `bananapayserver-production`'s on production; `OOGATRON` → `oogatron` on both, for the contributor stats behind the sign-in fallback and the audience's speaker order (a Worker cannot fetch another of its own account's `workers.dev` addresses) | `services`, with `/donations/*` in `run_worker_first`. The bound Worker must exist before a deploy carries the binding |
-| Vars | `SITE_ORIGIN`, `GITHUB_CLIENT_ID`, `REALTIME_APP_ID`; optionally `TESS_DAILY_CENTS` (Tess's daily cap, 50 when unset) and `STUDIO_HOST_IDS`, the comma-separated numeric GitHub ids that may host DSB Studio (unset, empty or malformed: nobody; see `docs/dsb-studio-session.md`) | `vars` |
-| Worker secrets | `GITHUB_CLIENT_SECRET`, `REALTIME_SECRET`; optionally `ANTHROPIC_API_KEY` for Tess's answers, and `GITHUB_TOKEN`, a fine-grained token with no repository permissions (public read only) that lifts the totems' GitHub scans from 60 requests an hour per Cloudflare address to 5,000 for the token. Merge Rock's feed (`/api/repo-totems`) needs it outright: it asks GitHub's GraphQL API, which takes no anonymous requests, about all of the island's repositories in a few queries a scan (well under a hundred points an hour), and without the token it answers closed and the island's totems stay dark. Give each Worker its own token: `/api/totems` has no limiter, and the Cache API keeps a scan for six minutes only in the data centre that ran it (on `workers.dev` as on the custom domain), so a token shared with production would also pay for staging's scans from every data centre that serves it. Fine-grained tokens expire (the default is 30 days): set a reminder, or the longest expiry GitHub allows. An expired or revoked token answers 401 and the scan carries on unauthenticated, so the totems keep working on the shared 60 an hour until the secret is replaced | `wrangler secret put` |
+| Vars | `SITE_ORIGIN`, `GITHUB_CLIENT_ID`, `REALTIME_APP_ID`; optionally `X_CLIENT_ID` (linking X to a profile), `TESS_DAILY_CENTS` (Tess's daily cap, 50 when unset), `ROOM_FEEDS` (`1`: the island's room reads what every page polls once for all of them, off when unset; [auth-and-presence.md](auth-and-presence.md#who-drives-which-ooga)) and `STUDIO_HOST_IDS`, the comma-separated numeric GitHub ids that may host DSB Studio (unset, empty or malformed: nobody; see `docs/dsb-studio-session.md`) | `vars` |
+| Worker secrets | `GITHUB_CLIENT_SECRET`, `REALTIME_SECRET`; optionally `X_CLIENT_SECRET` for linking X to a profile, `ANTHROPIC_API_KEY` for Tess's answers, and `GITHUB_TOKEN`, a fine-grained token with no repository permissions (public read only) that lifts the totems' GitHub scans from 60 requests an hour per Cloudflare address to 5,000 for the token. Merge Rock's feed (`/api/repo-totems`) needs it outright: it asks GitHub's GraphQL API, which takes no anonymous requests, about all of the island's repositories in a few queries a scan (well under a hundred points an hour), and without the token it answers closed and the island's totems stay dark. Give each Worker its own token: `/api/totems` has no limiter, and the Cache API keeps a scan for six minutes only in the data centre that ran it (on `workers.dev` as on the custom domain), so a token shared with production would also pay for staging's scans from every data centre that serves it. Fine-grained tokens expire (the default is 30 days): set a reminder, or the longest expiry GitHub allows. An expired or revoked token answers 401 and the scan carries on unauthenticated, so the totems keep working on the shared 60 an hour until the secret is replaced | `wrangler secret put` |
 | Realtime SFU app | `oogaboogaland-staging`, `oogaboogaland-production` | Realtime → Serverless SFU |
 | GitHub OAuth App | one per Worker, no scopes | the OogaBoogaX org's Developer settings |
 | GitHub repo secret | `CLOUDFLARE_API_TOKEN` | OogaBoogaX repo Settings → Secrets and variables → Actions |
@@ -40,12 +43,13 @@ Secrets cannot be read back once set; keep the OAuth client secrets, Realtime ap
 Run from `worker/` after `npm ci`, logged in with `npx wrangler login` as a member of the account (`npx wrangler whoami` lists it). `<env>` is `staging` or `production`.
 
 1. **D1.** `npx wrangler d1 create oogaboogaland-<env>`; put its id in `database_id` (wrangler may offer to add a second binding: keep only `DB`).
-2. **GitHub OAuth App** (OogaBoogaX → Settings → Developer settings → OAuth Apps → New): homepage `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev`, callback `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev/auth/callback`. Put the client id in `vars.GITHUB_CLIENT_ID`, then `npx wrangler secret put GITHUB_CLIENT_SECRET --config ../wrangler.<env>.jsonc`.
+2. **GitHub OAuth App** (OogaBoogaX → Settings → Developer settings → OAuth Apps → New): homepage `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev` (`https://oogabooga.land` for production), callback the same with `/auth/callback`. Put the client id in `vars.GITHUB_CLIENT_ID`, then `npx wrangler secret put GITHUB_CLIENT_SECRET --config ../wrangler.<env>.jsonc`.
 3. **Voice.** dash.cloudflare.com → Realtime → Serverless SFU → Create `oogaboogaland-<env>`; put the App ID in `vars.REALTIME_APP_ID`, then `npx wrangler secret put REALTIME_SECRET --config ../wrangler.<env>.jsonc` with the App token. Without it **Join voice** says voice is unavailable and everything else works.
    For UDP-blocked networks, create a separate Realtime TURN key per environment and set `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_TOKEN` as Worker secrets. Configure staging first. To exercise renewal quickly on staging, temporarily set `REALTIME_TURN_TTL` to `300` (accepted range 300–7200 seconds; default 7200), then restore the default after testing.
 4. **Tess's answers** (optional). An Anthropic API key from a workspace with a monthly spend limit, one key per Worker: `npx wrangler secret put ANTHROPIC_API_KEY --config ../wrangler.<env>.jsonc`. Without it `/api/tess` answers `closed` and Tess says only what the page knows by itself.
-5. `npm run deploy:<env>`: builds `_site`, applies the D1 migrations and deploys.
-6. **Deploy token**, once for both: Manage Account → Account API Tokens → Create, with *Workers Scripts → Edit* and *D1 → Edit* on this account. Save it in the OogaBoogaX repo as `CLOUDFLARE_API_TOKEN`.
+5. **X on profiles** (optional). In the X developer console, add `<SITE_ORIGIN>/auth/x/callback` to the callback addresses of the app `vars.X_CLIENT_ID` names (Ooga Chat's), then `npx wrangler secret put X_CLIENT_SECRET --config ../wrangler.<env>.jsonc` with that app's client secret, the one Ooga Chat's Workers hold (regenerating it breaks theirs until it is set there too). Each link is one billed profile read. Without the secret nobody can connect X.
+6. `npm run deploy:<env>`: builds `_site`, applies the D1 migrations and deploys.
+7. **Deploy token**, once for both: Manage Account → Account API Tokens → Create, with *Workers Scripts → Edit* and *D1 → Edit* on this account. Save it in the OogaBoogaX repo as `CLOUDFLARE_API_TOKEN`.
 
 ## The oogabooga.land domain
 
@@ -53,7 +57,14 @@ The zone `oogabooga.land` is in this account. Production serves the apex as a Wo
 
 ## Every deploy
 
-`cloudflare-staging.yml` runs on every push to `rock`: each merge, but not the artifact job's `[skip ci]` commit (the activity snapshot and any reconciled contributors), which reaches staging with the next merge. While `rock`'s merge queue still holds PRs, a run waits (its `settle` job) and gives way to the next merge's run as soon as `rock` moves on, so a burst of queued merges deploys once, at its end, and a PR the queue turns away still leaves the merge before it deployed. Once a run's deploy succeeds, `ooga-chat-staging.yml` deploys Ooga Chat's staging edge from the same commit, so its bridge never runs ahead of the island's. Either can also run by hand on any branch (Actions → Deploy OBL staging → Run workflow), and that deploy lasts until the next merge replaces it. `cloudflare-production.yml` runs only by hand on `rock`: Actions → Deploy OBL production → Run workflow. Merging never deploys production. Each takes a fresh jumbotron snapshot, runs `npm run build:site`, installs the Worker's locked dependencies (`npm ci --prefix worker --omit=dev`, the Anthropic SDK its bundle imports), runs the Worker's checks, applies D1 migrations and deploys. Every deploy drops live sockets, and clients reconnect on their own: both configs pin `durable_objects.code_update_strategy` to `immediate`, so each active Durable Object takes the new code at once instead of Cloudflare's default of up to 5 minutes on the old code while it waits to hibernate. Removing that line brings the deferred default back, and then a deploy may not drop sockets at all. These workflows are the normal deploy path: keep Workers Builds (a Worker's Settings → Build) disconnected and don't deploy from the dashboard, or a second deploy can replace the Worker and drop its secrets. If GitHub Actions is unavailable, the README documents the emergency laptop deployment procedure.
+Merging deploys nothing. `cloudflare-staging.yml` runs only by hand, on any branch (Actions → Deploy OBL staging → Run workflow), and what it deployed stays until the next staging deploy. Run it before production for a change with a D1 migration, a Durable Object class or a binding, since nothing else tries those against a real Worker first. `ooga-chat-staging.yml` deploys Ooga Chat's staging edge, also by hand; when the bridge changed, deploy the island's staging first so the edge never runs ahead of it.
+
+A maintainer dispatches `cloudflare-production.yml` on `rock` using [`npm run release:production`](multiplayer-rollout.md#routine-production-releases). Use the [manual form](multiplayer-rollout.md#manual-production-dispatch) for cutovers and recovery. The production workflow first validates the pinned [multiplayer release profile](multiplayer-rollout.md#release-profiles), if set, without credentials or writes; a stale approval stops it before build and check. Each takes a fresh jumbotron snapshot, runs `npm run build:site` (the `build` job), and beside it installs the Worker's locked dependencies (`npm ci --prefix worker --omit=dev`, the Anthropic SDK its bundle imports) and runs the Worker's checks (the `check` job); neither holds a secret. When both pass, the `deploy` job starts from a fresh checkout, takes the built files and generated data from `build` (`scripts/deploy-inputs.mjs`, which accepts no code), applies D1 migrations and deploys. Every deploy drops live sockets, and clients reconnect on their own: both configs pin `durable_objects.code_update_strategy` to `immediate`, so each active Durable Object takes the new code at once instead of Cloudflare's default of up to 5 minutes on the old code while it waits to hibernate. Removing that line brings the deferred default back, and then a deploy may not drop sockets at all. These workflows are the normal deploy path: keep Workers Builds (a Worker's Settings → Build) disconnected and don't deploy from the dashboard, or a second deploy can replace the Worker and drop its secrets. If GitHub Actions is unavailable, the README documents the emergency laptop deployment procedure.
+
+Both island workflows [check equipment retention](character-equipment.md) before deploying.
+They verify the published hats and wardrobe against the release archives before D1 migrations.
+After migrations, when equipment is enabled, they also check saved hat versions. If either
+check fails, restore the missing archives and catalog entries before retrying.
 
 For the Inspector rollout (#643, then #640), first deploy and verify any already-merged changes on staging and
 production before merging #643. Otherwise those changes would share its irreversible class-creation deployment.
@@ -67,6 +78,28 @@ migration uses a new tag (`v4` or later), never a rewritten `v3`.
 Production's `DONATIONS` binding to `bananapayserver-production`'s `PageApi` and `/donations/*` in `assets.run_worker_first` must be committed to `rock` before deploying; a live-only binding is replaced by the checked-out config. The Worker's donation checks enforce both before the workflow deploys.
 
 On `bananapayserver-production`, keep `PILE_START=0` and `PILE_EAT_PER_HOUR=0` as Cloudflare secrets, set with `wrangler secret put` in that repository. Normal Wrangler deploys preserve secrets absent from the config, so these settings stay out of `vars` and need no deploy-time reset. Donation records and donor totals live in its D1 database, and the corrected pile lives in its existing Durable Object namespace; keep both resource identities and migrations intact. `PILE_START` initializes a new pile only, so never use it to re-credit a donation already recorded.
+
+## When something goes wrong
+
+Pick the one that fits, smallest first. Each needs a Cloudflare sign-in with rights to the account. Examples are for
+production; say what you did in the maintainers' channel.
+
+- **A flood of requests.** On the `oogabooga.land` zone, Security, turn on **Under Attack Mode** until it passes: every
+  visitor gets a short check first. GitHub's webhook and other machine callers may be turned away meanwhile.
+- **The backend stopped answering for everyone.** Look at Billing, Spend limits before anything else. A reached limit
+  blocks Workers or Durable Objects until it is raised or the billing period ends. The site's static files are a separate
+  matter from the room and the games.
+- **A bad deploy.** `npx wrangler rollback <version-id> -c wrangler.production.jsonc`, with the version recorded at an
+  earlier deploy or listed by `npx wrangler deployments list -c wrangler.production.jsonc`. It brings back the code, not
+  the database, and cannot go back past a Durable Object class migration. A direct rollback skips
+  equipment checks. If the older version lacks any published pieces, deploy a fix that keeps them all.
+- **Damaged data.** D1 can return to an earlier minute. First look, which changes nothing:
+  `npx wrangler d1 time-travel info oogaboogaland-production --timestamp=<time> -c wrangler.production.jsonc`.
+  Then `... time-travel restore ...` with that bookmark. **A restore rewinds every table**: accounts, chips, scores and
+  saved looks made since are lost, and what Durable Objects and R2 hold is not rewound with it. Note the current
+  bookmark first (`time-travel info` without a time): it is the way back. Practise on staging before it is ever needed.
+- **A leaked key.** Replace it where it was issued, then `npx wrangler secret put <NAME> -c wrangler.production.jsonc`.
+  Deleting it from the repository is not enough: the history is public.
 
 ## Local development
 
@@ -111,6 +144,10 @@ Use two distinct eligible contributor accounts, both driving Oogas in the same v
 Renewal fetches new credentials while the old connections are still active, then rebuilds using those credentials. A failed fetch leaves the call running and retries in 60 seconds; stopping during a fetch cannot resurrect voice. The SFU still uses one publication per account, so this is not overlapping audio sessions or a guarantee of gapless renewal.
 
 Capture `BL.voice.inspect().relayRenewals` before closing the page. It holds the last eight renewals: credential-fetch time, rebuild time, first replacement receive-track event, peer count, mute state and outcome. `firstTrackMs` is measured from the start of rebuilding and stays null when no remote track arrives. A track event and successful signalling do **not** prove audible sound or RTP continuity: measure audible gaps separately on both staging clients and compare with these timings. No credentials, candidates/IP addresses, conversation content, storage or network telemetry are added.
+
+## Published characters (R2)
+
+Players' published characters are kept by digest in the private `CHARACTERS` bucket. Each is made once, before the first deploy that binds it: see [open-joining.md](open-joining.md), Turning it on.
 
 ## Valhodl's music (R2)
 

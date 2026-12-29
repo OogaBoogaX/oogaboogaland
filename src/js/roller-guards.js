@@ -42,8 +42,7 @@
     add(to.x,to.z);return behindCouch(from,path);
   }
   // Swing any leg that crosses the quartet couch's view round behind it, in the lanes either side.
-  const {view,behind}=outline;
-  const inView=(x,z)=>((x-view.x)/view.w)**2+((z-view.z)/view.d)**2<1;
+  const {view,behind}=outline,{open,inView,avoid,boxes}=M;
   function crosses(ax,az,bx,bz){
     const x=(ax-view.x)/view.w,z=(az-view.z)/view.d,u=(bx-ax)/view.w,v=(bz-az)/view.d;
     const t=Math.max(0,Math.min(1,-(x*u+z*v)/(u*u+v*v || 1)));
@@ -61,11 +60,11 @@
     }
     return path;
   }
-  // A guard with nobody left to chase walks back to its patrol: along its aisle to the nearer of the deck's outer cross
-  // aisles and on round the loop from there, all on the clock (`M.patrol`), so nothing is stepped or sent meanwhile.
-  function resume(g,now){
+  // A guard with nobody left to chase curves back to its patrol: along its aisle to the nearer of the deck's outer
+  // cross aisles, or straight into the loop's stride where the floor is clear, all on the clock (`M.patrol`), so nothing is stepped or sent meanwhile.
+  function resume(g,index,now){
     g.ax=nearest(lanes,g.x);g.az=Math.abs(g.z-frontAisle)<Math.abs(g.z-backAisle)?frontAisle:backAisle;g.back=now;g.patrol=true;g.target=0;g.flank=0;g.hold=false;
-    g.phase=now+(Math.abs(g.ax-g.x)+Math.abs(g.az-g.z))/M.WALK-M.loopTime(g.ax,g.az);
+    g.phase=now+M.wayBack(g,index).phase;
   }
   // From where the drag starts, along the aisles to the launch spot beyond the front tables, set
   // back from the ledge, the last leg facing the hall.
@@ -224,28 +223,6 @@
       g.hold=Math.hypot(g.x-beforeX,g.z-beforeZ)<.002;
       g.face=Math.atan2(p.x-g.x,p.z-g.z);
     }
-  }
-  // Clearance around the bear, the musicians, the lounges and both banks of tables.
-  const avoid=[[0,centerZ,2.99,2.99],[0,outline.stageZ,6.47,3.02]];
-  for(const w of outline.wings)avoid.push([w.x,w.z,w.w+.8,w.d+.85]);
-  for(const b of outline.loungeSolids)avoid.push([b.x,b.z,b.w+.85,b.d+.8]);
-  for(const sign of [-1,1]){
-    const z=centerZ+sign*rowGap/2;
-    for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);
-    avoid.push([blackjackX,z,3.17,3.97]);
-  }
-  // Each table with its chairs drawn out is a box no guard cuts the corner of, round the ellipse that keeps the aisles.
-  const boxes=[];
-  for(const sign of [-1,1]){
-    const z=centerZ+sign*rowGap/2;
-    for(const x of [-pokerX,pokerX])boxes.push([x,z,3.8,2.55]);
-    boxes.push([blackjackX,z,2.55,3.8]);
-  }
-  function open(x,z){
-    if(!outline.allows(x,z,.62))return false;
-    for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
-    for(const b of boxes)if(Math.abs(x-b[0])<=b[2] && Math.abs(z-b[1])<=b[3])return false;
-    return true;
   }
   // Whether a straight walk from a to b stays out of every table's box.
   function boxed(a,b){
@@ -446,7 +423,7 @@
     const a=s.catch;
     if(a && now>=a.release && !s.guards[a.guard].patrol){
       const guard=s.guards[a.guard],[x,z]=a.path.at(-1);
-      guard.x=x;guard.z=z;resume(guard,a.release);
+      guard.x=x;guard.z=z;resume(guard,a.guard,a.release);
     }
     if(a && now>=a.impact && !a.hit){
       if(!s.pane.broken)s.pane.event=a.event;
@@ -457,7 +434,7 @@
       if(p)M.caught(a,now,p);
       s.catch=null;
     }
-    for(const [index,g] of s.guards.entries())if(!g.patrol && s.catch?.guard!==index && (!s.chase.length || !g.target))resume(g,now);
+    for(const [index,g] of s.guards.entries())if(!g.patrol && s.catch?.guard!==index && (!s.chase.length || !g.target))resume(g,index,now);
     if(s.pane.broken && now>=s.pane.repair){
       const occupied=Array.from(players.values()).some(p=>p.zone==="emberden" && Math.abs(p.x-4.1)<1.8 && Math.abs(p.z+27)<1.8 && p.y>13 && p.y<18);
       if(occupied)s.pane.repair=now+1000;

@@ -37,7 +37,7 @@ export const memoryD1 = (dir) => {
       db.exec("BEGIN");
       try {
         const out = [];
-        for (const s of statements) out.push(await s.run());
+        for (const s of statements) out.push(/^\s*SELECT\b/i.test(s.sql) ? await s.all() : await s.run());
         db.exec("COMMIT");
         return out;
       } catch (error) { db.exec("ROLLBACK"); throw error; }

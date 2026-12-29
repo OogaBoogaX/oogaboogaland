@@ -1,5 +1,5 @@
-// The emoji bar, the island's and Ooga Chat's alike (#655, #656), on X Spaces' pattern: a dark card of ten emoji (one row
-// where the panel is wide enough, else one row that scrolls, by drag or under an edge chevron at each end: style.css `.reactions`) and, past a divider, the raised hand
+// The emoji bar on the island and in Ooga Chat (#655, #656) has ten shortcuts, wrapping in narrow
+// footers (native.css). Other scrollers keep drag and edge chevrons. Past a divider is the raised hand
 // pinned beside them. Nothing here reads anything at load but window.BL (the policy and emoji-data.js), so Ooga Chat
 // shares it; `create(net)` makes one set of bars over one connection, the island's net.js (reactions.js) or a page's
 // own of the same shape: `state` ({ me, reactions, room,
@@ -242,7 +242,7 @@
         const up = net.state.hand, text = up ? net.state.handEmoji || P.HANDS[net.state.handTone] : persistentEmoji();
         P.show(bar.hand, text);
         bar.hand.setAttribute("aria-pressed", String(up));
-        const words = P.HANDS.includes(text) ? up ? "Lower your hand" : "Raise your hand" : `${up ? "Unpin" : "Pin"} ${P.name(text)}`;
+        const words = up ? P.lowerWords(text) : P.HANDS.includes(text) ? "Raise your hand" : `Pin ${P.name(text)}`;
         bar.hand.setAttribute("aria-label", words);
         bar.hand.title = `${words}: stays over your Ooga until toggled off${net.state.customHand ? " · long-press to change" : ""}`;
         bar.hand.setAttribute("aria-haspopup", net.state.customHand ? "dialog" : "false");
@@ -327,10 +327,10 @@
       const nav = document.createElement("div"), grid = document.createElement("div"), foot = document.createElement("div"), reset = document.createElement("button");
       const colours = document.createElement("div");
       root.className = "reaction-picker"; root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Choose a reaction"); root.hidden = true;
+      root.setAttribute("data-own-escape", "");
       document.body.append(root);
       head.className = "reaction-picker-head";
       title.className = "reaction-picker-title"; current.className = "reaction-picker-current";
-      title.append("Replace ", current);
       closeButton.type = "button"; closeButton.className = "reaction-picker-close"; closeButton.setAttribute("aria-label", "Close"); closeButton.textContent = "×";
       head.append(title, closeButton);
       tools.className = "reaction-picker-tools";
@@ -380,16 +380,24 @@
           b.type = "button"; b.className = "reaction-choice"; b.dataset.e = emoji; b.title = name; b.setAttribute("aria-label", name);
           P.show(b, emoji);
           set.append(b);
-          const item = { b, emoji, words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
+          const item = { b, emoji, name: name.toLowerCase(), words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
           all.push(item); items.push(item);
           if (light) toneable.push(item);
         }
         grid.append(heading, set);
         sections.push({ heading, set, items, jump });
       });
+      if (!BL.emojiKeywords && BL.deferred) {
+        BL.deferred.load("emoji-keywords")?.then(() => {
+          const kw = BL.emojiKeywords;
+          if (!kw) return;
+          for (const item of all) item.words = ` ${item.name} ${P.custom(item.emoji) ? `ooga ${item.emoji.slice(5)}` : kw[item.emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ");
+          if (search.value) search.dispatchEvent(new Event("input"));
+        }, () => {});
+      }
       foot.className = "reaction-picker-foot";
       reset.type = "button"; reset.className = "link reaction-picker-reset"; reset.textContent = "Reset to defaults";
-      foot.append(reset);
+      foot.append(current, reset);
       root.append(head, tools, colours, nav, grid, foot);
       const p = { root, title, current, search, grid, all, toneable, sections, colours, foot, nav };
       // "Replace" the slot's emoji, or "Replace or colour" it where it comes in colours, with the row of them.
@@ -403,7 +411,7 @@
         const slot = !inserting && pickSlot >= 0 ? coloursOf(selected(pickSlot)) : null;
         const c = held ? coloursOf(held) : slot;
         const list = c && c.list, words = c && c.words, now = c ? c.now : "";
-        if (!inserting && pickSlot >= 0) title.replaceChildren(slot ? "Replace or colour " : "Replace ", current);
+        if (!inserting && pickSlot >= 0) title.textContent = slot ? "Replace or colour" : "Replace reaction";
         if (c) colours.setAttribute("aria-label", c.label);
         colours.hidden = !list;
         colourButtons.forEach((b, i) => {

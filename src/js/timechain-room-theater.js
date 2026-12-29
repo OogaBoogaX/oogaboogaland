@@ -289,6 +289,7 @@
     // A recliner at every place on every row, each facing the front.
     for (const s of R.seats) {
       const place = K.seat(s.x, s.z, s.heading + Math.PI, R.seatTop, s.floor, FRONT);
+      Object.assign(place, { armTop: .6025, armX: .49, armFront: .39 });
       K.node(null, recliner(), s.x, s.floor, s.z, { ry: s.heading, target: { kind: "chair", tip: "Recliner", radius: 0.6, index: place.index } });
     }
     // Point lights, the fixed ones first: the film's cool spill from the front, a warm glow over it, a pale fill.

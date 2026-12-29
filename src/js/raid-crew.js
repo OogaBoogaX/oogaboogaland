@@ -11,16 +11,16 @@
 // boxed every call). Call it once a frame, after the sim's tick.
 //
 // Under `node`: a spin node turning about the play plane's normal round a pivot (tuck, prone and fall back), the body
-// turned by yaw 0.35 rad toward the viewer from profile in either facing (never a negative scale, which would flip the
+// turned by yaw 0.35 rad toward the viewer from profile in either facing, or away to shoot or walk into a room (never a negative scale, which would flip the
 // faces' winding), then the rig. A lean pitches the rig's root about the hip with the legs counter-turned to stay
 // upright. The rifle (`poseGun`) is solved onto the sim's shot start: its tip on `TUNE.MUZZLE`'s point for the pose and
-// aim, its barrel at the aim's angle as the camera sees it, the right palm on its grip and the left hand on its fore-end.
+// aim, its barrel at the aim's angle as the camera sees it, the right palm on its grip and the left hand free.
 //
 // The poses, from section 7 of the design:
 // - stand; run, its stride by |pvx|;
 // - tuck and spin in every jump, whatever the aim (the reference's), two turns a second forward about the curled
 //   body's middle, the rifle hidden: the ball is centred on the sim's air muzzle circle and squeezed to its radius, so
-//   a shot leaves the ball's edge. Whatever ends the tuck, landing included, the turn is finished forward first;
+//   a shot leaves the ball's edge. A landing takes its ground pose immediately;
 // - prone, rolled flat about 0.4 h and centred on x, aiming forward;
 // - the five aims, up, up-forward, forward, down-forward and down, each with its lean;
 // - wade, lowered by half the body (1.44 h, feet to hair), the rifle on the water's muzzle points; duck under, lowered by
@@ -39,7 +39,7 @@
   const { models, contributors } = BL;
   const { clamp, quat, mat4 } = BL.math;
   const { createNode, addChild, removeChild, updateLocal } = BL.scene;
-  const { POSE, PSTATE, TUNE } = BL.raidSim;
+  const { POSE, PSTATE, TUNE, ROOM, ROOM_PHASE, projectX, projectY } = BL.raidSim;
   const PI = Math.PI, HALF = PI / 2, Q = PI / 4;
 
   // Turned toward the viewer from profile; the body's height from the feet to the top of the hair, in heights. A big
@@ -60,9 +60,7 @@
   // eases over px within EASE of takeoff and stays there, a turn-round in the air included, so the sim's hit point is
   // inside the ball. The ball's middle is lifted to the air muzzle circle's centre (`ballLift`), easing in and out at
   // TUCK_LIFT in EASE, and squeezed to its radius over EASE.
-  // A tuck ending mid-turn stays tucked and finishes the turn at FINISH to the angle the next pose wants, then holds it
-  // exactly: on the ground the short way when under a quarter turn off, forward otherwise (a flat jump lands half way
-  // round, and the short way back would swing the head through the ground); in the air always the short way. Then for
+  // A hit in midair finishes the turn at FINISH into the fall-back pose. Then for
   // UNFOLD_T the limbs and pivot settle at UNFOLD, and the feet stay planted: a rigid leg block turned at the hip
   // reaches lower than standing, so while still the body is raised by the reach of the lower foot's corner.
   const SPIN = 4 * PI, TUCK_LEAN = 0.8, TUCK_LEGS = -2.5, TUCK_ARMS = -1.7, TUCK_X = 0.4, TUCK_Y = 0.64, TUCK_LIFT = 0.15;
@@ -81,9 +79,6 @@
   const GUN = Object.freeze({
     PALM_Y: -0.625, PALM_Z: 0.15, GRIP_Y: -0.14, GRIP_Z: -0.184, TIP_Y: -0.01, TIP_Z: 0.66, SCALE: 0.75
   });
-  // The rifle follows its aim and muzzle point at AIM a second (faster than the limbs, so a tapped shot leaves the
-  // barrel), and fades between the held rifle and the free arms at the limbs' rate.
-  const AIM = 30;
   // How far an arm may be drawn in or out along its length to put its hand on the rifle.
   const REACH = Object.freeze([0.6, 1.3]);
   // The air ball: the sim's muzzle circle in the air (its centre over the feet and its radius, from TUNE.MUZZLE), and
@@ -101,7 +96,7 @@
   const RIG = mat4.create(), AB = new Float64Array(6), P3 = new Float64Array(3), AT = new Float64Array(3), TIP = new Float64Array(3), GRIP = new Float64Array(3), W = new Float64Array(3), R3 = new Float64Array(3);
   // A fraction handed to or returned from a call that is not inlined is boxed into a new heap number, so `pose` hands
   // its numbers to its larger helpers (and to quat's `fromEulerIn` and `rotateVecIn`) through this array instead.
-  const IO = new Float64Array(4);
+  const IO = new Float64Array(6);
   const wrap = (a) => a - 2 * PI * Math.floor((a + PI) / (2 * PI));
   const toward = (current, target, k) => current + (target - current) * k;
   const stepTo = (current, target, max) => current + clamp(target - current, -max, max);
@@ -153,21 +148,21 @@
     const hand = parts.armR.quaternion = quat.create(), handL = parts.armL.quaternion = quat.create();
     const scale = node.scale.x, ballLift = AIR_UP / scale - TUCK_Y * h, squeeze = AIR_R / (TUCK_R * h * scale);
     gun.scale.x = gun.scale.y = gun.scale.z = GUN.SCALE;
-    const full = BODY * h + DUCK_EXTRA, middle = TUCK_X * h / Math.cos(YAW), u = h / 16;
+    const wade = BODY * h / 2, full = BODY * h + DUCK_EXTRA, middle = TUCK_X * h / Math.cos(YAW), u = h / 16;
     // Every damped value, as the pose last left it; `last` is the last pState seen, -1 before the first pose. The spin
     // turns about the body's point (pivotX, pivot), which sits at (lx, ly) from the feet; `unfold` counts down the
     // settle after a tuck.
     const a = {
-      last: -1, turning: 0, unfold: 0, yaw: HALF - YAW, roll: 0, pivotX: 0, pivot: 0, lx: 0, ly: 0, lift: 0, ball: 1, sink: 0, lean: 0,
-      gunE: 0, tf: 0.5, tu: 0.66, g: 0, hold: 0, gap: 0,
+      last: -1, lastPose: -1, turning: 0, unfold: 0, yaw: HALF - YAW, roll: 0, pivotX: 0, pivot: 0, lx: 0, ly: 0, lift: 0, ball: 1, sink: 0, lean: 0,
+      gunE: 0, g: 0, hold: 0, gap: 0,
       rRx: -0.2, rRz: -0.1, wrist: 0, lRx: -0.2, lRz: 0.1, legR: 0, legL: 0, legRz: 0, legLz: 0, head: 0,
       phase: 0, stride: 0
     };
-    // Every damped value but `last` and `turning` (whole numbers) comes to hold fractions. V8 lays out a field first
+    // Every damped value but `last`, `lastPose` and `turning` (whole numbers) comes to hold fractions. V8 lays out a field first
     // stored a small integer for small integers, and the first fraction stored there changes the record's shape, which
     // sends `pose` and `poseGun` back through V8's slower tiers (where every number is boxed) for tens of seconds of play:
     // so each is stored a fraction once here, then its start value, and the record keeps one shape from the first pose.
-    for (const key of Object.keys(a)) if (key !== "last" && key !== "turning") { const start = a[key]; a[key] = 0.5; a[key] = start; }
+    for (const key of Object.keys(a)) if (key !== "last" && key !== "lastPose" && key !== "turning") { const start = a[key]; a[key] = 0.5; a[key] = start; }
     // Turn about another point of the body, (IO[0], IO[1]), without moving the picture.
     const repivot = () => {
       const x = IO[0], y = IO[1], c = Math.cos(a.roll), sn = Math.sin(a.roll), dx = x - a.pivotX, dy = y - a.pivot;
@@ -177,13 +172,13 @@
       a.pivot = y;
     };
 
-    // The rifle with its tip on the world point (tx, ty) (the sim's muzzle point, eased), its barrel along the screen
-    // angle a.gunE from the facing (fd, -1 to 1 through a turn), and the right palm on its grip: the rig's frame solved
+    // The rifle with its tip on the world point (tx, ty) (the sim's muzzle point), its barrel along the screen
+    // angle a.gunE from the facing (fd, -1 or 1), and the right palm on its grip: the rig's frame solved
     // in the world, the gun's pitch the one whose barrel the camera sees at that angle, and the palm on the line through
     // the screen point where the arm reaches it, in front of the shoulder, so the rifle is drawn over the body. It is
     // held one-handed: the left arm swings free, as a second hand would hide the short rifle. Where the arm falls short
     // or long even drawn in or out, the rifle still keeps its tip and the arm points at it; a.gap keeps by how much.
-    const poseGun = () => {
+    const poseGun = (intoRoom) => {
       const tx = AT[0], ty = AT[1], fd = AT[2];
       updateLocal(node); updateLocal(spin); updateLocal(body); updateLocal(rig);
       mat4.multiply(RIG, node.local, spin.local);
@@ -194,7 +189,11 @@
       // first aim up or down.
       IO[0] = fd * Math.cos(a.gunE); IO[1] = Math.sin(a.gunE);
       const m = RIG, gs = GUN.SCALE * h, cx = IO[0], cy = IO[1];
-      if (cx * cx + cy * cy > 0.04) {
+      if (intoRoom) {
+        // The body already faces along the projected shot. Solve the pitch in that plane, even
+        // straight down the middle where a screen angle alone cannot tell us the barrel's pitch.
+        a.g = a.gunE + a.lean;
+      } else if (cx * cx + cy * cy > 0.04) {
         const c1 = cx * m[5] - cy * m[4], c2 = cx * m[9] - cy * m[8];
         let g = Math.atan2(-c2, c1);
         if (cx * (Math.sin(g) * m[4] + Math.cos(g) * m[8]) + cy * (Math.sin(g) * m[5] + Math.cos(g) * m[9]) < 0) g += PI;
@@ -214,8 +213,8 @@
       toWorld();
       const sx = W[0], sy = W[1], sz = W[2], k = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
       const arm = Math.sqrt(GUN.PALM_Y * GUN.PALM_Y + GUN.PALM_Z * GUN.PALM_Z) * h * k, px = tx - wx - sx, py = ty - wy - sy, rest = arm * arm - px * px - py * py;
-      // The palm in front of the shoulder (toward the camera), so the rifle is drawn over the body.
-      const pz = sz + (rest > 0 ? Math.sqrt(rest) : 0);
+      // Reach away from the camera when aiming through a room.
+      const pz = sz + (rest > 0 ? (intoRoom ? -1 : 1) * Math.sqrt(rest) : 0);
       P3[0] = tx; P3[1] = ty; P3[2] = pz + wz;
       toRig();
       gun.position.x = R3[0] - TIP[0]; gun.position.y = R3[1] - TIP[1]; gun.position.z = R3[2] - TIP[2];
@@ -252,22 +251,29 @@
         a.last = state;
         return;
       }
-      // The first pose, and every drop in (a fresh Ooga high over the screen), start settled.
-      const snap = a.last === -1 || (state === PSTATE.DROP && a.last !== PSTATE.DROP);
-      a.last = state;
-      let kL = snap ? 1 : 1 - Math.exp(-LIMB * dt);
-      const kT = snap ? 1 : 1 - Math.exp(-TURN * dt);
-      const kS = snap ? 1 : 1 - Math.exp(-SINK * dt), kF = 1 - Math.exp(-UNFOLD * dt);
-      let kR = snap ? 1 : 1 - Math.exp(-ROLL * dt);
       const kind = s.pPose[p], face = s.pFace[p] < 0 ? -1 : 1, aim = s.pAim[p], speed = Math.abs(s.pvx[p]);
       const alive = state === PSTATE.NORMAL, air = kind === POSE.JUMP, elev = ELEV[aim];
+      // Ground contact and going prone change both the hit box and the muzzle on this step. A turn left
+      // over from a jump must never hide an already firing rifle, regardless of the display rate.
+      const grounded = alive && !air;
+      const snap = a.last === -1 || (state === PSTATE.DROP && a.last !== PSTATE.DROP) ||
+        (grounded && (a.lastPose === POSE.JUMP || (kind === POSE.PRONE) !== (a.lastPose === POSE.PRONE)));
+      a.last = state;
+      a.lastPose = kind;
+      let kL = snap ? 1 : 1 - Math.exp(-LIMB * dt);
+      const kT = snap || grounded ? 1 : 1 - Math.exp(-TURN * dt);
+      const kS = snap ? 1 : 1 - Math.exp(-SINK * dt), kF = 1 - Math.exp(-UNFOLD * dt);
+      let kR = snap ? 1 : 1 - Math.exp(-ROLL * dt);
       // Spinning in the tuck, or still finishing the turn it left unfinished (`turning`, the turn's direction).
       if (snap) a.turning = a.unfold = 0;
       const spinning = alive && air;
-      const finishing = !spinning && a.turning !== 0 && (alive || state === PSTATE.DEAD);
-      const tuck = spinning || finishing, armed = alive && !tuck;
+      const finishing = a.turning !== 0 && state === PSTATE.DEAD;
+      const advancing = room && clock.roomPhase === ROOM_PHASE.ADVANCE;
+      const tuck = spinning || finishing, armed = alive && !tuck && !advancing;
       const water = kind === POSE.WATER && (alive || state === PSTATE.DROP);
-      const running = armed && speed > 0.05 && (kind === POSE.STAND || water);
+      const running = (armed || advancing && grounded) && speed > 0.05 && (kind === POSE.STAND || water);
+      const intoRoom = room && armed && elev > 0;
+      let yaw = face > 0 ? HALF - YAW : -HALF + YAW;
 
       let roll = 0, pivot = 0, shift = 0, lift = 0, sink = 0, lean = 0, gunE = 0, head = 0;
       let rRx = -0.2, rRz = -0.1, wrist = 0, lRx = -0.2, lRz = 0.1, legR = 0, legL = 0, legRz = 0, legLz = 0;
@@ -277,6 +283,14 @@
           // Flat on the belly, head forward: "up" in the body's own frame is forward along the ground.
           roll = -face * HALF; pivot = PRONE_PIVOT * h; shift = -face * PRONE_SHIFT * h; lift = PRONE_LIFT * h;
           head = -0.9;
+        } else if (intoRoom) {
+          // Up is depth. Follow the bullet's projected tangent from its actual starting depth.
+          const at = kind * 16, dx = aim === 2 ? 0 : face * Math.SQRT1_2, dz = (aim === 2 ? 1 : Math.SQRT1_2) / TUNE.ROOM_DEPTH;
+          const x = s.px[p] + MZ[at] * dx, y = s.py[p] + MZ[at + 1], z = MZ[at] * dz;
+          const vx = dx * (1 - ROOM.SHRINK * z) + (ROOM.MID - x) * ROOM.SHRINK * dz, vz = dz * TUNE.ROOM_DEPTH;
+          yaw = Math.atan2(vx, -vz);
+          gunE = Math.atan2((ROOM.RISE - ROOM.SHRINK * y) * dz, Math.sqrt(vx * vx + vz * vz));
+          AT[0] = projectX(x, z); AT[1] = projectY(y, z); AT[2] = face;
         } else {
           lean = elev > 1 ? LEAN_UP : elev > 0 ? LEAN_UP_FWD : elev < -1 ? LEAN_DOWN : elev < 0 ? LEAN_DOWN_FWD + (running ? LEAN_RUN_DOWN : 0) : 0;
           gunE = elev;
@@ -289,6 +303,8 @@
       } else if (tuck) {
         pivot = TUCK_Y * h; lift = ballLift; lean = TUCK_LEAN;
         legR = legL = TUCK_LEGS; rRx = lRx = TUCK_ARMS; rRz = -0.3; lRz = 0.3;
+      } else if (advancing && alive) {
+        yaw = PI;
       } else if (state === PSTATE.DROP) {
         rRx = lRx = DROP_ARMS; rRz = -0.15; lRz = 0.15; legRz = -0.15; legLz = 0.15;
       } else {
@@ -299,9 +315,10 @@
         driftX = -face * DEAD_DRIFT * h * (1 - (1 - out) * (1 - out));
         driftY = DEAD_HOP * h * Math.sin(Math.min(1, t / 0.5) * PI);
       }
-      if (water) sink = s.pDuck[p] ? full : BODY * h / 2;
+      const submerged = s.pDuck[p];
+      if (water) sink = submerged ? full : wade;
 
-      a.yaw = toward(a.yaw, face > 0 ? HALF - YAW : -HALF + YAW, kT);
+      a.yaw = room && !grounded ? a.yaw + wrap(yaw - a.yaw) * kT : toward(a.yaw, yaw, kT);
       a.unfold = Math.max(0, a.unfold - dt);
       if (tuck && !snap) {
         // The middle as the body's yaw now carries it. Entering, the spin moves there without moving the picture;
@@ -313,7 +330,7 @@
           a.turning = -face;
           a.roll = wrap(a.roll - face * SPIN * dt);
         } else {
-          const to = state === PSTATE.DEAD ? face * HALF : kind === POSE.PRONE ? -face * HALF : 0, off = wrap(to - a.roll);
+          const to = face * HALF, off = wrap(to - a.roll);
           const dir = air || Math.abs(off) < HALF ? Math.sign(off) : a.turning, ahead = dir * off < 0 ? dir * off + 2 * PI : dir * off;
           if (ahead > FINISH * dt) a.roll = wrap(a.roll + dir * FINISH * dt);
           else {
@@ -321,7 +338,7 @@
             a.roll = to;
             a.turning = 0;
             a.unfold = UNFOLD_T;
-            IO[0] = 0; IO[1] = state === PSTATE.DEAD ? DEAD_PIVOT * h : kind === POSE.PRONE ? PRONE_PIVOT * h : 0; repivot();
+            IO[0] = 0; IO[1] = DEAD_PIVOT * h; repivot();
           }
         }
         // While tucked the middle eases over px, at its height.
@@ -338,7 +355,9 @@
       a.lift = snap ? lift : stepTo(a.lift, lift, TUCK_LIFT * h / EASE * dt);
       a.ball = snap ? (tuck ? squeeze : 1) : stepTo(a.ball, tuck ? squeeze : 1, (1 - squeeze) / EASE * dt);
       if (a.unfold > 0) kL = kF;
-      a.sink = toward(a.sink, sink, kS);
+      // Ducking removes the hurt box and disables fire on this step. Surface on the step they return,
+      // even if the player jumps straight out. Keep the easing when leaving a normal wade.
+      a.sink = water || a.sink === full ? sink : toward(a.sink, sink, kS);
       a.lean = toward(a.lean, lean, kL);
       a.hold = snap ? (armed ? 1 : 0) : toward(a.hold, armed ? 1 : 0, kL);
       a.rRx = toward(a.rRx, rRx, kL); a.rRz = toward(a.rRz, rRz, kL); a.wrist = toward(a.wrist, wrist, kL);
@@ -348,10 +367,32 @@
       a.head = toward(a.head, head, kL);
       a.stride = toward(a.stride, running ? (water ? STRIDE_WADE : STRIDE) : 0, kL);
       if (running) a.phase = (a.phase + dt * speed / h * STRIDE_RATE) % (2 * PI);
+      IO[4] = driftX; IO[5] = driftY;
+      applyPose(s, p, water, armed, !tuck && roll === 0);
+
+      // The rifle's tip on the sim's muzzle point for this pose and aim (`TUNE.MUZZLE`, mirrored facing left; in a room
+      // an up or up-forward shot starts at the forward point's height, its reach along the aim). Only the supporting limbs ease.
+      gun.visible = armed;
+      if (!armed) parts.armR.scale.y = armScale;
+      if (armed) {
+        if (!intoRoom) {
+          const at = (kind * 8 + (face > 0 ? aim : (12 - aim) & 7)) * 2;
+          AT[0] = s.px[p] + face * MZ[at]; AT[1] = s.py[p] + MZ[at + 1]; AT[2] = face;
+        }
+        a.gunE = gunE;
+        poseGun(intoRoom);
+      }
+      parts.head.geometry = closed || time % BLINK_EVERY < BLINK_FOR ? cave.headClosed : cave.headOpen;
+      node.visible = !submerged && !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1);
+    };
+
+    // Keep the rig transforms separate so the pose calculation optimizes early in play.
+    // IO[4..5] holds the drift from a hit while reach uses the first four entries.
+    const applyPose = (s, p, water, armed, plantFeet) => {
       const swing = Math.sin(a.phase) * a.stride, bob = water ? 0 : Math.abs(Math.sin(a.phase)) * a.stride * BOB * h;
       // Feet planted while upright and still (the run keeps its own bob).
       let plant = 0;
-      if (!tuck && roll === 0) {
+      if (plantFeet) {
         IO[0] = a.lean + a.legR + swing; IO[1] = a.legRz; IO[2] = a.lean + a.legL - swing; IO[3] = a.legLz;
         reach();
         plant = Math.max(0, 1 - a.stride / STRIDE) * u * IO[0];
@@ -360,8 +401,8 @@
       node.position.x = s.px[p];
       node.position.y = s.py[p];
       node.position.z = 0;
-      spin.position.x = a.lx + driftX;
-      spin.position.y = a.ly + a.lift + plant - a.sink + driftY + bob;
+      spin.position.x = a.lx + IO[4];
+      spin.position.y = a.ly + a.lift + plant - a.sink + IO[5] + bob;
       spin.rotation.z = a.roll;
       spin.scale.x = spin.scale.y = spin.scale.z = a.ball;
       body.position.x = -a.pivotX;
@@ -382,23 +423,6 @@
       quat.multiply(hand, FREE_Q, GRIP_Q);
       quat.fromEuler(parts.fingersR.quaternion, 0, armed ? 0 : HALF, 0);
       quat.fromEuler(parts.fingersL.quaternion, 0, armed ? 0 : -HALF, 0);
-
-      // The rifle's tip on the sim's muzzle point for this pose and aim (`TUNE.MUZZLE`, mirrored facing left; in a room
-      // an up or up-forward shot starts at the forward point's height, its reach along the aim), eased with its aim.
-      gun.visible = armed;
-      if (!armed) parts.armR.scale.y = armScale;
-      if (armed) {
-        const at = (kind * 8 + (room && elev > 0 ? 0 : face > 0 ? aim : (12 - aim) & 7)) * 2;
-        const kA = snap ? 1 : 1 - Math.exp(-AIM * dt);
-        a.tf = toward(a.tf, room && elev > 0 ? MZ[at] * Math.cos(elev) : MZ[at], kA);
-        a.tu = toward(a.tu, MZ[at + 1], kA);
-        a.gunE = toward(a.gunE, gunE, kA);
-        const fd = Math.sin(a.yaw) / Math.cos(YAW);
-        AT[0] = s.px[p] + fd * a.tf; AT[1] = s.py[p] + a.tu; AT[2] = fd;
-        poseGun();
-      }
-      parts.head.geometry = closed || time % BLINK_EVERY < BLINK_FOR ? cave.headClosed : cave.headOpen;
-      node.visible = !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1) && !(s.pDuck[p] && a.sink > 0.9 * full);
     };
 
     // Both heads, so the blink's swap never uploads mid-run.

@@ -5,7 +5,7 @@
 // Sound is synthesized and pooled, as the games' is: one AudioContext opened only after a gesture the browser has
 // activated, one constant source per foot. A plant schedules a cached waveform on its source's offset.
 // The last sample is zero, so the source is silent when idle. It honours the page-wide mute, and `dispose`
-// closes it. `steps` counts the steps taken this visit, heard or not.
+// closes it. The hub also uses this context for spatial bedroom knocks. `steps` counts the steps taken this visit, heard or not.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -70,7 +70,10 @@
     surface.seed = seed;
     // A curve holds its last value between steps. Fade the last 5 ms to exact silence.
     for (let j = 0; j < 240; j++) data[data.length - 1 - j] *= j / 240;
-    return data;
+    // Keep Float32 rounding throughout synthesis. Chrome's Web Audio
+    // sequence conversion can create a weak handle per sample on every
+    // typed-array submission. Convert once per take, outside playback.
+    return Array.from(data);
   };
 
   const create = (ear = null, surfaceAt = null) => {
@@ -149,6 +152,44 @@
       play(FLOORS[surfaceAt(p.x, p.y - cave.baseY, p.z)]);
     };
 
+    // A short impact followed by the panel's resonance. Four pairs
+    // cover overlapping doors. Reuse the foot mixer and its mute control.
+    let strikes = null, nextStrike = 0;
+    const knock = (material, pan, distance) => {
+      if (muted || !ctx && !open()) return;
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      if (!strikes) {
+        strikes = [];
+        for (let i = 0; i < 4; i++) {
+          const speaker = ctx.createStereoPanner(), tones = [];
+          speaker.connect(master);
+          for (let j = 0; j < 2; j++) {
+            const osc = ctx.createOscillator(), gain = ctx.createGain();
+            osc.type = j ? "triangle" : "sine"; gain.gain.value = 0;
+            osc.connect(gain); gain.connect(speaker); osc.start();
+            tones.push({ pitch: osc.frequency, level: gain.gain });
+          }
+          strikes.push({ speaker, tones });
+        }
+      }
+      const voice = strikes[nextStrike++ % strikes.length], t = ctx.currentTime;
+      const pitch = material === "metal" ? 510 : material === "stone" ? 126 : 205;
+      const decay = material === "metal" ? .22 : material === "stone" ? .065 : .115;
+      voice.speaker.pan.value = pan;
+      for (let j = 0; j < 2; j++) {
+        const { pitch: hz, level } = voice.tones[j];
+        hz.value = pitch * (j ? 2.71 : 1);
+        level.cancelScheduledValues(t);
+        for (let k = 0; k < 3; k++) {
+          const at = t + .14 + k * .27;
+          level.setValueAtTime(0, at);
+          level.linearRampToValueAtTime((j ? .13 : .42) / (1 + .3 * distance), at + .003);
+          level.exponentialRampToValueAtTime(.0001, at + (j ? .04 : decay));
+          level.setValueAtTime(0, at + .23);
+        }
+      }
+    };
+
     const offSound = BL.sound.subscribe(on => {
       muted = on;
       if (master) master.gain.setTargetAtTime(on ? 0 : MASTER, ctx.currentTime, 0.015);
@@ -157,10 +198,10 @@
       acoustics?.dispose(); acoustics = null;
       offSound(); soundChannel.release();
       if (ctx) ctx.close().catch(() => {});
-      ctx = master = voices = walker = stereo = reflection = null;
+      ctx = master = voices = walker = stereo = reflection = strikes = null;
     };
 
-    return { update, dispose, get steps() { return steps; }, get open() { return !!ctx; } };
+    return { update, knock, dispose, get steps() { return steps; }, get open() { return !!ctx; } };
   };
 
   BL.footsteps = { create };

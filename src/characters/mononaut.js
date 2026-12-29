@@ -3,66 +3,16 @@
   const BL = window.BL;
   const { box, lathe, tube, torus, merge, moved, turnedX, turnedY, turnedZ, cached } = BL.models;
   const { createNode, addChild } = BL.scene;
-  const b = (w, h, d, color, x, y, z, emissive) => box({ w, h, d, color, emissive, offset: { x, y, z } });
-  const onHead = (k, geo) => addChild(k.parts.head, createNode({ scale: { x: k.h, y: k.h, z: k.h }, geometry: geo }));
-  const byH = (make) => {
-    const memo = new Map();
-    return (h) => {
-      if (!memo.has(h)) memo.set(h, make(h / 16));
-      return memo.get(h);
-    };
-  };
-  const arms = (k, sleeve, from, hand) => {
-    const v = BL.models.makeVox(), s = k.color(sleeve), f = hand ? k.color(hand) : k.skinJ;
-    v.fill(-1, 3, 0, 1, -1, 3, f);
-    v.fill(0, 2, 2, 7, 0, 2, from <= 7 ? s : k.skinJ);
-    if (from > 2 && from <= 7) v.fill(0, 2, 2, from - 1, 0, 2, k.skinJ);
-    v.fill(-1, 3, 8, 10, -1, 3, s);
-    k.parts.armR.geometry = k.parts.armL.geometry = k.vg(v, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
-  };
-  const legs = (k, cloth, boot) => {
-    const v = BL.models.makeVox();
-    v.fill(0, 3, 2, 4, 0, 3, k.color(cloth));
-    v.fill(0, 3, 0, 1, 0, 5, k.color(boot));
-    k.parts.legR.geometry = k.parts.legL.geometry = k.vg(v, { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
-  };
+  // OBL helper b 993be0e9537ab419805ae65003777ac0afdd4325b6540b87ef3181885bccb0b2
+  // OBL helper onHead 9d70539937efd99696b9f92e68a663d185c2656be4ec5f16f3ebc5c1c977b459
+  // OBL helper byH 047a19abb1a7622d50032e865d8c79b454bacdc4d426f2c111f763d46f4bfe2e
+  // OBL helper arms cb1a616b055c404513ac1e3ae2f27040f3d7db2fcdf816ab35e664f51cd011fd
+  // OBL helper legs 190d4e156765bdfb0184a56b887a69186d522f71a2022f0b4ef0b83d6d036373
   const TEAL = "#a8e0e0", TEAL_DK = "#2f7c80";
-  const loft = (rings, paint, inner) => {
-    const geo = BL.models.geometry(), pts = [], at = [];
-    const ring = ([y, hw, hf, hb, c]) => [[hw - c, hf], [hw, hf - c], [hw, -hb + c], [hw - c, -hb], [-hw + c, -hb], [-hw, -hb + c], [-hw, hf - c], [-hw + c, hf]]
-      .map(([x, z]) => { pts.push([x, y, z]); return BL.models.pushVert(geo, x, y, z); });
-    const quad = (ids, out, c) => {
-      const P = ids.map((i) => pts[i]), u = P[1].map((v, k) => v - P[0][k]), w = P[2].map((v, k) => v - P[0][k]);
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-      const keep = (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] > 0) !== !!inner;
-      BL.models.face(geo, keep ? ids : ids.slice().reverse(), BL.math.hexToRgb(c[0]), c[1] || 0);
-    };
-    const R = rings.map(ring);
-    for (let r = 0; r < R.length - 1; r++) for (let i = 0; i < 8; i++) {
-      const j = (i + 1) % 8, c = paint(r, i);
-      if (!c) continue;
-      const m = [R[r][i], R[r][j], R[r + 1][j], R[r + 1][i]].map((k) => pts[k]);
-      const mid = ((rings[r][2] - rings[r][3]) + (rings[r + 1][2] - rings[r + 1][3])) / 4;
-      const cx = m.reduce((s, p) => s + p[0], 0) / 4, cz = m.reduce((s, p) => s + p[2], 0) / 4 - mid;
-      quad([R[r][i], R[r][j], R[r + 1][j], R[r + 1][i]], [cx, 0, cz], c);
-    }
-    const top = R[R.length - 1], cap = paint(R.length - 1, 0);
-    if (cap) quad(top, [0, 1, 0], cap);
-    return geo;
-  };
-  const plate = (hw, hh, c, y, z, d, color, glow) => {
-    const geo = BL.models.geometry(), o = [[hw - c, hh], [hw, hh - c], [hw, -hh + c], [hw - c, -hh], [-hw + c, -hh], [-hw, -hh + c], [-hw, hh - c], [-hw + c, hh]];
-    const back = o.map(([x, yy]) => BL.models.pushVert(geo, x, y + yy, z)), front = o.map(([x, yy]) => BL.models.pushVert(geo, x, y + yy, z + d));
-    const rgb = BL.math.hexToRgb(color);
-    for (let i = 0; i < 8; i++) { const j = (i + 1) % 8; BL.models.face(geo, [back[j], back[i], front[i], front[j]], rgb, glow || 0); }
-    BL.models.face(geo, front.slice().reverse(), rgb, glow || 0);
-    BL.models.face(geo, back, rgb, glow || 0);
-    return geo;
-  };
-  const SHAPE = [[-0.07, 0.25, 0.29, 0.2, 0.07], [0, 0.3, 0.37, 0.24, 0.09], [0.07, 0.305, 0.375, 0.245, 0.09], [0.36, 0.305, 0.375, 0.245, 0.09], [0.48, 0.26, 0.32, 0.2, 0.09], [0.55, 0.17, 0.22, 0.12, 0.06]];
-  const collar = (color, trim) => merge(
-    turnedY(lathe({ profile: [[0.25, -0.1], [0.3, -0.09], [0.31, -0.04], [0.27, -0.02], [0.24, -0.03]], segments: 8, color }), Math.PI / 8),
-    turnedY(lathe({ profile: [[0.305, -0.075], [0.315, -0.07], [0.315, -0.055], [0.305, -0.05]], segments: 8, color: trim }), Math.PI / 8));
+  // OBL helper loft 9c1d4bf107dff2d442673676ea8cb46cf4a2d683e8fa37bfcb83ea891111f3d0
+  // OBL helper plate 974b8f971401a3a15e2bb721c7f3baab5f1fd13adee33cacf88564e2830284f4
+  // OBL helper SHAPE 1815f4337ff03c2f0e836e82c4ea25ab0e6c4c88a8867131175434416ad1ce43
+  // OBL helper collar cd4a2cacb0bb208ac43359e98462ef9ec1825929f666b9a3b5e2abf240c545a0
   const MSHAPE = [[-0.07, 0.25, 0.29, 0.2, 0.07], [0.03, 0.305, 0.375, 0.245, 0.09], [0.4, 0.305, 0.375, 0.245, 0.09], [0.48, 0.26, 0.32, 0.2, 0.09], [0.55, 0.17, 0.22, 0.12, 0.06]];
   const windowRim = () => {
     const [, hw, hf, , c] = MSHAPE[1], P = [[-hw, hf - c], [-hw + c, hf], [hw - c, hf], [hw, hf - c]];

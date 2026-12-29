@@ -249,11 +249,11 @@
   });
   register(ENEMY.SHUTTER_CORE, {
     routines: [shutterInit, shutterCycle, dieStart, dieFade, release], destroyed: 2,
-    flags: FLAG.MACHINE | FLAG.SHUT | FLAG.CORE, hp: 6, tier: 1, points: 1000, origin: 0
+    flags: FLAG.MACHINE | FLAG.SHUT | FLAG.CORE, hp: 4, tier: 1, points: 1000, origin: 0
   });
   register(ENEMY.TWIN_CORE, {
     routines: [twinInit, twinSwap, dieStart, dieFade, release], destroyed: TWIN_DESTROYED,
-    flags: FLAG.MACHINE | FLAG.CORE, hp: 6, tier: 1, points: 1000, origin: 0
+    flags: FLAG.MACHINE | FLAG.CORE, hp: 4, tier: 1, points: 1000, origin: 0
   });
   register(ENEMY.SEARCHLIGHT, {
     releases: ["GUARD"],

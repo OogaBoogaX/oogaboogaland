@@ -1,4 +1,4 @@
-// Cookie parsing and the two cookies the site sets. On https the names carry the __Host- prefix,
+// Cookie parsing and the three cookies the site sets. On https the names carry the __Host- prefix,
 // which the browser only accepts with Secure, Path=/ and no Domain, so no subdomain can plant one.
 // Under `wrangler dev` on http://localhost the plain names are used without Secure.
 
@@ -18,8 +18,8 @@ export const parseCookies = (header) => {
 export const isSecureOrigin = (siteOrigin) => String(siteOrigin).startsWith("https://");
 
 export const cookieNames = (siteOrigin) => isSecureOrigin(siteOrigin)
-  ? { session: "__Host-obl_session", oauth: "__Host-obl_oauth" }
-  : { session: "obl_session", oauth: "obl_oauth" };
+  ? { session: "__Host-obl_session", oauth: "__Host-obl_oauth", xlink: "__Host-obl_xlink" }
+  : { session: "obl_session", oauth: "obl_oauth", xlink: "obl_xlink" };
 
 /** maxAge 0 clears the cookie. */
 export const serializeCookie = (name, value, { maxAge, secure }) =>

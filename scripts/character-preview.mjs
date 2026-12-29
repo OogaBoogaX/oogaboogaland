@@ -36,7 +36,7 @@ const draw = `(name, slim) => {
     time: 0, bloomStrength: 0.5, shadowCenter: { x: 0, y: 1, z: 0 }, shadowExtent: 3
   };
   BL.daylight.sample(15, opts, 80);
-  const own = !!BL.characters.get(name), traits = BL.contributors.traitsFor(name);
+  const own = !!BL.characters.get(name), traits = own ? BL.contributors.traitsFor(name) : BL.characters.traitsFor(name, "", true);
   // The hashed Ooga in the female build keeps its colours and height; it is built under a name of its own, since the
   // models keep one build a name.
   if (!own && slim) Object.assign(traits, { name: name + ":slim", slim: true, build: "slim", belly: traits.belly * 0.8 });

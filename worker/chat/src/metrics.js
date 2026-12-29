@@ -10,7 +10,7 @@ export const METRIC_V = 1;
 const EXACT = {
   "/api/bootstrap": "bootstrap", "/api/chat/config": "bootstrap", "/api/chat/health": "health", "/api/chat/version": "version",
   "/api/chat/audience": "audience", "/api/chat/commons": "commons", "/api/chat/me": "me", "/api/chat/logout": "logout", "/api/chat/native/token": "native",
-  "/api/chat/public/contributors": "public",
+  "/api/chat/public/contributors": "public", "/api/chat/public/appearance": "public",
 };
 const QUIET = new Set(["bootstrap", "health", "version", "public", "avatar", "me"]);
 const SIGNIN = new Set(["ok", "denied", "failed", "unavailable", "rate-limited"]);
@@ -21,6 +21,7 @@ const ENVIRONMENTS = new Set(["staging", "production"]);
 /** A path's fixed name, or null for one this Worker does not log (the staged app's files). */
 export const routeOf = (path) => {
   if (EXACT[path]) return EXACT[path];
+  if (path.startsWith("/api/chat/public/appearance/")) return "public";
   if (path.startsWith("/api/chat/media/")) { const op = path.slice(16); return MEDIA_OPS.includes(op) ? `media:${op}` : "media:unknown"; }
   if (path.startsWith("/api/chat/avatar/")) return "avatar";
   if (path.startsWith("/donations/")) { const op = path.slice(11); return DONATION.has(op) ? `donations:${op}` : "donations:unknown"; }

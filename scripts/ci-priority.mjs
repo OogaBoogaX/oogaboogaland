@@ -110,7 +110,7 @@ export const createPriority = (api, now = () => Date.now()) => {
     if ((await releases()).length) return 0;
     // Read only the latest run for each current PR head and recovery event.
     // Successful deferrals cannot be found by scanning failures, and a month
-    // of ordinary completed bundle jobs already exceeds GitHub's 1,000-row cap.
+    // of ordinary completed character checks already exceeds GitHub's 1,000-row cap.
     const since = now() - 30 * 86400000;
     const prs = await list("pulls?state=open&base=rock");
     let resumed = 0;
@@ -133,8 +133,7 @@ export const createPriority = (api, now = () => Date.now()) => {
         const prEvent = ["pull_request", "pull_request_target"].includes(run.event);
         const pr = prEvent && prs.find((row) => !row.draft && row.head.sha === run.head_sha && row.head.ref === run.head_branch);
         // Unit reruns must belong to a still-open PR at its current revision.
-        // Character signals/sweeps inspect current state themselves. Closed
-        // character PRs are recovered by the existing periodic bundle sweep.
+        // Character signals and scheduled checks inspect current state themselves.
         if (prEvent && !pr || workflow === "tests.yml" && run.event !== "pull_request"
           || workflow === "character-bundles.yml" && !["pull_request_target", "workflow_run", "schedule"].includes(run.event)) continue;
         const jobs = await list(`actions/runs/${run.id}/jobs?filter=latest`, "jobs");

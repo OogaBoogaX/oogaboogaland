@@ -11,7 +11,7 @@
   const BTC = ["01010", "11110", "10001", "11110", "10001", "11110", "01010"];
   const eachMark = (fn) => BTC.forEach((row, r) => { for (let c = 0; c < 5; c++) if (row[c] === "1") fn(c, r); });
   const mix = (x, y, z) => ((Math.imul(x + 11, 73856093) ^ Math.imul(y + 29, 19349663) ^ Math.imul(z + 7, 83492791)) >>> 0) % 100;
-  const modelled = () => BL.models.STYLE === "R";
+  // OBL helper modelled b4982d8b993b9458ef1dd383fda8a8dfae751e3f3e7b64b01165f03776ea263d
   const HEAD = 0.85, NECK = 0.7;
   const SOLES = 0.45;
   const mane = (put, bare) => {
@@ -181,9 +181,7 @@
           v.fill(0, 3, 3, 3, 0, 3, skin);
           v.fill(0, 3, 2, 2, 0, 3, boot);
           v.fill(0, 3, 1, 1, 0, 5, boot);
-          v.fill(0, 3, 0, 0, 0, 5, sole);
-          v.set(side < 0 ? 3 : 0, 0, 6, sole);
-          v.set(side < 0 ? 1 : 2, 0, 6, sole);
+          // OBL helper shoeSole 16268cb8e1f6683ba75d2e1f84fd118d2a731aa7e9b3baed4b03907adf3f5804
           return v;
         };
         k.parts.legR.geometry = k.vg(leg(-1), { x: -2 * u, y: -5 * u, z: -2.5 * u });

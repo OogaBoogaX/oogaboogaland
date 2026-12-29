@@ -19,6 +19,14 @@ test("100k includes live stacks once, excludes pots and retries a racing cash-ou
   row.chips++;assert.equal(await R.qualifies(env,7),true);
   env.GAMES.get=()=>({ownedStack:async()=>{row.revision++;row.play="{}";row.chips=99999;return 10000;}});
   assert.equal(await R.qualifies(env,7),false);
+  // One whose chair upstairs is kept since their page went comes back to it with what they have left; a hall chair is no pass.
+  let until=9e12;
+  Object.assign(row,{chips:10,play:JSON.stringify({"poker:hr-p2:v1":{sid:"abc"}})});
+  env.GAMES.get=name=>({ownedStack:async()=>500,seatKept:async(key,id)=>key===name && id===7?until:0});
+  assert.equal(await R.qualifies(env,7),true);
+  until=0;assert.equal(await R.qualifies(env,7),false);
+  until=9e12;row.play=JSON.stringify({"poker:table-2:v1":{sid:"abc"}});
+  assert.equal(await R.qualifies(env,7),false);
 });
 test("lift calls coalesce, seats are exclusive and a visit survives losing chips until return",()=>{
   const s=R.fresh(),players=new Map();
@@ -175,10 +183,7 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
   }
 });
 test("all three guards walk without pauses through every corner of a full patrol",()=>{
-  const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
-  // The rear leg steps round behind the quartet couch, up and back down between two lanes.
-  const {behind}=globalThis.BL.pokerTreasuryLayout.outline;
-  const lap=2*(lanes[4]-lanes[0]+front-back+behind-back)/M.WALK;
+  const {guards}=R.fresh(),lap=M.PERIOD,turn=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
   assert.equal(guards.length,3);
   for(const [index,g] of guards.entries()){
     const start=M.patrol(g,index,0,{}),p={},step=250;
@@ -186,7 +191,12 @@ test("all three guards walk without pauses through every corner of a full patrol
     for(let t=step;t<=lap+step;t+=step){
       M.patrol(g,index,t,p);
       const distance=Math.hypot(p.x-last.x,p.z-last.z);
-      assert.ok(p.moving && distance>=M.WALK*step/Math.SQRT2-1e-8 && distance<=M.WALK*step+1e-8);
+      assert.ok(p.moving && distance>=M.WALK*step*.98 && distance<=M.WALK*step+1e-8);
+      // Corners are bends: never more than a few degrees a quarter second, on the open floor and off the tables' carpets
+      // and out of the couch's view.
+      assert.ok(turn(p.face,last.face)<.25,`turns ${turn(p.face,last.face)} at ${p.x},${p.z}`);
+      assert.ok(M.open(p.x,p.z) && !M.inView(p.x,p.z));
+      for(const c of outline.carpets)assert.ok(((p.x-c.x)/(c.a+.3))**2+((p.z-c.z)/(c.b+.3))**2>=1,`on a table's carpet at ${p.x},${p.z}`);
       last={...p};
     }
     M.patrol(g,index,lap,p);

@@ -34,7 +34,7 @@
 //                    silent while either press stands. Pod: shut, an aimed shot from ENGINE_TOP_AT every ENGINE_TOP_SHOT
 //                    while the pod stands. Core: open, a spread of five (aims ENGINE_SPREAD steps either side of the
 //                    aimed one) from its origin every ENGINE_SPREAD_GAP, and a RUNNER in at the screen's left edge, on the
-//                    ground standing there, every ENGINE_RUNNER (`evx`) while fewer than ENGINE_RUNNERS runners are alive (the
+//                    ground standing there, every ENGINE_RUNNER (`evx`) if clear, outside the fan warning, below ENGINE_RUNNERS (the
 //                    sim's TUNE.BOSS_RESERVE keeps its shots' slots). Its fall clears the stage (`bossBreak`).
 // Every attack is told (raid-enemies.js's `tell`): a ram FLAG.WIND from its warning through its slam (its `charge`), a
 // press FLAG.WIND and FLAG.BIG the same; the pod FLAG.WIND for the last TELL_FOR of its shot's and its shell's timers; the
@@ -51,7 +51,7 @@
   const { FLAG, register, mount, lobAt, aimShotOff, shotAlong, bossBreak, dieStart, dieFade, release, tell, TELL_FOR, TELL_FOR_BIG } = BL.raidEnemies;
 
   const TUNE = Object.freeze({
-    RAM_UP: 3.5, RAM_DOWN: 1, RAM_WAIT: 2.2, RAM_WARN: 0.5, RAM_SLAM_V: 8, RAM_HOLD: 0.8, RAM_RISE_V: 2.5, RAM_LEAVE: 1.6,
+    RAM_UP: 3.5, RAM_DOWN: 1, RAM_WAIT: 1.85, RAM_WARN: 0.6, RAM_SLAM_V: 8, RAM_HOLD: 1.05, RAM_RISE_V: 2.5, RAM_LEAVE: 1.6,
     PRESS_HOME: 4, PRESS_X: 2.5, PRESS_STEP: 2, PRESS_LEFT: 5, PRESS_RIGHT: 1.8, PRESS_TRACK: 1.5, PRESS_FIRST: 1.5,
     PRESS_STAGGER: 2.4, PRESS_WARN: 0.7, PRESS_SLAM_V: 8, PRESS_FOOT: 1, PRESS_HOLD: 1.2, PRESS_RISE_V: 2.5, PRESS_GAP: 2.4,
     // The pod's dock on the Engine, [dx, dy] from its x and feet (its F13 mount), right of the presses' reach so the docked
@@ -60,7 +60,7 @@
     POD_UNDOCK_V: 2, POD_SHOT: 1, POD_SHELL: 3, SHELL_FLIGHT: 1.2,
     // Where the Engine fires from in the pod phase, [dx, dy] from its x and feet (the art puts its muzzle there).
     ENGINE_TOP_AT: Object.freeze([-0.5, 4.5]), ENGINE_TOP_SHOT: 2.5,
-    ENGINE_SPREAD: 2, ENGINE_SPREAD_GAP: 1.8, ENGINE_RUNNER: 4, ENGINE_RUNNERS: 3
+    ENGINE_SPREAD: 2, ENGINE_SPREAD_GAP: 2.4, ENGINE_RUNNER: 4.8, ENGINE_RUNNERS: 3
   });
   const LOOK = Object.freeze({
     RAM: Object.freeze({ up: 1, warn: 2, slam: 3, down: 4, rise: 5 }),
@@ -77,7 +77,12 @@
   // RAM: 0 sets it up, 1 up, 2 warns, 3 slams, 4 down, 5 rises; 6 destroyed, which a ram shut for life never reaches.
   const RAM_UP = LOOK.RAM.up;
   const ramGone = (ctx, i) => { if (ctx.state.ex[i] < ctx.bounds[0] - TUNE.RAM_LEAVE) ctx.free(i); };
-  const ramInit = (ctx, i) => { const s = ctx.state; s.evy[i] = s.ey[i]; s.ey[i] = s.evy[i] + TUNE.RAM_UP; s.eTimer[i] = TUNE.RAM_WAIT; next(s, i); };
+  const ramInit = (ctx, i) => {
+    const s = ctx.state; s.evy[i] = s.ey[i]; s.ey[i] = s.evy[i] + TUNE.RAM_UP;
+    // Start the trailing ram half a wait ahead. Both use the full warning, slam, rise and recovery.
+    s.eTimer[i] = TUNE.RAM_WAIT * (s.eAttr[i] === 1 ? 0.5 : 1);
+    next(s, i);
+  };
   const ramUp = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
@@ -199,7 +204,11 @@
   // A RUNNER in at the screen's left edge, in the column just outside it, standing on the highest ground there (on the
   // lock screen the gallery's last step, whose top it runs off onto the Engine's floor); none over a pit.
   const edgeRunner = (ctx) => {
-    const x = ctx.bounds[0] - CELL / 2, col = Math.floor(x / CELL);
+    // Respect the same entry clearance as the regular spawner. Never ambush someone against the camera edge.
+    const s = ctx.state, edge = ctx.bounds[0], x = edge - CELL / 2, col = Math.floor(x / CELL);
+    for (let p = 0; p < s.players; p++) {
+      if ((s.pState[p] === ctx.PSTATE.NORMAL || s.pState[p] === ctx.PSTATE.DROP) && s.px[p] - edge < ctx.TUNE.SPAWN_CLEAR) return;
+    }
     for (let r = ctx.stage.rows - 1; r >= 0; r--) {
       if (ctx.cellAt(col, r) === KIND.EMPTY) continue;
       ctx.spawn(ENEMY.RUNNER, x, (r + 1) * CELL, 0);
@@ -244,26 +253,30 @@
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
     if (standing(ctx, i, ENEMY.ENGINE_POD, POD_DESTROYED) > 0) return;
-    s.eFlags[i] &= ~FLAG.SHUT; s.eTimer[i] = TUNE.ENGINE_SPREAD_GAP; s.evx[i] = TUNE.ENGINE_RUNNER;
+    s.eFlags[i] &= ~FLAG.SHUT; s.eTimer[i] = TUNE.ENGINE_SPREAD_GAP;
+    // Stagger the first flank halfway between the first two volleys.
+    s.evx[i] = TUNE.ENGINE_SPREAD_GAP * 1.5;
     tell(s, i, false, false);
     next(s, i);
   };
   const engineCore = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
-    if (s.eTimer[i] <= 0) {
-      s.eTimer[i] += TUNE.ENGINE_SPREAD_GAP;
+    // Lock the centre of the fan when the core flashes. The player can bait it high and land under it.
+    if (s.eTimer[i] <= TELL_FOR_BIG) {
       const p = ctx.nearest(i);
-      if (p >= 0 && s.attack) {
-        const aim = ctx.aimAt(i, p);
-        for (let k = -TUNE.ENGINE_SPREAD; k <= TUNE.ENGINE_SPREAD; k++) shotAlong(ctx, i, 0, ENGINE_ORIGIN, aim + k);
+      if (p < 0 || !s.attack) s.eTimer[i] = TELL_FOR_BIG + dt;
+      else if (!(s.eFlags[i] & FLAG.WIND)) s.eAim[i] = ctx.aimAt(i, p);
+      else if (s.eTimer[i] <= 0) {
+        s.eTimer[i] += TUNE.ENGINE_SPREAD_GAP;
+        for (let k = -TUNE.ENGINE_SPREAD; k <= TUNE.ENGINE_SPREAD; k++) shotAlong(ctx, i, 0, ENGINE_ORIGIN, s.eAim[i] + k);
       }
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR_BIG, true);
     s.evx[i] -= dt;
     if (s.evx[i] <= 0) {
       s.evx[i] += TUNE.ENGINE_RUNNER;
-      if (runners(ctx) < TUNE.ENGINE_RUNNERS) edgeRunner(ctx);
+      if (!(s.eFlags[i] & FLAG.WIND) && runners(ctx) < TUNE.ENGINE_RUNNERS) edgeRunner(ctx);
     }
   };
 

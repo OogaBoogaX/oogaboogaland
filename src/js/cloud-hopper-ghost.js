@@ -1,4 +1,5 @@
-// Bounded pose capture and one non-interactive translucent Ooga, rebuilt from its recorded appearance.
+// Bounded pose capture and one non-interactive translucent Ooga. Keep the winning motion, but
+// dress the winner from the live cast. The recorded appearance stands in for a missing character.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -15,10 +16,11 @@
     const geometries = new Map();
     let samples = null, count = 0, interval = SAMPLE_SECONDS, nextAt = 0, lastAt = -1, capturing = false, name = "", username = "";
     let rig = null, nodes = null, rest = null, playback = null, cursor = 0, staged = false;
-    let appearance = null, built = null;
+    let appearance = null, built = null, character = null, unsubscribe = null, lastTime = 0, headingAtStart = 0;
+    const launch = { x: 0, y: 0, z: 0 };
     const snapshot = actor => {
       const out = { version: 1, nodes: [], geometries: [], parts: [] }, indices = new Map(), meshes = new Map();
-      const excluded = new Set([actor.parts.club, actor.parts.gun, actor.parts.snack, actor.jet?.node]);
+      const excluded = new Set([actor.parts.club, actor.parts.gun, actor.parts.snack, actor.parts.dog, actor.jet?.node]);
       const visit = (node, parent) => {
         if (!node || excluded.has(node)) return;
         if (out.nodes.length >= 256) throw new Error("Replay appearance exceeds node limit");
@@ -99,6 +101,8 @@
       if (!replace && count === MAX_SAMPLES) thin();
       const offset = (replace ? count - 1 : count++) * STRIDE;
       samples[offset] = time;
+      // A publication may have replaced the joints under the same root during capture.
+      if (sourceNodes[2] !== actor.parts.head) for (let i = 1; i < 9; i++) sourceNodes[i] = actor.parts[PARTS[i]] || null;
       sourceNodes[9] = actor.jet?.node || null;
       sourceNodes[10] = actor.jet?.flame || null;
       for (let i = 0; i < PARTS.length; i++) writeNode(sourceNodes[i], offset + 1 + i * NODE_STRIDE);
@@ -134,14 +138,11 @@
     };
     const dropRig = () => {
       if (rig) removeChild(root, rig.root);
-      rig = nodes = rest = built = null; staged = false;
+      rig = nodes = rest = built = character = null; staged = false;
       for (const geometry of geometries.values()) renderer.releaseGeometry(geometry);
       geometries.clear();
     };
-    const build = (recording) => {
-      dropRig();
-      const look = recording.appearance;
-      if (!BL.cloudHopperReplayCodec?.validAppearance(look)) return;
+    const recordedRig = look => {
       const tree = look.nodes.map(n => {
         const p = n.pose;
         return createNode({ position: { x: p[0], y: p[1], z: p[2] }, quaternion: new Float32Array(p.slice(3, 7)),
@@ -149,7 +150,22 @@
           geometry: n.geometry < 0 ? null : look.geometries[n.geometry] });
       });
       for (let i = 1; i < tree.length; i++) addChild(tree[look.nodes[i].parent], tree[i]);
-      rig = { root: tree[0], parts: Object.fromEntries(PARTS.map((key, i) => [key, tree[look.parts[i]] || null])) };
+      return { root: tree[0], parts: Object.fromEntries(PARTS.map((key, i) => [key, tree[look.parts[i]] || null])) };
+    };
+    const currentRig = owner => {
+      const actor = BL.models.caveman(BL.contributors.traitsFor(owner.handle)), parts = actor.parts;
+      for (const part of [parts.dog, parts.club, parts.gun, parts.snack, parts.jetpack]) if (part?.parent) removeChild(part.parent, part);
+      parts.jetpack = BL.crew.jetpackNode(actor.root, actor.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+      parts.jetpack.visible = false;
+      parts.jetFlame = parts.jetpack.children[0];
+      return actor;
+    };
+    const build = (recording, owner) => {
+      dropRig();
+      const look = recording.appearance;
+      if (!BL.cloudHopperReplayCodec?.validAppearance(look)) return;
+      character = owner;
+      rig = owner ? currentRig(owner) : recordedRig(look);
       built = recording;
       const visit = (node) => {
         node.sightHidden = true; node.cameraHidden = false;
@@ -160,7 +176,8 @@
       nodes = PARTS.map(key => key === "root" ? rig.root : rig.parts[key]);
       // Keep the model's planted pose separately from the first race sample,
       // which may already be airborne or walking off the cloud.
-      rest = nodes.map(node => node && ({ position: { ...node.position }, scale: { ...node.scale },
+      rest = nodes.map((node, i) => node && ({ position: { ...node.position }, scale: { ...node.scale },
+        recorded: owner && look.nodes[look.parts[i]]?.pose,
         quaternion: (node.quaternion || quat.fromEuler(rotation, node.rotation.x, node.rotation.y, node.rotation.z)).slice(),
         poseYaw: node.poseYaw || 0, poseLean: node.poseLean || 0, poseLeanY: node.poseLeanY || 0, visible: node.visible }));
       for (const node of nodes) if (node && !node.quaternion) node.quaternion = quat.create();
@@ -169,6 +186,7 @@
     };
     const update = (time) => {
       if (!playback || !rig) return;
+      lastTime = time;
       const data = playback.samples, last = playback.count - 1;
       const at = Math.max(0, Math.min(playback.duration, time));
       if (at < data[cursor * STRIDE]) cursor = 0;
@@ -190,6 +208,19 @@
         node.scale.x = data[x + 7] + (data[y + 7] - data[x + 7]) * k;
         node.scale.y = data[x + 8] + (data[y + 8] - data[x + 8]) * k;
         node.scale.z = data[x + 9] + (data[y + 9] - data[x + 9]) * k;
+        // Motion is absolute in the old rig. Apply joint offsets to the new proportions, including
+        // the change in ground clearance, without shifting the recorded route in X or Z.
+        const base = rest[i], old = base.recorded;
+        if (old) {
+          if (i) {
+            node.position.x += base.position.x - old[0];
+            node.position.z += base.position.z - old[2];
+          }
+          node.position.y += base.position.y - old[1];
+          if (old[7]) node.scale.x *= base.scale.x / old[7];
+          if (old[8]) node.scale.y *= base.scale.y / old[8];
+          if (old[9]) node.scale.z *= base.scale.z / old[9];
+        }
         const turn = data[y + 10] - data[x + 10];
         node.poseYaw = data[x + 10] + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
         node.poseLean = data[x + 11] + (data[y + 11] - data[x + 11]) * k;
@@ -208,11 +239,14 @@
     };
     const play = (recording, position = null, heading = 0) => {
       if (!recording?.count) { hide(); return; }
-      if (!rig || built !== recording) build(recording);
+      const owner = BL.net?.characterOf?.(recording.username, recording.playerId);
+      if (!rig || built !== recording || character !== owner || rig.traits?.baked !== owner?.baked) build(recording, owner);
       if (!rig) return;
+      if (!unsubscribe && BL.characterLive) unsubscribe = BL.characterLive.subscribe(refresh);
       playback = recording; cursor = 0; staged = false;
       update(0);
       if (position) {
+        Object.assign(launch, position); headingAtStart = heading; lastTime = -1;
         for (let i = 0; i < nodes.length; i++) {
           const node = nodes[i], pose = rest[i];
           if (!node) continue;
@@ -228,6 +262,12 @@
         rig.root.visible = true;
         Object.assign(readyPosition, p); readyRotation.set(rig.root.quaternion); staged = true;
       }
+    };
+    const refresh = handle => {
+      if (character?.handle !== handle) return;
+      const time = lastTime;
+      play(playback, staged ? launch : null, headingAtStart);
+      if (time >= 0) update(time);
     };
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
     const projectHead = (node) => {
@@ -258,6 +298,7 @@
       ctx.restore();
     };
     const hide = () => {
+      unsubscribe?.(); unsubscribe = null;
       playback = null; staged = false;
       if (rig) rig.root.visible = false;
     };

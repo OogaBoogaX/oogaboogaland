@@ -15,8 +15,11 @@
 //
 // Inputs: the cast (`setCast`), each Ooga's state and the caves it is active at (`setActivity`), where an Ooga a crew
 // has already placed first shows up (`place`), the pile's platform
-// radius (`setPile`, or `setBananas` from its count). Output: game-wire.js rows (`motion`). `step` runs fixed steps on the sim's own clock; nothing in
-// it allocates once the cast is set.
+// radius (`setPile`, or `setBananas` from its count). Output: game-wire.js rows (`motion`). `step` and `advance` run fixed
+// steps on the sim's own clock; nothing in them allocates once the cast is set.
+//
+// `save` gives the whole world between two steps as plain data, and `restore` takes it up exactly: the same steps after it
+// give the same crew. That is how a page runs the server's world itself between the server's updates.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -46,6 +49,12 @@
   const LEGS = 4, LANE = 512;
   // A platform radius for a pile of a few thousand bananas, until the host says otherwise.
   const PLATFORM = 2.4;
+  // What `mulberry32` adds to its state on every draw, so a saved world's dice pick up where they were.
+  const DICE_STEP = 1831565813;
+  // An Ooga's saved numbers and those of the lane it walks (npc-paths.js), in the order `save` writes them.
+  const FIELDS = ["state", "want", "mask", "heading", "act", "speed", "phase", "site", "plan", "px", "pz", "timer", "fired", "ammo",
+    "slot", "reservedAt", "mode", "until", "trips", "table", "spot", "retryAt", "leg"];
+  const LANE_FIELDS = ["tx", "tz", "version", "ringRadius"];
 
   /** The contribution windows of roster-panel.js `stateAt`: working within an hour, chilling within a day, asleep
    * through 30 days, then away. */
@@ -58,7 +67,8 @@
 
   const create = ({ layout = BL.islandLayout, seed = 1 } = {}) => {
     const L = layout, sites = L.sites, nSites = sites.length;
-    const rand = mulberry32(seed >>> 0);
+    let dice = seed >>> 0, draws = 0, roll = mulberry32(dice);
+    const rand = () => { draws++; return roll(); };
     const lines = L.lines.map((line) => line.map(([x, z]) => ({ x, z })));
     // The meadow planner (npc-paths.js `fixed`) reads only the island's lines, its meadow and the ring.
     const ring = { inner: 0, center: 0, outer: 0, loading: 0, traffic: 0 };
@@ -73,18 +83,28 @@
     const tables = [L.seats, L.chillSpots, L.spots];
     const SEATS = 0, CHILL_SPOTS = 1, SPOTS = 2;
     const oogas = [], byName = new Map();
-    // `stir` moves whenever anything a page shows did: someone walked, or started doing something else.
-    let t = 0, version = 0, stir = 0;
+    let t = 0, version = 0;
 
+    const setRing = (inner) => {
+      ring.inner = inner;
+      ring.center = ring.inner + RING_HALF; ring.outer = ring.center + RING_HALF;
+      ring.loading = ring.inner + RING_HALF / 2; ring.traffic = ring.outer - RING_HALF / 2;
+      path.debug.ringTrafficRadius = ring.traffic; path.debug.ringCenterRadius = ring.center;
+    };
     // The ring moves in PATH_UNIT steps, so a pile shrinking by the hour replans nobody until the ring itself moves.
     const setPile = (radius) => {
       platform = radius;
       const inner = Math.ceil((radius + PATH_UNIT - 1e-9) / PATH_UNIT) * PATH_UNIT;
       if (inner === ring.inner) return;
-      ring.inner = inner;
-      ring.center = ring.inner + RING_HALF; ring.outer = ring.center + RING_HALF;
-      ring.loading = ring.inner + RING_HALF / 2; ring.traffic = ring.outer - RING_HALF / 2;
-      path.debug.ringTrafficRadius = ring.traffic; path.debug.ringCenterRadius = ring.center;
+      setRing(inner);
+      // A worker on its way back keeps its reserved bearing. Move the
+      // destination with the loading lane, never the body mid-stride.
+      for (let i = 0; i < oogas.length; i++) {
+        const o = oogas[i];
+        if (o.phase !== BACK) continue;
+        const end = (o.legCount - 1) * 3, scale = ring.loading / Math.hypot(o.legs[end], o.legs[end + 1]);
+        o.legs[end] *= scale; o.legs[end + 1] *= scale;
+      }
       path.version++;
       fanFor = -1;
     };
@@ -93,8 +113,8 @@
     const record = (name, maintainer) => {
       const position = { x: 0, y: 0, z: 0 };
       return { name, index: 0, id: fnv1a(name) & 0xffff, maintainer: !!maintainer, state: AWAY, want: AWAY, mask: 0,
-        visible: false, p: position, heading: 0, act: ACT.HIDDEN, shown: -1,
-        cave: { root: { position }, pathing: { tx: NaN, tz: NaN, version: -1, count: 0, index: 0, plans: 0, targetX: 0, targetZ: 0,
+        visible: false, p: position, heading: 0, act: ACT.HIDDEN,
+        cave: { root: { position }, pathing: { tx: NaN, tz: NaN, version: -1, ringRadius: 0, count: 0, index: 0, plans: 0, targetX: 0, targetZ: 0,
           laneX: new Float64Array(LANE), laneZ: new Float64Array(LANE) } },
         legs: new Float64Array(LEGS * 3), legCount: 0, leg: 0, speed: 0,
         phase: NONE, site: -1, plan: -1, px: 0, pz: 0, timer: 0, fired: 0, ammo: AMMO, slot: -1, reservedAt: 0,
@@ -465,8 +485,6 @@
           if (o.state === WORKING) work(o, dt);
           else if (o.state === CHILLING) chill(o, dt);
         }
-        const shown = (o.visible ? o.act : ACT.HIDDEN) | o.state << 3 | planOf(o) << 5;
-        if (shown !== o.shown || o.act === ACT.WALK) { o.shown = shown; stir++; }
       }
     };
     let owed = 0;
@@ -474,6 +492,39 @@
     const step = (dt) => {
       owed = Math.min(owed + dt, STEP * MAX_STEPS);
       while (owed >= STEP) { owed -= STEP; tick(STEP); }
+    };
+    /** Runs `steps` whole steps, however many: a world that slept, or a page taking one up, catching up. */
+    const advance = (steps) => { for (let i = 0; i < steps; i++) tick(STEP); };
+
+    // The lane an Ooga is walking, or 0: what is left of it, and the sample last reached (`target` moves the last on a
+    // small resize, and asks whether there is one).
+    const saveLane = (s) => {
+      if (Number.isNaN(s.tx)) return 0;
+      const from = Math.min(s.index, Math.max(0, s.count - 1));
+      return [LANE_FIELDS.map((key) => s[key]), s.index - from, Array.from(s.laneX.subarray(from, s.count)), Array.from(s.laneZ.subarray(from, s.count))];
+    };
+    /** The world as it stands between two steps, as plain data JSON keeps exactly. (An Ooga `place` has still to show is
+     * a page's own, and not kept.) */
+    const save = () => ({ t, dice: dice + Math.imul(draws, DICE_STEP) | 0, platform, ring: ring.inner, path: path.version,
+      oogas: oogas.map((o) => [o.name, +o.maintainer, +o.visible, o.p.x, o.p.z, FIELDS.map((key) => o[key]),
+        Array.from(o.legs.subarray(0, o.legCount * 3)), saveLane(o.cave.pathing)]) });
+    /** Takes up a world `save` gave, its cast included. */
+    const restore = (saved) => {
+      t = saved.t; owed = 0;
+      dice = saved.dice; draws = 0; roll = mulberry32(dice);
+      platform = saved.platform; setRing(saved.ring); path.version = saved.path;
+      setCast(saved.oogas.map(([name, maintainer]) => ({ name, maintainer })));
+      saved.oogas.forEach(([, , visible, x, z, fields, legs, lane], i) => {
+        const o = oogas[i], s = o.cave.pathing;
+        o.visible = !!visible; o.p.x = x; o.p.z = z; o.start = false;
+        FIELDS.forEach((key, k) => { o[key] = fields[k]; });
+        o.legs.set(legs); o.legCount = legs.length / 3;
+        s.tx = NaN;
+        if (!lane) return;
+        LANE_FIELDS.forEach((key, k) => { s[key] = lane[0][k]; });
+        s.index = lane[1]; s.count = lane[2].length;
+        s.laneX.set(lane[2]); s.laneZ.set(lane[3]);
+      });
     };
 
     /** Writes every Ooga into game-wire.js frame `f` as a row: type 0, its roster index, its name's hash, where it
@@ -495,9 +546,9 @@
     };
 
     return {
-      setCast, setActivity, place, setPile, setBananas, step, motion,
+      setCast, setActivity, place, setPile, setBananas, step, advance, save, restore, motion,
       // `clock` is `t` and the time owed it short of a step, which runs on between steps, as a page draws by it.
-      get t() { return t; }, get clock() { return t + owed; }, get version() { return version; }, get stir() { return stir; }, get oogas() { return oogas; }, get ring() { return ring; },
+      get t() { return t; }, get clock() { return t + owed; }, get version() { return version; }, get oogas() { return oogas; }, get ring() { return ring; },
       get fan() { return fanCount; }, get platform() { return platform; }, byName: (name) => byName.get(name) || null
     };
   };

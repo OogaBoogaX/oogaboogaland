@@ -1,26 +1,33 @@
 // A Character Profile, the island's and Ooga Chat's alike: one modal dialog a page, opened on any Ooga (a name, a
-// portrait, a tile). The viewer shows the Ooga itself, looked round, over and under by a drag or swipe and moved in and
-// out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
-// an Ooga with a pet together, the Ooga alone and the pet alone; and under
-// it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
-// tipping detail with a Copy button; nothing here pays. The owner sees the editor in its place from the start, beside the
+// portrait, a tile). The viewer shows the Ooga standing alone with empty hands. Drag or swipe to look around it,
+// zoom with the wheel or a pinch and let go to ease back to the front (character-preview.js). The dialog also shows
+// what its account has earned, a section each for badges, items, weapons and gear (`collection`, achievements.js),
+// and the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
+// tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
+// address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
-// changed and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
+// changed and removed, and fed to the Ooga's idle lines), Nostr and other links, the X account (connected by signing in
+// with X, never typed), and an LNURL or
 // Lightning Address, an on-chain address and a Silent Payments address. Every field is optional and checked as it is
-// typed. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
+// typed, each tip with a QR button that wakes once the field holds a valid address. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
 // stay its lines unless the owner changes them, and the name is saved only when it was changed.
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here) and optional `saved(profile)`. `open`'s `aside`, a node the page builds, shows under the profile while it
-// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
-// draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
+// here), optional `accountMarks` for GitHub and X, `badge` beside the name, `volume` for a chat speaker, optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
+// `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
+// profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
+// fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
+// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
+// draws an open profile's Ooga again from the cast as it is now, in the
 // outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const TIPS = [["lnurl", "Lightning", "LNURL or Lightning Address"], ["onchain", "On-chain", "Bitcoin address"], ["silent", "Silent Payments", "Silent Payments address"]];
+  // What a wallet scans for each tip: LUD-01/17's `lightning:`, BIP-21's `bitcoin:`, a Silent Payments address bare.
+  const SCHEME = { lnurl: "lightning:", onchain: "bitcoin:", silent: "" };
 
   const make = (tag, cls, ...kids) => {
     const el = document.createElement(tag);
@@ -40,11 +47,43 @@
     try { await navigator.clipboard.writeText(text); return true; } catch { /* below */ }
     const area = make("textarea", "profile-copy-area");
     area.value = text; area.setAttribute("readonly", "");
-    document.body.append(area); area.select();
+    // Into the topmost open dialog: under a modal one the rest of the page is inert and cannot be selected.
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(area); area.select();
     let ok = false;
     try { ok = document.execCommand("copy"); } catch { ok = false; }
     area.remove();
     return ok;
+  };
+  // A QR code's mark, drawn in the button's own colour: three finder squares (ring and centre) and a few modules.
+  const SVG = "http://www.w3.org/2000/svg";
+  const QR_MARK = "M1 1h6v6H1zM2 2v4h4V2zM3 3h2v2H3zM9 1h6v6H9zM10 2v4h4V2zM11 3h2v2h-2zM1 9h6v6H1zM2 10v4h4v-4zM3 11h2v2H3z"
+    + "M9 9h2v2H9zM13 9h2v2h-2zM11 11h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z";
+  const qrButton = (cls, label) => {
+    const b = button(`profile-icon profile-qr ${cls}`);
+    const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "profile-qr-mark");
+    path.setAttribute("d", QR_MARK); path.setAttribute("fill", "currentColor"); path.setAttribute("fill-rule", "evenodd");
+    svg.append(path); b.append(svg);
+    b.setAttribute("aria-label", `Show ${label} QR code`); b.title = "Show QR code";
+    return b;
+  };
+  const ACCOUNT_MARK = {
+    GitHub: "M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.3 1.8 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6a4.7 4.7 0 0 1 1.2-3.2c-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.1.9 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z",
+    X: "M2 2h6.4L14 9.5 20.5 2H23l-7.9 9L23 22h-6.4l-6-8L3.5 22H1l8.5-9.6ZM5.3 3.8l12.2 16.4h2.2L7.5 3.8Z"
+  };
+  const accountRow = (provider, href, words, marks) => {
+    const row = make("li", "", make("span", "profile-label", provider), outLink(href, words));
+    if (marks) {
+      const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("class", "profile-provider");
+      path.setAttribute("d", ACCOUNT_MARK[provider]);
+      path.setAttribute("fill-rule", "evenodd");
+      svg.append(path);
+      row.prepend(svg);
+    }
+    return row;
   };
   // The GitHub account behind an Ooga: its character's own login, else its handle, which is one. Shown, never edited.
   const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
@@ -54,7 +93,40 @@
   const create = (host) => {
     const P = BL.profilePolicy;
     let dialog = null, ui = null, preview = null, profile = null, handle = "", asked = 0, observer = null;
+    const VALID = { lnurl: P.lnurl, onchain: P.onchain, silent: P.silentPayment };
 
+    // A decision belongs to this visit. Opening a different profile also dismisses it.
+    let decision = null;
+    const dismiss = () => {
+      if (!decision) return;
+      const box = decision;
+      decision = null;
+      box.close();
+      box.remove();
+    };
+    const confirmAction = (title, words, label, cancel, run) => {
+      if (decision) return;
+      const keep = button("panel-primary", cancel), proceed = button("profile-cancel", label);
+      const detail = make("p", "", words);
+      detail.id = "profile-decision-detail";
+      const box = decision = make("dialog", "profile-dialog profile-decision", make("h2", "profile-title", title),
+        detail, make("div", "profile-choices", keep, proceed));
+      box.setAttribute("aria-label", title);
+      box.setAttribute("aria-describedby", detail.id);
+      box.addEventListener("keydown", (event) => event.stopPropagation());
+      box.addEventListener("keyup", (event) => event.stopPropagation());
+      box.addEventListener("cancel", (event) => { event.preventDefault(); dismiss(); });
+      box.addEventListener("close", () => { if (decision === box) dismiss(); });
+      keep.addEventListener("click", dismiss);
+      proceed.addEventListener("click", () => {
+        if (decision !== box || !box.open) return;
+        dismiss();
+        run();
+      });
+      document.body.append(box);
+      box.showModal();
+      keep.focus();
+    };
     const build = () => {
       dialog = make("dialog", "profile-dialog");
       dialog.setAttribute("aria-labelledby", "profile-title");
@@ -69,12 +141,11 @@
       canvas.setAttribute("role", "img");
       const hint = make("p", "profile-hint", "Drag to look around · scroll to zoom");
       const stageNote = make("p", "profile-stage-note");
-      // With a pet: the arrows step through the Ooga with it, alone and the pet alone, named over the viewer.
-      const prev = button("profile-view-step profile-view-prev", "‹"), next = button("profile-view-step profile-view-next", "›");
-      prev.setAttribute("aria-label", "Previous view"); next.setAttribute("aria-label", "Next view");
-      const viewName = make("p", "profile-view-name");
-      viewName.setAttribute("aria-live", "polite");
-      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote, viewName, prev, next);
+      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote);
+      // What the account has earned, under the viewer.
+      const collection = make("div", "profile-collection slab");
+      collection.hidden = true;
+      const look = make("div", "profile-look", stage, host.bedroom, collection);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -82,13 +153,14 @@
       const links = make("ul", "profile-links");
       const linksBox = make("section", "profile-section", make("h3", "profile-section-head", "Links"), links);
       const tips = make("ul", "profile-tips");
-      const tipsBox = make("section", "profile-section", make("h3", "profile-section-head", "Tips"), tips, make("p", "profile-tips-note", "Copy to pay from your own wallet. Nothing is sent from here."));
+      const tipsBox = make("section", "profile-section", make("h3", "profile-section-head", "Tips"), tips, make("p", "profile-tips-note", "Tap an address to copy it. Nothing is sent from here."));
       const status = make("p", "profile-status");
       status.setAttribute("role", "status");
       // A page's own words under the Ooga (`open`'s `note`): a returning visitor signed out, or a first one's way in.
       const note = make("div", "profile-note slab");
       note.hidden = true;
-      const body = make("div", "profile-body slab", name, handleLine, bio, sayingsBox, linksBox, tipsBox);
+      const identity = host.badge ? make("div", "profile-identity", name, host.badge) : name;
+      const body = make("div", "profile-body slab", identity, handleLine, host.volume || null, bio, sayingsBox, linksBox, tipsBox);
       // The editor, the owner's in place of the profile under the note.
       const form = make("form", "profile-form");
       form.noValidate = true; form.autocomplete = "off";
@@ -97,7 +169,7 @@
       const aside = make("div", "profile-aside slab");
       aside.hidden = true;
       const side = make("div", "profile-side", note, body, aside, status, form);
-      const main = make("div", "profile-main", stage, side);
+      const main = make("div", "profile-main", look, side);
       dialog.append(head, main);
       document.body.append(dialog);
       close.addEventListener("click", () => { if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
@@ -106,21 +178,7 @@
       // Keys typed in the dialog are the dialog's, never a scene's.
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
-      prev.addEventListener("click", () => stepView(-1));
-      next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
-    };
-
-    // The arrows and the view's name, shown only for an Ooga with a pet.
-    const showViews = () => {
-      const many = !!preview && ui.stage.dataset.state === "ready" && preview.views > 1;
-      ui.prev.hidden = ui.next.hidden = ui.viewName.hidden = !many;
-      ui.viewName.textContent = many ? BL.characterPreview.VIEWS[preview.view] : "";
-    };
-    const stepView = (by) => {
-      if (!preview) return;
-      preview.setView(preview.view + by);
-      showViews();
+      ui = { title, canvas, hint, stageNote, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
@@ -128,14 +186,13 @@
       const ask = asked;
       ui.stageNote.textContent = "Loading Ooga…";
       ui.stage.dataset.state = "loading";
-      showViews();
       let ok = false;
       try { ok = await host.preview(); } catch { ok = false; }
       if (ask !== asked || !dialog.open) return;
-      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; showViews(); return; }
+      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; return; }
       try {
         if (!preview) {
-          preview = BL.characterPreview.create(ui.canvas, () => showViews());
+          preview = BL.characterPreview.create(ui.canvas);
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
@@ -145,11 +202,9 @@
         preview.show(profile.handle, profile.display, profile.equipment || null);
         ui.stage.dataset.state = "ready";
         ui.stageNote.textContent = "";
-        showViews();
       } catch {
         ui.stage.dataset.state = "none";
         ui.stageNote.textContent = "This device can't show the 3D Ooga.";
-        showViews();
       }
     };
 
@@ -163,12 +218,30 @@
       if (pageTitle) ui.title.textContent = pageTitle;
       if (pageNote) ui.status.textContent = "";
     };
+    // A section of the collection for each kind of thing the account holds. Badges come from the server alone, so a
+    // profile it did not answer (`collection` missing) shows none; its owner sees where the first is earned.
+    const showCollection = (p, owner) => {
+      const boxes = [];
+      for (const [key, label] of BL.achievements.SECTIONS) {
+        const rows = (p.collection && p.collection[key] || []).map(({ id, at }) => {
+          const a = BL.achievements.get(id);
+          return a && make("li", "", BL.achievements.mark(a, "profile-badge"), make("div", "", make("p", "profile-badge-name", a.name),
+            make("p", "profile-badge-about", `${a.about} ${new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`)));
+        }).filter(Boolean);
+        const empty = !rows.length && owner && p.collection && key === "badges";
+        if (rows.length || empty) boxes.push(make("section", "profile-section", make("h3", "profile-section-head", label),
+          empty ? make("p", "profile-badge-about", "None yet. Open every lesson in EntropyLab's hall to earn your first.") : make("ul", "profile-badges", ...rows)));
+      }
+      ui.collection.replaceChildren(...boxes);
+      ui.collection.hidden = !boxes.length;
+    };
     const sayingsOf = (p) => Array.isArray(p.sayings) ? p.sayings : host.lines(p.handle) || [];
     const fill = (p) => {
       profile = p;
       const owner = !!host.mine() && host.mine().toLowerCase() === p.handle.toLowerCase();
       ui.title.textContent = owner ? "Your Ooga" : "Ooga profile";
       ui.canvas.setAttribute("aria-label", `${p.display}'s Ooga. Drag or use the arrow keys to look round it, and scroll, pinch or use + and - to zoom.`);
+      showCollection(p, owner);
       ui.name.textContent = p.display;
       ui.handleLine.textContent = p.handle.toLowerCase() === p.display.toLowerCase() ? "" : p.handle;
       ui.handleLine.hidden = !ui.handleLine.textContent;
@@ -178,29 +251,79 @@
       ui.sayings.replaceChildren(...lines.map((line) => make("li", "", line)));
       ui.sayingsBox.hidden = !lines.length;
       const linkRows = [], login = githubOf(p);
-      if (login) linkRows.push(make("li", "", make("span", "profile-label", "GitHub"), outLink(`https://github.com/${login}`, login)));
-      if (p.x) linkRows.push(make("li", "", make("span", "profile-label", "X"), outLink(`https://x.com/${p.x}`, `@${p.x}`)));
+      if (login) linkRows.push(accountRow("GitHub", `https://github.com/${login}`, login, host.accountMarks));
+      if (p.x) linkRows.push(accountRow("X", `https://x.com/${p.x}`, `@${p.x}`, host.accountMarks));
       if (p.npub) linkRows.push(tipRow("Nostr", p.npub));
       for (const row of p.links || []) linkRows.push(make("li", "", make("span", "profile-label", "Link"), outLink(row.url, P.linkText(row))));
       ui.links.replaceChildren(...linkRows);
       ui.linksBox.hidden = !linkRows.length;
-      const tipRows = TIPS.filter(([key]) => p[key]).map(([key, label]) => tipRow(label, p[key]));
+      const tipRows = TIPS.filter(([key]) => p[key]).map(([key, label]) => tipRow(label, p[key], key));
       ui.tips.replaceChildren(...tipRows);
       ui.tipsBox.hidden = !tipRows.length;
       ui.status.textContent = !owner && !p.bio && !lines.length && !linkRows.length && !tipRows.length ? "Nothing more here yet." : "";
       return owner;
     };
-    const tipRow = (label, value) => {
-      const code = make("code", "profile-code", shortCode(value));
-      code.title = value;
-      const copy = button("profile-copy", "Copy");
-      copy.setAttribute("aria-label", `Copy ${label}`);
-      copy.addEventListener("click", async () => {
-        const ok = await copyText(value);
-        copy.textContent = ok ? "Copied" : "Copy failed";
-        setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+    // A button holding `kids` that copies `text()` when pressed, the word laid over it for a moment (`data-flash`).
+    const copyOnPress = (cls, label, text, ...kids) => {
+      const b = make("button", `profile-copyable ${cls}`, ...kids);
+      b.type = "button";
+      b.setAttribute("aria-label", `Copy ${label}`);
+      let timer = 0;
+      b.addEventListener("click", async () => {
+        const ok = await copyText(text());
+        b.dataset.flash = ok ? "Copied to clipboard" : "Couldn't copy";
+        clearTimeout(timer);
+        timer = setTimeout(() => { delete b.dataset.flash; }, 1600);
       });
-      return make("li", "", make("span", "profile-label", label), code, copy);
+      return b;
+    };
+    // `key` names a tip (TIPS), which gets a QR button; a link row (Nostr) has none.
+    const tipRow = (label, value, key = null) => {
+      const code = copyOnPress("profile-code", label, () => value, shortCode(value));
+      code.title = value;
+      let qr = null;
+      if (key) { qr = qrButton("profile-qr-small", label); qr.addEventListener("click", () => showQr(key, label, value)); }
+      return make("li", "", make("span", "profile-label", label), code, qr);
+    };
+
+    // The QR pop-up: one small dialog over the profile, the code a wallet scans for one tip and the address in full,
+    // either copying the address when pressed. Built on first use; Escape, ×, or a press outside it closes it and the profile stays open.
+    let qrBox = null, qrText = "";
+    const buildQr = () => {
+      const box = make("dialog", "profile-dialog profile-qr-dialog");
+      box.setAttribute("aria-labelledby", "profile-qr-title");
+      const title = make("h2", "profile-title");
+      title.id = "profile-qr-title";
+      const close = button("profile-close", "×");
+      close.setAttribute("aria-label", "Close QR code");
+      const canvas = make("canvas", "profile-qr-code");
+      canvas.setAttribute("role", "img");
+      const shown = copyOnPress("profile-qr-copy", "address", () => qrText, canvas), status = make("p", "profile-status");
+      const code = copyOnPress("profile-qr-text", "address", () => qrText);
+      const body = make("div", "profile-qr-body", shown, status, code, make("p", "profile-tips-note", "Scan with your own wallet, or tap to copy. Nothing is sent from here."));
+      box.append(make("header", "profile-head", title, close), body);
+      document.body.append(box);
+      close.addEventListener("click", () => box.close());
+      box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+      box.addEventListener("keydown", (event) => event.stopPropagation());
+      box.addEventListener("keyup", (event) => event.stopPropagation());
+      qrBox = { box, title, canvas, shown, code, status };
+    };
+    const showQr = async (key, label, value) => {
+      if (!qrBox) buildQr();
+      const q = qrBox;
+      qrText = value;
+      q.title.textContent = `${label} QR code`;
+      q.code.textContent = value;
+      q.shown.hidden = true; q.status.textContent = "Loading…";
+      q.canvas.setAttribute("aria-label", `QR code for ${value}`);
+      if (!q.box.open) q.box.showModal();
+      let ok = !!BL.qr;
+      if (!ok && host.qr) try { await host.qr(); ok = !!BL.qr; } catch { ok = false; }
+      if (!q.box.open || qrText !== value) return;
+      if (!ok) { q.status.textContent = "Couldn't load the QR code. Tap the address to copy it."; return; }
+      BL.qr.drawTo(q.canvas, SCHEME[key] + value, { scale: 8, light: "#ffffff" });
+      q.shown.hidden = false; q.status.textContent = "";
     };
 
     // The editor: built afresh from the profile each time it opens, so nothing it shows is saved until Save.
@@ -259,6 +382,45 @@
       else row.hidden = true;
       return row;
     };
+    // The X account in the editor: the one signed in with, as a link, and the buttons that connect and remove it at once,
+    // apart from Save. Connecting leaves the page, so unsaved changes are settled first.
+    const xRow = (p) => {
+      const row = make("div", "profile-field"), way = host.x ? host.x() : null;
+      if (!p.x && !way) { row.hidden = true; return row; }
+      const error = make("p", "profile-error");
+      error.setAttribute("role", "alert");
+      row.append(make("div", "profile-field-top", make("span", "profile-field-label", "X")));
+      if (p.x) row.append(make("p", "profile-fixed", outLink(`https://x.com/${p.x}`, `@${p.x}`)));
+      if (way && way.href) row.append(make("p", "profile-help", p.x ? "To change it, open your profile on " : "To show your X account, connect it in your profile on ", outLink(way.href, "Ooga Booga Land"), "."));
+      else if (way && p.x) {
+        const remove = button("profile-add", "Disconnect X");
+        remove.addEventListener("click", async () => {
+          remove.disabled = true; error.textContent = "";
+          const next = await way.disconnect();
+          if (!fields || !row.isConnected) return;
+          if (!next) { remove.disabled = false; error.textContent = "Couldn't disconnect X. Try again."; return; }
+          profile = { ...profile }; delete profile.x;
+          // Back from connecting it, the note over the profile says so.
+          showNote(null); pageNote = false;
+          fields.x = xRow(profile); row.replaceWith(fields.x);
+          fields.x.querySelector("button")?.focus();
+        });
+        row.append(remove);
+      } else if (way) {
+        const connect = button("profile-add", "Connect X");
+        connect.addEventListener("click", async () => {
+          if (dirty()) { error.textContent = "Save or discard your changes first."; return; }
+          connect.disabled = true; error.textContent = "";
+          // Asked again as the page is about to leave: the form may have been edited, or closed, meanwhile.
+          const words = await way.connect(() => row.isConnected && !dirty());
+          connect.disabled = false;
+          error.textContent = words || (row.isConnected && dirty() ? "Save or discard your changes first." : "");
+        });
+        row.append(make("p", "profile-help", "Sign in with X to show your account here. Nothing is ever posted."), connect);
+      }
+      row.append(error);
+      return row;
+    };
     const openEditor = () => {
       const p = profile, defaults = host.lines(p.handle) || [];
       const display = field("display", "Display name", p.display, { max: P.DISPLAY_MAX, help: "The name other players see on the island and in Ooga Chat. Your GitHub login doesn't change." });
@@ -269,12 +431,18 @@
       reset.hidden = !defaults.length;
       const sayingsHelp = make("p", "profile-help", "Your Ooga says these now and then on the island.");
       const sayingsError = make("p", "profile-error");
-      const x = field("x", "X", p.x ? `@${p.x}` : "", { placeholder: "@username" });
+      const x = xRow(p);
       const npub = field("npub", "Nostr", p.npub, { placeholder: "npub1…" });
       const links = make("ul", "profile-link-list");
       for (const row of p.links || []) links.append(linkRow(row));
       const addLink = button("profile-add", "+ Add link");
-      const tips = TIPS.map(([key, label, hint]) => field(key, label, p[key], { placeholder: hint }));
+      const tips = TIPS.map(([key, label, hint]) => {
+        const f = field(key, label, p[key], { placeholder: hint }), line = make("div", "profile-row-line");
+        f.qr = qrButton("", label);
+        f.input.replaceWith(line); line.append(f.input, f.qr);
+        f.qr.addEventListener("click", () => { const value = VALID[key](f.input.value); if (value) showQr(key, label, value); });
+        return f;
+      });
       const error = make("p", "profile-error profile-form-error");
       error.setAttribute("role", "alert");
       const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", "Save");
@@ -286,8 +454,8 @@
       ui.form.replaceChildren(
         group("Name", display.wrap, bio.wrap),
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
-        group("Links", github, x.wrap, npub.wrap, links, addLink),
-        group("Bitcoin tips", make("p", "profile-help", "Shown with a Copy button. Mainnet only."), ...tips.map((f) => f.wrap)),
+        group("Links", github, x, npub.wrap, links, addLink),
+        group("Bitcoin tips", make("p", "profile-help", "Shown with a QR code, and copied with a tap. Mainnet only."), ...tips.map((f) => f.wrap)),
         error, make("div", "profile-actions", saved, discard, save));
       fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
@@ -299,8 +467,8 @@
         if (links.children.length >= P.LINKS_MAX) return;
         const li = linkRow({}); links.append(li); li.querySelector("input").focus(); check();
       });
-      for (const f of [display, bio, x, npub, ...tips]) f.input.addEventListener("input", check);
-      discard.addEventListener("click", () => { if (dirty()) { openEditor(); fields.discard.focus(); } });
+      for (const f of [display, bio, npub, ...tips]) f.input.addEventListener("input", check);
+      discard.addEventListener("click", () => { if (dirty()) confirmLeave(false); });
       ui.form.onsubmit = (event) => { event.preventDefault(); submit(); };
       ui.body.hidden = true; ui.status.textContent = ""; ui.form.hidden = false;
       ui.title.textContent = "Your Ooga";
@@ -316,16 +484,19 @@
       out.bio = f.bio.input.value;
       const lines = [...f.sayings.querySelectorAll("input")].map((i) => i.value);
       if (f.own || !same(lines, f.defaults)) out.sayings = lines;
-      out.x = f.x.input.value; out.npub = f.npub.input.value;
+      out.npub = f.npub.input.value;
       out.links = [...f.links.children].map((li) => { const [label, url] = li.querySelectorAll("input"); return { label: label.value, url: url.value }; });
       for (const t of f.tips) out[t.input.name] = t.input.value;
       return out;
     };
     const dirty = () => !!fields && !ui.form.hidden && JSON.stringify(body()) !== start;
-    const confirmLeave = () => {
-      fields.error.textContent = "You have unsaved changes. Save them, or close again to leave without saving.";
-      fields.leaving = (fields.leaving || 0) + 1;
-      if (fields.leaving > 1) closeDialog();
+    const confirmLeave = (leave = true) => {
+      if (fields.saving) return;
+      confirmAction("Unsaved changes", "Your edits have not been saved.", "Discard changes", "Keep editing", () => {
+        if (leave) return closeDialog();
+        openEditor();
+        fields.display.input.focus();
+      });
     };
     // Each field's word as it is typed: the policy's own reading of the whole form.
     const check = (server) => {
@@ -345,33 +516,34 @@
       say(f.sayingsError, null, all.sayings || "");
       f.addSaying.disabled = f.sayings.children.length >= P.SAYINGS_MAX;
       f.reset.disabled = same([...f.sayings.querySelectorAll("input")].map((i) => i.value), f.defaults) && !f.own;
-      say(f.x.error, f.x.input, all.x); say(f.npub.error, f.npub.input, all.npub);
+      say(f.npub.error, f.npub.input, all.npub);
       [...f.links.children].forEach((li, i) => say(li.querySelector(".profile-error"), li.querySelector("input:last-of-type"), all[`links.${i}`]));
       f.addLink.disabled = f.links.children.length >= P.LINKS_MAX;
-      for (const t of f.tips) say(t.error, t.input, all[t.input.name]);
+      for (const t of f.tips) { say(t.error, t.input, all[t.input.name]); t.qr.disabled = !!all[t.input.name] || !t.input.value.trim(); }
       const bad = Object.keys(all).length > 0;
       const changed = JSON.stringify(value) !== start;
       f.save.disabled = bad || f.saving || !changed;
       f.discard.disabled = f.saving || !changed;
       if (changed) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
-      if (!server) { f.error.textContent = f.conflict || ""; f.leaving = 0; }
+      if (!server) f.error.textContent = f.conflict || "";
       return !bad;
     };
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
-      f.saving = true; f.save.disabled = true; f.save.textContent = "Saving…";
+      f.saving = true; f.discard.disabled = f.save.disabled = true; f.save.textContent = "Saving…";
       f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
+      if (fields !== f) return;
       f.saving = false; f.save.textContent = "Save";
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
         if (host.saved) host.saved(answer.profile);
         openEditor();
         fields.saved.textContent = "Profile saved.";
-        if (preview) { preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null); showViews(); }
+        if (preview) preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null);
         return;
       }
       if (answer.status === 400 && answer.errors) { check(answer.errors); f.error.textContent = "Some fields need another look."; return; }
@@ -388,10 +560,13 @@
     };
     const closeDialog = () => {
       if (!dialog || !dialog.open) return;
+      dismiss();
+      if (qrBox && qrBox.box.open) qrBox.box.close();
       asked++;
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
       ui.aside.hidden = true; ui.aside.replaceChildren();
+      host.closed?.();
       dialog.close();
     };
     // The open profile's Ooga drawn again from the cast as it is now, in the outfit given (undefined keeps its own), and
@@ -400,7 +575,7 @@
       if (!dialog || !dialog.open || !profile || String(who).toLowerCase() !== profile.handle.toLowerCase()) return;
       if (equipment !== undefined) profile = { ...profile, equipment };
       if (!Array.isArray(profile.sayings)) refill(true);
-      if (preview && ui.stage.dataset.state === "ready") { preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined); showViews(); }
+      if (preview && ui.stage.dataset.state === "ready") preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined);
     };
 
     // `note`: `{ lead, steps: [{ text, actions: [{ label, primary, href, run }] }] }`, shown over the profile; an action
@@ -424,7 +599,7 @@
         });
         steps.append(make("li", "", make("p", "profile-note-text", step.text), ...(acts.length ? [make("div", "profile-note-acts", ...acts)] : [])));
       }
-      parts.push(steps);
+      if (steps.children.length) parts.push(steps);
       ui.note.replaceChildren(...parts);
     };
 
@@ -432,29 +607,39 @@
     const open = async (who, { note = null, title = null, profile: given = null, bare = false, aside = null } = {}) => {
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
+      dismiss();
       const ask = ++asked;
       handle = who; pageTitle = title; pageNote = !!note;
       profile = null;
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren();
       ui.title.textContent = "Ooga profile";
+      ui.collection.hidden = true;
       ui.name.textContent = "Loading…"; ui.handleLine.hidden = true; ui.bio.hidden = true;
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
+      // Keep the viewer's space while loading, without showing the last player's Ooga.
+      ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = "";
       ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
       if (!dialog.open) dialog.showModal();
       let p = given;
       if (!p) try { p = await host.load(who); } catch { p = null; }
       if (ask !== asked || !dialog.open) return false;
-      if (!p) { ui.name.textContent = "Couldn't load this profile."; ui.stage.dataset.state = "none"; ui.stageNote.textContent = ""; return false; }
+      if (!p) {
+        // The player's voice controls can still be used without a public profile.
+        ui.name.textContent = "@" + who;
+        ui.status.textContent = "Couldn't load this profile.";
+        ui.stage.hidden = true; ui.stage.dataset.state = "none";
+        return false;
+      }
       if (fill(p)) openEditor();
       if (title) ui.title.textContent = title;
       if (note) ui.status.textContent = "";
       showPreview();
       return true;
     };
-    return { open, refresh, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, refresh, dirty, confirmAction, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
   BL.characterProfile = { create };
 })();

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blackjack } from "../src/games/blackjack.js";
-import { createGameSummaries } from "../src/game-summaries.js";
+import { blackjack, AWAY_MS, HOLD_MS } from "../src/games/blackjack.js";
+import { createGameSummaries, keptSeat } from "../src/game-summaries.js";
 import { memoryBank } from "../src/games/poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
@@ -258,6 +258,86 @@ test("a host who keeps others waiting hands the choice on, and an empty table fo
   assert.deepEqual([host.stateFor(ash).setup.host, host.stateFor(ash).game.rules.min], [true, 100]);
   host.message(ash, { t: "leave" }, 60040); pay(60040);
   assert.deepEqual([host.stateFor(ash).game.rules.min, host.save()], [10, null]);
+});
+
+test("rule: a blackjack player whose page goes keeps the chair ten minutes, their hand played out and no round waiting on them", () => {
+  for (const back of [true, false]) {
+    let at = 1.7e12;
+    const bank = memoryBank(), host = blackjack.create(at, {}, "blackjack:blackjack-1:v1");
+    const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
+    const settle = () => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+    const run = (ms) => { for (const end = at + ms; at < end;) { at += 250; host.step(at); settle(); } };
+    const say = (p, m) => { host.message(p, blackjack.parse(m), at); settle(); };
+    const bet = (p) => { const s = host.stateFor(p).game; say(p, { t: "bet", v: s.version, round: s.round, n: 10 }); };
+    host.join(a, at); host.join(b, at);
+    say(a, { t: "sit", seat: 0 }); say(b, { t: "sit", seat: 2 }); open(host, a, bank, at, { bots: 0 });
+    const chair = () => host.stateFor(b).game.seats[0];
+    assert.deepEqual([host.stateFor(a).setup.host, host.wakeAt() > 0], [true, true]);
+    bet(a); bet(b);
+    const gone = at;
+    host.leave(a, at);
+    run(AWAY_MS - 1000);
+    assert.ok(!chair().held, "not held yet: a reload is back by now");
+    run(2000);
+    assert.deepEqual([chair().held, chair().login, host.stateFor({ watcher: true }).game.seats[0].held], [gone + 600000, "a", undefined], "shown to signed-in pages alone");
+    assert.deepEqual([host.stateFor(b).setup.host, host.seatKept(1)], [true, gone + 600000], "the table goes to whoever is still at it");
+    // The round they were in ends on its clocks, and the next is dealt as soon as those here have bet.
+    for (let i = 0; i < 400 && host.stateFor(b).game.phase !== "bets"; i++) run(250);
+    bet(b);
+    assert.ok(host.stateFor(b).game.due - at < 10000, "no round waits for a held chair's bet");
+    const saved = JSON.parse(JSON.stringify(host.save()));
+    run(gone + 540000 - at);
+    assert.ok(chair().held);
+    if (back) {
+      assert.equal(host.join(a, at), true, "the others hear of it at once");
+      assert.deepEqual([host.stateFor(a).seat, !!chair().held, host.stateFor(b).setup.host], [0, false, true]);
+      run(120000);
+      assert.equal(host.stateFor(a).seat, 0, "and is not let go after");
+    } else {
+      const chips = chair().stack;
+      run(gone + 600000 - at - 250);
+      assert.ok(chair(), "kept to the last");
+      run(500);
+      assert.deepEqual([chair(), host.seatKept(1), bank.wallets.get(1).chips], [null, 0, chips]);
+      // Started again from its record with nobody there, the table lets both chairs go in their time.
+      const asleep = blackjack.create(at, {}, "blackjack:blackjack-1:v1"), from = gone + 60000;
+      asleep.restore(saved, from);
+      assert.equal(asleep.seatKept(1), gone + 600000);
+      const broke = blackjack.create(at, {}, "blackjack:blackjack-1:v1"), bare = structuredClone(saved);
+      Object.assign(bare.game.seats[0], { stack: 0, wager: 0, sides: [0, 0], hands: [] });
+      broke.restore(bare, from);
+      assert.equal(broke.seatKept(1), 0, "a chair with nothing on it is kept for nobody");
+      for (let t = asleep.wakeAt(), guard = 0; t && t < 2e12 && guard < 200; t = asleep.wakeAt(), guard++) { asleep.step(t); for (let l = asleep.jobs(); l.length; l = asleep.jobs()) for (const j of l) asleep.ran(j, bank.run(j, t), t); }
+      assert.equal(asleep.save(), null);
+    }
+  }
+  // Before the rules are chosen no chips are on the table, and the chair is let go at once.
+  const host = blackjack.create(1, {}, "blackjack:blackjack-1:v1"), p = { id: 3, login: "c", display: "C" }, bank = memoryBank();
+  const settle = (at) => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+  host.join(p, 1); host.message(p, blackjack.parse({ t: "sit", seat: 1 }), 1); settle(1); host.leave(p, 1);
+  assert.equal(host.wakeAt(), 1 + AWAY_MS);
+  host.step(1 + AWAY_MS); settle(1 + AWAY_MS);
+  assert.deepEqual([host.stateFor(p).seat, host.seatKept(3)], [-1, 0]);
+  assert.equal(AWAY_MS + HOLD_MS, 600000);
+});
+
+test("rule: signing in finds the chair a table keeps, asking only tables the player's own chips are at", async () => {
+  const asked = [];
+  let play = {}, until = 0;
+  const env = { DB: { prepare: () => ({ bind: (id) => ({ first: async () => id === 7 ? { play: JSON.stringify(play) } : null }) }) },
+    GAMES: { idFromName: (name) => name, get: (name) => ({ seatKept: async (own, id) => { asked.push([own === name, name, id]); return name.startsWith("blackjack") ? until : 0; } }) } };
+  assert.equal(await keptSeat(env, 8), null);
+  assert.equal(await keptSeat(env, 7), null);
+  assert.deepEqual(asked, [], "nobody without chips on a table wakes one");
+  play = { "slots:b2:v1": {}, "poker:table-3:v1": {}, "blackjack:hr-b1:v1": {} };
+  assert.equal(await keptSeat(env, 7), null);
+  until = Date.now() + 90000;
+  const found = await keptSeat(env, 7);
+  assert.deepEqual([found.kind, found.venue, found.left > 89000 && found.left <= 90000], ["blackjack", "hr-b1", true], "the time left, whatever the page's clock says");
+  assert.deepEqual(asked.slice(0, 2), [[true, "poker:table-3:v1", 7], [true, "blackjack:hr-b1:v1", 7]]);
+  // A table that never answers holds nobody's sign-in up.
+  env.GAMES.get = () => ({ seatKept: () => new Promise(() => {}) });
+  assert.equal(await keptSeat(env, 7, 20), null);
 });
 
 test("a player who stands up before the deal keeps their bet and can sit back down and bet again", () => {

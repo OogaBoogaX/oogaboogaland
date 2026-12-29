@@ -9,6 +9,8 @@
     for (let part = node; part; part = part.parent) if (!part.visible) return false;
     return true;
   };
+  // Scratch of one synchronous sample: every pane shares it.
+  let vertices = new Float64Array(0);
   const create = (node, cavemen) => {
     const count = SIZE * SIZE, layerBytes = count * 4, pixels = new Uint8Array(layerBytes * (CAPACITY + 1));
     const waves = new Float32Array(CAPACITY * 4), inverse = mat4.create(), matrix = mat4.create();
@@ -18,7 +20,7 @@
     const mask = new Uint8Array(count), union = new Uint8Array(count), lastUnion = new Uint8Array(count);
     const parity = new Uint8Array(count), rowParity = new Uint8Array(SIZE), distance = new Float32Array(count);
     const actors = [], records = new WeakMap(), faceCursors = new WeakMap();
-    let vertices = new Float64Array(0), alive = true, paused = false;
+    let alive = true, paused = false;
     // Registration follows the scene's bounded actor and object pools. Only
     // model changes walk a subtree or resize scratch; sampling never scans the scene.
     function refresh(body) {
@@ -44,10 +46,10 @@
       if (actor?.active) return false;
       if (!actor) {
         actor = { body, radius, vertexCapacity, parts: null, previous: null, current: null,
-          lastMask: new Uint8Array(count), touching: false, sampled: false, active: false };
+          lastMask: null, touching: false, sampled: false, active: false };
         records.set(body, actor); refresh(body);
       } else {
-        actor.radius = radius; actor.touching = actor.sampled = false; actor.lastMask.fill(0);
+        actor.radius = radius; actor.touching = actor.sampled = false; actor.lastMask?.fill(0);
         let maximum = vertexCapacity;
         for (const part of actor.parts) maximum = Math.max(maximum, part.geometry.verts.length);
         if (vertices.length < maximum) vertices = new Float64Array(maximum);
@@ -255,7 +257,7 @@
           if (touching) {
             contacts++;
             if (!actor.touching) emit(mask);
-            actor.lastMask.set(mask);
+            (actor.lastMask ||= new Uint8Array(count)).set(mask);
             for (let i = 0; i < count; i++) union[i] |= mask[i];
           } else if (!actor.touching && actor.sampled) crossing(actor, elapsed);
           for (let p = 0; p < actor.parts.length; p++) actor.previous[p].set(actor.current[p]);
@@ -279,7 +281,7 @@
       }
       state.contacts = state.active = 0;
       waves.fill(0); lastUnion.fill(0);
-      for (const actor of actors) { actor.touching = actor.sampled = false; actor.lastMask.fill(0); }
+      for (const actor of actors) { actor.touching = actor.sampled = false; actor.lastMask?.fill(0); }
     }
     function pause(on) {
       if (paused === !!on) return;
@@ -309,7 +311,7 @@
       if (sampleTime >= INTERVAL) { const elapsed = sampleTime; sampleTime %= INTERVAL; sample(elapsed); }
     }
     function dispose() {
-      clear(); actors.length = 0; vertices = null; alive = false; node.mirrorBody = null;
+      clear(); actors.length = 0; alive = false; node.mirrorBody = null;
     }
     node.mirrorBody = state;
     return state;

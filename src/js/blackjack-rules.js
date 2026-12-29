@@ -20,7 +20,9 @@
   // all six are shuffled. The cut card goes in CUT to CUT + CUT_SPAN cards from the back. `SHUFFLE_S`: the dealer's shuffle
   // (blackjack-dealer.js), RIFFLES riffles of it, which no deal comes before.
   const SHOE = 312, CUT = 65, CUT_SPAN = 27, RIFFLES = 6, D = BL.pokerRules.DEAL;
-  const SHUFFLE_S = D.GATHER + RIFFLES * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME;
+  // The six short passes on the cloth keep their own pace as the poker hands riffle in the air.
+  const RIFFLE_S = .45, PASS_S = D.SPLIT + RIFFLE_S + D.BRIDGE + D.SQUARE;
+  const SHUFFLE_S = D.GATHER + RIFFLES * PASS_S + D.CUT + D.HOME;
   // Seat numbers run along an open semicircle. The two ends are separated by the dealer.
   const inRound = (phase,p) => p && (p.wager || phase !== "bets" && phase !== "result" && p.hands?.length);
   const canTake = (state,j,practice) => {
@@ -64,7 +66,7 @@
     return cards;
   };
   // Showing an ace or a ten, the dealer looks at the hole card before anyone plays, for PEEK_S.
-  const PEEK_S = 2.4, peeks = up => value(up) >= 10;
+  const PEEK_S = 1.2, peeks = up => value(up) >= 10;
   // The side bets, each as much as the table's minimum: on the player's first two cards being a pair, and on those two and
   // the dealer's first card making a poker hand. What each makes and pays to one, or null.
   const SIDES = Object.freeze(["Perfect Pairs", "21+3"]), HANDS = 4;
@@ -114,6 +116,8 @@
       if (!s.seats[index] || occupied(s.seats[index])) return false;
       s.seats[index] = null; return touch();
     };
+    // A chair kept for someone whose page is gone, until `until` (ms, 0 once they are back): a round never waits on its bet.
+    const hold = (index, until) => { s.seats[index].held = until; return touch(); };
     // The table's rules, changed only while nobody has chips down.
     const setRules = r => {
       if (s.phase !== "bets" || s.seats.some(p => p?.wager)) return false;
@@ -136,7 +140,7 @@
       if (!s.deck.length) newShoe(now);
       p.stack += staked(p) - amount - sum(sides); p.wager = amount; p.sides = sides.slice();
       // Everyone who can bet has: no reason to wait out the clock. A changed bet never puts the deal back.
-      if (!s.called && s.seats.every(q => !q || q.bot || q.wager || q.stack < s.rules.min)) {
+      if (!s.called && s.seats.every(q => !q || q.bot || q.wager || q.held || q.stack < s.rules.min)) {
         s.called = true; s.due = Math.max(s.ready, Math.min(s.due || Infinity, now + DEAL_MS));
       } else if (!s.due) s.due = Math.max(s.ready, now + s.rules.pace * 1000);
       return touch();
@@ -324,7 +328,7 @@
       dealer: s.phase === "players" || s.phase === "insurance" ? [s.dealer[0], null] : s.dealer.slice(),
       seats: s.seats.map(p => p && { ...p, sides: p.sides.slice(), extras: p.extras.map(x => ({ ...x })), hands: p.hands.map(h => ({ ...h, cards: h.cards.slice() })) }),
       actions: s.turn < 0 ? [] : legal(s.turn) });
-    return { join, leave, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
+    return { join, leave, hold, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
         s = { called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
         s.rules.max = betLimit(s.rules.max);
@@ -333,5 +337,5 @@
         if (s.phase === "insurance" && !s.seats.some(p => p && "insure" in p)) s.due = Math.min(s.due || Infinity, s.dealt || 1);
       } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, RIFFLE_S, PASS_S, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
 })();

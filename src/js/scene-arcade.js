@@ -182,11 +182,18 @@
     if (!go("hub", null, true)) { leaving = false; world.arcadeCrossing = null; pilot.setActive(true); return false; }
     return true;
   };
-  // What the island needs ready first: on a released hub, its pure builds.
+  // What the island needs ready first: where it was let go, its pure builds. A device that lets the old place go before
+  // it builds the next (director.js `depart`) has no room for both: there the director builds it, once the hall has gone.
   const readyIsland = (ctx) => () => {
     const scene = BL.scenes.hub;
-    if (!scene.buildSteps || scene.retained) return null;
-    return BL.buildTasks.run(BL.models.withScope("hub", () => scene.buildSteps(ctx)), "hub", ctx.signal);
+    if (!scene.buildSteps || scene.retained || ctx.hubPolicy === "release") return null;
+    // Starting the island build synchronously adds its entire first slice to the
+    // doorway frame. Keep cancellation and model ownership with this visit.
+    const prepare = function* () {
+      yield;
+      yield* scene.buildSteps(ctx);
+    };
+    return BL.buildTasks.run(prepare(), "hub", ctx.signal);
   };
   // Into a game; a carnival machine names which of its kind (`place`), and the game comes back to it.
   const open = (id, place = null) => {
@@ -275,7 +282,7 @@
   const square = (x, z, r, feet = FLOOR_FEET) => blocks.push([x - r, x + r, z - r, z + r, feet[0], feet[1]]);
   // The dressing's pieces that stand on a floor in a walker's way, blocked round their pick spheres.
   const STANDING = new Set(["barrel"]);
-  const build = () => {
+  const build = function* (slice) {
     const hall = AM.hall(), frame = AM.signFrame(), S = LAYOUT.sign;
     addChild(root, createNode({ geometry: hall.floor }), createNode({ geometry: hall.rock }), createNode({ geometry: hall.timber }),
       // Past the doors: the mainland as the island photographed it on the way in (`world.arcadeView`, from the doors
@@ -284,6 +291,7 @@
         ? createNode({ geometry: BL.factoryModels.outsideView(world.arcadeView, DOOR_VIEW), position: { x: 0, y: 0, z: HALL.front + DOOR_VIEW }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true })
         : createNode({ geometry: hall.outside, sightHidden: true }));
     // The haunted hallway off the deck's right end, and its carved sign over the mouth, facing the hall.
+    yield* BL.buildTasks.pause(slice);
     const haunt = AM.haunt(), ghostSign = BL.hubModels.caveSign("Ghost Hunter", "ghost", false, true), gb = boundsOf(ghostSign), gk = 3.2 / (gb.max[0] - gb.min[0]);
     addChild(root, createNode({ geometry: haunt.rock }), createNode({ geometry: haunt.props }), createNode({ geometry: haunt.glass, sightHidden: true }),
       createNode({ position: { x: HALL.halfW - 0.28, y: HAUNT.y + HAUNT.h + 0.62, z: (HAUNT.z0 + HAUNT.z1) / 2 }, rotation: { x: 0, y: -Math.PI / 2, z: 0 }, scale: { x: gk, y: gk, z: gk }, geometry: ghostSign }));
@@ -294,6 +302,7 @@
     // The doorway to watch Block Frenzy, in its entry hall's east wall: its timber set, the sign over it and the portal,
     // always open, whose walk-through is `AW.atPortal`. Separate from the zipline.
     // The sign hangs over the walker's head where the view can read it, and a blade sign out from the wall reads along the hall both ways.
+    yield* BL.buildTasks.pause(slice);
     const wd = AW.DOOR, watchSign = AM.watchSignBoard(), wb = boundsOf(watchSign), wk = 1, bladeK = 1.5 / (wb.max[0] - wb.min[0]);
     const watchSignNode = (x, y, z, turn, k) => createNode({ position: { x, y: y - wb.center[1] * k, z }, rotation: { x: 0, y: turn, z: 0 }, scale: { x: k, y: k, z: k }, geometry: watchSign });
     addChild(root, createNode({ geometry: AM.blockWatchDoor() }), watchSignNode(BH.x1 - 0.42, wd.y + AW.SIGN_Y, wd.z, -Math.PI / 2, wk),
@@ -327,6 +336,7 @@
     // lit as a fresh merge lights the hub's, always (no feed behind them), each holding its elixir out over the arena
     // (the hunt hangs it); and the iron fence that rises across the hallway's mouth while a hunt runs.
     totemsAt = haunt.totems;
+    yield* BL.buildTasks.pause(slice);
     totemLife = totemsAt.map((t, i) => {
       const M = BL.totemModels, L = M.layout(i), node = createNode({ position: { x: t.x, y: t.y, z: t.z }, rotation: { x: 0, y: t.turn, z: 0 }, geometry: M.body(i) });
       addChild(root, node);
@@ -352,6 +362,7 @@
     fenceK = 0;
     // The fires, and the ceiling with the mammoth hung under it: each flame its own node on the one flame geometry,
     // so each flickers on its own clock; the tikis and fire bowls standing on a floor or the deck stand in the way.
+    yield* BL.buildTasks.pause(slice);
     const lamps = AM.lanterns(), lampGlass = createNode({ geometry: lamps.glass, sightHidden: true });
     addChild(root, createNode({ geometry: lamps.frame }), lampGlass, createNode({ geometry: AM.ceiling() }));
     const flames = lamps.flames.map(([x, y, z, size]) => {
@@ -363,6 +374,7 @@
     stations = [];
     for (const [x, z, r, y] of lamps.footprints) square(x, z, r, y >= MEZZ.y ? DECK_FEET : FLOOR_FEET);
     // The stage, the fire baskets' lianas, the mezzanine and its stair.
+    yield* BL.buildTasks.pause(slice);
     const st = AM.stage(), mz = AM.mezzanine(), stageNode = framed(STAGE);
     lit = { stage: createNode({ geometry: st.lit, sightHidden: true }), lanterns: lampGlass, flames };
     addChild(stageNode, createNode({ geometry: st.body }), lit.stage);
@@ -380,6 +392,7 @@
     // The back row of columns' faces, which the door and the dart boards on the back wall between them are flush with.
     const columnFace = Math.min(...AM.MEZZ_POSTS.map(([, z]) => z)) + 0.24;
     // The low decorative roots are step-over dressing; only the cabinets block the stage's approaches.
+    yield* BL.buildTasks.pause(slice);
     const picks = dressing().picks;
     for (let i = 0; i < picks.length; i += 6) if (STANDING.has(picks[i])) square(picks[i + 2], picks[i + 4], picks[i + 5] + 0.06, picks[i + 3] > MEZZ.y - 0.5 ? DECK_FEET : FLOOR_FEET);
     for (const [x, y, z, , , reach] of LAYOUT.stores) square(x, z, reach + 0.06, y ? DECK_FEET : FLOOR_FEET);
@@ -396,6 +409,7 @@
     target(sign, { kind: "sign" }, 3);
     // The jackpot wheel behind the live games: its face spins, its seed pods chase through a spin and flash when it
     // pays or the room celebrates.
+    yield* BL.buildTasks.pause(slice);
     const W = LAYOUT.wheel, wh = AM.wheel(), wheelNode = createNode({ position: { x: W.x, y: W.y, z: W.z } });
     const face = createNode({ geometry: wh.face }), pods = wh.bulbs.map((geometry) => createNode({ geometry, sightHidden: true })), wheelFrame = createNode({ geometry: wh.frame });
     addChild(wheelNode, face, wheelFrame, ...pods);
@@ -414,7 +428,9 @@
     // What powers up on arrival, each with its delay: the machines light in a wave from the doorway inward.
     power = [];
     const wave = (node, x, z) => power.push({ node, delay: 0.15 + Math.max(0, HALL.front - 1 - z) * 0.09 + Math.abs(x) * 0.02 });
+    yield* BL.buildTasks.pause(slice);
     for (const c of LAYOUT.cabinets) {
+      yield* BL.buildTasks.pause(slice);
       const on = c.game >= 0, named = on ? GAMES[c.game] : AM.RETRO[c.retro], MQ = AM.MARQUEE;
       const frames = on ? AM.attractFrames(c.game) : AM.retroFrames(c.retro), node = framed(c), body = createNode({ geometry: c.service ? AM.cabinet(c.index) : AM.cabinetBare(c.index) });
       const screen = createNode({ position: { x: 0, y: SCREEN.y, z: SCREEN.z }, rotation: { x: SCREEN.lean, y: 0, z: 0 }, geometry: frames[0], sightHidden: true, depthBias: -0.1 });
@@ -458,6 +474,7 @@
     }
     // Every game in the hall: each machine in its frame with its game over nodes under it, and a station in front of
     // it that opens that game at that machine.
+    yield* BL.buildTasks.pause(slice);
     carnival = [];
     bots = [];
     life = [];
@@ -494,6 +511,7 @@
       target(body, { kind: "machine", station }, 2.2);
       return station;
     };
+    yield* BL.buildTasks.pause(slice);
     const F = LAYOUT.frames;
     LAYOUT.hoops.forEach((p, i) => machine(p, AM.hoopMachine(), BL.arcadeGames.hoopShot, "hoops", [-0.82, 0.82, -3.75, -0.15], i));
     LAYOUT.skee.forEach((p, i) => machine(p, AM.skeeLane(), BL.arcadeGames.skeeball, "skee", [-0.62, 0.62, -6.5, -0.09], i));
@@ -529,6 +547,7 @@
     addChild(root, createNode({ geometry: AM.ropes() }));
     for (const [x0, z0, x1, z1] of LAYOUT.ropes) blocks.push([Math.min(x0, x1) - 0.08, Math.max(x0, x1) + 0.08, Math.min(z0, z1) - 0.08, Math.max(z0, z1) + 0.08, -1, 2]);
     // The snack bar and its vendor.
+    yield* BL.buildTasks.pause(slice);
     const sb = AM.snackBar(), snack = framed(LAYOUT.snack), snackBody = createNode({ geometry: sb.body }), snackLit = createNode({ geometry: sb.lit, sightHidden: true });
     addChild(snack, snackBody, snackLit, createNode({ geometry: sb.glass, sightHidden: true }), signNode("Snacks", "banana", 1.8, 1.1, 5, -1.5));
     // The food court's tables, and planters of jungle in the corners, along the walls and up on the mezzanine: palms
@@ -553,6 +572,7 @@
     stations.push(snackAt);
     liven("snack", snackLit, snackBody, LAYOUT.snack, snackAt.play, null).station = snackAt;
     // The prize counter by the doorway: the case of prizes, the sign and the ticket balance on a board.
+    yield* BL.buildTasks.pause(slice);
     const pc = AM.prizeCounter(), prizes = framed(LAYOUT.prizes), prizeBody = createNode({ geometry: pc.body }), prizeLit = createNode({ geometry: pc.lit, sightHidden: true });
     addChild(prizes, prizeBody, createNode({ geometry: pc.glass, sightHidden: true }), prizeLit, signNode("Prizes", "banana", 1.8, 0, 4.1, -1));
     ticketBoard = BL.arcadeGames.scoreboard(prizes, "TICKETS", 5, "#ffb347", { x: 1.2, y: 2.55, z: 0.1 }, true);
@@ -576,6 +596,7 @@
     LAYOUT.tables.forEach(([x, z], i) => addChild(root, createNode({ position: { x, y: 0, z }, rotation: { x: 0, y: i * 1.9, z: 0 }, geometry: AM.tableProps(i % 2) })));
     for (const [x, z] of LAYOUT.bins) { addChild(root, createNode({ position: { x, y: 0, z }, rotation: { x: 0, y: x, z: 0 }, geometry: AM.trashBin() })); square(x, z, 0.32); }
     for (const [x, z] of LAYOUT.buckets) { addChild(root, createNode({ position: { x, y: 0, z }, geometry: AM.ticketBucket() })); square(x, z, 0.18); }
+    yield* BL.buildTasks.pause(slice);
     const BD = LAYOUT.backDoor, door = createNode({ position: { x: BD.x, y: 0, z: BD.z }, geometry: AM.backDoor() }), doorBox = boundsOf(door.geometry);
     addChild(root, door);
     target(door, { kind: "door" }, 1.4);
@@ -589,6 +610,7 @@
     addChild(root, createNode({ position: { x: Dr.x, y: Dr.y, z: Dr.z }, rotation: { x: 0, y: Dr.turn, z: 0 }, geometry: AM.directory(), sightHidden: true }));
     for (const p of [...live.map((c) => c.play), LAYOUT.skee[0].play, LAYOUT.hoops[0].play, LAYOUT.frames.claw[1].play, LAYOUT.shy.play, ...LAYOUT.frames.darts.map((p) => p.play)]) addChild(root, createNode({ position: { x: p.x, y: supportAt(p.x, p.z, 1) || AM.MAT_Y, z: p.z }, geometry: AM.wornPatch(), sightHidden: true }));
     // The prize shelf: every prize, shown once it is won.
+    yield* BL.buildTasks.pause(slice);
     const Sh = LAYOUT.shelf, shelfNode = createNode({ position: { x: Sh.x, y: Sh.y, z: Sh.z }, rotation: { x: 0, y: Sh.turn, z: 0 }, geometry: AM.prizeShelf() });
     shelf = AM.PRIZES.map((pz, i) => createNode({ position: { x: (i - (AM.PRIZES.length - 1) / 2) * AM.PRIZE_SHELF, y: 0.035 - boundsOf(AM.prize(i)).min[1], z: 0 }, geometry: AM.prize(i) }));
     addChild(shelfNode, ...shelf);
@@ -636,9 +658,9 @@
     const a = game.state.arcade, tickets = shownTickets();
     prizeUi.tickets.textContent = String(tickets);
     for (const li of prizeUi.items) {
-      const id = li.dataset.prize, cost = Number(li.querySelector(".prize-buy").dataset.cost), owned = a.prizes.includes(id), btn = li.querySelector(".prize-buy");
+      const btn = li.querySelector(".prize-buy"), cost = Number(btn.dataset.cost), owned = a.prizes.includes(li.dataset.prize);
       li.dataset.owned = String(owned);
-      btn.textContent = owned ? "Yours!" : "Trade";
+      btn.textContent = owned ? "Yours!" : tickets < cost ? `Need ${cost - tickets} more` : "Trade";
       btn.disabled = owned || tickets < cost;
     }
     ticketBoard.show(tickets);
@@ -875,7 +897,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -1251,6 +1273,13 @@
   // On foot, a step also keeps the floor within a step below.
   const walkableFor = (ax, az, bx, bz, y, height, actor) => supportAt(bx, bz, y) >= y - STEP && flyableFor(ax, az, bx, bz, y, height, actor);
   const feetOf = () => avatar ? avatar.root.position.y - avatar.baseY : 0;
+  // Above the deck both passages have lower roofs, then open to the sky at the arena and zipline.
+  const headCeiling = (x, z, feet) => {
+    if (x > HAUNT.end || z <= BH.z0) return Infinity;
+    if (x >= HALL.halfW && z > HAUNT.z0 && z < HAUNT.z1) return HAUNT.y + HAUNT.h;
+    if (z <= HALL.back && x > BH.x0 && x < BH.x1 && feet >= BH.y - 1) return BH.y + BH.h;
+    return z < MEZZ.z1 && feet < MEZZ.y - DECK_SLAB ? MEZZ.y - DECK_SLAB : HALL.h;
+  };
   // Open air a view passes through (#420): the hall over its floor and under its roof, but for the deck's floor; the
   // haunted hallway; and the arena, open to the sky. Rock, walls and floors are all the rest.
   const DECK_SLAB = 0.35, SIGHT_STEP = 0.25, SIGHT_END = 0.4;
@@ -1732,12 +1761,13 @@
   };
 
   // Maintenance routes depend on scenery and other staff, never on live players.
-  const hireCrew = () => {
+  const hireCrew = function* (slice) {
     layPlan();
     layJobs();
     crewSay = 0;
     staff = [];
     for (const role of ROLES) {
+      yield* BL.buildTasks.pause(slice);
       const spots = JOBS[role.start].spots;
       const s = spots.find((q) => !q.taken), y = role.deck ? MEZZ.y : supportAt(s.x, s.z, 0.5);
       const pts = Array.from({ length: ROUTE_CAP }, () => ({ x: 0, z: 0 })), routes = [null];
@@ -1973,7 +2003,13 @@
     }
   };
 
-  const enter = (ctx) => {
+  const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
+  const enterSteps = function* (ctx) {
+    const slice = { until: performance.now() + 20, budget: 20, work: 0 };
+    if (BL.clankerBody?.on) {
+      yield* BL.clankerModel.prepareSteps("ape", slice, true);
+      yield* BL.clankerDress.outfitSteps("staff", slice);
+    }
     prefetchAt = 0;
     queuedCabinet = typeof ctx.place === "string" && ctx.place.startsWith("cabinet:") ? ctx.place.slice(8) : null;
     ({ renderer, game, world, go, agentPlay } = ctx);
@@ -2112,7 +2148,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk through the front doors to return to the island.");
       else if (action === "reset-view") pilot.resetCamera();
@@ -2128,14 +2163,16 @@
     panel.hidden = true;
     panel.addEventListener("click", onPrizeClick, { signal: ctx.signal });
     hud.dismissOutside(panel, closePrizes);
+    yield* BL.buildTasks.pause(slice);
     addChild(root, ...BL.dressing.nodes(dressing(), { glow: 1 }));
-    build();
+    yield* build(slice);
     // Back from a game, the Ooga who played it stands at its cabinet (a retro one up on the deck) or its carnival
     // machine (on a page that opened on the game, the one it hands back as `world.pilot`); from the island, whoever
     // walked in comes through the doorway. A page that opens here takes `character=`
     // instead, as the island does. With nobody named, the visitor's own or assigned Ooga (`preferredCharacter`) walks
     // in, else the roster's default pick, so the arcade always has someone to play it.
     const fromBlockHall = ctx.from === "block", fromWatch = ctx.place === AW.PLACE || ctx.place === AW.PLACE_FULL;
+    yield* BL.buildTasks.pause(slice);
     const from = GAMES.findIndex((g) => g.id === (ctx.place === "cloud-hopper-return" ? "cloud-hopper" : ctx.from)), machineFrom = stations.find((st) => st.kind === "machine" && st.game.kind === ctx.from && st.index === (ctx.place || 0));
     const retroFrom = stations.find((st) => st.kind === "retro" && st.id === ctx.from) || null;
     // Back from Ooga Raid, at the door's spot as at a cabinet's: facing the door, with the camera behind it in the hall.
@@ -2151,10 +2188,10 @@
     if (playerName) {
       // The visitor's weapons and rounds are the page's (`world.weapons`), so none come back refilled at the door.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, useNear,
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, useNear,
         // The rifle and club work in the ghost arena alone (`arm`); there they wake the herald and fight the hunt.
         weaponsEnabled: true, onWeaponImpact: weaponImpact, weaponInteraction,
-        onShot: (cave, from, to) => { if (ghosts && cave === people.player) ghosts.shot(from, to); },
+        onPlayerShot: (cave, from, to) => { if (ghosts) ghosts.shot(from, to); },
         shotGeometry: () => ghosts && ghosts.hunting ? ghosts.shotGeometry() : null };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -2182,9 +2219,13 @@
       }
       people.parkWeapons(avatar);
       pilot.refreshCombat();
+      // Closing a social panel at a machine leaves Menu focused. Give Space back
+      // to the hall on return so the next station can take it.
+      if (machineFrom && document.activeElement === document.getElementById("rail-menu")) document.getElementById("scene").focus({ preventScroll: true });
     } else if (from >= 0) pilot.goPreset(GAMES[from].id);
     lastPlayer = playerName;
     // Past the doors, a true copy of the island's cave (arcade-entrance.js), its floor and rock, the same four cabinets.
+    yield* BL.buildTasks.pause(slice);
     caveCopy = createNode({ position: { x: 0, y: 0, z: HALL.front - BL.arcadeEntrance.DOOR_Z } });
     addChild(caveCopy, createNode({ geometry: AM.caveFloor(1), sightHidden: true }), createNode({ geometry: AM.caveRoom(), sightHidden: true }));
     addChild(root, caveCopy);
@@ -2202,6 +2243,7 @@
       doorWalk.arrive(crossing, avatar, 0);
       still = 1; stillHold = BL.factoryWindow.GLIDE.still;
     }
+    yield* BL.buildTasks.pause(slice);
     unsubscribeAccount = BL.net.subscribe(accountChanged);
     if (ctx.place === AW.PLACE_FULL) hud.toast(AW.FULL);
     crowd = []; walkers = [];
@@ -2209,9 +2251,9 @@
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
       visible: (rec) => HALL_ZONES.has(rec.zone) && !(ghosts && ghosts.down(rec.id)),
       posed: (cave, feet, rec) => {
-        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor. A gun, and the ghost gear with
-        // it, only on a hunter of a hunt under way, never a spectator.
-        if (cave.parts.club) cave.parts.club.visible = false;
+        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor, all but a club kept in hand
+        // (crew.js `clubInHand`). A gun, and the ghost gear with it, only on a hunter of a hunt under way, never a spectator.
+        if (cave.parts.club && !cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
         const hunter = !!ghosts && gameMode && ghosts.isHunter(rec.id) && inArenaRing(cave.root.position.x, cave.root.position.z, feet);
         if (cave.parts.gun && !hunter) cave.parts.gun.visible = false;
         if (hunter) { BL.ghostGear.wear(cave); BL.ghostGear.pose(cave); } else BL.ghostGear.remove(cave); // HALLOWEEN
@@ -2237,7 +2279,8 @@
       if (z < HALL.back || x > HALL.halfW) return "stone";
       return feet > 0.05 ? "wood" : "dirt";
     });
-    hireCrew();
+    yield* BL.buildTasks.pause(slice);
+    yield* hireCrew(slice);
     hangFame();
     for (const kind of BL.game.ARCADE_KINDS) if (kind !== "hockey") scoreSubscriptions.push(BL.highscores.watch(kind, () => refreshScores(kind)));
     showShelf();
@@ -2585,17 +2628,18 @@
   const arcadeScene = BL.deferred.scene("arcade", {
     // Voice zone: the Arcade group, which its mouth on the island shares (`arcade`).
     voiceZone: "arcade.hall",
-    id: "arcade", buildSteps: () => AM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
+    id: "arcade", buildSteps: () => AM.buildSteps(), enter, enterSteps, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     // The address followed the visitor between the hall and the arena (router.js `follow`).
     routed(place) { spotPlace = place === ARENA_PLACE ? ARENA_PLACE : ""; },
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() {
       return !!(ghosts && ghosts.inMotion);
     }
   });
   arcadeScene.prepare = () => { const loading = BL.deferred.load("arcade"); return loading ? loading.then(() => null) : null; };
   BL.scenes = BL.scenes || {};
-  arcadeScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch, ["attack"]); help.title = "Ooga Arcade · " + help.title; return help; };
+  arcadeScene.controlsHelp = touch => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["attack"]), pilot.player, touch); help.title = "Ooga Arcade · " + help.title; return help; };
   arcadeScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   arcadeScene.wayOut = () => null;
   BL.scenes.arcade = arcadeScene;

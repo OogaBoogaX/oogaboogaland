@@ -12,11 +12,11 @@ function offerLoungePack(entries, size, digest) {
     if (file.size !== size) throw new Error();
     const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
     if (Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("") !== digest) throw new Error();
-    const urls = await Promise.all(entries.map(([, start, end]) => new Promise((resolve, reject) => {
+    const urls = await Promise.all(entries.map(([, start, end, type]) => new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = reject;
-      reader.readAsDataURL(file.slice(start, end, "image/webp"));
+      reader.readAsDataURL(file.slice(start, end, type));
     })));
     entries.forEach(([key], i) => {
       BL[key] = urls[i];
@@ -64,11 +64,11 @@ export function writeOfflineCore(root, html, js, block) {
   for (const module of ["timeline", "family-glass", "desert-throw", "minneapolis"]) {
     const source = block(`js/poker-${module}-art.js`);
     const before = entries.length;
-    const stripped = source.replace(/(window\.BL\.(\w+)\s*=\s*)"data:image\/webp;base64,([^"]+)"/g,
-      (match, prefix, globalKey, encoded) => {
+    const stripped = source.replace(/(window\.BL\.(\w+)\s*=\s*)"data:(image\/(?:webp|avif));base64,([^"]+)"/g,
+      (match, prefix, globalKey, type, encoded) => {
         if (globalKey === "satoshiGlassArt") return match;
         const image = Buffer.from(encoded, "base64");
-        entries.push([globalKey, size, size + image.length]);
+        entries.push([globalKey, size, size + image.length, type]);
         size += image.length;parts.push(image);
         return prefix + '""';
       });

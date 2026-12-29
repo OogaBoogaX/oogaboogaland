@@ -236,16 +236,12 @@
 
   // The still pictures for the kiosk's glass when nobody is at it: the attract screen with the donation link `url` as
   // its QR (and a line saying so when real donations are on the test network `net`), and the thanks while the cooker
-  // works on any tip. Each a fresh canvas, `scale` times the screen's pixels.
-  const still = (kind, url, scale = 1, net = "") => {
-    const canvas = document.createElement("canvas"), g = canvas.getContext("2d");
-    canvas.width = W * scale;
-    canvas.height = H * scale;
+  // works on any tip. Each painted when it is first drawn (models.js `painted`), `scale` times the screen's pixels.
+  const still = (kind, url, scale = 1, net = "") => BL.models.painted(W * scale, H * scale, (g) => {
     g.setTransform(scale, 0, 0, scale, 0, 0);
     if (kind === "thanks") paintThanks(g);
     else paintIdle(g, BL.qr.encode(url), null, false, net);
-    return canvas;
-  };
+  });
   const paintIdle = (g, code, button, closed, net) => {
     face(g, "");
     const tw = width("DONATE SATS", 4);

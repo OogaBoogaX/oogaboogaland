@@ -268,11 +268,12 @@
   // `yaw` (left of an Ooga facing +z is +x, `side` 1), `up` of their height and half their own `size` up, where each one's
   // shot leaves from; each aims `aimSide` m to its own side of the end of its hunter's shot.
   const MONKEY = { out: 0.78, up: 0.1, size: 0.42, aimSide: 1.2 };
-  /** Where the monkey on `side` (1 or -1) of a hunter standing at (x, y, z), `h` tall and facing `yaw`, fires from. */
-  const monkeyOrigin = (x, y, z, yaw, h, side, out) => {
+  // Only the drawing follows the height of the fitted body.
+  const monkeyPosition = (x, y, z, yaw, h, side, out) => {
     out.x = x + side * MONKEY.out * Math.cos(yaw); out.y = y + MONKEY.up * h + MONKEY.size / 2; out.z = z - side * MONKEY.out * Math.sin(yaw);
     return out;
   };
+  const monkeyOrigin = (x, y, z, yaw, side, out) => monkeyPosition(x, y, z, yaw, 1.6, side, out);
   /** Where the monkey on `side` aims when its hunter fires from (fx, fz) to (tx, ty, tz). */
   const monkeyAim = (fx, fz, tx, ty, tz, side, out) => {
     let ax = tx - fx, az = tz - fz;
@@ -1704,5 +1705,5 @@
   };
 
   BL.ghostSim = { create, STATE, OUTCOME, TIER, LING_PHASE, DROP, TESS_DROP, LIGHTNING_DROP, MONKEY_DROP, DYING, BRUTE_PHASE, ROUNDS, CONFIG, roundSettings, introPages, introMs, weaponTier, hpOf, ghostTier, radiusOf, brutesFor, spidersFor, swarmFor, glassesFor, bonesFor, REVIVE_BOT,
-    ARENA, HIT, MONKEY, TARGET_WIDTH, TARGET_ON, TARGET_OPEN, TARGET_BRUTES, TARGET_LINGS, TARGET_BOSS, TARGET_SLOTS, resolveShot, resolveBash, monkeyOrigin, monkeyAim };
+    ARENA, HIT, MONKEY, TARGET_WIDTH, TARGET_ON, TARGET_OPEN, TARGET_BRUTES, TARGET_LINGS, TARGET_BOSS, TARGET_SLOTS, resolveShot, resolveBash, monkeyPosition, monkeyOrigin, monkeyAim };
 })();

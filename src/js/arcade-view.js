@@ -238,7 +238,10 @@
       }
     };
     const afterDraw = () => {
-      if (phase !== "approach" || age < duration()) return;
+      if (phase === "approach" && age >= duration()) captureCabinet();
+    };
+    // The projection callbacks capture their scratch array. Create that scope only at the end of the approach.
+    const captureCabinet = () => {
       width = innerWidth; height = innerHeight;
       backdrop.width = canvas.width; backdrop.height = canvas.height;
       paint.drawImage(canvas, 0, 0);

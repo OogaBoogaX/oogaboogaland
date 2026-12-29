@@ -237,7 +237,7 @@
       // standing up leaves it at `back` behind it.
       seat: (x, z, heading, y = 0.5, floor = 0, back = 1.35, kind = "chair") => {
         const p = at(x, floor, z), ry = K.yaw(heading), sx = Math.sin(ry), sz = Math.cos(ry);
-        const seat = { kind, index: into.seats.length, x: p.x, y: floor + y, z: p.z, floor, ry, sitter: null, walkAt: { x: p.x - sx * back, z: p.z - sz * back } };
+        const seat = { kind, sphereRoom: into.room.kind, index: into.seats.length, x: p.x, y: floor + y, z: p.z, floor, ry, sitter: null, walkAt: { x: p.x - sx * back, z: p.z - sz * back } };
         into.seats.push(seat);
         return seat;
       },
@@ -588,7 +588,7 @@
   const doorway = (L) => ({ Z: L.doorZ, W: DOOR.halfW, D: DOOR.height, F: DOOR.frame, B: DOOR.bay, H: DOOR.casing, head: DOOR.height + DOOR.frame + EXIT_HEADER.h, button: L.exitButton });
   // A string of bulbs round the frame, up one side, across over the header and down the other, each a node of its own
   // (`doorBulb0`, …) for a kind to light in turn; how many it hung.
-  const bulbGeos = new Map();
+  const bulbGeos = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const doorBulbs = (K, L, color, step = 0.42, r = 0.045) => {
     const d = doorway(L), x = d.W + d.F + 0.1, top = d.head + 0.1, z = d.Z - 0.15, key = `${color}|${r}`;
     if (!bulbGeos.has(key)) bulbGeos.set(key, noShadow(ballGeo(r, color, 8, 1)));

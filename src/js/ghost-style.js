@@ -1,4 +1,4 @@
-// Shared ghost geometry for island NPC tracks and deferred Cloud Hopper replays.
+// Shared ghost geometry for island NPC tracks, held casino seats and deferred Cloud Hopper replays.
 // Kept eager so island ghosts do not depend on downloading the optional game.
 (() => {
   "use strict";
@@ -17,6 +17,11 @@
     geometry.castShadow = false;
     geometry.characterPart = true;
     return geometry;
+  };
+  // A whole figure redrawn so, one twin a source mesh in `twins`, a WeakMap its owner keeps for a visit.
+  style.figure = (node, twins) => {
+    if (node.geometry && !node.instanceData) { let g = twins.get(node.geometry); if (!g) twins.set(node.geometry, g = style(node.geometry)); node.geometry = g; }
+    for (const c of node.children) style.figure(c, twins);
   };
   BL.ghostStyle = style;
 })();

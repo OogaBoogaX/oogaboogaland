@@ -11,6 +11,7 @@
 // watching (`watchUntil`), which is how an object learns to send its per-socket rows; memory goes with hibernation, so
 // the first report after a wake learns it again.
 import { listed, listedIds } from "./allowlist.js";
+import { roomMetrics, islandPressure, venueWire } from "./inspect-room.js";
 
 export const INSPECT_FEATURE = "inspect-v1";
 export const INSPECTOR_NAME = "global";
@@ -31,6 +32,18 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
   const queue = [];
   let dropped = 0, failed = 0, lastSent = 0, watchUntil = 0, scheduled = false, wake = null;
   const watched = (now) => now < watchUntil;
+  let meter = null;
+  const setWatch = (until, now) => {
+    if (cls === "Room") {
+      if (until <= now) meter = null;
+      else if (!watched(now)) meter = roomMetrics(now);
+    }
+    watchUntil = until;
+  };
+  const active = () => {
+    if (meter && !watched(Date.now())) meter = null;
+    return meter;
+  };
 
   const send = () => {
     scheduled = false;
@@ -43,7 +56,7 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
     counters = Object.create(null); peaks = Object.create(null);
     wake = null; dropped = 0; lastSent = now;
     ctx.waitUntil(env.INSPECTOR.getByName(INSPECTOR_NAME).report(report).then((answer) => {
-      watchUntil = answer && Number.isFinite(answer.watchUntil) ? answer.watchUntil : 0;
+      setWatch(answer && Number.isFinite(answer.watchUntil) ? answer.watchUntil : 0, Date.now());
       // Someone has just started watching: send the rows at once rather than at the next tick.
       if (!detail && watched(Date.now())) soon();
     }).catch(() => { failed++; }));
@@ -56,10 +69,14 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
 
   return {
     on,
+    islandPressure, venueWire,
+    startedAt: Date.now(),
+    get meter() { return active(); },
     watched: () => on && watched(Date.now()),
     // A line in the Inspector's log; `p` is the player it is about (its id and login), or null.
     event(kind, p, fields = null) {
       if (!on) return;
+      active()?.event(kind);
       if (queue.length >= QUEUE_MAX) dropped++;
       else queue.push({ at: Date.now(), kind, id: p ? p.id : 0, login: p ? p.login : "", fields });
       soon();
@@ -84,7 +101,7 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
     // The Inspector asking for detail now, because a viewer has just connected.
     watch(until) {
       if (!on) return;
-      watchUntil = Math.max(watchUntil, until);
+      setWatch(Math.max(watchUntil, until), Date.now());
       soon();
     },
   };

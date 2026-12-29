@@ -46,32 +46,31 @@
     const key = `${title}|${rows.join("|")}|${width}`;
     let out = keep ? labelCache.get(key) : null;
     if (out) return out;
-    const w = 540, h = 90 + rows.length * 50, canvas = document.createElement("canvas"), g = canvas.getContext("2d");
-    canvas.width = w;
-    canvas.height = h;
-    g.fillStyle = "#0d0b0a";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(236,226,206,0.5)";
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, w - 12, h - 12);
-    g.textBaseline = "middle";
-    g.fillStyle = "#f8f4ec";
-    g.font = `bold 36px ${LABEL_FONT}`;
-    g.fillText(title, 26, 42);
-    g.fillStyle = "#ffb347";
-    g.fillRect(26, 64, w - 52, 3);
-    rows.forEach(([name, value, tone], i) => {
-      const y = 100 + i * 50;
-      g.textAlign = "left";
-      g.fillStyle = "#d6cfc1";
-      g.font = `30px ${LABEL_FONT}`;
-      g.fillText(name, 26, y);
-      g.textAlign = "right";
-      g.fillStyle = DATA_TONES[tone] || "#f3ead8";
-      g.font = `bold 30px ${LABEL_FONT}`;
-      g.fillText(String(value), w - 26, y);
+    const w = 540, h = 90 + rows.length * 50, board = BL.models.painted(w, h, (g) => {
+      g.fillStyle = "#0d0b0a";
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = "rgba(236,226,206,0.5)";
+      g.lineWidth = 3;
+      g.strokeRect(6, 6, w - 12, h - 12);
+      g.textBaseline = "middle";
+      g.fillStyle = "#f8f4ec";
+      g.font = `bold 36px ${LABEL_FONT}`;
+      g.fillText(title, 26, 42);
+      g.fillStyle = "#ffb347";
+      g.fillRect(26, 64, w - 52, 3);
+      rows.forEach(([name, value, tone], i) => {
+        const y = 100 + i * 50;
+        g.textAlign = "left";
+        g.fillStyle = "#d6cfc1";
+        g.font = `30px ${LABEL_FONT}`;
+        g.fillText(name, 26, y);
+        g.textAlign = "right";
+        g.fillStyle = DATA_TONES[tone] || "#f3ead8";
+        g.font = `bold 30px ${LABEL_FONT}`;
+        g.fillText(String(value), w - 26, y);
+      });
     });
-    const W = width, H = W * h / w, face = picture(canvas, W, H, 0.03);
+    const W = width, H = W * h / w, face = picture(board, W, H, 0.03);
     const back = bevelBox({ w: W + 0.14, h: H + 0.14, d: 0.08, color: IRON_DK, bevel: 0.03, offset: { z: -0.02 } });
     back.castShadow = false;
     out = { face, back, width: W, height: H };
@@ -355,8 +354,8 @@
         geos.push(beam(p[0], y - 0.3, p[1], q[0], y - 0.3, q[1], 0.24, TIMBER_DK));
       }
     };
-    for (const bd of ringBridges) { bridge(bd, LEVEL.main); }
-    for (const bd of topBridges) { bridge(bd, LEVEL.top); }
+    for (const bd of ringBridges) { yield* pause(slice); bridge(bd, LEVEL.main); }
+    for (const bd of topBridges) { yield* pause(slice); bridge(bd, LEVEL.top); }
     // The grand stairway from the balcony down to the forge: plank treads and risers between heavy stringers,
     // propped on posts, with a rail each side that ends on the balcony rail's posts.
     {
@@ -376,7 +375,7 @@
       }
     }
     for (const [ax, ay, az, bx, by, bz, w] of L.stairs) { yield* pause(slice); for (const g of stairParts(ax, ay, az, bx, by, bz, w, [!atRail(ax, ay, az), !atRail(bx, by, bz)])) { geos.push(g); } }
-    return merge(...geos);
+    return yield* models.mergeSteps(geos, slice);
   });
   const supportAt = (x, z, feet) => {
     const F = FLOOR(), reach = feet + STEP;
@@ -1541,11 +1540,8 @@
   const boardFaces = BL.models.scopedMap();
   const boardFace = (note) => boardFaces.get(note) || boardFaces.set(note, paintBoardFace(note)).get(note);
   const paintBoardFace = (note) => {
-    const { w: W, h: H, px: P } = BOARD_FACE, canvas = document.createElement("canvas");
-    canvas.width = W * P;
-    canvas.height = H * P;
-    drawBoardFace(canvas.getContext("2d"), note);
-    return noShadow(picture(canvas, W, H, 0));
+    const { w: W, h: H, px: P } = BOARD_FACE;
+    return noShadow(picture(BL.models.painted(W * P, H * P, (g) => drawBoardFace(g, note)), W, H, 0));
   };
   // The face at its full size from the top left of `g`: the slate, the title, the rows' icons and labels, the note.
   const drawBoardFace = (g, note) => {
@@ -1587,11 +1583,8 @@
   // The board's figures for its right-hand column, each row of `values` a list of [text, kind] runs ("big" or "unit"
   // in gold, "note" in white, "banana" the icon), set on its label's line and shrunk to fit the column if need be.
   const boardValues = (values) => {
-    const V = BOARD_VALUES, P = BOARD_FACE.px, canvas = document.createElement("canvas");
-    canvas.width = V.w;
-    canvas.height = V.h;
-    drawBoardValues(canvas.getContext("2d"), values);
-    return noShadow(picture(canvas, V.w / P, V.h / P, 0));
+    const V = BOARD_VALUES, P = BOARD_FACE.px;
+    return noShadow(picture(BL.models.painted(V.w, V.h, (g) => drawBoardValues(g, values)), V.w / P, V.h / P, 0));
   };
   // The figures' column from the top left of `g`, `BOARD_VALUES` in size.
   const drawBoardValues = (g, values) => {
@@ -2057,12 +2050,12 @@
   // The note on the study hall's post, as the concept writes it: a plank of pale pine nailed up askew, LOCKED in big
   // letters, BANANAS FIRST! under it and a banana drawn in the corner.
   const NOTE_FONT = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive';
-  // A picture on a face at `z`, W by H metres about the origin, for `imageSurface`.
+  // A picture on a face at `z`, W by H metres about the origin, for `imageSurface`: a finished canvas, or one
+  // `painted` (models.js) when it is first drawn.
   const picture = (canvas, W, H, z) => {
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
+    // The finished board is already a texture source. Avoid encoding and decoding it on each visit.
     const face = { verts: [-W / 2, -H / 2, z, W / 2, -H / 2, z, W / 2, H / 2, z, -W / 2, H / 2, z], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    face.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-W / 2, -H / 2, W, H] };
+    face.imageSurface = { ...(canvas.fallback ? canvas : { fallback: () => canvas }), rect: [-W / 2, -H / 2, W, H] };
     return face;
   };
   const studyNote = cached(() => {
@@ -2227,11 +2220,12 @@
   // portal. `outside` is the island drawn simply, for a visit that did not come in from the hub, which is the one
   // time there is no picture of it to hang past the rim (`outsideView`).
   const EXIT_ROCK = { unit: 0.5, x: [-13, 12], y: [-4, 8], z: [Math.ceil((BL.factoryModels.SHIELD_Z - 0.7) / 0.5), 0] };
-  const exitTunnel = cached(() => {
+  const exitTunnel = BL.models.cachedSteps(function* (slice = null) {
     const R = EXIT_ROCK, u = R.unit, v = makeVox();
     const open = (x, y, z) => y > 0 && (z > -2.5 ? Math.abs(x) < 2.5 && y < 3 : Math.abs(x) < 3 && y < 4);
     const at = (i) => (i + 0.5) * u;
     for (let i = R.x[0]; i <= R.x[1]; i++) for (let j = R.y[0]; j <= R.y[1]; j++) for (let k = R.z[0]; k <= R.z[1]; k++) {
+      if (j === R.y[0] && k === R.z[0]) yield* pause(slice);
       const x = at(i), y = at(j), z = at(k);
       if (open(x, y, z)) continue;
       // The face toward the hall is craggy: about a third of it stands half a block proud, clear of the portal.
@@ -2244,7 +2238,7 @@
       v.set(i, j, k, inside ? (j < 0 ? 7 : 1 + day * 2 + (block & 1)) : 8 + ((Math.floor(x / 1.5) * 3 + Math.floor(y / 1.5) * 5 + k) & 3));
     }
     const palette = [null, "#4e443c", "#453b34", "#62564c", "#584d44", "#7a6d60", "#6e6256", "#1c120a", ...STONE];
-    const rock = voxelGeometry(v, { unit: u, palette, origin: { x: 0, y: -0.01, z: 0 } });
+    const rock = yield* BL.models.voxelGeometrySteps(v, { unit: u, palette, origin: { x: 0, y: -0.01, z: 0 } }, slice);
     const { geos, glow, boards, floor } = tunnelFrame(0.45, HALL_FLOOR);
     const outside = [], band = (h, yc, color, emissive, z) => outside.push(box({ w: 11, h, d: 0.2, color, emissive, offset: { y: yc, z } }));
     const out = 0.5;

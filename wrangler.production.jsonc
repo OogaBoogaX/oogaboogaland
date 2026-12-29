@@ -2,11 +2,12 @@
   "name": "oogaboogaland-production",
   "main": "worker/src/index.js",
   "compatibility_date": "2026-10-02",
+  "compatibility_flags": ["fetch_redirect_error"],
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   // oogabooga.land is the site. www is a proxied DNS record that a Redirect Rule in the zone sends to the
-  // apex, so it never reaches the Worker. Sign-in works only on SITE_ORIGIN; workers.dev serves the page signed out.
+  // apex, so it never reaches the Worker. No workers.dev copy: that address would pass by the zone's firewall and rate rules.
   "routes": [{ "pattern": "oogabooga.land", "custom_domain": true }],
   // Invocation logs off: they would keep every request's URL, a sign-in callback's GitHub code and state among them. The
   // Worker's own console lines stay in Workers Logs; request counts, errors and CPU stay in the Worker's metrics.
@@ -22,25 +23,31 @@
     "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/media/lectures/*", "/media/keep/*", "/art/*"]
   },
   "vars": {
+    "MERCHANT_PREVIEW": "1",
     "ENVIRONMENT": "production",
+    // Ownership, admission, lighting, interiors and editing share one release switch.
+    "PERSONAL_BEDROOMS": "1",
+    // One shared, validated personal-interior publishing path for every owned bedroom.
+    "PERSONAL_ROOM_ART": "0",
+    // #1796. The island also checks the numeric owner, door and active study.
+    "BEDROOM_HQ2_MEDIA": "1",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
     "EQUIPMENT_ENABLED": "1",
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
+    // Anyone with a GitHub account may join, no pull request (docs/open-joining.md); "0" keeps it to contributors.
+    "OPEN_JOINING": "1",
     // The island's GitHub App for saving from the studio (worker/src/character-app.js), github.com/apps/obl-characters;
     // its private key is the CHARACTER_APP_KEY secret.
     "CHARACTER_APP_ID": "6122782",
     "CHARACTER_APP_SLUG": "obl-characters",
-    // Independent character catalogs stay off until the runtime and publisher acceptance checks pass.
-    // Enabling also requires CHARACTER_CATALOGS, CHARACTER_CATALOG_ENGINE and CHARACTER_CATALOG_BASELINE.
-    "CHARACTER_CATALOG_ENABLED": "0",
     // Ooga Chat's private bridge (worker/src/chat-bridge.js), comma-separated: bridge (every operation but hello),
     // outdoor (island voices heard by Ooga Chat's audience), cloud (Ooga Chat speakers on clouds), commons (The Commons
     // from Ooga Chat, read; commons-send lets its members send too). Empty: the bridge answers hello alone. Deploying with
     // it empty is the kill switch (docs/ooga-chat-backend.md).
     // Production: the bridge's operations, The Commons read and sent, island voices outdoors heard by Ooga Chat, and Ooga
     // Chat's speakers drawn on the island's clouds (#659).
-    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats,copies",
+    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats",
     // The audience's caps a zone (worker/src/audience.js `limitsOf`, docs/ooga-chat-operations.md): listeners (the release
     // runbook's first step, raised in documented steps), cloud speakers (one a cloud seat), and the reaction fan-out budget
     // in frames a second.
@@ -53,6 +60,9 @@
     "SITE_ORIGIN": "https://oogabooga.land",
     // The production GitHub OAuth App (callback <SITE_ORIGIN>/auth/callback).
     "GITHUB_CLIENT_ID": "Ov23livdIME2GaBaPdAg",
+    // Ooga Chat's X app (callback <SITE_ORIGIN>/auth/x/callback), for linking X to a profile (worker/src/x-link.js). Off
+    // until the X_CLIENT_SECRET secret is set too.
+    "X_CLIENT_ID": "SkNWYXRycmFpLWt4Z1hHSUl6RzM6MTpjaQ",
     // The production Realtime SFU app, for voice. Without it voice says unavailable.
     "REALTIME_APP_ID": "c7ad1d5bf43116572f082ebe18011061",
     // Where a hosted game's instance (GAMES, worker/src/game-host.js) is made: eastern North America. Only an object's
@@ -63,6 +73,8 @@
     // game or start it past its first round (staging).
     // Optional, for the Durable Object inspector at /inspect (worker/src/inspect.js): INSPECTOR_IDS, account ids,
     // comma-separated, that may open it; unset, it is off and no object reports anything.
+    // TEAM_IDS, a secret too: Team Ooga Booga's GitHub account ids, comma-separated, who may open a game in the private
+    // poker rooms (worker/src/poker-hosting.js). Unset, nobody can.
   },
   // Private production replay storage; public reads are served through the Worker.
   // See docs/cloud-hopper-replays.md for validation and bounded retention.
@@ -71,7 +83,9 @@
   "r2_buckets": [
     { "binding": "CLOUD_HOPPER_REPLAYS", "bucket_name": "oogaboogaland-production-replays" },
     { "binding": "LECTURE_AUDIO", "bucket_name": "oogaboogaland-production-lectures" },
-    { "binding": "KEEP_MUSIC", "bucket_name": "oogaboogaland-production-keep-music" }
+    { "binding": "KEEP_MUSIC", "bucket_name": "oogaboogaland-production-keep-music" },
+    // Published characters by digest. Make the bucket before the first deploy that names it (docs/open-joining.md).
+    { "binding": "CHARACTERS", "bucket_name": "oogaboogaland-production-characters" }
   ],
   "d1_databases": [
     {
@@ -108,7 +122,10 @@
     // Valhodl progress reads and saves per signed-in account (worker/src/keep-progress.js).
     { "name": "KEEP_PROGRESS_LIMITER", "namespace_id": "1019", "simple": { "limit": 30, "period": 60 } },
     // Character repository push nudges per address (worker/src/character-repos.js); GitHub's own deliveries are far fewer.
+    { "name": "MERCHANT_LIMITER", "namespace_id": "1021", "simple": { "limit": 30, "period": 60 } },
     { "name": "CHARACTER_PUSH_LIMITER", "namespace_id": "1020", "simple": { "limit": 60, "period": 60 } },
+    // Public reads of published characters the edge does not hold, per IP.
+    { "name": "CHARACTER_READ_LIMITER", "namespace_id": "1022", "simple": { "limit": 120, "period": 60 } },
     // Opt-in dropout reports per signed-in account, with additional D1 retention and volume caps.
     { "name": "CONNECTION_REPORT_LIMITER", "namespace_id": "1008", "simple": { "limit": 6, "period": 60 } },
     // Poker API and worker delivery per signed-in account.
@@ -137,5 +154,7 @@
     { "name": "WORLD_LIMITER", "namespace_id": "1016", "simple": { "limit": 120, "period": 60 } }
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
-  "triggers": { "crons": ["0 4 * * *"] }
+  // Check one page of public personal Ooga installations every two minutes.
+  // Chat hosting uses this island's CHAT_MEMBERS_APP secret (docs/ooga-chat-operations.md).
+  "triggers": { "crons": ["0 4 * * *", "*/2 * * * *", "3,13,23,33,43,53 * * * *"] }
 }

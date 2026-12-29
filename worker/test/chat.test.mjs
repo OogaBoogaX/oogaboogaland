@@ -412,6 +412,7 @@ test("room: retry memory is bounded, evicts oldest accepted ids, and resets with
   const bucket = r.players.get(1).chatBucket;
   for (let i = 0; i <= CHAT_RETRY_KEEP; i++) {
     bucket.tokens = CHAT_BURST; bucket.at = Date.now();
+    r.players.get(1).flood = null;
     await r.webSocketMessage(a, requestLine("cache-" + i));
   }
   assert.equal(r.chatAccepted.size, CHAT_RETRY_KEEP);

@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene, PM = BL.pokerModels, D = BL.pokerDeal, T = BL.pokerRules.DEAL;
-  const feltShuffle = BL.models.cached(() => D.buildShuffleTable(BL.blackjackFloor.FELT_Y + .001));
+  const feltShuffle = BL.models.cached(() => D.buildShuffleTable(BL.blackjackFloor.FELT_Y + .001, R.RIFFLE_S));
   const M = BL.models, R = BL.blackjackRules, beat = T.TAKE + T.BEAT_HOLE;
   // The shoe stands at the dealer's left, its mouth turned in to the table. A card leaves at MOUTH. The block of cards in it
   // is BLOCK long when full, and the tray of played ones at the dealer's right rises THIN a card.
@@ -52,8 +52,10 @@
   const MARK_TIP = .026, MARK_GAP = .022, MARK_AHEAD = -1;
   const markTip = M.cached(() => { const g = M.lathe({ segments: 3, profile: [[0, 0], [MARK_TIP, 0], [MARK_TIP, .003], [0, .003]], color: "#4fd08f", emissive: .9 }); g.castShadow = false; return g; });
   // How a seat's split hands share its room: GAP apart (their cards SIZE of a card, in `create`), the group SHIFT along the
-  // edge toward the table's middle at the outer seats, so four hands of six cards stay on the felt and clear of the next seat.
-  const GAP = [0, 0, .28, .22, .18], SHIFT = [.14, .12, .03, 0, -.03, -.12, -.14];
+  // edge toward the table's middle at the outer seats, so four hands stay on the felt and clear of the next seat. GAP is a
+  // hand's widest reach along the edge, its first card's half width one way and its eighth card's slide and half width (or a
+  // doubled card's, laid across) the other, SIZE[n] * 0.375 cards, and room for the turn outline: no two hands overlap.
+  const GAP = [0, 0, .33, .27, .21], SHIFT = [.14, .12, .03, 0, -.03, -.12, -.14];
   const blockMesh = M.cached(() => M.merge(M.box({ w: PM.CARD_L, h: PM.CARD_W * .86, d: 1, color: "#efe9da", offset: { x: 0, y: PM.CARD_W * .43, z: -.5 } })));
   const create = (root, agent, dealerZ, seats) => {
     const offset = dealerZ - PM.DEALER_Z, back = PM.card(null);
@@ -135,7 +137,7 @@
     };
     const wanted = new Float64Array(6), hands = new Float64Array(6);
     const shuffleClock = new Float64Array([0,1]);
-    const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
+    const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1, R.RIFFLE_S);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
     const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []), swept = new Int32Array(lanes.length).fill(-1);
     // Each lane's cards as they were when taken off the felt, and the round they were taken in: a hand settled early keeps them
@@ -323,11 +325,56 @@
       s.dealer.forEach((v, k) => place(0, k, v));
       if (immediate) { changed++; home(); }
     };
-    // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt.
-    const slideChips = (node, x, z, toX, toZ, collect, seat) => {
+    // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt. A chip of the float (`row`, of
+    // its rows, or past them for its change) is out of sight until the dealer takes it from there, telling `chipHook` as it
+    // leaves the row or lands in it, and once no chip is moving (row -1).
+    let chipHook = null;
+    const slideChips = (node, x, z, toX, toZ, collect, seat, row = -1) => {
       // (from the end of the table play finishes at back to the one it starts from, as a casino dealer settles)
-      chipSlides.push({node, x, z, toX, toZ, collect, start: Math.max(time, end) + (R.SEATS - 1 - seat) * .17});
+      chipSlides.push({node, x, z, toX, toZ, collect, row, out: false, start: Math.max(time, end) + (R.SEATS - 1 - seat) * .17});
+      if (row >= 0 && !collect) node.visible = false;
       resting = false;
+    };
+    // A hit is two downward taps of the extended index, the other fingers
+    // tucked. A stand sweeps an open hand in line with the forearm.
+    const palmTurn = new Float32Array(4), inverse = new Float32Array(4);
+    const gloveSignal = (cave, u, hit) => {
+      const fit = cave.traits.shell.table;
+      const p = cave.parts, arm = p.armR, hand = p.fingersR, Q = BL.math.quat;
+      const v = Math.min(1, u / .21, (1-u) / .21), reach = v*v*(3-2*v);
+      const t = Math.min(1, Math.max(0, (u-.18)/.64)), sweep = t*t*(3-2*t);
+      const tap = hit ? Math.min(1, 1.08 * Math.sin(2*Math.PI*t) ** 2) : 0;
+      if (hit) {
+        // At the bottom of each beat the index pad reaches the felt.
+        BL.pokerTells.handle(cave, reach, fit.tap[0], fit.tap[1] - fit.tapDrop*tap, fit.tap[2]);
+        // Aim the index at the felt only for the taps. Account for the
+        // glove's built-in roll when turning into forearm space.
+        const a = arm.quaternion;
+        if (!a) return; // No wrist turn when the tap has no shoulder solution.
+        Q.fromAxisAngle(palmTurn, 1, 0, 0, p.forearmR.rotation.x);
+        Q.multiply(inverse, a, palmTurn);
+        inverse[0] *= -1; inverse[1] *= -1; inverse[2] *= -1;
+        Q.fromAxisAngle(palmTurn, 1, 0, 0, -Math.PI/2 + fit.tapTurn[0] + fit.tapTurn[1]*tap);
+        Q.multiply(inverse, inverse, palmTurn);
+        Q.fromAxisAngle(palmTurn, 0, 1, 0, Math.PI-cave.traits.shell.palmTurn);
+        Q.multiply(hand.quaternion, inverse, palmTurn);
+        Q.fromAxisAngle(palmTurn, 0, 1, 0, Math.PI/2);
+        Q.slerpTo(hand.quaternion, palmTurn, 1-reach);
+      } else {
+        // Swing around the planted shoulder with a constant elbow bend.
+        const angle = fit.sweepTurn[0] + fit.sweepTurn[1]*sweep, shoulder = arm.position;
+        BL.pokerTells.handle(cave, reach, shoulder.x + fit.sweep[0]*Math.sin(angle), fit.sweep[1], shoulder.z + fit.sweep[0]*Math.cos(angle), true);
+        // Keep the resting glove's local roll so the wrist follows the arm.
+        Q.fromAxisAngle(hand.quaternion, 0, 1, 0, Math.PI/2);
+      }
+      const d = BL.pokerTells.glove(hand, cave.traits.shell);
+      if (!d) return;
+      const curl = hit ? reach : 0, flat = hit ? 0 : reach, flex = BL.pokerTells.flex;
+      const { outer: o, middle: m, index: i, thumb } = cave.traits.shell.signal;
+      flex(d[0], d[0].base + o[0]*curl + o[1]*flat, d[0].tip + o[2]*curl + o[3]*flat, d[0].spread + o[4]*curl + o[5]*flat);
+      flex(d[1], d[1].base + m[0]*curl + m[1]*flat, d[1].tip + m[2]*curl + m[3]*flat, d[1].spread);
+      flex(d[2], d[2].base + i[0]*tap + i[1]*reach, d[2].tip + i[2]*reach + i[3]*tap, d[2].spread + i[4]*flat);
+      flex(d[3], d[3].base + thumb[0]*curl + thumb[1]*flat, d[3].tip + thumb[2]*curl, d[3].spread + thumb[3]*flat);
     };
     const poseSignal = (cave, j) => {
       const sign = signals[0], elapsed = sign ? time - sign.start : -1;
@@ -338,15 +385,16 @@
       cave.blackjackSign = true;
       const u = elapsed / .56, reach = Math.min(1, u / .23, (1-u) / .22);
       const hand = Math.min(1, Math.max(0, (u-.23)/.55)), hit = sign.action === "hit";
+      if (cave.parts.fingersR?.skins?.table && BL.crew.shellRig(cave)) return gloveSignal(cave, u, hit);
       const scale = cave.root.scale.x || 1;
-      // Lay the right hand over the near rail. Hit dips twice to the felt. Stand sweeps horizontally.
-      const x = -.13 + (hit ? 0 : .30*Math.sin(2*Math.PI*hand));
-      const y = hit ? .86 + .085*Math.cos(4*Math.PI*hand) : .95;
+      // Lay the right hand over the near rail. Hit taps twice in place, never down to the felt. Stand sweeps horizontally.
+      const x = -.13 + (hit ? .04*Math.sin(4*Math.PI*hand) : .30*Math.sin(2*Math.PI*hand));
+      const y = .95;
       if (!cave.modelled || !cave.parts.forearmR) {
         const arm = cave.parts.armR;
         if (arm) {
-          arm.rotation.x = -.9 - reach*(hit ? .56 + .18*Math.cos(4*Math.PI*hand) : .67);
-          arm.rotation.y = reach*(hit ? .08 : .50*Math.sin(2*Math.PI*hand));
+          arm.rotation.x = -.9 - reach*.67;
+          arm.rotation.y = reach*(hit ? .08 + .08*Math.sin(4*Math.PI*hand) : .50*Math.sin(2*Math.PI*hand));
         }
         return;
       }
@@ -366,7 +414,7 @@
       const sh = time - shuffleAt;
       if (sh >= 0 && sh < R.SHUFFLE_S) {
         // Poker's shuffle with its two riffles played over and over, a handful at a time: the tray empties as the shoe fills.
-        const extra = R.SHUFFLE_S - D.SH_TIME, pair = extra / (R.RIFFLES / 2 - 1), turns = sh - T.GATHER;
+        const pair = 2 * R.PASS_S, extra = (R.RIFFLES - 2) * R.PASS_S, turns = sh - T.GATHER;
         shuffleClock[0] = turns < 0 ? sh : turns < extra + pair ? T.GATHER + turns % pair : sh - extra;
         const key = sampleShuffle(), u = sh / R.SHUFFLE_S;
         inShoe = Math.round(R.SHOE * u); discarded = R.SHOE - inShoe; stock(inShoe, discarded);
@@ -428,17 +476,20 @@
       }
       events.length = keep;
       let sliding = 0;
+      const moving = chipSlides.length;
       for (const c of chipSlides) {
         const u = Math.min(1, Math.max(0, (time-c.start)/.52)), amount = u*u*(3-2*u);
+        if (u > 0 && !c.out && c.row >= 0 && !c.collect) { c.out = true; c.node.visible = true; chipHook?.(c.row, -1); }
         c.node.position.x = c.x + (c.toX-c.x)*amount; c.node.position.z = c.z + (c.toZ-c.z)*amount;
         if (u > 0 && u < 1) {
           wanted[3] = -.35 + .32*c.node.position.x; wanted[4] = .92;
           wanted[5] = sourceZ + .30*(c.node.position.z-sourceZ);
         }
         if (u < 1) chipSlides[sliding++] = c;
-        else { landed++; if (c.collect) c.node.visible = false; }
+        else { landed++; if (c.collect) { c.node.visible = false; if (c.row >= 0) chipHook?.(c.row, 1); } }
       }
       chipSlides.length = sliding;
+      if (moving && !sliding) chipHook?.(-1, 0);
       // Invite the next hand only once its cards and the previous player's signal have landed.
       if (turn >= 0 && !keep && !signals.length && (round !== cueRound || turn !== cueSeat || part !== cuePart)) {
         cueRound = round; cueSeat = turn; cuePart = part; cueAt = time;
@@ -465,7 +516,7 @@
       if (agent) poseDealer();
     };
     return { setAgent, sync, update, poseSignal,
-      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
+      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; chipHook?.(-1, 0); }, get sliding() { return chipSlides.length; }, set chipHook(f) { chipHook = f; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
       get shuffling() { return time < shuffleAt + R.SHUFFLE_S; },
       glanceAt(id) {
         const lane = lanes[id];

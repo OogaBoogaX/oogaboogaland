@@ -498,7 +498,8 @@
   // groundAt(x, z) is the walking surface; walkable(fromX, fromZ, toX, toZ, y, height),
   // when given, is the scene's own swept test, the one its Oogas walk by, and bounds
   // every step the Agent takes. A walk is a list of { x, z } waypoints.
-  const create = ({ groundAt, walkable = null, form = "ape", x = 0, z = 0, heading = 0, managed = false, scale = 1, coatClip = null, suitClip = null, suitColor = 0, groundPlaneAt = null, torsoClearAt = null }) => {
+  // `turnRate` caps how fast it turns on one, in radians a second.
+  const create = ({ groundAt, walkable = null, form = "ape", x = 0, z = 0, heading = 0, managed = false, scale = 1, turnRate = Infinity, coatClip = null, suitClip = null, suitColor = 0, groundPlaneAt = null, torsoClearAt = null }) => {
     const geos = geometries();
     const suitGeos = suitClip ? suitGeometries(suitColor % SUITS.length) : null;
     const root = createNode({ position: { x, y: groundAt(x, z), z }, rotation: { x: 0, y: heading, z: 0 }, scale: { x: scale, y: scale, z: scale } });
@@ -730,7 +731,7 @@
         return;
       }
       const want = Math.atan2(dx, dz), turn = Math.atan2(Math.sin(want - state.heading), Math.cos(want - state.heading));
-      state.heading += turn * (1 - Math.exp(-6 * dt));
+      state.heading += clamp(turn * (1 - Math.exp(-6 * dt)), -turnRate * dt, turnRate * dt);
       state.gaitFor -= dt;
       if (state.gaitFor <= 0 && state.walkGait !== "gallop") {
         state.walkGait = Math.random() < 0.55 ? "knuckle" : "hunch";

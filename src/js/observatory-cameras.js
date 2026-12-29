@@ -57,13 +57,12 @@
       if (m) channel(id, label, local(m, 0.8, 2.8, -1), local(m, 0, 1, -depth), 18, 68);
     }
     channel("hq", "HEADQUARTERS", { x: 4, y: places.hq.floor + 2.5, z: 8 }, { x: 0, y: places.hq.floor + 1, z: 0 }, 32, 68);
-    channel("hq-basement", "HQ BASEMENT", { x: 4, y: places.hq.basement.floor + 2.5, z: 8 }, { x: 0, y: places.hq.basement.floor + 1, z: 0 }, 30, 68);
+    channel("hq-basement", "B1", { x: 4, y: places.hq.basement.floor + 2.5, z: 8 }, { x: 0, y: places.hq.basement.floor + 1, z: 0 }, 30, 68);
     const poolFloor = BL.poolLayout.FLOOR;
     // From the chamber rim, look up beneath the bowl and across the mined cube's drop through the shaft.
     channel("rainforest-under", "MEMPOOL CHAMBER", local(places.pool, 0, poolFloor + 2, 9.5),
       local(places.pool, 0, BL.poolLayout.membraneY(0) - 1, 0), 28, 68);
-    channel("library", "LIBRARY NOOK", local(places.library, 0, 2.5, 5), local(places.library, 0, 1.3, 0), 16, 58);
-    channel("hq-gallery", "HQ WINDOW GALLERY", { x: -6, y: places.hq.floor + 2, z: -17 }, { x: 5, y: places.hq.floor + 1, z: -22 }, 25, 65);
+    channel("hq-gallery", "HQ OPEN GALLERY", { x: -6, y: places.hq.floor + 2, z: -17 }, { x: 5, y: places.hq.floor + 1, z: -22 }, 25, 65);
     channel("north-pass", "NORTH PASS", { x: places.gate.x + 3, y: 7, z: places.gate.z + 10 }, { x: places.gate.x, y: 3, z: places.gate.z }, 32, 60);
     const workshop = (id, label, zone, eye, target, far) => channel(id, label,
       { x: eye[0], y: eye[1], z: eye[2] }, { x: target[0], y: target[1], z: target[2] }, far, 62,
@@ -83,21 +82,47 @@
       feed.channel = choice; feed.camera = choice.camera; feed.source = null; feed.last = -Infinity;
       feed.pending = true; feed.heaviest = null; feed.geometry.imageSurface.version++;
     };
+    // One observer at a time, shared by all its channels. Hold the old
+    // picture until every mesh of its replacement is ready for capture.
+    const slice = { budget: 2, until: 0, work: 0 };
+    let uploading = null, work = null, pending = false;
+    const upload = function* (source) {
+      for (const geometry of source.meshes) {
+        yield* BL.buildTasks.pause(slice);
+        yield* renderer.prepareGeometrySteps(geometry, slice);
+      }
+    };
     const syncSources = () => {
       for (const [id, source] of sources) {
-        if (!active || !feeds.some(f => f.channel.sourceId === id)) { source.dispose(); sources.delete(id); }
+        if (active && feeds.some(f => f.channel.sourceId === id)) continue;
+        if (source === uploading) { work.return(); work = uploading = null; }
+        source.dispose(); sources.delete(id);
       }
+      pending = false;
       for (const feed of feeds) {
-        feed.source = null;
-        if (!active || !feed.channel.build || renderer.kind !== "webgl2") continue;
-        let source = sources.get(feed.channel.sourceId);
-        if (!source) {
-          source = feed.channel.build(); sources.set(feed.channel.sourceId, source);
-          BL.observatoryDetail.attach(source, feed.channel.sourceId, renderer);
-          renderer.prepareScene(source.meshes);
-          for (const geometry of source.meshes) renderer.prepareGeometry(geometry);
-        }
-        feed.source = source;
+        const needed = active && renderer.kind === "webgl2" && !!feed.channel.build;
+        feed.source = needed ? sources.get(feed.channel.sourceId) || null : null;
+        feed.preparing = needed && (!feed.source || feed.source === uploading);
+        if (feed.preparing) pending = true;
+      }
+    };
+    const stepSources = () => {
+      if (!pending) return;
+      slice.until = performance.now() + slice.budget;
+      if (!work) {
+        const feed = feeds.find(f => f.preparing);
+        if (!feed) { pending = false; return; }
+        const { sourceId } = feed.channel;
+        uploading = feed.channel.build();
+        sources.set(sourceId, uploading);
+        BL.observatoryDetail.attach(uploading, sourceId, renderer);
+        renderer.prepareScene(uploading.meshes);
+        for (const f of feeds) if (f.channel.sourceId === sourceId) f.source = uploading;
+        work = upload(uploading);
+      }
+      if (work.next().done) {
+        for (const feed of feeds) if (feed.source === uploading) feed.preparing = false;
+        work = uploading = null;
       }
     };
     const makeFeed = choice => {
@@ -145,6 +170,7 @@
       if (!on) for (const feed of renderFeeds) feed.forceCapture = false;
       if (on) prepare();
       syncSources();
+      stepSources();
     };
     const update = (dt) => {
       if (!active || document.hidden) return;
@@ -162,9 +188,10 @@
           select(feed, choice); syncSources();
         }
       }
+      stepSources();
       // Observer poses update only when the renderer actually captures that source.
     };
-    const ready = feed => renderer.kind !== "webgl2" || renderer.cameraFeedReady(feed);
+    const ready = feed => renderer.kind !== "webgl2" || !feed.preparing && renderer.cameraFeedReady(feed);
     const warm = () => {
       let complete = true;
       for (const feed of feeds) if (!ready(feed)) { feed.forceCapture = true; complete = false; }

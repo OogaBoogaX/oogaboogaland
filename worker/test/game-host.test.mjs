@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
+import * as hunts from "../src/hunt-matches.js";
 import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { island, castFrom, applyStats, applyActivity, bananasAt } from "../src/games/island.js";
 import CAST_ROWS from "../src/characters.gen.json" with { type: "json" };
@@ -41,9 +42,9 @@ const echo = {
 const KINDS = new Map([[echo.id, echo], [ghostHunt.id, ghostHunt], [island.id, island]]);
 
 // `late` is how many ms after its time each timer fires, as an object's timer does under load.
-const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
-  const clock = { now: 1.7e12 };
-  const timers = [], accepted = [];
+const harness = ({ stored = new Map(), env = {}, late = () => 0, accepted = [], now = 1.7e12 } = {}) => {
+  const clock = { now };
+  const timers = [];
   const socket = () => ({
     sent: [], bins: [], closed: null, store: null,
     send(m) { if (typeof m === "string") this.sent.push(JSON.parse(m)); else this.bins.push(m); },
@@ -61,7 +62,7 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
   const source = readFileSync(new URL("../src/game-host.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/import\s+"[^"]+";/g, "")
     .replace("export class GameHost", "class GameHost") + "\nglobalThis.GameHost = GameHost;";
-  const context = { ...protocol, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
+  const context = { ...protocol, hunts, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     Map, Set, Object, JSON, Promise, ArrayBuffer, DataView, Math, String, Number,
     setTimeout: (fn, ms) => { timers.push({ fn, at: clock.now + ms + late(), ms }); return timers.length; }, clearTimeout: () => {} };
@@ -92,9 +93,68 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
     }
     clock.now = until;
   };
-  return { host, join, send, run, timers, stored, clock, alarm, ready: () => ready };
+  return { host, join, send, run, timers, stored, clock, alarm, env, accepted, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state");
+
+test("contract: two private hunts and public overflow share a hall, never a seat, invitation or hunter input", async () => {
+  const game = "ghost-hunt:arena:v1", env = { ENVIRONMENT: "staging", HUNT_MATCHES: "1", MOVEMENT_HOST: "partitioned",
+    DESTINATION_ARCADE: "1", DESTINATION_ADMISSION: "1" };
+  const players = new Map(), room = { venue: "arcade", env, arrivals: new Set(), players, attachment: p => p.huntSeat };
+  for (let id = 1; id <= 20; id++) players.set(id, { id, zone: "arcade.hall", body: "p" + id, connectionToken: id,
+    ws: { serializeAttachment(v) { this.saved = structuredClone(v); } } });
+  const first = hunts.reserve(room, [1], [2]), second = hunts.reserve(room, [3], []);
+  assert.ok(first && second && first !== second);
+  assert.equal(hunts.reserve(room, [1], [2]), first);
+  assert.equal(hunts.reserve(room, [2], [1]), null);
+  assert.equal(hunts.reserve(room, [3, 4], []), null);
+  assert.equal(hunts.offer(room, 1, game), null);
+  for (const p of players.values()) p.zone = "ghost-arena";
+  const offer = id => hunts.offer(room, id, game);
+  const group = offer(4).match;
+  assert.notEqual(group, first);
+  for (let id = 5; id <= 19; id++) assert.equal(offer(id).match, group);
+  assert.notEqual(offer(20).match, group);
+  const p = players.get(1), consume = (id, game, match, token) => hunts.consume(room, id, game, match, token);
+  const ticket = offer(1);
+  assert.equal(consume(1, game, second, ticket.token), null);
+  assert.equal(consume(1, "keep:keep:v1", first, ticket.token), null);
+  assert.equal(consume(2, game, first, ticket.token), null);
+  p.connectionToken++;
+  assert.equal(consume(1, game, first, ticket.token), null);
+  const expired = offer(1);
+  p.huntOffer.until = Date.now();
+  assert.equal(consume(1, game, first, expired.token), null);
+  env.ROOM = { getByName: name => {
+    assert.equal(name, "arcade");
+    return { consumeHunt: consume, huntVisitors: (match, seats) => hunts.visitors(room, match, seats) };
+  } };
+  const a = harness({ env }), b = harness({ env });
+  a.host.ctx.id = { name: first };
+  b.host.ctx.id = { name: second };
+  const enter = (h, id, pass = offer(id)) => h.join(id, game, { "x-game-hunt": pass.token });
+  assert.equal((await enter(b, 1)).res.status, 403);
+  const valid = offer(1), hunter = (await enter(a, 1, valid)).ws, observer = (await enter(a, 2)).ws;
+  assert.equal((await enter(a, 1, valid)).res.status, 403);
+  const other = (await enter(b, 3)).ws;
+  const start = (h, ws) => { h.send(ws, { t: "pose", p: [0, 0, 4, 0, 1.5] }); h.send(ws, { t: "start" }); };
+  start(a, observer);
+  assert.equal(states(hunter).length, 1);
+  start(a, hunter);
+  assert.equal(states(observer).length, 2);
+  assert.equal(states(other).length, 1);
+  start(b, other);
+  assert.equal(states(other).length, 2);
+  env.MOVEMENT_HOST = "drain";
+  const resumed = (await enter(a, 1)).ws;
+  assert.equal(resumed.store.hunt.key, p.ws.saved.key);
+  assert.equal(hunter.closed.reason, "replaced");
+  p.zone = "arcade.hall";
+  await a.host.checkHunt();
+  assert.equal(resumed.closed.reason, "visit ended");
+  assert.equal(observer.closed, null);
+  assert.equal(other.closed, null);
+});
 
 test("a message the game hands on reaches every other page as { t: \"r\", id, m }, not its sender, and sends no state", async () => {
   const h = harness();
@@ -339,7 +399,7 @@ test("a hunter's monkeys fire with them from where the rules have them, and a pa
   const { H, a } = fight();
   const me = H.sim.playerById(1), from = [0, 1.2, 4], at = { x: 0, y: 0, z: 0 }, aim = { x: 0, y: 0, z: 0 };
   // The left monkey stands where the rules have it; a ghost its rock reaches, and the hunter's own line 1.2 m beside it.
-  SIM.monkeyOrigin(0, 0, 4, 0, 1.5, 1, at);
+  SIM.monkeyOrigin(0, 0, 4, 0, 1, at);
   const m = aimAt(H, [at.x, at.y, at.z]);
   assert.ok(m);
   let end = m.then.slice();
@@ -351,6 +411,9 @@ test("a hunter's monkeys fire with them from where the rules have them, and a pa
   H.shoot(a, from, end, H.S.now);
   assert.equal(monkey().length, 0, "no monkeys, no monkey's rock");
   me.monkeys = 1;
+  const pose = (height) => ({ t: "pose", p: [0, 0, 4, 0, height] });
+  assert.deepEqual(ghostHunt.parse(pose(3)), ghostHunt.parse(pose(0.5)));
+  H.say(a, pose(3));
   H.shoot(a, from, end, H.S.now);
   const [c] = monkey();
   assert.ok(c && c[2] === (m.id & 0xffff), "the left monkey's rock meets what its aim lines up on");
@@ -379,48 +442,64 @@ test("a hunt saved by the server is picked up again with its clock going on from
 // ---- the island's world (games/island.js) ----
 const castRow = (handle, last, login = handle) => ({ handle, github_login: login, display: null, joined_at: "2025-10-01T00:00:00.000Z", last_commit_at: last, look: {} });
 
-test("the island's world runs while a page follows it: a row for every Ooga, quiet while none moves, and no record kept", async () => {
-  const h = harness();
-  const { res, ws } = await h.join(1, "island:main:v1");
+// The object as it is after sleeping: its memory gone, its sockets, record and alarm kept.
+const wakes = async (h) => {
+  const next = harness({ stored: h.stored, env: h.env, accepted: h.accepted, now: h.clock.now });
+  next.alarm.at = h.alarm.at;
+  await next.ready();
+  return next;
+};
+const settle = () => new Promise((r) => setTimeout(r, 5));
+const worldAt = (s, at) => {
+  const sim = globalThis.BL.islandSim.create();
+  sim.restore(s.world);
+  sim.advance(Math.floor((at - s.at) / 50));
+  return JSON.stringify(sim.save());
+};
+
+test("the island's world sleeps between updates: no timer, one alarm a minute while a page follows it, and none once nobody does", async () => {
+  let h = harness();
+  const { res, ws } = await h.join(1, "island:crew:v1");
   assert.equal(res.status, 101);
-  const cast = states(ws).at(-1).s.cast;
-  assert.deepEqual(cast, castFrom(CAST_ROWS).map((c) => c.name), "the cast, in join order, at once");
-  h.run(30000);
-  const frame = WIRE.frame();
-  assert.ok(ws.bins.length > 0 && WIRE.decode(ws.bins.at(-1), frame), "motion frames");
-  assert.equal(frame.kind, island.code);
-  assert.equal(frame.count, cast.length, "a row an Ooga");
-  for (let i = 0; i < frame.count; i++) {
-    assert.equal(frame.rows[i * 8 + 1], i, "rows in cast order");
-    assert.equal(frame.rows[i * 8 + 2], globalThis.BL.math.fnv1a(cast[i]) & 0xffff, "each row names its Ooga");
+  await settle();
+  assert.deepEqual(states(ws).at(-1).s.world.oogas.map((o) => o[0]), castFrom(CAST_ROWS).map((c) => c.name), "the whole cast, in join order");
+  for (let minute = 0; minute < 5; minute++) {
+    assert.equal(h.timers.length, 0, "nothing holds the object awake");
+    assert.ok(h.alarm.at - h.clock.now <= 60000 && h.alarm.at > h.clock.now, "woken within the minute");
+    const before = states(ws).length;
+    const at = h.alarm.at;
+    h.clock.now = at;
+    if (minute % 2) h = await wakes(h);
+    h.alarm.at = null;
+    await h.host.alarm();
+    await settle();
+    assert.equal(states(ws).length, before + 1, "one world sent an update");
+    assert.equal(states(ws).at(-1).s.at > h.clock.now, true, "for a moment still to come");
   }
-  assert.ok(ws.bins.length < 300, `frames skipped while nothing moves (${ws.bins.length} in 30 s at 10 Hz)`);
-  assert.equal(h.stored.has("game"), false, "nothing stored");
+  assert.equal(ws.bins.length, 0, "and no motion frames");
   h.host.webSocketClose(ws, 1000, "", true);
-  const sent = ws.bins.length;
-  h.run(5000);
-  assert.equal(ws.bins.length, sent, "nobody following, nothing runs");
-  assert.equal(h.timers.filter((t) => t.at > h.clock.now).length, 0, "and no timer is left");
+  h.clock.now = h.alarm.at; h.alarm.at = null;
+  await h.host.alarm();
+  h.clock.now = h.alarm.at; h.alarm.at = null;
+  await h.host.alarm();
+  assert.equal(h.stored.has("game"), false, "its record goes once nobody has followed it a while");
+  assert.equal(h.alarm.at, null, "and nothing wakes it again");
 });
 
-// Regression: the island's ticks came every 100 ms from whenever the last ran, up to a step after the world's last step
-// and late as the object's timer pleased, so its frames stood for moments 50, 100 or 150 ms apart and up to a step
-// before they went out: a page had to wait that unevenness out, 260 ms behind instead of under 200.
-test("the island's ticks come as its world finishes a step: frames two steps apart, each sent just after the moment it stands for", async () => {
-  let seed = 3;
-  const h = harness({ late: () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32) * 30 });
-  const { ws } = await h.join(1, "island:main:v1");
-  h.run(30000);
-  const frame = WIRE.frame(), sent = ws.bins.map((b) => (WIRE.decode(b, frame), [frame.serverMs, frame.gameMs])).slice(2);
-  assert.ok(sent.length > 10, `frames (${sent.length})`);
-  for (let i = 1; i < sent.length; i++) {
-    const gap = sent[i][1] - sent[i - 1][1];
-    assert.ok(Math.abs(gap / 100 - Math.round(gap / 100)) < 1e-6 && gap > 0, `a whole number of ticks apart (${gap} ms)`);
-  }
-  // The world's clock starts at 0, so each frame's server time less its world time is a constant plus how far past
-  // its moment it went out.
-  const lags = sent.map(([serverMs, gameMs]) => serverMs - gameMs), spread = Math.max(...lags) - Math.min(...lags);
-  assert.ok(spread <= 32, `sent within the timer's lateness of the moment each stands for (${spread.toFixed(1)} ms spread)`);
+test("every page has the same island: one that joins later, and a world that slept, stand where the first page's copy has run to", async () => {
+  let h = harness();
+  const a = (await h.join(1, "island:crew:v1")).ws;
+  await settle();
+  const first = states(a).at(-1).s;
+  h.clock.now += 40000;
+  const b = (await h.join(2, "island:crew:v1")).ws;
+  const late = states(b).at(-1).s, moment = late.at + 5000;
+  assert.ok(late.at > first.at, "run on to about now, so the page has little to catch up");
+  assert.equal(worldAt(first, moment), worldAt(late, moment));
+  h = await wakes(h);
+  h.clock.now += 3000;
+  const c = (await h.join(3, "island:crew:v1")).ws;
+  assert.equal(worldAt(states(c).at(-1).s, moment), worldAt(first, moment), "and after sleeping");
 });
 
 test("the island's states and caves come from Oogatron's stats, as a page's crew reads them", () => {
@@ -444,25 +523,32 @@ test("the island's states and caves come from Oogatron's stats, as a page's crew
   assert.equal(want("cy"), 2, "five days ago: sleeping");
   assert.equal(want("dee"), 3, "a year ago: away");
   assert.equal(want("eve"), 0, "an Ooga the stats leave out keeps its bundled stamp, as on a page");
-});
-
-test("a game that keeps no record writes nothing to storage", async () => {
-  const h = harness();
-  const { ws } = await h.join(1, "island:main:v1");
-  let writes = 0;
-  const put = h.host.ctx.storage.put, del = h.host.ctx.storage.delete;
-  h.host.ctx.storage.put = async (...a) => { writes++; return put(...a); };
-  h.host.ctx.storage.delete = async (...a) => { writes++; return del(...a); };
-  h.run(20000);
-  assert.equal(writes, 0);
-  h.host.webSocketClose(ws, 1000, "", true);
+  const forks = { ...stats, obl_fork_activity: [
+    { login: "BobGH", last_seen_at: iso(15 * 60e3) }, { login: "cy", last_seen_at: iso(-1) },
+    { login: "nobody", last_seen_at: iso(0) }
+  ] };
+  const readRepos = new Set();
+  applyStats(cast, forks, now, readRepos);
+  applyStats(cast, stats, now, readRepos);
+  applyActivity(sim, cast, now);
+  assert.equal(want("bob"), 0, "an OBL fork wakes an existing contributor even without any upstream OBL rows");
+  assert.equal(mask("bob"), 1 << at(s => s.fallback), "only the OBL cave");
+  assert.equal(want("cy"), 2, "future fork activity is ignored");
+  assert.equal(cast.length, 5);
+  applyActivity(sim, cast, now + 45 * 60e3);
+  assert.equal(want("bob"), 1, "a stale refresh did not restart the hour");
 });
 
 test("a world that cannot read Oogatron starts from the stats every deploy bakes into the page, as a page does", async () => {
   const h = harness();
   h.clock.now = Date.parse(globalThis.BL.jumbotronData.meta.generated_at) + 30 * 60e3;
-  await h.join(1, "island:main:v1");
-  const sim = h.host.game.sim, now = h.clock.now, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
+  const { ws } = await h.join(1, "island:crew:v1");
+  await h.host.working;
+  // The first reading advances the world ahead of the host clock even when both bindings are absent.
+  // Compare the page's activity at the same published world instant, including across a contribution boundary.
+  const now = states(ws).at(-1).s.at;
+  assert.equal(now, h.host.game.state().at);
+  const sim = h.host.game.sim, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
   applyStats(cast, globalThis.BL.jumbotronData, now);
   check.setCast(cast);
   applyActivity(check, cast, now);
@@ -472,8 +558,37 @@ test("a world that cannot read Oogatron starts from the stats every deploy bakes
     "which is not the cast's own bundled dates");
 });
 
-test("the island's pile comes from bananapayserver: one short socket for its pile, read again every few minutes while the world runs", async () => {
-  const at = Date.parse("2026-11-20T12:00:00Z"), sockets = [];
+test("the baked reading crosses the working-hour boundary at the published world instant", async () => {
+  const original = globalThis.BL.jumbotronData;
+  const generated = Date.parse("2030-01-01T12:00:00Z"), now = generated + 30 * 60e3;
+  const member = castFrom(CAST_ROWS).find((c) => !c.maintainer);
+  const stamp = new Date(now - 3600e3 + 500).toISOString();
+  globalThis.BL.jumbotronData = { meta: { schema_version: 3, org: "OogaBoogaX", generated_at: new Date(generated).toISOString() },
+    contributors: [{ login: member.login, last_seen_at: stamp }],
+    repos: [{ name: "lightningfoundry", contributors: [{ login: member.login, last_seen_at: stamp }] }] };
+  try {
+    const h = harness({ now });
+    const { ws } = await h.join(1, "island:crew:v1");
+    await h.host.working;
+    const at = states(ws).at(-1).s.at, cast = castFrom(CAST_ROWS), check = globalThis.BL.islandSim.create();
+    applyStats(cast, globalThis.BL.jumbotronData, now);
+    check.setCast(cast);
+    applyActivity(check, cast, now);
+    assert.equal(check.byName(member.name).want, 0, "still working at the host clock");
+    assert.notEqual(check.byName(member.name).mask, 0, "the cave is active");
+    assert.ok(at > now + 500, "the published world crosses the hour");
+    applyActivity(check, cast, at);
+    const actual = h.host.game.sim.byName(member.name), expected = check.byName(member.name);
+    assert.equal(expected.want, 1, "chilling at the published instant");
+    assert.equal(expected.mask, 0, "the cave is no longer active");
+    assert.deepEqual([actual.want, actual.mask], [expected.want, expected.mask]);
+  } finally {
+    globalThis.BL.jumbotronData = original;
+  }
+});
+
+test("the island's update reads who is active and the pile, one short socket every few minutes, and keeps both while it sleeps", async () => {
+  const at = Date.parse("2026-11-20T12:00:00Z"), sockets = [], login = castFrom(CAST_ROWS).find((c) => !c.maintainer).login;
   const socket = () => {
     const on = {};
     return { closed: null, addEventListener(type, fn) { on[type] = fn; }, close(code) { this.closed = code; },
@@ -484,25 +599,39 @@ test("the island's pile comes from bananapayserver: one short socket for its pil
         });
       } };
   };
-  const DONATIONS = { fetch: async (req) => {
+  let up = true;
+  const env = { SITE_ORIGIN: "https://site.test", DONATIONS: { fetch: async (req) => {
     const ws = socket();
     sockets.push({ path: new URL(req.url).pathname, upgrade: req.headers.get("upgrade"), client: req.headers.get("x-client"), ws });
     return { webSocket: ws };
-  } };
-  const game = island.create(at, { DONATIONS, SITE_ORIGIN: "https://site.test" }), settle = () => new Promise((r) => setTimeout(r, 5));
-  game.join({});
-  game.step(at);
+  } }, OOGATRON: { fetch: async () => up ? Response.json({ meta: { schema_version: 3, org: "OogaBoogaX", generated_at: new Date(at).toISOString() },
+    contributors: [{ login, last_seen_at: new Date(at - 60000).toISOString() }], repos: [] }) : new Response("", { status: 503 }) } };
+  let h = harness({ env, now: at });
+  const ws = (await h.join(1, "island:crew:v1")).ws;
   await settle();
-  game.step(at + 4 * 60000);
-  const check = globalThis.BL.islandSim.create();
-  check.setBananas(bananasAt({ bananas: 5000, at, eatPerHour: 60 }, at + 4 * 60000));
-  assert.equal(sockets.length, 1);
+  const state = () => h.host.game.sim.oogas[castFrom(CAST_ROWS).findIndex((c) => c.login === login)].want;
   assert.deepEqual([sockets[0].path, sockets[0].upgrade, sockets[0].client, sockets[0].ws.closed], ["/donations/socket", "websocket", "island-world", 1000]);
-  assert.equal(game.sim.platform, check.platform, "sized by the pile eaten down to now (4,996 bananas four minutes on)");
-  assert.notEqual(game.sim.platform, globalThis.BL.islandSim.create().platform, "not the nominal pile");
-  game.step(at + 4.5 * 60000); await settle();
-  assert.equal(sockets.length, 1, "not again within five minutes");
-  game.step(at + 5 * 60000 + 1); await settle();
+  assert.equal(state(), 0, "seen a minute ago: working");
+  const plain = globalThis.BL.islandSim.create();
+  assert.notEqual(h.host.game.sim.platform, plain.platform, "not the nominal pile");
+  up = false;
+  for (let minute = 1; minute <= 4; minute++) { h.clock.now = h.alarm.at; h = await wakes(h); h.alarm.at = null; await h.host.alarm(); await settle(); }
+  assert.equal(sockets.length, 1, "the pile not again within five minutes");
+  assert.equal(state(), 0, "Oogatron out of reach: what it last said stands");
+  h.clock.now = h.alarm.at; h = await wakes(h); h.alarm.at = null; await h.host.alarm(); await settle();
   assert.equal(sockets.length, 2, "and again after them");
+  assert.ok(states(ws).length >= 6);
   assert.equal(bananasAt({ bananas: 10, at, eatPerHour: 60 }, at + 3600e3), 0, "never below none");
+});
+
+test("regression: a socket flooding an instance is put out and its account waits; the others play on", async () => {
+  const h = harness();
+  const a = (await h.join(1)).ws, b = (await h.join(2)).ws;
+  for (let i = 0; i <= protocol.FLOOD_BURST; i++) if (!a.closed) await h.send(a, { t: "nope" });
+  assert.deepEqual(a.sent.at(-1), { t: "kick", reason: "flood" });
+  assert.equal(a.closed.code, protocol.CLOSE_KICK);
+  assert.equal(b.closed, null);
+  assert.equal((await h.join(1)).res.status, 429);
+  h.clock.now += protocol.FLOOD_WAIT_MS;
+  assert.equal((await h.join(1)).res.status, 101);
 });

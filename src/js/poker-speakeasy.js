@@ -14,8 +14,11 @@
     const corners=[[left,bottom],[right,bottom],[right,top],[left,top]];
     M.face(g,corners.map(([x,y])=>M.pushVert(g,x,y,0)),[255,255,253],{emissive:.38});
     g.castShadow=false;
-    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface=BL.pokerDamaskMap.marble();
-    else g.faces[0].color=BL.math.hexToRgb("#fafaf7");
+    if(typeof CanvasRenderingContext2D!=="undefined"){
+      // Crops vary, but every wall panel samples the same bookmatched marble.
+      g.imageSurface=BL.pokerDamaskMap.marble();
+      g.imageSurface.sharedAtlas=true;
+    }else g.faces[0].color=BL.math.hexToRgb("#fafaf7");
     wallTiles.set(key,g);return g;
   };
   const interior = (lite,w,d) => {

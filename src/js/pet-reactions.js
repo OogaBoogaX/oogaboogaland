@@ -1,6 +1,6 @@
 // A hammock companion watches the nearest other live body within four metres. Every viewer uses its own
 // rendered bodies; NPC/ghost tracks never participate and nothing is sent to the room. One pooled yap voice
-// serves the island's single hammock, opened after a gesture, gated by environment sound and closed on leave.
+// serves the local or nearest occupied hammock, opened after a gesture, gated by environment sound and closed on leave.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {}, { mat4 } = BL.math;

@@ -6,7 +6,7 @@
 // rewrites a tile only when its price or state does, and the jobs list and card rebuild only when the
 // sim's version counters say something changed. Nothing here rebuilds per frame.
 //
-// The palette has four tabs of tiles, each item drawn once by `hud.renderIcon`, with its price, state and
+// The palette has four tabs of tiles, each item drawn on first view by `hud.renderIcon`, with its price, state and
 // for a machine its profit a minute and its payback; the best buy (the shortest payback with a spot)
 // carries `data-best`. Drag and drop runs on pointer events in the rocket builder's pattern: the scene
 // answers `onDrag` and places on `onDrop`, the tile captures the pointer, and a drop over either panel is
@@ -153,6 +153,14 @@
       target.addEventListener(type, fn, opts);
       listeners.push(() => target.removeEventListener(type, fn, opts));
     };
+    // On narrow screens the two drawers share one full-width slot. Leave the
+    // opening click to the HUD and fold the other drawer before it opens.
+    const narrow = matchMedia("(max-width: 720px)");
+    const fitDrawers = () => {
+      if (narrow.matches && el.ops.dataset.folded !== "true") el.shop.dataset.folded = "true";
+    };
+    fitDrawers();
+    on(narrow, "change", fitDrawers);
     // On a touch screen the intro's key hints read as buttons.
     if (coarse) for (const n of el.intro.querySelectorAll("[data-coarse]")) n.textContent = n.dataset.coarse;
     for (const node of [el.mined, el.clock, el.liveScore, el.stepCount, el.stepText, el.hashprice, el.earn, el.burn, el.profit, el.offerText, el.bananas, el.debt, el.sats, el.price, el.trend, el.miniMined, el.miniProfit, el.miniClock, el.miniJobs,
@@ -188,8 +196,8 @@
     };
     const setState = (node, state) => setFlag(node, "data-state", state);
 
-    // Each item's icon is drawn once per visit from its real geometry; tiles and the drag ghost show
-    // copies, so the cache never holds a tile. Emptied in dispose.
+    // Each item's icon is drawn once per visit from its real geometry; a tile holds the original
+    // canvas and the drag ghost takes a copy. Emptied in dispose.
     const ICONS = new Map();
     const iconFor = (key) => {
       let icon = ICONS.get(key);
@@ -217,6 +225,11 @@
     let activeTab = "miners";
     const showTab = (tab) => {
       activeTab = tab;
+      // Paint the selected panel before exposing it. A tile keeps its canvas across tab changes.
+      const grid = groups.get(tab);
+      if (grid && !grid.querySelector("canvas")) {
+        for (const tile of grid.children) tile.prepend(iconFor(tile.dataset.key));
+      }
       for (const [k, g] of groups) g.hidden = k !== tab;
       for (const [k, t] of tabs) t.setAttribute("aria-pressed", String(k === tab));
     };
@@ -244,7 +257,7 @@
           b.dataset.key = item.key;
           const price = span("", "orbit-price"), stat = span("", "orbit-tile-stat"), profit = span("", "mine-tile-profit");
           for (const n of [price, stat, profit]) n.append("");
-          b.append(iconCopy(item.key), span(item.name, "orbit-tile-name"), span(item.real, "mine-tile-real"), stat, profit, price);
+          b.append(span(item.name, "orbit-tile-name"), span(item.real, "mine-tile-real"), stat, profit, price);
           tiles.set(item.key, { b, price: price.firstChild, stat: stat.firstChild, profit, profitText: profit.firstChild, last: "" });
           grid.append(b);
         }
@@ -387,6 +400,11 @@
         e.preventDefault();
         e.stopPropagation();
         return;
+      }
+      const edge = e.target.closest(".panel-edge");
+      if (edge && narrow.matches) {
+        const other = edge.dataset.fold === el.shop.id ? el.ops : el.shop;
+        other.dataset.folded = "true";
       }
       const tile = e.target.closest(".mine-tile");
       if (tile) {

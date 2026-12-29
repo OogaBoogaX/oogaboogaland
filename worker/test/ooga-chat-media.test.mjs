@@ -436,6 +436,33 @@ test("the island: a player with an open outdoor grant hears Ooga Chat speakers o
   assert.ok(h.closes.some((mids) => mids.includes("r0")), "closed at the SFU, not just forgotten");
 });
 
+test("rule: a page that opens its microphone is asked for the silence mode only with VOICE_DTX=1", async () => {
+  const h = await roomHarness();
+  await h.join(1, "a");
+  const p = h.room.players.get(1), answers = [];
+  h.room.sfu.newTracks = async (_session, body) => ({ sessionDescription: { type: "answer", sdp: "v=0" }, tracks: body.tracks.map((t) => ({ mid: t.mid })) });
+  for (const on of [undefined, "0", "1"]) {
+    h.room.env.VOICE_DTX = on;
+    const res = await h.room.voiceRequest("publish", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ sdp: "v=0", mid: "0" }) });
+    answers.push(await res.json());
+  }
+  const answer = { sessionDescription: { type: "answer", sdp: "v=0" } };
+  assert.deepEqual(answers, [answer, answer, { ...answer, dtx: true }]);
+});
+
+test("rule: an Ooga Chat speaker is asked for the silence mode only with VOICE_DTX=1", async () => {
+  const h = host(), a = await h.make(), answers = [];
+  for (const [n, on] of [[1, undefined], [2, "0"], [3, "1"]]) {
+    a.env.VOICE_DTX = on;
+    const client = await connect(a, who(n));
+    await a.webSocketMessage(client.ws, JSON.stringify({ type: "setRole", requestId: 1, role: "speaker" }));
+    const { generation } = a.model.conns.get(client.connection).lease;
+    await media(a, client, "publish/open", { generation });
+    answers.push((await media(a, client, "publish/offer", { generation, sdp: "v=0 offer", mid: "0" })).body.dtx);
+  }
+  assert.deepEqual(answers, [undefined, undefined, true]);
+});
+
 test("the island: a voice link holds with an Ooga Chat speaker wherever the island player stands, and names its partners to the Audience", async () => {
   const h = await roomHarness(), worlds = [];
   h.room.env.AUDIENCE = { getByName: () => ({ world: async (...args) => { worlds.push(plain(args)); return { ok: true, pending: [] }; }, watch: async () => {}, snapshot: async () => null }) };

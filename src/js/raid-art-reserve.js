@@ -151,7 +151,7 @@
     return row;
   };
   // What the art needs of a stage, worked out once.
-  const plans = new Map();
+  const plans = BL.models.scopedMap();
   const planOf = (stage) => {
     let plan = plans.get(stage.id);
     if (plan) return plan;
@@ -645,7 +645,7 @@
   };
 
   // One screen's geometries, cached by stage and screen.
-  const sectors = new Map();
+  const sectors = BL.models.scopedMap();
   const sector = (stage, screen) => {
     const key = stage.id + ":" + screen;
     let list = sectors.get(key);
@@ -658,7 +658,7 @@
     return list;
   };
   const byStage = (build) => {
-    const cache = new Map();
+    const cache = BL.models.scopedMap();
     return (stage) => cache.get(stage.id) || cache.set(stage.id, build(stage)).get(stage.id);
   };
   const belts = byStage((stage) => planOf(stage).belts.map((belt) => {

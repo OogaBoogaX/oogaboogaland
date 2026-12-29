@@ -39,6 +39,11 @@ const answer = (status, extra = {}) => Object.assign({ status, headers: new Head
 test("a metric line names a route, a status and at most a refusal's code or a sign-in's result; nothing else", () => {
   const env = { ENVIRONMENT: "staging" };
   assert.equal(metricLine(env, "/api/bootstrap", answer(200)), null, "a public read that worked is not a line");
+  for (const suffix of ["", "/json/" + "a".repeat(64), "/pack/" + "b".repeat(64)]) {
+    const path = "/api/chat/public/appearance" + suffix;
+    for (const status of [200, 304]) assert.equal(metricLine(env, path, answer(status)), null);
+    assert.equal(JSON.parse(metricLine(env, path, answer(404))).route, "public");
+  }
   assert.equal(metricLine(env, "/index.html", answer(200)), null, "the app's files are never lines");
   assert.deepEqual(JSON.parse(metricLine(env, "/api/bootstrap", answer(429))), { ooga: "chat", v: 1, env: "staging", route: "bootstrap", status: 429 });
   assert.deepEqual(JSON.parse(metricLine(env, "/api/chat/audience", answer(101, { closeCode: 4401 }))), { ooga: "chat", v: 1, env: "staging", route: "audience", status: 101, close: 4401 });

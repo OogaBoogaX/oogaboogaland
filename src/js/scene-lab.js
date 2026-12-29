@@ -11,7 +11,7 @@
   const preloadedAmmo = DEBUG ? params.get("ammo") : null;
   const preloadedEquipment = preloadedWeapon === 1 || preloadedWeapon === 2 || preloadedAmmo === "unlimited"
     || preloadedAmmo !== null && preloadedAmmo.trim() !== "" && Number.isFinite(Number(preloadedAmmo));
-  const ROOM_HALF = 10;
+  const ROOM_HALF = 10, ROOM_H = 4.6;
   const PITCH = [0.12, 1.1], DIST = [4.5, 9.2];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
   const WALL = ROOM_HALF - 0.6;
@@ -325,10 +325,7 @@
       if (!pilot.escape()) go("hub");
       return;
     }
-    // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
-    // passes B on for one that chose it (`ownKey`).
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
@@ -344,11 +341,27 @@
     }
   };
 
+  // Only pure models belong to the preparation phase. The live crew keeps ownership of its rig.
+  const prepared = models.scopedMap();
+  const buildSteps = function* () {
+    const slice = { until: 0, budget: 20, work: 0 };
+    prepared.clear();
+    // Keep the room with this visit's models, before any live crew or input exists.
+    prepared.set(models.labRoom, models.labRoom({ half: ROOM_HALF, wallH: ROOM_H }));
+    festoons();
+    yield* BL.buildTasks.pause(slice);
+    for (const contributor of contributors.activeRoster.slice()) {
+      prepared.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
+      yield* BL.buildTasks.pause(slice);
+    }
+    // Start the live crew in a fresh task, even when the last model was cheap.
+    yield;
+  };
   const enter = (ctx) => {
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
-    lab = models.labRoom({ half: ROOM_HALF });
+    lab = prepared.get(models.labRoom) || models.labRoom({ half: ROOM_HALF, wallH: ROOM_H });
     addChild(root, lab.room);
     const dressed = festoons();
     addChild(lab.room, ...BL.dressing.nodes(dressed, { glow: 1 }));
@@ -360,7 +373,7 @@
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
     pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: PRESETS, landing: "pile", pitch: PITCH, dist: DIST, follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => 4.3, coarse: COARSE, mayPossess: (cave) => cave.contributor ? BL.net.mayDrive(cave.traits.name) : null, close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: () => 0 } });
-    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: TICKER_AT, buildSpots: BUILD_SPOTS.slice(), walkIn: WALK_IN, clampDrag, viewYaw: PRESETS.pile.yaw, bedrolls: lab.bedrolls, pileScale: 0.45, weaponsEnabled: true, onShown: (shown) => { lab.equipment.abacus.setValue(shown); }, walkable, reticleTarget: () => "object" };
+    const shared = { headCeiling: () => ROOM_H, root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: TICKER_AT, buildSpots: BUILD_SPOTS.slice(), walkIn: WALK_IN, clampDrag, viewYaw: PRESETS.pile.yaw, bedrolls: lab.bedrolls, pileScale: 0.45, weaponsEnabled: true, onShown: (shown) => { lab.equipment.abacus.setValue(shown); }, walkable, reticleTarget: () => "object" };
     shared.onWeaponImpact = (source, hit, dx, dy, dz, power) => {
       if (hit.owner.kind === "caveman") crew.damage(hit.owner.cave, power, source === crew.player);
     };
@@ -386,7 +399,9 @@
     // As in the hub: where accounts exist, driving shows online only for a signed-in visitor.
     shared.outsideActors = () => remotes ? remotes.actors() : NO_ACTORS;
     shared.outsideActorHeight = BL.remotePlayers.BODY_HEIGHT;
+    shared.characterModel = name => prepared.get(name) || models.caveman(contributors.traitsFor(name));
     crew = shared.crew = crewMod.create(shared);
+    prepared.clear();
     // Other signed-in players in the lab, as the Oogas they drive (the crew's own copy steps away meanwhile).
     remotes = BL.remotePlayers.create({ root, crew, fx });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
@@ -424,7 +439,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "reset") resetDemo();
       else if (action === "act") pilot.action();
@@ -518,17 +532,17 @@
     const all = (n) => 1 + n.children.reduce((sum, c) => sum + all(c), 0);
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...crew.stats(), ...pile.stats(), ...(remotes ? remotes.stats() : {}) };
   };
-  const labScene = {
+  const labScene = BL.deferred.scene("lab", {
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.hall",
     micKey: true,
-    id: "lab", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
+    id: "lab", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
     ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null, summonAgent: null,
     get inMotion() {
       return pile.inMotion || fx.inMotion;
     }
-  };
+  });
   BL.scenes = BL.scenes || {};
   labScene.controlsHelp = touch => {
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), player = pilot.player;
@@ -539,5 +553,4 @@
     help.title = "Lab · " + help.title; return help;
   };
   labScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
-  BL.scenes.lab = labScene;
 })();

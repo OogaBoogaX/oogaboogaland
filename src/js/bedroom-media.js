@@ -1,0 +1,322 @@
+// The Worker grants the controls. A desk, a login or an editor preview
+// alone never opens the source picker. One sharing room per island.
+(() => {
+  "use strict";
+  const BL = window.BL;
+  let send = null, visit = null;
+  // The laptop, wall speakers and two openings are specific to this room.
+  // Resolve their fixed positions once, even when the listener is in the hall.
+  const roomSound = site => {
+    const { room, group } = site, { projector } = group, { origin } = BL.screenShare;
+    const s = Math.sin(room.angle), c = Math.cos(room.angle);
+    const opening = d => ({ x: d * s, z: -d * c, reach: 8 });
+    const back = Math.hypot(room.back.x, room.back.z);
+    const pane = opening(back), door = opening(Math.hypot(room.entrance.x, room.entrance.z) + .37);
+    return {
+      point: origin(group.laptop, group),
+      left: projector && origin(projector.left, group),
+      right: projector && origin(projector.right, group),
+      stereo: () => projector?.on,
+      transmission: (point, ear) => site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0,
+      opening: ear => site.gates.contains(ear) ? null : ear.x * s - ear.z * c >= back ? pane : door,
+      notice: "Audio follows open doors and windows."
+    };
+  };
+  const mount = (site, showMedia) => {
+    const stage = document.getElementById("stage"), screen = site.group.laptop;
+    const surface = screen.geometry.imageSurface, canvas = surface.canvas, projector = site.group.projector;
+    const write = (op, extra) => send?.(JSON.stringify({ t: "laptop", key: site.key, op, ...extra }));
+    const element = (parent, tag, text) => {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    const button = (parent, title, click) => {
+      const node = element(parent, "button", title);
+      node.type = "button"; node.onclick = click;
+      return node;
+    };
+    // The HQ room card owns the menu and keeps the live controls when folded.
+    const panel = document.createElement("nav"), live = document.createElement("div");
+    panel.className = "bedroom-media";
+    panel.setAttribute("aria-label", "Room media");
+    live.className = "bedroom-live";
+    const menu = { panel, live, room: site.room };
+    const summary = element(live, "small"), heading = element(panel, "strong", "Laptop");
+    heading.className = "sound-mixer-here";
+    const body = element(panel, "div");
+    body.className = "bedroom-playback";
+    const status = element(body, "p");
+    status.setAttribute("role", "status");
+    const note = text => { status.textContent = text; };
+    // Capture can be acknowledged after the picker has hidden the island.
+    // Keep the last listener pose even before a share exists.
+    const ear = { x: 0, y: 0, z: 0, fx: 0, fz: 0 };
+    const audience = { video: false, audio: false };
+    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
+    let picking = 0, disposed = false, waiting = false, closeTimer, responseAt = Date.now();
+    const slider = (parent, title, min, max, initial, change) => {
+      const row = element(parent, "div");
+      row.className = "sound-mixer-row sound-mixer-everything";
+      const label = element(row, "label", title), value = element(row, "output"), input = element(row, "input");
+      label.htmlFor = input.id = "bedroom-" + title.toLowerCase();
+      input.type = "range"; input.min = min; input.max = max; input.value = initial;
+      const paint = () => {
+        value.textContent = input.value + "%";
+        input.style.setProperty("--fill", (input.valueAsNumber - min) * 100 / (max - min) + "%");
+      };
+      input.oninput = () => { paint(); change(input.valueAsNumber); };
+      paint();
+      return { row, input, paint };
+    };
+    const sound = element(body, "section");
+    const enable = button(sound, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
+    const needsGesture = needed => {
+      enable.hidden = !needed;
+      sound.hidden = !needed && !tab.monitor;
+    };
+    const volume = slider(sound, "Volume", 0, 100, 70, value => tab?.volume(value / 100));
+    // The owner frames the picture sent to both room displays and guests.
+    // Fullscreen fit below is a local choice and never changes that picture.
+    const framing = element(body, "section");
+    let fill = true;
+    const sizing = button(framing, "Fit entire picture", () => {
+      fill = !fill;
+      sizePicture();
+    });
+    const sizePicture = () => {
+      sizing.textContent = fill ? "Fit entire picture" : "Fill video";
+      zoom.row.hidden = !fill;
+      tab.crop.set(fill, fill ? zoom.input.valueAsNumber / 100 : 1);
+    };
+    const zoom = slider(framing, "Zoom", 100, 200, 100, sizePicture);
+    // The host can show the source directly, without baking the desk's
+    // 16:9 padding into fullscreen. The video stays muted in both views.
+    const viewer = element(stage, "div");
+    viewer.className = "bedroom-screen";
+    viewer.append(canvas);
+    const bar = element(viewer, "div");
+    const fit = button(bar, "Fit picture", () => {
+      const fitted = viewer.classList.toggle("fitted");
+      fit.textContent = fitted ? "Fill screen" : "Fit picture";
+    });
+    const exit = () => {
+      if (document.fullscreenElement === viewer) document.exitFullscreen().catch(() => {});
+    };
+    fit.className = "menu-button";
+    button(bar, "Exit fullscreen", exit).className = "menu-button";
+    const full = button(body, "Fullscreen", () => {
+      const fitted = !tab.crop || !fill;
+      viewer.classList.toggle("fitted", fitted);
+      fit.textContent = fitted ? "Fill screen" : "Fit picture";
+      if (tab?.video && !tab.video.isConnected) viewer.insertBefore(tab.video, bar);
+      viewer.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
+    });
+    const rejoin = button(body, "Sync to room", () => youtube?.join());
+    const release = () => {
+      clearTimeout(closeTimer);
+      if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
+      stream = null;
+    };
+    const clearPicture = () => {
+      exit();
+      BL.bedroomLaptop.sunset(canvas.getContext("2d"), canvas.width, canvas.height);
+      surface.version++;
+    };
+    const reset = () => {
+      release();
+      tab?.dispose(); youtube?.dispose();
+      tab = youtube = media = null;
+      if (projector) projector.nativePlayer = false;
+      clearPicture();
+    };
+    const stop = () => {
+      picking++;
+      write("stop");
+      reset();
+      note("Playback stopped.");
+      render();
+    };
+    const choose = async () => {
+      const token = ++picking;
+      note("Choose a tab, window or screen. Include audio if offered.");
+      try {
+        const selected = await BL.screenShare.select();
+        if (disposed || !owner || token !== picking || media) {
+          for (const track of selected.getTracks()) track.stop();
+          return;
+        }
+        stream = selected;
+        const track = stream.getVideoTracks()[0];
+        track.onended = () => { if (stream === selected) stop(); };
+        if (track.readyState !== "live") { stop(); return; }
+        // All capture types use the same channel. No window titles or
+        // display identifiers are sent to the room.
+        const audio = stream.getAudioTracks()[0];
+        write("tab", { audio: audio?.readyState === "live" });
+        closeTimer = setTimeout(() => { stop(); note("No confirmation from the room. Try again."); }, 6000);
+        render();
+      } catch (error) {
+        if (!disposed && owner && token === picking) note(error.name === "NotAllowedError" || error.name === "AbortError" ?
+          "Sharing cancelled or permission denied." : error.message);
+      }
+    };
+    const localLinks = () => {
+      const form = element(controls, "form");
+      const link = element(form, "input");
+      link.placeholder = "Paste a YouTube link";
+      link.setAttribute("aria-label", link.placeholder);
+      link.autocomplete = "off"; link.maxLength = 2048;
+      element(form, "button", "Play").className = "primary";
+      form.onsubmit = event => {
+        event.preventDefault();
+        const value = BL.bedroomYoutube.parse(link.value.trim());
+        if (!value) { note("Paste a YouTube video link, including the video ID."); return; }
+        picking++;
+        write("youtube", value);
+        link.value = "";
+        link.blur();
+      };
+      seek = element(body, "form");
+      const time = element(seek, "input");
+      time.type = "number"; time.min = 0; time.max = 604800; time.required = true;
+      time.placeholder = "Seconds"; time.setAttribute("aria-label", "Seek everyone to time in seconds");
+      element(seek, "button", "Seek everyone");
+      seek.onsubmit = event => {
+        event.preventDefault();
+        if (youtube) write("youtube", { id: media.id, start: time.valueAsNumber });
+      };
+    };
+    const ownerControls = () => {
+      if (projector) {
+        project = button(body, "", () => write("project", { on: !projector.on }));
+        project.className = "bedroom-project";
+        body.prepend(project);
+      }
+      controls = element(body, "section");
+      const share = button(controls, "Share screen", choose);
+      share.className = "primary";
+      share.disabled = !navigator.mediaDevices?.getDisplayMedia;
+      element(controls, "small", share.disabled ? "To share, open your room in a desktop browser that supports screen sharing." :
+        "Anyone who enters can watch. Nearby players can hear through open doors and windows. Shared audio may include other apps. Hide private notifications.");
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)) localLinks();
+      end = button(live, "Stop sharing", stop);
+      end.className = "menu-button";
+    };
+    const render = () => {
+      live.hidden = !owner || !media && !stream;
+      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Room audio" : "Screen share" : "Laptop & projector";
+      if (project) {
+        project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
+        project.setAttribute("aria-pressed", String(projector.on));
+      }
+      if (controls) {
+        controls.hidden = !!(media || stream);
+        if (seek) seek.hidden = !youtube;
+      }
+      framing.hidden = !owner || !tab?.crop;
+      full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
+      sound.hidden = !tab || !media.audio || !tab.monitor && enable.hidden;
+      volume.row.hidden = !tab?.monitor;
+      rejoin.hidden = !youtube;
+      showMedia(owner || media ? menu : null);
+    };
+    const receive = msg => {
+      if (msg.key !== site.key || disposed) return;
+      responseAt = Date.now();
+      if (msg.error) { release(); note("The room could not confirm your desk. Try again."); render(); return; }
+      if (msg.waiting && !waiting) BL.hud.toast("The screen share is full. You’ll join when a spot opens.");
+      waiting = !!msg.waiting;
+      if (projector) projector.on = !!msg.projecting;
+      if (msg.owner !== owner) {
+        owner = msg.owner;
+        if (owner) ownerControls();
+        else {
+          picking++; release();
+          controls.remove(); end.remove(); seek?.remove(); project?.remove();
+          controls = end = seek = project = null;
+        }
+      }
+      audience.video = msg.viewers > 0;
+      audience.audio = audience.video || msg.listeners > 0;
+      summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " audio only" : "";
+      // Crossing an open threshold changes picture access. Keep the same
+      // listener and its playback permission while the audio remains live.
+      if (tab && !stream && at === msg.at && msg.media?.op === "tab" && level !== msg.level) {
+        level = msg.level;
+        if (level === 1) { tab.discardPicture(); clearPicture(); }
+      } else if (at !== msg.at || level !== msg.level || !!msg.media !== !!media) {
+        if (media) reset();
+        at = msg.at; level = msg.level; media = msg.media;
+        note("");
+        if (media?.op === "tab") {
+          clearTimeout(closeTimer);
+          if (owner && !stream) { stop(); return; }
+          enable.hidden = true;
+          tab = BL.screenShare.create({ surface, stream, send, stop, status: note, needsGesture, watch, ear, audience,
+            sound: roomSound(site), preview: BL.bedroomInteriors.preview });
+          if (tab.crop) {
+            fill = tab.browser;
+            zoom.input.value = 100;
+            zoom.paint();
+            sizePicture();
+          }
+          tab.volume(volume.input.valueAsNumber / 100);
+          if (media.audio) tab.startAudio();
+          else note(owner ? "Sharing video only. To include sound, share again and enable audio if offered." : "The host is sharing video only.");
+        } else if (media?.op === "youtube") {
+          youtube = BL.bedroomYoutube.create(stage, media, at);
+          if (projector) projector.nativePlayer = true;
+          note(owner ? "Use Seek everyone for shared changes. Use Share screen for mirrored video and spatial audio." :
+            "Player controls are local. Sync to room rejoins the shared timeline.");
+        }
+      }
+      render();
+    };
+    const step = (camera, p, feet) => {
+      ear.x = p.x; ear.y = feet + 1.45; ear.z = p.z;
+      ear.fx = camera.target.x - camera.position.x;
+      ear.fz = camera.target.z - camera.position.z;
+      if (tab) tab.update();
+      if (youtube) youtube.update(camera, projector?.image.visible ? projector.image.world : screen.world);
+    };
+    const dispose = () => {
+      disposed = true;
+      if (projector) projector.on = false;
+      clearInterval(refresh);
+      window.removeEventListener("pagehide", leave);
+      write("leave");
+      reset();
+      showMedia(null); viewer.remove(); canvas.remove();
+    };
+    // The capture clock also renews the lease while the host is in the
+    // source tab. Coalesce ticks with the normal room subscription.
+    let lastWatch = Date.now();
+    const watch = () => {
+      const now = Date.now();
+      if (now - responseAt > 12000) { leave(); return; }
+      if (now - lastWatch < 2800) return;
+      lastWatch = now;
+      write("watch");
+    };
+    const refresh = setInterval(watch, 3000);
+    window.addEventListener("pagehide", leave);
+    write("watch");
+    const sharing = () => owner && audience.audio && tab && stream?.active && Date.now() - responseAt <= 12000;
+    return { site, receive, step, dispose, sharing, packet: (data, magic) => {
+      if (level === 2 || magic === 0x31414c42) tab?.packet(data, magic);
+    } };
+  };
+  const leave = () => { visit?.dispose(); visit = null; };
+  const step = (site, camera, p, feet, showMedia) => {
+    if (!send) return;
+    // The longest approach is 11.63 m from the centre, plus 8 m of hall audio.
+    if (!site || feet < site.room.floor - .2 || feet > site.room.ceiling ||
+        Math.hypot(p.x - site.room.x, p.z - site.room.z) > 20) { leave(); return; }
+    if (visit?.site !== site) { leave(); visit = mount(site, showMedia); }
+    visit.step(camera, p, feet);
+  };
+  BL.bedroomMedia = { step, leave, get sharing() { return !!visit?.sharing(); }, connect: fn => { leave(); send = fn; },
+    receive: msg => visit?.receive(msg), packet: (data, magic) => visit?.packet(data, magic) };
+})();

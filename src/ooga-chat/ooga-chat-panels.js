@@ -1,16 +1,12 @@
-// Ooga Chat's The Commons, in the `panels` chunk (ooga-chat-chunks.js) with the island's conversation log, which a
-// staged build loads only once the page is idle or the menu opens it. It registers `commons` on BL.oogaChatViews,
+// Ooga Chat's room chat and The Commons, in the `panels` chunk (ooga-chat-chunks.js) with the island's conversation log, which a
+// staged build loads when the page is idle or The Commons opens. It registers `commons` on BL.oogaChatViews,
 // whose `deferred` stands in for it until then, and builds with the views' kit.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const { gates } = BL.oogaChatAuth;
-  const { make, button, set, attr, explain, joining, PROVIDERS, micLook, panelHead } = BL.oogaChatViews.kit;
-  // The account row the island keeps at the foot of The Commons (hud.js
-  // `showAccount`): while signed out, the sign-in screen's own Continue with GitHub (the design's sign-in button, in
-  // place of the island's Contributor sign-in), else the name (Ooga Chat's purple dot, with how many are on the island
-  // while The Commons is live), and as the chats view's footer: the microphone, shown and off until speaking, Join voice
-  // (Leave voice once speaking) and Sign out; with hosted chats, the microphone and Join voice only while in a chat.
+  const { make, button, set, attr, explain, joining, PROVIDERS, micLook } = BL.oogaChatViews.kit;
+  // Public voice and sign-in. A hosted room brings its own live controls into this panel.
   const accountRow = ({ actions, media, commons: { model } }) => {
     const listeners = new AbortController(), { signal } = listeners;
     const login = button("oc-provider oc-account-signin", PROVIDERS.github[0]);
@@ -31,14 +27,8 @@
       else actions.joinVoice();
     }, { signal });
     out.addEventListener("click", () => actions.signOutFrom ? actions.signOutFrom(out, actions.signOut) : actions.signOut(), { signal });
-    // While in a hosted chat this row is the chat's own footer, as the chats view has it (chat-hosts.js): the
-    // microphone, then End chat for its host or Leave chat for anyone else, through the shared views (`actions.endChat`,
-    // `actions.leaveChat`, ooga-chat-hosts.js); the name and Sign out stay on their line under the buttons.
-    const end = button("foot-button account-end hc-danger", "End chat"), leave = button("foot-button account-leave", "Leave chat");
-    end.addEventListener("click", () => actions.endChat?.(end), { signal });
-    leave.addEventListener("click", () => actions.leaveChat?.(leave), { signal });
     const micPicker = BL.microphonePicker.create();
-    const node = make("div", "account", login, make("span", "account-actions", mute, micPicker.button, voice, end, leave), make("span", "account-who", name, out), voiceWhy);
+    const node = make("div", "account", login, make("span", "account-actions", mute, micPicker.button, voice), make("span", "account-who", name, out), voiceWhy);
     let last = null;
     const update = (state) => {
       last = state;
@@ -51,9 +41,6 @@
       set(node, "hidden", !live || !who && !signing && login.hidden);
       const inChat = !!who && !!state.boot?.features.chats && !!state.room;
       if (node.dataset.chat !== String(inChat)) node.dataset.chat = String(inChat);
-      const host = inChat && state.room.you?.rank === "host";
-      set(end, "hidden", !host);
-      set(leave, "hidden", !inChat || host);
       set(name, "hidden", !who);
       set(out, "hidden", !who && !signing);
       set(out, "textContent", signing ? "Signing out…" : "Sign out");
@@ -67,25 +54,19 @@
         return;
       }
       set(name, "textContent", who.identity.display);
-      // In a chat the chat decides who may speak, as the chats view's footer asks it (ooga-chat-views.js `cloudFoot`).
-      const speaker = state.voice.role === "speaker", allowed = state.room ? { joinVoice: state.room.you?.speak === "eligible" || !!state.voice.elsewhere, why: null } : gates(state, Date.now());
-      const join = joining(state, allowed, media);
-      // With hosted chats, voice is a chat's, as in the chats view: outside one, or in one without leave to speak (asked
-      // for there), nothing to join; Unmute only for a speaker.
-      const chats = !!state.boot?.features.chats;
-      if (chats && !speaker && !(state.room && allowed.joinVoice)) {
+      if (state.boot?.features.chats) {
         set(mute, "hidden", true);
         set(voice, "hidden", true);
         set(voiceWhy, "textContent", "");
         return;
       }
-      set(mute, "hidden", chats && !speaker);
+      const speaker = state.voice.role === "speaker", join = joining(state, gates(state, Date.now()), media);
+      set(mute, "hidden", false);
       set(mute, "disabled", !speaker || !!state.busy || state.voice.busy);
       BL.nativeIcons.label(mute, speaker && !state.voice.muted ? "Mute" : "Unmute");
       attr(mute, "aria-pressed", String(speaker && state.voice.muted));
       micLook(mute, !mute.disabled && speaker, state.voice.muted);
-      // A host stays on the stage while hosting, as the chats view's footer has it (chat-hosts.js): Mute, never Leave voice.
-      set(voice, "hidden", speaker && state.room?.you?.rank === "host");
+      set(voice, "hidden", false);
       set(voice, "textContent", speaker ? "Leave voice" : join.words || "Join voice");
       set(voice, "disabled", speaker ? !!state.busy : join.disabled);
       const why = speaker ? "" : join.why;
@@ -129,131 +110,254 @@
   // `chatMine`), the member, who is online here in Ooga Chat even while in no chat and their Ooga not on the island (the
   // Room lists only the island's players, worker/src/room-commons.js), and the public conversation's Main Island
   // listeners where it still runs.
-  const onlineCount = (model, audience, inChat = false) => model.state.players.size + model.state.chatOnline
-    + (model.state.you && !model.state.players.has(model.state.you.id) && !inChat && !model.state.chatMine ? 1 : 0) + appListeners(model, audience).length;
-  const commonsChip = (status, model, audience, inChat) => status === "live" ? `${onlineCount(model, audience, inChat)} online` : status === "closed" ? "Closed" : "Offline";
+  // Choosing a room can leave the member waiting for a place. Only the Room knows when it has counted them.
+  const onlineCount = (model, audience) => model.state.players.size + model.state.chatOnline
+    + (model.state.you && !model.state.players.has(model.state.you.id) && !model.state.chatMine ? 1 : 0) + appListeners(model, audience).length;
+  // Read-only presence from The Commons. Match the island's groups and order without giving app accounts a position.
+  const paintOnline = (list, model, audience) => {
+    const { players, you, chatPeople, chatOnline, chatMine } = model.state, Z = BL.zoneMap;
+    const island = [], app = new Map(), me = "gh:" + you.id;
+    for (const p of players.values()) {
+      island.push({ id: p.id, group: Z.groupOf(p.zone), name: p.display, self: p.id === you.id });
+    }
+    for (const p of chatPeople) {
+      if (p.id.startsWith("gh:") && players.has(Number(p.id.slice(3)))) continue;
+      app.set(p.id, { name: p.display, self: p.id === me, role: p.speaking ? "Speaker" : "Listener" });
+    }
+    let extra = chatOnline - app.size;
+    if (!players.has(you.id) && !app.has(me)) {
+      app.set(me, { name: you.display, self: true });
+      if (chatMine) extra--;
+    }
+    for (const p of appListeners(model, audience)) app.set(p.id, { name: p.display, role: "Listener" });
+
+    const fragment = document.createDocumentFragment();
+    const group = (title) => {
+      const ul = make("ul", "players-rows");
+      ul.setAttribute("aria-label", title);
+      fragment.append(make("section", "players-group", make("h4", "section-head", title), ul));
+      return ul;
+    };
+    const add = (ul, row) => {
+      const dot = make("span", "roster-presence");
+      dot.dataset.online = row.role === "Listener" ? "listener" : row.role ? "cloud" : "true";
+      const name = make("span", "roster-label", row.name);
+      name.title = row.name;
+      const role = [row.self ? "You" : "", row.role].filter(Boolean).join(" · ");
+      ul.append(make("li", row.role === "Listener" ? "players-listener" : "", dot, name, make("span", "players-role", role)));
+    };
+    let key, ul;
+    for (const row of Z.arrange(island, Z.ROOT)) {
+      if (key !== row.group) { key = row.group; ul = group(Z.heading(key)); }
+      add(ul, row);
+    }
+    if (app.size || extra > 0) {
+      ul = group("Ooga Chat");
+      for (const row of Z.arrange([...app.values()])) add(ul, row);
+      if (extra > 0) fragment.append(make("p", "players-more", "+" + extra + " more in Ooga Chat"));
+    }
+    list.replaceChildren(fragment);
+  };
   // Shown again when the menu opens it, as a view hidden by the shell is not told.
   const onShown = (node, fn) => {
     let watching = null;
-    return () => {
+    const attach = () => {
       if (watching || !node.parentElement) return;
       watching = new MutationObserver(fn);
       watching.observe(node.parentElement, { attributes: true, attributeFilter: ["hidden"] });
+      watching.observe(node.closest(".oc"), { attributes: true, attributeFilter: ["class"] });
       fn();
     };
+    return { attach, dispose: () => watching?.disconnect() };
   };
-  // The Commons: the island's one conversation, its log and composer the island's own (commons-log.js), the lines this
-  // page has heard since it signed in shown when it first opens.
+  const paintFace = (face) => {
+    const source = BL.oogaChatPortraits.canvas(face.dataset.handle, false);
+    if (!source) return face.replaceChildren(BL.nativeIcons.svg("roster"));
+    // The sheet caches one canvas per Ooga. Each message needs its own copy.
+    const copy = make("canvas", "");
+    copy.width = source.width;
+    copy.height = source.height;
+    copy.getContext("2d").drawImage(source, 0, 0);
+    face.replaceChildren(copy);
+  };
+  const stream = (ctx, label, prompt, options, menus) => BL.commonsLog.stream(ctx, label, prompt, {
+    keep: BL.oogaChatCommons.KEEP, emojiReady: (fn) => BL.oogaChatChunks.ready("emoji", fn), paintFace, ...options
+  }, menus);
   const commons = (ctx) => {
     const { model } = ctx.commons;
-    const { header, chip } = panelHead("The Commons");
-    const log = make("ol", "chat-log slab");
-    log.setAttribute("role", "log");
-    log.setAttribute("aria-live", "off");
-    log.setAttribute("aria-label", "The Commons");
-    log.tabIndex = 0;
-    const statusText = make("span", ""), status = make("p", "help chat-status", statusText);
-    const announcement = make("span", "chat-announcement");
-    announcement.setAttribute("role", "status");
-    announcement.setAttribute("aria-live", "polite");
-    announcement.setAttribute("aria-atomic", "true");
-    const input = make("input", "");
-    Object.assign(input, { type: "text", maxLength: 320, enterKeyHint: "send", spellcheck: true, disabled: true, autocomplete: "off" });
-    input.setAttribute("aria-label", "Say something to everyone on the island");
-    const left = make("span", "chat-left", String(BL.chatPolicy.MAX));
-    left.title = "Characters left";
-    const send = make("button", "chat-send", "Send");
-    send.type = "submit";
-    send.disabled = true;
-    const form = make("form", "chat-form", make("span", "chat-field", input, left), send);
-    form.autocomplete = "off";
-    // The name field at its top, as the island's Commons has it (index.html `chat-identity`, chat.js): the account's island
-    // display name, shown to members only, saved through the edge to the island (`ctx.commons.rename`).
-    const nameInput = make("input", "");
-    Object.assign(nameInput, { id: "oc-commons-name", type: "text", minLength: 3, maxLength: 24, autocomplete: "off", disabled: true });
-    nameInput.setAttribute("aria-describedby", "oc-commons-name-status");
-    const nameLabel = make("label", "", "Name");
-    nameLabel.htmlFor = nameInput.id;
-    const nameSave = make("button", "chat-display-save", "Save");
-    nameSave.type = "submit";
-    nameSave.disabled = true;
-    const nameForm = make("form", "chat-display-form", nameLabel, nameInput, nameSave);
-    nameForm.autocomplete = "off";
-    const nameStatus = make("p", "chat-display-status");
-    nameStatus.id = "oc-commons-name-status";
-    nameStatus.setAttribute("role", "status");
-    nameStatus.setAttribute("aria-live", "polite");
-    const identity = make("div", "chat-identity", nameForm, nameStatus);
-    identity.hidden = true;
-    let nameShown = "", nameSaving = false, nameComposing = false;
-    // While the Commons joins again (after a save) the last name stays shown, off until the welcome comes back.
-    const showName = () => {
-      const you = model.state.you;
-      if (you) {
-        const display = you.display || you.login;
-        if (display !== nameShown) { nameInput.value = display; if (!nameSaving) nameStatus.textContent = ""; }
-        nameShown = display;
-      }
-      identity.hidden = !you && !nameShown;
-      nameInput.disabled = nameSave.disabled = !you || nameSaving;
-    };
-    nameForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!model.state.you || nameSaving || nameComposing) return;
-      const login = model.state.you.login, clean = nameInput.value.normalize("NFC").replace(/\s+/g, " ").trim();
-      // The island's display name rule (profile-policy.js `display`).
-      if (clean.length < 3 || clean.length > 24 || /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>\u2800]|(?![\u200d\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]?)\u200d|\u200d(?!\p{Extended_Pictographic})|(?<!\p{Emoji})\ufe0f/u.test(clean)) {
-        nameStatus.textContent = "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿.";
-        return;
-      }
-      nameSaving = true;
-      nameInput.disabled = nameSave.disabled = true;
-      nameStatus.textContent = "Saving display name…";
-      let result;
-      try { result = await ctx.commons.rename(clean); } catch { result = { ok: false }; }
-      nameSaving = false;
-      if (result.ok) nameInput.value = nameShown = result.display;
-      showName();
-      if (result.ok || model.state.you?.login === login) nameStatus.textContent = result.ok ? "Display name saved." : result.error || "Could not save display name. Try again.";
-    });
-    nameInput.addEventListener("compositionstart", () => { nameComposing = true; });
-    nameInput.addEventListener("compositionend", () => { nameComposing = false; });
-    nameInput.addEventListener("keydown", (event) => {
-      if (event.isComposing || event.keyCode === 229 || nameComposing) return;
-      if (event.key === "Escape") { event.preventDefault(); document.querySelector(".oc-back")?.focus({ preventScroll: true }); }
-    });
+    const chip = button("panel-chip online-count", "Offline");
+    const back = button("oc-online-back", "Back to messages");
+    const list = make("div", "oc-online-list");
+    list.tabIndex = 0;
+    list.setAttribute("role", "region");
+    list.setAttribute("aria-label", "Online players by location");
+    const online = make("section", "oc-online", make("div", "oc-online-head", make("h3", "", "Online Oogas"), back), list);
+    online.id = "oc-online";
+    online.hidden = chip.disabled = true;
+    chip.title = "Show Online Oogas";
+    chip.setAttribute("aria-controls", online.id);
+    chip.setAttribute("aria-expanded", "false");
+    const header = make("header", "panel-title", make("h2", "oc-room-title", "The Commons"), chip);
+    const scope = make("p", "oc-scope", "Global text chat");
+    const returnFocus = () => document.querySelector(".oc-docked .oc-shortcut, .oc-back:not([hidden])")?.focus({ preventScroll: true });
+    const local = button("", "Room chat"), island = button("", "The Commons");
+    local.prepend(BL.oogaChatMenu.icon("wave"));
+    island.prepend(BL.oogaChatMenu.icon("globe"));
+    const switcher = make("div", "oc-destinations", local, island);
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", "Message destination");
+    const title = make("h2", "oc-room-title"), here = make("span", "oc-room-count");
+    const roomHead = make("header", "panel-title oc-room-head", title, here);
+    const roomScope = make("p", "oc-scope", "Only people in this room can see messages.");
+    let room = null, inRoom = null, last = null, request = 0, retry = "", shown = "", connection = "";
     const account = accountRow(ctx);
-    const node = make("section", "panel oc-panel oc-commons", header, identity, log, status, announcement, form, account.node);
-    node.dataset.panel = "chat";
-    const conversation = BL.commonsLog.create({ log, form, input, left, send, status, statusText, announcement },
-      { keep: BL.oogaChatCommons.KEEP, send: (text, clientId) => ctx.commons.send({ t: "chat", text, clientId }), unicode: () => model.state.unicode,
-        escape: () => document.querySelector(".oc-back")?.focus({ preventScroll: true }) });
-    conversation.heard(model.state.lines, true);
-    let shown = "", last = null;
-    const off = model.subscribe((kind, a, b) => {
-      if (kind === "lines") conversation.heard(a, b);
-      else if (kind === "receipt") conversation.heard([], false, a);
-      else if (kind === "welcome" && !model.state.you) conversation.clear();
-      if (kind === "welcome") showName();
-      if ((kind === "welcome" || kind === "players") && last) update(last);
+    const prompt = "Say something to everyone";
+    const town = stream(ctx, "The Commons", prompt, {
+      send: (text, clientId) => !inRoom && ctx.commons.send({ t: "chat", text, clientId }),
+      unicode: () => model.state.unicode, escape: returnFocus
     });
-    const watch = onShown(node, () => conversation.show(!node.closest("[hidden]")));
-    const update = (state) => {
+    // Only Room chat offers participant menus. Use live roles, never the role saved on a message.
+    const menus = new Map();
+    let rank = null, throwing = false;
+    const chat = stream(ctx, "Room chat", "Message this room", {
+      send: (text, clientId) => {
+        if (!inRoom || !room?.textReady) return false;
+        retry = clientId;
+        request = ctx.chats.request("roomText", { chatId: room.id, text, clientId });
+        return !!request;
+      },
+      unicode: () => true, escape: returnFocus
+    }, menus);
+    const offFaces = BL.oogaChatPortraits.onChange(key => { town.refreshFaces(key); chat.refreshFaces(key); });
+    const node = make("section", "panel oc-panel oc-commons", switcher, account.node);
+    node.dataset.panel = "chat";
+    const placeControls = (visible) => {
+      const compact = room && visible && !node.closest(".oc-docked");
+      ctx.actions.messageControls?.(compact ? switcher : null, account.node);
+    };
+    // The log and composer stay mounted, including an unsent draft, while the roster is open.
+    const setOnline = (open) => {
+      online.hidden = !open;
+      chip.setAttribute("aria-expanded", String(open));
+      chip.title = open ? "Back to messages" : "Show Online Oogas";
+      town.show(!open && !inRoom && !node.closest("[hidden]"));
+      if (open) paintOnline(list, model, publicOf(last));
+      else list.replaceChildren();
+    };
+    const closeOnline = () => {
+      setOnline(false);
+      chip.focus({ preventScroll: true });
+    };
+    chip.addEventListener("click", () => setOnline(online.hidden));
+    back.addEventListener("click", closeOnline);
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || online.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeOnline();
+    });
+    const show = () => {
+      const visible = !node.closest("[hidden]");
+      if (!visible && !online.hidden) setOnline(false);
+      placeControls(visible);
+      town.show(visible && !inRoom && online.hidden);
+      chat.show(visible && inRoom);
+    };
+    const watch = onShown(node, show);
+    const select = (next) => {
+      if (next === inRoom) return;
+      inRoom = next;
+      if (!online.hidden) setOnline(false);
+      attr(local, "aria-pressed", String(inRoom));
+      attr(island, "aria-pressed", String(!inRoom));
+      const parts = inRoom ? [roomHead, roomScope, ...chat.nodes] : [header, online, scope, ...town.nodes];
+      while (switcher.nextSibling !== account.node) switcher.nextSibling.remove();
+      account.node.before(...parts);
+      show();
+    };
+    local.addEventListener("click", () => select(true));
+    island.addEventListener("click", () => select(false));
+    const stopChat = ctx.chats.hear((msg) => {
+      if (msg.type === "roomText") chat.heard([msg.line], false);
+      if (request && msg.type === "result" && msg.requestId === request) {
+        request = 0;
+        chat.heard([], false, { clientId: retry, accepted: msg.ok === true, conflict: msg.error?.code === "conflict" });
+      }
+    });
+    town.heard(model.state.lines, true);
+    const off = model.subscribe((kind, a, b) => {
+      if (kind === "lines") town.heard(a, b);
+      else if (kind === "receipt") town.heard([], false, a);
+      else if (kind === "welcome" && !model.state.you) town.clear();
+      if ((kind === "welcome" || kind === "players" || kind === "renamed") && last) update(last, true);
+    });
+    const update = (state, changed = false) => {
+      const audience = publicOf(state), redraw = changed || !last || publicOf(last) !== audience;
+      const current = state.mode === "live" && state.session && state.room?.principal === state.session.identity.principal ? state.room : null;
+      const entered = !last || room !== current;
+      const roomLive = current && state.audience.status === "live" && ctx.actions.roomMenu;
+      const nextRank = roomLive ? current.you?.rank || "" : null, enabled = !!(roomLive && current.chat?.throws?.enabled);
+      if (entered || nextRank !== rank || enabled !== throwing || (roomLive && last.audience !== state.audience)) {
+        const hadTargets = menus.size;
+        rank = nextRank;
+        throwing = enabled;
+        if (roomLive) BL.chatHosts.authorMenus(menus, rank, throwing, state.session.identity.participant, state.audience.list);
+        else menus.clear();
+        if (!entered && (hadTargets || menus.size)) chat.refreshAuthors();
+      }
       last = state;
-      watch();
+      const member = state.mode === "live" && gates(state, Date.now()).contributor;
+      set(island, "disabled", !member);
+      set(island, "title", member ? "" : COMMONS_WORDS.off);
+      if (entered) {
+        room = current;
+        request = 0;
+        retry = connection = "";
+        chat.clear();
+        switcher.hidden = !room;
+        select(!!room);
+      } else if (room && !member && !inRoom) select(true);
+      if (room) {
+        const ready = state.audience.status === "live";
+        const live = ready && room.textReady;
+        set(title, "textContent", room.title);
+        set(title, "title", room.title);
+        set(here, "textContent", ready ? state.audience.list.length + " here" : "Connecting…");
+        const next = live ? "live" : ready ? "unavailable" : "waiting";
+        if (connection !== next) {
+          connection = next;
+          if (!live) request = 0;
+          chat.setLive({ live, me: state.session.identity.participant, words: live ? "" : ready ? "Room chat is unavailable on this server." : "Joining room chat…" });
+          chat.input.placeholder = "Message this room";
+        }
+        if (entered) chat.heard(room.lines, true);
+      }
+      watch.attach();
+      placeControls(!node.closest("[hidden]"));
       account.update(state);
-      showName();
       const socket = state.commons.status, live = socket === "live" && !!model.state.you;
       const words = live && !model.state.send ? COMMONS_WORDS["read-only"] : COMMONS_WORDS[socket] || "";
-      const count = onlineCount(model, publicOf(state), !!state.room), key = `${socket}|${live}|${model.state.send}|${model.state.you?.login}|${count}`;
+      set(chip, "disabled", !live || !member);
+      if (!online.hidden) {
+        if (chip.disabled) setOnline(false);
+        else if (redraw) paintOnline(list, model, audience);
+      }
+      const count = onlineCount(model, audience), key = `${socket}|${live}|${model.state.send}|${model.state.you?.login}|${count}`;
       if (key === shown) return;
       shown = key;
-      chip.textContent = commonsChip(socket, model, publicOf(state), !!state.room);
+      chip.textContent = live ? count + " online" : socket === "closed" ? "Closed" : "Offline";
       chip.dataset.tone = live ? "live" : socket === "closed" ? "closed" : "idle";
-      conversation.setLive({ live: live && model.state.send, me: model.state.you?.login || "", words });
+      town.setLive({ live: live && model.state.send, me: model.state.you?.login || "", words });
+      if (!town.input.disabled) town.input.placeholder = prompt;
     };
     const dispose = () => {
+      watch.dispose();
+      ctx.actions.messageControls?.(null);
       off();
+      offFaces();
+      stopChat();
+      chat.clear();
+      town.clear();
       account.dispose();
       node.remove();
     };

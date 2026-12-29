@@ -42,6 +42,8 @@
   // the lanes picked round a part's columns: never two side by side
   const rainPick = (prefix, n, keep) => { const set = new Set(); for (let j = 0; j < n; j++) { if (set.has(j - 1) || (j === n - 1 && set.has(0))) continue; if (rmix(rstr(prefix + j), 1) < keep) set.add(j); } return set; };
   // (rainSrcOf and GLOWN are only asked about a mesh, so neither keeps a disposed rig's own meshes)
+  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  // Extents stay with the mesh splits, which are reused across scene visits.
   const RAINEXT = new Map(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
   // a mesh split into its main faces and its rain cells (kept once per mesh; the cells' extents pooled per lane, so a
   // lane split over several meshes, the belly's and the chest's, falls as one)
@@ -58,13 +60,44 @@
       const ph = Math.floor(rmix(h, 5) * RN + d * (RN / nd + rmix(h, 9 + d) * RN / (3 * nd))), step = Math.floor((((f + ph) % RN) + RN) % RN / s), head = e[1] + 1 - step;
       for (let a = 0; a < T; a++) { const k = head + a; if (k >= e[0] && k <= e[1]) out(k, a, T); } } };
   const rainHex = (A, B, t) => "#" + [1, 3, 5].map((n) => Math.round(parseInt(A.slice(n, n + 2), 16) * (1 - t) + parseInt(B.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  // Every still of the rain uses the same short trails. Only position
+  // changes with the lane. Share the read-only ink and quad indices across
+  // the loop; painted outfits create their own colours.
+  const rainInks = [], rainQuads = [];
   const rainFrame = (src, f) => { if (src.frames[f]) return src.frames[f]; const g = BL.models.geometry();
-    for (const [key, L] of src.lanes) rainLit(key, f, (k, a, T) => { const c = L.get(k); if (!c) return;
-      const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "#e4ffe0" : rainHex("#7dff66", "#3fb83a", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
-      for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
+    let lane;
+    const light = (k, a, T) => {
+      const c = lane.get(k);
+      if (!c) return;
+      const trail = rainInks[T] || (rainInks[T] = []);
+      if (!trail[a]) {
+        const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "#e4ffe0" : rainHex("#7dff66", "#3fb83a", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
+        trail[a] = { color: BL.math.hexToRgb(col), emissive: e, faces: [] };
+      }
+      const { color, emissive, faces } = trail[a];
+      for (const pts of c) {
+        const first = g.verts.length / 3;
+        for (const p of pts) g.verts.push(p[0], p[1], p[2]);
+        // All the ordinary dashes are four consecutive vertices. A clipped
+        // polygon may start between slots, so keep its own index list.
+        if (pts.length !== 4 || first % 4) {
+          g.faces.push({ i: pts.map((_, n) => first + n), color, emissive });
+          continue;
+        }
+        const slot = first / 4;
+        if (!faces[slot]) {
+          const i = rainQuads[slot] || (rainQuads[slot] = [first, first + 1, first + 2, first + 3]);
+          faces[slot] = { i, color, emissive };
+        }
+        g.faces.push(faces[slot]);
+      }
+    };
+    for (const [key, cells] of src.lanes) { lane = cells; rainLit(key, f, light); }
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
-  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = 0.7, join = null, slice = null) {
+  // All 41 poses start from the same two cross sections per form. Trace and shade them once.
+  const shellSections = scopedMap();
+  const traceRows = (P, pal, id) => {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const rows = [];
@@ -111,6 +144,13 @@
     // eased round each ring, then along the body (the radii only; colours stay where the blocks put them)
     for (const r of rows) for (let pass = 0; pass < 2; pass++) { const p0 = Float32Array.from(r.rad); for (let a = 0; a < TSIDES; a++) r.rad[a] = (p0[(a + TSIDES - 1) % TSIDES] + 2 * p0[a] + p0[(a + 1) % TSIDES]) / 4; }
     for (let pass = 0; pass < 3; pass++) { const p0 = rows.map((r) => Float32Array.from(r.rad)); for (let i = 1; i < rows.length - 1; i++) for (let a = 0; a < TSIDES; a++) rows[i].rad[a] = (p0[i - 1][a] + 2 * p0[i][a] + p0[i + 1][a]) / 4; }
+    return rows;
+  };
+  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = 0.7, join = null, slice = null) {
+    const key = form + ":" + id;
+    if (!shellSections.has(key)) shellSections.set(key, traceRows(P, pal, id));
+    // A join cuts and reshapes its own rows, including the colours and glow.
+    const rows = shellSections.get(key).map(r => ({ ...r, rad: r.rad.slice(), col: r.col.slice(), glow: r.glow.slice() }));
     // b90: a fatter stomach: the belly's front (local +z, the belly's side in every pose) swollen by up to BELLY of its
     // radius, most at its middle and fading to its ends, the sides a little with it; the chest's lowest rows follow so
     // the two meet
@@ -424,13 +464,36 @@
     return geo;
   };
   const torsoShell = (P, form, pal, o, id, bellyTop, join) => drain(torsoShellSteps(P, form, pal, o, id, bellyTop, join, null));
-  const JOINS = new Map();
+  const JOINS = scopedMap();
   // b106: the chest and belly as one shell on all fours. The renderer has no skinning, so one mesh cannot bend across two
   // bones; but on all fours the waist's bend is fixed, so a single mesh is built for that pose in the belly's frame: the
   // belly (its all-fours shape) up to WELDGAP blocks short of the waist, the chest from WELDGAP past it, both in place,
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
-  const MERGED = new Map();
+  // Weld zero owns the colours every later weld uses; keep them together for the page.
+  const MERGED = new Map(), chestProfiles = new Map();
+  const lightBelly = (bellyG) => {
+    // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
+    // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
+    // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
+    // a face's own), eased in toward the top
+    // The completed poses keep double precision. Store each pair of
+    // positions and normals together once the topology stops changing.
+    if (true) {
+      const size = bellyG.verts.length, store = new Float64Array(size * 2);
+      const V = store.subarray(0, size), N = store.subarray(size);
+      V.set(bellyG.verts); bellyG.verts = V; let y0 = 1e9, y1 = -1e9, zc = 0;
+      for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
+      const span = (y1 - y0) * 0.45, K = 0.85;
+      for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
+          nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
+        cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
+        const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
+        const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
+      bellyG.normals = N; }
+    return bellyG;
+  };
+
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
@@ -457,7 +520,12 @@
     // b110: on the front the belly stops where it goes into the chest (searching up its column, in this pose), not at its
     // own top: standing, the all-fours belly's fuller top came out through the pecs. Every face is kept (keepAll), the
     // ones past a cut drawn flat on it, so each weld has the same faces and can take the first one's colours
-    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+    // For steady welds the chest cut is fixed in chest space. Keep its rows
+    // for the intersection search and its edge for the belly colour blend.
+    const chest = steady && tk !== 0 && chestProfiles.get(form);
+    let chestRows;
+    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = chest ? chest.rows : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+      chestRows = cr;
       const ob = OUT.abdomen.origin || [0, 0, 0], oc = OUT.chest.origin || [0, 0, 0], iC = M.invert(new Float32Array(16), Mc), C = CELL;
       const radAt = (rr, th) => { const u = (((th / (Math.PI * 2)) * TSIDES - 0.5) % TSIDES + TSIDES) % TSIDES, a = Math.floor(u), f = u - a; return rr.rad[a % TSIDES] * (1 - f) + rr.rad[(a + 1) % TSIDES] * f; };
       const inChest = (p) => { const q = tf(iC, tf(Mb, p)), y = q[1] / C - oc[1]; if (y < cr[0].y + 0.5 || y > cr[cr.length - 1].y + 0.5) return false;
@@ -473,9 +541,31 @@
       jc.cutHs = Array.from({ length: TSIDES }, (_, a) => { const w = wF(Math.sin(((a + 0.5) / TSIDES) * Math.PI * 2)); return G + (endC - G) * w; });
       jb.keepAll = jc.keepAll = true; }
     const split = false, bt = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", 0.7, "rows") : null;
-    const gc = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
-    jb.toward = jc.edge;
+    const gc = chest ? null : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
+    jb.toward = chest ? chest.edge : jc.edge;
     const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
+    // The rig takes the chest and the live sleeve from weld zero. Later
+    // poses need only the local belly and its cut edge. Only sleeve faces
+    // can change winding in the join below. Weld zero owns the mutable
+    // paint. Later welds share a face table while topology and pigments
+    // match. Widening the code form replaces the affected colour entries.
+    if (chest) {
+      const ref = MERGED.get(form + ":colors"), faces = chest.faces;
+      if (gb.faces.length !== chest.count) throw new Error("weld belly face count changed");
+      let reuse = !!faces;
+      for (let i = 0; i < gb.faces.length; i++) {
+        const f = gb.faces[i];
+        f.color = ref[i][0]; f.emissive = ref[i][1];
+        if (!reuse) continue;
+        const prev = faces[i];
+        if (prev.color !== f.color || prev.emissive !== f.emissive || prev.ang !== f.ang ||
+            prev.dash !== f.dash || prev.rain !== f.rain || prev.rainK !== f.rainK || prev.i.length !== f.i.length) reuse = false;
+        else for (let j = 0; j < f.i.length; j++) if (prev.i[j] !== f.i[j]) { reuse = false; break; }
+      }
+      if (reuse) gb.faces = faces;
+      else chest.faces = gb.faces;
+      return { belly: lightBelly(characterGeometry(gb)), live: { a: jb.edge.pts } };
+    }
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
     const fb = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, null) : null;
     const fc = split ? torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, true ? { belly: bt[bt.length - 1] } : null) : null;
@@ -527,9 +617,18 @@
       const nrm = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...nrm) || 1;
       const dist = Math.hypot(c[0] - mid[0], c[1] - mid[1], c[2] - mid[2]), facing = (nrm[0] * back[0] + nrm[1] * back[1] + nrm[2] * back[2]) / nl;
       const side = (c[0] - mid[0]) * back[0] + (c[1] - mid[1]) * back[1] + (c[2] - mid[2]) * back[2]; const sn = facetSn(f.ang ?? 0); return { c, on: !f.dash && dist < R && side > 0.5 * C && sn < FRONTSN, dist, k: backK(sn) }; });
-    const src = all.faces.map((f) => f.color.slice());
-    for (let i = 0; i < info.length; i++) { const I = info[i]; if (!I.on) continue; const sum = [0, 0, 0]; let n = 0;
-      for (let j = 0; j < info.length; j++) { const J = info[j]; if (!J.on) continue; if (Math.hypot(J.c[0] - I.c[0], J.c[1] - I.c[1], J.c[2] - I.c[2]) > R2) continue; for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++; }
+    // Only the first weld blurs, and only its back contributes. Preserve
+    // the exact summation order while slicing the quadratic neighbourhood scan.
+    const blur = [], src = new Array(info.length);
+    for (let i = 0; i < info.length; i++) if (info[i].on) { blur.push(i); src[i] = all.faces[i].color.slice(); }
+    for (let at = 0; at < blur.length; at++) {
+      if (slice && !(at & 31)) yield* posed(PAUSE(slice));
+      const i = blur[at], I = info[i], sum = [0, 0, 0]; let n = 0;
+      for (const j of blur) {
+        const J = info[j], dx = J.c[0] - I.c[0], dy = J.c[1] - I.c[1], dz = J.c[2] - I.c[2];
+        if (Math.abs(dx) > R2 || Math.abs(dy) > R2 || Math.abs(dz) > R2 || Math.hypot(dx, dy, dz) > R2) continue;
+        for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++;
+      }
       const w = 0.8 * (1 - I.dist / R) * I.k;
       // then the fur laid back over it (the smoothing evens out the bands but also the pattern): speckle, patches, light
       // hairs, dark strokes and the odd spot, by a hash of the face's place
@@ -572,20 +671,8 @@
         faces: sf.map((f) => { const P = f.i.map((i) => { const j = (i - vb - vc) * 3; return [wv[j], wv[j + 1], wv[j + 2]]; }); let nx = 0, ny = 0, nz = 0;
           for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length]; nx += (a[1] - c[1]) * (a[2] + c[2]); ny += (a[2] - c[2]) * (a[0] + c[0]); nz += (a[0] - c[0]) * (a[1] + c[1]); }
           return { color: f.color.slice(), emissive: f.emissive, n: [nx, ny, nz] }; }) };
-      // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
-      // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
-      // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
-      // a face's own), eased in toward the top
-      const bellyG = piece(gbL, 0, nb, 0);
-      if (true) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
-        for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
-        const span = (y1 - y0) * 0.45, K = 0.85;
-        for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
-            nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
-          cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
-          const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
-          const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
-        bellyG.normals = N; }
+      const bellyG = lightBelly(piece(gbL, 0, nb, 0));
+      if (tk === 0) chestProfiles.set(form, { rows: chestRows, edge: jc.edge, count: nb });
       return { belly: bellyG, chest: piece(gcL, nb, nb + nc, vb), sleeve: piece(weld.verts, nb + nc, all.faces.length, vb + vc), live }; }
     return characterGeometry(false ? merge(pick(all, (f) => f.sleeve || facetSn(f.ang ?? 0) < FRONTSN), pick(merge(fb, fc), (f) => facetSn(f.ang ?? 0) >= FRONTSN)) : all);
   };
@@ -620,9 +707,11 @@
       // foot or the back of the hand) and its angle round the limb. Each face's dash runs along that distance's slope in
       // the face, so a dash on the top of the foot points down the foot to the toes; the soles and palms underneath take
       // none)
-      const meshRain = (geom, U, rain, toLane, front = null, upTo = null) => { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
+      const meshRain = function* (geom, U, rain, toLane, front = null, upTo = null) { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
         let gx = 0, gy = 0, gz = 0; for (let i = 0; i < V.length; i += 3) { gx += V[i]; gy += V[i + 1]; gz += V[i + 2]; } const nv = V.length / 3; gx /= nv; gy /= nv; gz /= nv;
-        for (let fi = 0; fi < nF; fi++) { const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
+        for (let fi = 0; fi < nF; fi++) {
+          if (slice && !(fi & 31)) yield* PAUSE(slice);
+          const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
           let nx = 0, ny = 0, nz = 0; for (let a = 0; a < P.length; a++) { const p = P[a], q = P[(a + 1) % P.length]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
           const nl = Math.hypot(nx, ny, nz); if (!nl) continue; nx /= nl; ny /= nl; nz /= nl;
           const c = [0, 1, 2].map((m) => P.reduce((t, p) => t + p[m], 0) / P.length); if (nx * (c[0] - gx) + ny * (c[1] - gy) + nz * (c[2] - gz) < 0) { nx = -nx; ny = -ny; nz = -nz; }
@@ -692,7 +781,7 @@
         JOINS.set(key, ring); return ring; };
       // the chest's bottom edge takes the belly's top colours (b102)
       const bellyTop = () => { const A = torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", 0.7, "rows"); return A[A.length - 1]; };
-      let g = shellTorso ? torsoShell(P, form, pal, o, id, undefined, id === "chest" && true ? { belly: bellyTop() } : joinFor(0.7)) : voxelGeometry(v, { unit: CELL, origin, ...pal });
+      let g = shellTorso ? yield* torsoShellSteps(P, form, pal, o, id, undefined, id === "chest" && true ? { belly: bellyTop() } : joinFor(0.7), slice) : voxelGeometry(v, { unit: CELL, origin, ...pal });
       if (P.loft) {
         // The faceted shoulder (b31, b32): rings of SIDES points round a rounded square (a superellipse), three rings
         // to each span of the measured ones, so the facets are small; each facet's grey is the shoulder's fade at its
@@ -785,7 +874,9 @@
         // points it adds on the ring are on its straight edges, so the side's top band takes them too
         const capSub = SIDES % 4 === 0 && true && true ? 1 : 1;
         const capMid = (ring, j, k) => { const a = ring[j], b = ring[(j + 1) % SIDES]; return [a[0] + (b[0] - a[0]) * (k / capSub), a[1] + (b[1] - a[1]) * (k / capSub), a[2] + (b[2] - a[2]) * (k / capSub)]; };
+        // The glyph form builds during play. Yield between rings of the limb.
         for (let i = 0; i + 1 < pts.length; i++) {
+          if (slice && !(i & 3)) yield* PAUSE(slice);
           const ca = rings[i], cb = rings[i + 1], mx = (ca[4] + cb[4]) / 2, mz = (ca[5] + cb[5]) / 2;
           for (let j = 0; j < SIDES; j++) {
             const n = (j + 1) % SIDES, q = [pts[i][j], pts[i][n], pts[i + 1][n], pts[i + 1][j]];
@@ -1028,14 +1119,16 @@
         // (b176: in the glyph form the fist glows as the forearm's lowest facets do, from the same grey (GLOW eased
         // between greys), so the hand is as bright as the arm above it)
         if (form === "code") { const gv = Math.max(0, Math.min(11, base + 0.3)), ga = Math.floor(gv), gb = Math.min(11, ga + 1), e = Math.min(1, 2.4 * (GLOW[ga] + (GLOW[gb] - GLOW[ga]) * (gv - ga)) + 0.1); for (const f of h.faces) f.emissive = Math.max(f.emissive || 0, e); }
-        meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
+        yield* meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
         g = merge(g, h);
       }
       if (P.foot) {
         // the foot (b53): a faceted gorilla foot in the world's frame (sole flat, toes forward), then carried into the
         // shin's frame: a long body from heel to toes, a big toe set apart on the inner side, and four short toes
         const F = P.foot, A0 = F.ank, [x0, x1, y00, z0, z1] = F.box, y0 = y00 - 0.9, w = x1 - x0, cx = (x0 + x1) / 2, Lz = z1 - z0, H = Math.max(2, F.ank[1] - y0 + 0.8), inn = F.inner;
-        const gfoot = 2.4 + 0.3, fcol = (v) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = pal.palette[a], hb = pal.palette[b];
+        // Warmer bare skin on the sole and toes, with lighter nails. Keep the ankle in the shin's fur.
+        const skin = form === "code" ? pal.palette : ["#121116", "#1b191e", "#242127", "#302c32", "#3a363c", "#464349", "#535259", "#65656d", "#787b85", "#8c909b", "#a6a9b2", "#bbbec7"];
+        const gfoot = 3.1 + 0.3, fcol = (v, palette = skin) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = palette[a], hb = palette[b];
           return "#" + [1, 3, 5].map((n) => Math.round(parseInt(ha.slice(n, n + 2), 16) * (1 - t) + parseInt(hb.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join(""); };
         const part = (secs, grey) => {
           // secs: [along z, half width, bottom, top, centre x]; built as a loft along y, then turned so y runs along z
@@ -1052,9 +1145,9 @@
         // (b181: the front of the foot and the toes were flat: the foot's front sections FOOTTHICK times taller (the ball,
         // the knuckle and the tip of the forefoot), and the toes, their nails and the big toe TOETHICK times taller, about the sole)
         const FT = 1.3, TT = 1.35;
-        const S = 1, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = 28 * Math.PI / 180;
-        const body = part([[zh, 1.35 * S, y0 + 0.4, y0 + H * 0.7, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.85 * S, y0, y0 + H, fx],
-          [zh + 4.8 * S, 2.05 * S, y0, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
+        const S = 1.075, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = 35 * Math.PI / 180;
+        const body = part([[zh, 0.94 * S, y0 + 0.51, y0 + H * 0.64, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.8 * S, y0, y0 + H * 1.12, fx],
+          [zh + 4.8 * S, 1.89 * S, y0 + 0.17, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
         // a digit along its own axis from its base (bx, bz), turned ang radians toward the inner side
         const digit = (bx, bz, ang, secs, grey) => { const L = part(secs.map(([u, hw, b, t]) => [u, hw, b, t, 0]), grey), V = L.verts, c = Math.cos(ang), sn = Math.sin(ang);
           for (let i = 0; i < V.length; i += 3) { const x = V[i], u = V[i + 2]; V[i] = bx + x * c + u * inn * sn; V[i + 2] = bz - x * inn * sn + u * c; }
@@ -1064,32 +1157,32 @@
         // shin's lowest full ring, in the shin's own fur colour, so the shin always meets the foot whatever its tilt
         const SR = (P.loft ? Math.min(P.loft.sections[0][1], P.loft.sections[0][2]) : 1.5) * 1;
         const collar = BL.heroBody.loft(BL.models.geometry(), [[y0 + H * 0.5, SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1], SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1] + 0.5, SR * 0.85, SR * 0.85, 0.4 * SR, A0[0], A0[2]]],
-          fcol(Math.min(4.4, (P.loft ? P.loft.greys[0] : 2))));
+          fcol(Math.min(4.4, (P.loft ? P.loft.greys[0] : 2)), pal.palette));
         let gf = merge(body, collar);
         // the four short toes, toe 2 (inner) to toe 5 (outer), splaying a little; the fifth set back
         // (b146: every toe TOELEN longer, and the fifth (outer) toe fuller, PINKYR thick and PINKYLEN long, set back only
         // PINKYBACK, so it fills the outer corner of the foot's knuckle instead of sitting small behind the rest)
-        const TL = 1.475, TOES = [[1.3, 1.65 * TL, 0.5, 0.02], [0.4, 1.85 * TL, 0.52, -0.02], [-0.5, 1.7 * TL, 0.49, -0.07], [-1.35, 1.62 * TL, 0.5, -0.14]];
+        const TL = 1.475, TOES = [[1.3, 1.88 * TL, 0.55, 0.09], [0.4, 1.97 * TL, 0.53, -0.01], [-0.5, 1.78 * TL, 0.5, -0.12], [-1.35, 1.49 * TL, 0.5, -0.22]];
         // (b170: the toes, from here on, too small to carry the glyphs: the foot's rain stops at them)
         const toeFrom = gf.faces.length, toeV = gf.verts.length;
         for (const [k, [ox, len, r, a]] of TOES.entries()) {
           const bz = zb - (k === 3 ? 0.15 : k === 0 ? 0.1 : 0) * S - 0.3 * S, bx = fx + inn * ox * S;
-          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), 2.4));
+          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), 3.1));
           // its flat nail, a shade lighter, over the tip
-          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 4.2));
+          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 5.5));
         }
         // the big toe: from the inner side behind the ball, thick, angled away, its tip a rounded pad on the ground
-        // (b153: the big toe brought in a little: HALLUX 28 (was 32) and its base HALLUXIN 1.475 blocks out (was 1.55))
+        // (b153: the big toe brought in a little: HALLUX degrees and its base HALLUXIN 1.475 blocks out (was 1.55))
         { const bx = fx + inn * 1.475 * S, bz = zh + 4.4 * S, len = 3.0 * S;
-          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], 2.4));
-          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 4.2)); }
+          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], 3.1));
+          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 5.5)); }
         // its own part (b53), about the ankle in the world's axes: pose() keeps it level whatever the shin does, so the
         // sole stays flat on the ground standing too
         // (straight down on the foot is the world's down, the foot kept level whatever the shin does; ankY sets it to meet
         // the shin's lanes at the ankle)
         const ankY = qrot(qinv(F.rest), [F.ank[0] - F.joint[0], F.ank[1] - F.joint[1], F.ank[2] - F.joint[2]])[1] - o[1] - F.ank[1];
         { const V = gf.verts; for (let i = toeV; i < V.length; i += 3) V[i + 1] = y0 + (V[i + 1] - y0) * TT; }
-        meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
+        yield* meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
         const V = gf.verts, A = F.ank;
         for (let i = 0; i < V.length; i += 3) { V[i] = (V[i] - A[0]) * CELL; V[i + 1] = (V[i + 1] - A[1]) * CELL; V[i + 2] = (V[i + 2] - A[2]) * CELL; }
         if (form === "code") for (const f of gf.faces) f.emissive = Math.max(f.emissive || 0, 0.25);
@@ -1359,7 +1452,7 @@
   const BUILDERS = {};
   const weldAt = (r, k) => { let g = r.weldGeos[k]; if (g) return g; const key = r.form + ":" + k;
     if (!MERGED.has(key)) MERGED.set(key, buildMerged(BUILDERS[r.form] || (BUILDERS[r.form] = bare(sets.B, r.form)), r.form, k / (WELDS - 1)));
-    const W = MERGED.get(key); g = W.sleeve ? W.belly : W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.sleeve) r.weldEdges[k] = W.live.a; return g; };
+    const W = MERGED.get(key); g = W.belly || W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.belly) r.weldEdges[k] = W.live.a; return g; };
   // A pose asked for inside a frame (poseSoon: the bodies' sampled poses) never builds a weld there: a weld not made yet
   // is queued (once, in a queue of fixed size) and built a slice a task (BL.buildTasks) on the form's builder, and the
   // pose shows the nearest step made meanwhile; r.weldShort is the step it wanted (-1 when it shows it). The welds are
@@ -1448,6 +1541,7 @@
     // chest and belly wherever they turn
     const welded = !!r.weldGeos, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
     const weldK = welded ? weldNear(r, Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1))) : -1;
+    const walk = g && (g.walk ?? !g.run);
     if (g) {
       // b54: the in-game gorillas' timing (agent.js OFFSETS): walking, a four-beat walk, each limb a quarter cycle after
       // the one before (right leg, right arm, left leg, left arm); running (g.run toward 1), a gallop, both legs
@@ -1459,7 +1553,7 @@
       // (b137: walking on all fours in diagonal pairs, the right leg with the left arm and the left leg with the right arm,
       // each pair stepping and landing together (DIAGONAL); the gallop and upright as before)
       const DG = 1, OFF = { legR: 0, armR: um(mix(0.25 + (0.25 + 0.06) * DG, 0.5), 0.5), legL: um(mix(0.5, 0.08), 0.5), armL: um(mix(0.75 + (0.25 + 0.06) * DG, 0.58), 1) };
-      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(0.45, 0.55)), ARMA = um(1, mix(0.35, 0.6)), LIFTA = um(1, mix(1.2, 1.8));
+      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(walk ? 0.67 : 0.45, 0.55)), ARMA = um(1, mix(walk ? 0.82 : 0.35, 0.6)), LIFTA = um(1, mix(walk ? 1 : 1.2, 1.8));
       // b72: running upright, a runner's stride: the thigh swings fully from the hip (the all-fours THIGHSHARE is for
       // keeping its top under the back), driven further forward (UPRUNFWD), and the knee folds deep as it comes through
       const TS = um(0.65, 1), FWDX = um(0, mix(0, 0.25));
@@ -1471,11 +1565,12 @@
       // Hold both arms steady around the passenger while the legs keep stepping.
       const free = 1 - (act?.hug || 0);
       const WK = (1 - up01) * (1 - Math.min(1, (g.run || 0) * 1.5)), sm4 = (a, b) => a + (b - a) * WK;
-      const AU = sm4(0.45, 0.8), AF = sm4(0.45, 0.8), EL = sm4(0.7, 0.35);
+      const armSwing = walk ? um(0.64, 0.45) : 0.45;
+      const AU = sm4(armSwing, 0.8), AF = sm4(armSwing, 0.8), EL = sm4(0.7, 0.35);
       // b55: an elbow or knee only ever folds (flex: the hand forward of the upper arm's line, a turn of negative
       // degrees about x; the foot behind the thigh's, positive), never past straight: the lower part's turn relative to
       // the upper is clamped to that side
-      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, 1.5), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, 1.2), 1]]) {
+      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, walk ? 1.2 : 1.5), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, 1.2), 1]]) {
         const ph = g.phase + OFF[limb] * Math.PI * 2, sn = Math.sin(ph), c0 = Math.max(0, Math.cos(ph));
         // b70: upright the lift never rests: a raised cosine over the whole cycle with a little bend kept at its low
         // (UPBASE), so knees and elbows keep moving; on all fours it is b64's eased half-cycle lift as before
@@ -1500,10 +1595,11 @@
         // over the first HEELEND 0.65 of the swing, peaking at HEEL4 26 degrees a third of the way through: the heel rose 40 degrees in a third of the swing and
         // read as a snap); the knee folds HEELBEND
         // of that more, so the trailing toes clear the ground)
-        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = 26 * WK * Math.min(1, (g.amp || 0) / 24) * (false ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < 0.65 ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / 0.65) : 0); heelSw[lower] = sw; swing[lower] += 0.9 * heel[lower]; }
+        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = (26 * WK + (walk ? 12 * up01 : 0)) * Math.min(1, (g.amp || 0) / 24) * (false ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < 0.65 ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / 0.65) : 0); heelSw[lower] = sw; swing[lower] += 0.9 * (walk ? 1 - up01 : 1) * heel[lower]; }
         // (b149, option B: walking on all fours, the swinging thigh comes forward from the hip in the middle of the swing
         // (KNEEFWD4 of the lift, peaking as the foot passes under the body), so the knee leads the step)
-        if (flex > 0 && c0 > 0 && 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = 0 * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
+        const knee = walk ? 0.22 : 0;
+        if (flex > 0 && c0 > 0 && knee) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = knee * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
           swing[limb] -= kf; swing[lower] += 0.4 * kf; }
         // (b151: a hind foot rolling heel-up in the swing keeps its tipped toes on the ground: the knee folds by g.give, found
         // at the end of pose() as the arms' is, so the heel goes up and over the toes instead of the toes going under)
@@ -1512,6 +1608,13 @@
       // (b81: the belly's pitch with the gallop is for all fours alone: upright it rocked the torso and head like a pigeon)
       // (b196: by the stride's size, so a walk stopped mid-stride stands straight instead of holding half a sway)
       swing.chest = 0; swing.abdomen = mix(0, 6) * (1 - up01) * (welded ? 0 : 1) * Math.sin(g.phase * 2) * Math.min(1, (g.amp || 0) / 24);
+      if (walk) {
+        // Shift over the supporting side, bringing the opposite shoulder through with the knee.
+        const drive = free * Math.min(1, g.amp / 24), turn = drive * Math.sin(g.phase) * um(4, 5);
+        yaw.chest = -turn; yaw.abdomen = 0.32 * turn;
+        roll.chest = -drive * Math.cos(g.phase) * um(2.4, 2.8);
+        swing.chest = drive * up01 * 3; swing.abdomen = swing.chest * 0.55;
+      }
       r.hips.quaternion = qz(g.sway * free * mix(1, 0.3) * um(1, 0.7) * Math.sin(g.phase));
     } else r.hips.quaternion = [0, 0, 0, 1];
     if (act) {
@@ -1785,8 +1888,7 @@
       for (const v of lows) sum += Math.exp(-(v - low) / K);
       low = low - K * Math.log(sum) + K * Math.log(4 - 2 * t);
     }
-    // b73-b74: upright (walking or running) the body holds a steady height, the stride's running mean (UPBOB 0 of
-    // the swing kept), so it does not bob with each step
+    // Upright walking keeps some of the rise over the planted foot. Running holds the stride's mean height.
     // (b120: sitting or lying, the body itself rests on the ground: its lowest point, of every part, counts as support)
     if (act && ((act.sit || 0) > 0 || (act.lay || 0) > 0)) { let m = 1e9;
       // (b178: lying, the bottom arm is not support (nor its forearm, LAYSINKFORE): its shoulder sinks into the ground and
@@ -1807,13 +1909,13 @@
     const restK = act ? Math.min(1, (act.sit || 0) + (act.lay || 0)) : 0;
     if (g && !g.inner && (t > 0 || hold4 > 0) && restK < 1) {
       // the stride's mean height, found once per kind of stride (16 phases, cached), so it holds at any frame rate
-      const key = [t.toFixed(2), (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
+      const key = [t.toFixed(2), walk ? "walk" : (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
       let m = BOBMEAN.get(key);
       if (m === undefined) { let sum = 0; for (let i = 0; i < 16; i++) { pose(r, t, { ...g, phase: (i / 16) * Math.PI * 2, inner: true }); sum += r.rawLow; }
         m = sum / 16; if (BOBMEAN.size > 512) BOBMEAN.clear(); BOBMEAN.set(key, m); pose(r, t, { ...g, inner: true }, act); low = r.rawLow; }
       // (b182: sitting or lying the body rests on the ground: the walking hold (which finds a stride's mean height in the
       // stance without the rest) eases out with the rest, or a still gait lifted the lying body 5 blocks)
-      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - 0), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
+      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - (walk ? 0.52 : 0)), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
       // (and lowered FEETDOWN4 blocks so the planted feet reach the ground; the arms give at the elbow for it)
       // (b142: standing still (stride 0) only FEETREST4 of it, so the body rests at the height it walks at, the elbows giving
       // as walking, and stops without popping up; it grows to the whole of it with the stride)

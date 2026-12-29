@@ -114,14 +114,15 @@
     // the next seat's chips is narrower than they are, so they lie over the edge of the cards by as much as keeps them
     // CLEAR of those chips. `top` is the pile's height over the felt now.
     const SPOT = new Float32Array(chairs * 3), top = new Float32Array(chairs).fill(N * H * K), APART = (R + GAP) * K, RK = R * K;
-    for (let k = 0; k < chairs; k++) {
-      const q = P.ZONES.seats[k % 9].cards, c = Math.cos(q.yaw), sn = Math.sin(q.yaw);
+    // Solve the nine table-local positions once. The hand and its stack still belong to the individual chair.
+    for (let k = 0; k < Math.min(9, chairs); k++) {
+      const q = P.ZONES.seats[k].cards, c = Math.cos(q.yaw), sn = Math.sin(q.yaw);
       let u = -(q.hw + CLEAR + APART + RK), v = -q.hd * 2;
       const X = (a, b) => q.x + c * a + sn * b, Z = (a, b) => q.z - sn * a + c * b, felt = a => {
         for (let n = 0; n < 24; n++) if ((X(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_A) ** 2 + (Z(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_B) ** 2 > 1) return false;
         return true;
       };
-      const near = a => P.ZONES.seats.some((seat, i) => i !== k % 9 && P.ZONES.styles.some(style => style.some(col => {
+      const near = a => P.ZONES.seats.some((seat, i) => i !== k && P.ZONES.styles.some(style => style.some(col => {
         const st = seat.stack, cs = Math.cos(st.yaw), ss = Math.sin(st.yaw);
         return Math.hypot(X(a, v) - st.x - cs * col.side - ss * col.fwd, Z(a, v) - st.z + ss * col.side - cs * col.fwd) < 2 * RK + CLEAR;
       })));
@@ -129,6 +130,7 @@
       for (settle(); near(u - APART) || near(u + APART); settle()) u += 0.002;
       SPOT[k * 3] = X(u, v); SPOT[k * 3 + 1] = Z(u, v); SPOT[k * 3 + 2] = q.yaw;
     }
+    for (let k = 9; k < chairs; k += 9) SPOT.copyWithin(k * 3, 0, 27);
     const place = new Float32Array(T * 4);
     // Chair k's chips lent off its stack into its hand, or put back on it.
     const lift = k => { if (chips[(k / 9) | 0].lend(k % 9, got, k * T)) { held[k] = over[k] = 1; t[k] = 0; reset(k); } };
@@ -216,12 +218,37 @@
       if (!e || !q) { arm.quaternion = null; return; }
       BACK[0] = -q[0]; BACK[1] = -q[1]; BACK[2] = -q[2]; BACK[3] = q[3];
       BL.math.quat.rotateVec(DOWN, BACK, 0, -1, 0);
-      const f = arm.rotation.x, c = Math.cos(f), sn = Math.sin(f), to = Math.atan2(DOWN[0], DOWN[2] * c - DOWN[1] * sn) - REST;
+      // An open glove has an extra turn built into its palm.
+      const rest = REST + (BL.crew.shellRig(cave) ? cave.traits.shell.palmTurn : 0);
+      const f = arm.rotation.x, c = Math.cos(f), sn = Math.sin(f), to = Math.atan2(DOWN[0], DOWN[2] * c - DOWN[1] * sn) - rest;
       const r = Math.atan2(Math.sin(to), Math.cos(to)) * e / 2, o = cave.forearmRoll || (cave.forearmRoll = new Float64Array(4));
       o[0] = Math.sin(f / 2) * Math.cos(r); o[1] = Math.cos(f / 2) * Math.sin(r); o[2] = Math.sin(f / 2) * Math.sin(r); o[3] = Math.cos(f / 2) * Math.cos(r);
       arm.quaternion = o;
     };
     const BACK = new Float64Array(4);
+    // The fingers on the outside gather the columns. The index and
+    // thumb trade releases at the very same times as the chips land.
+    const riffle = (cave, tau, e) => {
+      const d = BL.pokerTells.glove(cave.parts.fingersR, cave.traits.shell);
+      if (!d) return;
+      const grip = sstep(0, B[1], tau) - sstep(B[3], B[3] + 0.36, tau);
+      const split = Math.sin(Math.PI * sstep(B[4], LOOP, tau));
+      const tilt = sstep(B[1], B[2], tau) - sstep(B[2], B[3], tau);
+      let index = 0, thumb = 0, middle = 0;
+      for (let i = 0; i < T; i++) {
+        const t = (tau - LANDS[i]) / (2 * STAGGER);
+        if (i & 1) thumb += Math.max(0, 1 - 4 * t * t) ** 2;
+        else index += Math.max(0, 1 - 4 * t * t) ** 2;
+        middle += Math.max(0, 1 - 4 * (t - 0.25) ** 2) ** 2 * (i % 3 === 0 ? 1 : 0.3);
+      }
+      const press = sstep(B[3], B[3] + 0.3, tau) - sstep(B[4], LOOP, tau);
+      const flex = BL.pokerTells.flex;
+      const { outer: o, middle: m, index: i, thumb: t } = cave.traits.shell.riffle;
+      flex(d[0], d[0].base + e * (o[0] * grip + o[1] * split), d[0].tip + e * (o[2] * tilt + o[3] * press), d[0].spread + e * (o[4] * grip + o[5] * press));
+      flex(d[1], d[1].base + e * (m[0] * tilt + m[1] * middle + m[2] * press), d[1].tip + e * (m[3] * grip + m[4] * split + m[5] * middle), d[1].spread + m[6] * e * (grip - split));
+      flex(d[2], d[2].base + e * (i[0] * tilt + i[1] * index + i[2] * split), d[2].tip + e * (i[3] * grip + i[4] * index + i[5] * press), d[2].spread + i[6] * e * split);
+      flex(d[3], d[3].base + e * (t[0] * grip + t[1] * thumb + t[2] * split), d[3].tip + e * (t[3] * grip + t[4] * thumb), d[3].spread + e * (t[5] * split + t[6] * press));
+    };
     const pose = (cave, k, atTable) => {
       const e = smooth(fade[k]);
       // No fist where no chips are in it (under reduced motion, at a far table): sound alone.
@@ -238,8 +265,12 @@
       const yaw = SPOT[k * 3 + 2], back = BACK_BY * palm;
       const x = ox + SPOT[k * 3] - Math.sin(yaw) * back - r.position.x, wz = oz + SPOT[k * 3 + 1] - Math.cos(yaw) * back - r.position.z;
       const y = (atTable ? 0 : Tb.y || 0) + C.FELT + top[k] + OVER + up + hang * palm - r.position.y;
-      BL.pokerTells.handle(cave, e, (x * c - wz * sn) / sc, y / sc, (x * sn + wz * c) / sc);
+      const jointed = cave.parts.fingersR?.skins?.table && BL.crew.shellRig(cave);
+      // Lift the long fingers clear of the rail on the way to and from the chips.
+      const rise = jointed ? cave.traits.shell.table.shuffle * (1 - e) : 0;
+      BL.pokerTells.handle(cave, e, (x * c - wz * sn) / sc, y / sc + rise, (x * sn + wz * c) / sc);
       turnHand(cave, e);
+      if (jointed) riffle(cave, tau, e);
       const q = cave.parts.armR && cave.parts.armR.quaternion, f = cave.parts.forearmR;
       if (q && f) { BL.math.quat.rotateVec(DOWN, q, 0, -Math.cos(f.rotation.x), -Math.sin(f.rotation.x)); slope[k] = Math.min(0.95, Math.max(0, -DOWN[1])); }
     };

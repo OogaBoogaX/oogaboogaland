@@ -50,10 +50,10 @@ const entry = (title, speakers, listeners, ids, people = []) => {
 };
 const message = (chat, e) => ({ t: "chat-summary", chat, title: e ? e.title : "", speakers: e ? e.speakers : 0, listeners: e ? e.listeners : 0 });
 /** In chats through the app and not on the island, each account once. */
-const inChats = (room) => {
+const inChats = (room, players = room.players) => {
   const seen = new Set();
   for (const e of room.chatRosters ? room.chatRosters.values() : []) for (const id of e.ids) {
-    if (id.startsWith("gh:") && room.players.has(Number(id.slice(3)))) continue;
+    if (id.startsWith("gh:") && players.has(Number(id.slice(3)))) continue;
     seen.add(id);
   }
   return seen;
@@ -82,6 +82,7 @@ export const chatMembersRoom = {
       const kept = raw[1], named = Array.isArray(kept.members) ? kept.members : null;
       const e = named ? entry(kept.title, named.filter((m) => m && m.role === "speaker").length, named.filter((m) => m && m.role !== "speaker").length + count(kept.more), [])
         : entry(kept.title, kept.speakers, kept.listeners, kept.ids, kept.people);
+      if (e && typeof kept.publisher === "string" && /^gh:[1-9][0-9]{0,15}$/.test(kept.publisher)) e.publisher = kept.publisher;
       if (e) room.chatRosters.set(raw[0], e);
     }
     // Not worked out here: the woken Room's players come back after this, so the next change works it out afresh and
@@ -91,10 +92,12 @@ export const chatMembersRoom = {
   },
   keep(room) { room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters])); },
   /** A chat's word: its title and counts now, replacing what was kept; nobody in it drops it. Every page hears a change. */
-  update(room, chat, title, speakers, listeners, ids, people = []) {
+  update(room, chat, title, speakers, listeners, ids, people = [], publisher = null) {
     if (typeof chat !== "string" || !CHAT.test(chat)) return { ok: false };
     if (!room.chatRosters) room.chatRosters = new Map();
     const e = on(room) ? entry(title, speakers, listeners, ids, people) : null;
+    // Internal only. Never expose the account id in a roster message.
+    if (e && typeof publisher === "string" && /^gh:[1-9][0-9]{0,15}$/.test(publisher)) e.publisher = publisher;
     const before = room.chatRosters.get(chat);
     if (!e && !before) return { ok: true };
     if (e && !before && room.chatRosters.size >= CHATS_KEPT) return { ok: true };
@@ -102,14 +105,13 @@ export const chatMembersRoom = {
     const shown = JSON.stringify(message(chat, before)) !== JSON.stringify(message(chat, e));
     if (e) room.chatRosters.set(chat, e); else room.chatRosters.delete(chat);
     chatMembersRoom.keep(room);
+    room.roster?.changed();
     if (on(room) && shown) room.broadcast(message(chat, e));
     chatMembersRoom.players(room);
     return { ok: true };
   },
   /** The island's players or a chat's word changed: every page hears the number in chats when it moves. */
   players(room) {
-    // A chat's copy of the island (room-copy.js) has no Online Oogas of chats: only the island works this out.
-    if (room.copy) return;
     // Who is counted moves the number for an Ooga Chat member whose own account comes or goes in it (`counted`), even
     // when the total stands, so the frame goes on a change of either; a page ignores a number it already has.
     const seen = inChats(room), n = seen.size, who = [...seen].sort().join();
@@ -126,6 +128,8 @@ export const chatMembersRoom = {
   },
   /** Who is in chats through the app and not on the island, as the welcome and `chat-people` name them. */
   people: (room) => peopleOf(room),
+  // Only the aggregate goes to the site directory. Individual app IDs and chat membership stay here.
+  siteCount: (room, players) => on(room) ? inChats(room, players).size : 0,
   /** Whether a GitHub account is among the number in chats: an Ooga Chat member's own pages then add nobody for it. */
   counted(room, id) { return inChats(room).has(`gh:${id}`); },
   /** What a page's welcome carries: every chat's, only where the feature is on. */

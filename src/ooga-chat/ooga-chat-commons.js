@@ -7,7 +7,8 @@
 // position, as the Room shows it), `lines` (the last CHAT_KEEP, by id) and `links`, the account's voice links as the
 // island keeps them (`wants`, its own asks, and `linked`, those asked back; null from a Room that sends none), and
 // `chatPeople`, who is in hosted chats through Ooga Chat and not on the island (the welcome's `chatPeople`, the room's
-// `chat-people`: frozen `{ id, login, display, speaking }` each, at most PEOPLE_MAX).
+// `chat-people`: frozen `{ id, login, display, speaking }` each, at most PEOPLE_MAX). `clearRoster()` drops the
+// socket's participants on disconnect while keeping the conversation for a reconnect.
 // `subscribe(fn)` hears `fn("welcome" | "players" | "links")`, `fn("lines", list, joined)` and `fn("receipt", receipt)`; `reset()` forgets everything on
 // a sign-out or another account. Anything malformed is dropped as the island's own page drops it.
 (() => {
@@ -136,9 +137,13 @@
         if (state.you && state.you.id === frame.id && state.you.display !== frame.display) { state.you.display = frame.display; emit("renamed"); }
       }
     };
-    const reset = () => {
-      state.you = null; state.send = false; state.epoch = 0; state.unicode = false; state.links = null; state.chatOnline = 0; state.chatMine = false; state.chatPeople = NO_PEOPLE;
+    const clearRoster = () => {
       state.players.clear();
+      state.chatOnline = 0; state.chatMine = false; state.chatPeople = NO_PEOPLE;
+    };
+    const reset = () => {
+      clearRoster();
+      state.you = null; state.send = false; state.epoch = 0; state.unicode = false; state.links = null;
       state.lines.length = 0;
       emit("welcome");
     };
@@ -146,7 +151,7 @@
       subscribers.add(fn);
       return () => subscribers.delete(fn);
     };
-    return { state, apply, reset, subscribe };
+    return { state, apply, clearRoster, reset, subscribe };
   };
   BL.oogaChatCommons = { create, KEEP };
 })();

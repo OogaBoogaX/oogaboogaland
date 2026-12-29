@@ -57,14 +57,23 @@
         ["stackchain", "stackchain-magazine", "dsb-stackchain", "Stackchain Magazine", "Stackchain Magazine's warm industrial newsroom and library in DSB Land."],
         ["svrn", "svrn-society", "dsb-svrn", "SVRN Society", "The SVRN Society in DSB Land: a dark timber boutique and ideas lounge."],
         ["puppy-rescue", "puppy-rescue", "dsb-puppy-rescue", "Free Puppies Rescue", "Free Puppies Rescue in DSB Land: a kennel hall with a fenced yard, where puppies wait for an Ooga to adopt them."],
+        ["farmer-bills", "farmer-bills", "dsb-farmer.shop", "Farmer Bill’s Provisions", "Pack a crate on the Chora waterfront and walk through the red doors to a Florida ranch."],
         ["free-wallets", "free-wallets", "dsb-free-wallets", "Free Hardware Wallets", "Free Hardware Wallets in DSB Land: a crammed, slightly dubious giveaway store round one vending machine."]
       ].map(([path, place, zone, name, description]) => ({ path: `dsb-${path}`, scene: "dsb", place, zone, title: `DSB Land · ${name}`, description })),
       { path: "valhodl", scene: "keep", zone: "byzantine-keep", title: "Valhodl",
-        description: "Islands in a dark sea through ₿IFRÖST's window: row to Citadel Island, sail the longships and take Leif's quests." },
+        description: "Islands in a dark sea through ₿IFRÖST's window: row to Citadel Island, sail the longships and take Old Gunnar's quests." },
       { path: "valhodl-keep", scene: "keephalls", zone: "byzantine-keep.halls", title: "Valhodl · The Keep",
-        description: "Inside Valhodl's keep: a dungeon under a great lounge, the armory, the alchemy room and Founders Hall on the roof, one stair up the wall." },
+        description: "Inside Valhodl's keep: a great lounge, the Shield Hall, the alchemy room and Founders Hall on the roof, one stair up the wall." },
       { path: "emberden", scene: "poker", zone: "emberden", title: "Ember Den",
         description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
+      { path: "emberden-aquarium", scene: "poker", place: "galleries", zone: "emberden-aquarium", title: "Ember Den Aquarium",
+        description: "Explore two galleries carved into the iceberg beneath Ember Den, with views into the deep ocean." },
+      ...Array.from({ length: 6 }, (_, i) => {
+        const place = "p" + (i + 1), path = "emberden-" + place;
+        const theme = ["Frost Crown", "Quantum Relay", "Ember Forge"][i >> 1];
+        return { path, scene: "poker", place, zone: path, title: "Ember Den · P" + (i + 1) + " · " + theme,
+          description: "The " + (i % 2 ? "east" : "west") + " " + theme + " private poker suite on B1 of Ember Den Aquarium." };
+      }),
       { path: "entropylab", scene: "hub", place: "lab", zone: "outside", image: "entropylab", title: "EntropyLab",
         description: "The EntropyLab cave, where donated bananas feed the voxel cavemen who stand for its contributors." },
       { path: "entropylab-lab", scene: "cleanroom", zone: "lab.cleanroom", title: "EntropyLab · The Lab",
@@ -73,8 +82,10 @@
         description: "Banana Certified Accounting: two suited gorillas at walnut desks count every banana on abacuses. Count bananas. Keep receipts. Build in public." },
       { path: "hq", scene: "hub", place: "underground", zone: "hq", title: "HQ",
         description: "Ooga Booga Land's headquarters under the island, where the Oogas sleep between contributions." },
-      { path: "basement", scene: "hub", place: "basement", zone: "hq-basement", title: "HQ · Basement",
-        description: "The basement under Ooga Booga Land's headquarters: ten more rooms of beds for sleeping Oogas." },
+      { path: "basement", scene: "hub", place: "basement", zone: "hq-basement", title: "B1",
+        description: "The hall beneath HQ with two tiers of bedrooms around an open shaft." },
+      { path: "disc", scene: "hub", place: "disc", zone: "disc", title: "Disc",
+        description: "A floating stone ring beneath Ooga Booga Land." },
       { path: "observatory", scene: "hub", place: "observatory", zone: "mirror", title: "The Observatory",
         description: "Through the mirror, a round chamber deep under the island whose walls of screens watch every corner of Ooga Booga Land." },
       { path: "lightning", scene: "factory", zone: "factory.hall", image: "lightning", title: "Lightning Factory",

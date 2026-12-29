@@ -1,11 +1,25 @@
-// The sheet's tab icons as pixel paths, shared by the island's panel tabs and the Ooga Chat app (src/ooga-chat/), so
+// Icons shared by the island menu and Ooga Chat (src/ooga-chat/), so
 // neither redraws them. `svg(name)` returns a fresh element; an element carrying `data-native-icon="<name>"` gets one
-// prepended by `fill(root)` (hud.js fills the island's tabs at load). `cloud` is Ooga Chat's mark, which its build also
+// prepended by `fill(root)` (hud.js fills the island's menu at load). `offbeat` is Ooga Chat's mark, which its build also
 // draws as the app's favicons and icons (scripts/ooga-chat.mjs), and `dsb` DSB Land's destination mark; `voice()` is the roster's voice mark (the microphone, `mic`, and `drawMic` on a canvas), which hud.js and Ooga Chat both draw, and `link()` with `LINK_WORDS` the voice link's.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
   const NS = "http://www.w3.org/2000/svg";
+  // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
+  // native.css uses the same SVG for the select arrow and the button mask.
+  const mask = (name, svg) => window.document?.documentElement?.style?.setProperty?.(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
+  mask("--dropdown-caret", `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`);
+  const action = (name, d) => mask(`--voice-${name}`, `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+  // Sliders open the device picker. The microphone stays on actions that start or mute speech.
+  const SLIDERS = "M3 5h3M10 5h11M6 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 12h11M18 12h3M14 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0zM3 19h3M10 19h11M6 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0z";
+  action("picker", SLIDERS);
+  action("input", "M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6");
+  action("join", "M13 3h7v18h-7M3 12h12m-5-5 5 5-5 5");
+  action("listen", "M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z");
+  action("ask", "M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6q-1-3 2-2l2 2");
+  action("leave", "M10 3H4v18h6M9 12h12l-5-5m5 5-5 5");
+  action("end", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9h6v6H9z");
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [
@@ -24,23 +38,30 @@
       ["#2b1b10", "M0 0h9v7H5v1H4v1H1V7H0z"],
       ["#f3efe4", "M1 1h7v5H4v1H3v1H2V6H1z"],
       ["#5c4425", "M2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6z"]]],
-    // Ooga Chat's mark: the outlined cloud under three dots in the purple of its speakers, the middle one a pixel higher.
-    // A part's third entry is its class: on a side-docked panel's tab the outer two dots stand a pixel nearer the middle
-    // (`cloud-near`, shown there by native.css in place of `cloud-wide`); the app's favicons draw the wide ones alone.
+    // Offbeat, Ooga Chat's five purple bars. The 16px grid includes the favicon's padding.
+    offbeat: ["offbeat-icon", "0 0 16 16", true, [
+      ["#b18aff", "M1 6h2v4H1zM4 2h2v12H4zM7 5h2v6H7zM10 3h2v10H10zM13 6h2v4H13z"]]],
+    // The cloud marks people in a call.
     cloud: ["cloud-icon", "0 0 11 11", true, [
       ["#2b1b10", "M5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6zM5 3h1v1H5zM4 5h3v1H4zM2 6h2v1H2zM7 6h2v1H7zM1 7h1v2H1zM9 7h1v2H9zM2 9h7v1H2z"],
-      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z", "cloud-wide"],
-      ["#2b1b10", "M2 2h1v1H2zM1 3h1v1H1zM3 3h1v1H3zM2 4h1v1H2zM8 2h1v1H8zM7 3h1v1H7zM9 3h1v1H9zM8 4h1v1H8z", "cloud-near"],
+      ["#2b1b10", "M1 2h1v1H1zM0 3h1v1H0zM2 3h1v1H2zM1 4h1v1H1zM9 2h1v1H9zM8 3h1v1H8zM10 3h1v1H10zM9 4h1v1H9z"],
       ["#f3efe4", "M4 6h3v1H4zM2 7h7v2H2z"],
       ["#b18aff", "M5 2h1v1H5z"],
-      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z", "cloud-wide"],
-      ["#b18aff", "M2 3h1v1H2zM8 3h1v1H8z", "cloud-near"]]],
+      ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z"]]],
     // The Ember Den's seat: a playing card with a black spade.
     poker: ["poker-icon", "0 0 9 10", true, [
       ["#2b1b10", "M1 0h7v1H1zM0 1h1v8H0zM8 1h1v8H8zM1 9h7v1H1z"],
       ["#f3efe4", "M1 1h7v8H1z"],
       ["#151312", "M4 2h1v1H4zM3 3h3v1H3zM2 4h5v2H2zM4 6h1v1H4zM3 7h3v1H3z"]]],
-    // DSB Land's destination mark, the same paths as the island's `dsb-island-icon` (the suite holds them equal).
+    // Open the island in Ooga Chat. The 16px favicon blocks from hub-models.js, with the background left clear.
+    obl: ["obl-icon", "0 0 16 16", true, [
+      ["#47563b", "M2 4h1v1H2zM13 4h1v1H13zM12 7h1v1H12zM6 8h1v1H6zM9 8h1v1H9zM1 9h1v1H1zM14 9h1v1H14zM2 12h1v1H2zM7 12h2v1H7zM13 12h1v1H13z"],
+      ["#657a56", "M5 2h2v1H5zM9 2h2v1H9zM3 3h1v1H3zM7 3h2v1H7zM12 3h1v1H12zM10 5h1v1H10zM3 7h1v2H3zM12 8h1v1H12zM2 10h1v2H2zM5 10h1v1H5zM10 10h1v1H10zM13 10h1v2H13zM3 12h1v1H3zM12 12h1v1H12zM6 13h1v1H6zM9 13h1v1H9z"],
+      ["#7aa872", "M7 1h2v2H7zM4 3h1v1H4zM6 3h1v1H6zM11 3h1v1H11zM3 4h1v1H3zM5 4h1v2H5zM10 4h1v1H10zM12 4h1v1H12zM4 5h1v1H4zM11 5h1v1H11zM1 7h2v2H1zM13 7h2v2H13zM2 9h2v1H2zM12 9h2v1H12zM4 10h1v1H4zM11 10h1v1H11zM5 11h1v1H5zM10 11h1v1H10zM4 12h1v1H4zM6 12h1v1H6zM9 12h1v1H9zM11 12h1v1H11zM5 13h1v1H5zM7 13h2v2H7zM10 13h1v1H10z"],
+      ["#a6c889", "M5 3h1v1H5zM9 3h2v1H9zM4 4h1v1H4zM11 4h1v1H11zM3 10h1v2H3zM12 10h1v2H12zM4 11h1v1H4zM11 11h1v1H11zM5 12h1v1H5zM10 12h1v1H10z"],
+      ["#736429", "M7 6h2v1H7zM6 7h1v1H6zM9 7h1v1H9zM7 9h2v1H7z"],
+      ["#f6d758", "M7 7h2v2H7z"]]],
+    // DSB Land's destination mark.
     dsb: ["dsb-island-icon", "0 0 64 48", false, [
       ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],
       ["#d8bd7b", "m7 28 12-10 7-12 13 4 7 11 11 7-6 8-21 7-20-7z"],
@@ -54,7 +75,7 @@
   // The roster's voice mark, the microphone (`mic`, below) in currentColor; a stylesheet shows the parts each state needs:
   // hollow in voice, filling with the voice's level while speaking, crossed out when muted or silenced here.
   const voice = () => mic();
-  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js and island-view.js): `size` pixels square
+  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js): `size` pixels square
   // at `x`, `y` in `color`, its capsule filled from the bottom by `level` (0 to 1), and crossed out when `muted`, its slash
   // edged in `edge` as the names are. Its paths are made once; nothing is allocated a draw.
   let micPaths = null;
@@ -86,7 +107,21 @@
     }
     ctx.restore();
   };
+  const part = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+  // Line icons shared by the island and Ooga Chat.
+  const LINES = {
+    sliders: [SLIDERS],
+    wave: ["M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4"],
+    stream: ["M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM10 8l5 3-5 3zM8 21h8"]
+  };
+  const line = (paths) => {
+    const el = part("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", fill: "none", stroke: "currentColor",
+      "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    for (const d of paths) el.append(part("path", { d }));
+    return el;
+  };
   const svg = (name) => {
+    if (LINES[name]) return line(LINES[name]);
     const icon = ICONS[name];
     if (!icon) throw new Error(`No native icon "${name}"`);
     const [cls, viewBox, crisp, parts] = icon, el = document.createElementNS(NS, "svg");
@@ -94,9 +129,8 @@
     el.setAttribute("viewBox", viewBox);
     if (crisp) el.setAttribute("shape-rendering", "crispEdges");
     el.setAttribute("aria-hidden", "true");
-    for (const [fill, shape, partClass] of parts) {
+    for (const [fill, shape] of parts) {
       const part = document.createElementNS(NS, typeof shape === "number" ? "circle" : "path");
-      if (partClass) part.setAttribute("class", partClass);
       if (typeof shape === "number") {
         part.setAttribute("cx", "4.5"); part.setAttribute("cy", "4.5"); part.setAttribute("r", String(shape));
       } else part.setAttribute("d", shape);
@@ -122,8 +156,9 @@
     return el;
   };
   const LINK_WORDS = Object.freeze({
-    none: (name) => `Link voices with ${name}: once they link back, you hear each other in any zone`,
-    asked: (name) => `Waiting for ${name} to link back: click to cancel`,
+    none: (name) => `Ask ${name} to link voices`,
+    asked: (name) => `Waiting for ${name} to link back. Click to cancel`,
+    incoming: (name) => `${name} wants to link voices. Click to accept`,
     linked: (name) => `Voices linked with ${name}: click to unlink`,
   });
   // The microphone, drawn smooth in currentColor on a 24-unit grid: a capsule, its yoke and stand. `mic-level` fills the
@@ -131,7 +166,6 @@
   // through a mask of its own, so it is clean on any background) and `mic-slash` cross it out. A stylesheet shows the
   // parts each state needs. Every icon names its own mask and clip, so any number stand on a page.
   let micIds = 0;
-  const part = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
   const MIC_HEAD = { x: "9", y: "2.5", width: "6", height: "11", rx: "3" };
   const mic = () => {
     const n = ++micIds, el = part("svg", { class: "mic-icon", viewBox: "0 0 24 24", "aria-hidden": "true" });
@@ -172,5 +206,5 @@
     const raw = Math.min(1, rms / LEVEL_FULL), next = raw >= shown ? raw : shown + (raw - shown) * LEVEL_FALL;
     return next < 0.01 ? 0 : next;
   };
-  BL.nativeIcons = { svg, fill, voice, link, mic, label, drawMic, setVoiceLook, shapeLevel, LINK_WORDS, names: Object.keys(ICONS), ICONS };
+  BL.nativeIcons = { svg, line, fill, voice, link, mic, label, drawMic, setVoiceLook, shapeLevel, LINK_WORDS, names: Object.keys(ICONS).concat(Object.keys(LINES)), ICONS };
 })();

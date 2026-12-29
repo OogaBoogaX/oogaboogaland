@@ -229,13 +229,16 @@
     for (let i = 0; i < count; i++) geo.lines.push({ i: [idx[i], idx[(i + 1) % idx.length]], color: rgb, emissive });
     return geo;
   };
-  const merge = (...geos) => {
+  const mergeTarget = (geos) => {
     const out = geometry();
     // One grid survives a merge when every voxel part shares its unit; the renderer checks each face against it.
     const voxel = geos.find((geo) => geo.voxel)?.voxel;
     if (voxel && geos.every((geo) => !geo.voxel || geo.voxel[0] === voxel[0])) out.voxel = voxel;
-    for (const geo of geos) {
-      const shift = out.verts.length / 3;
+    return out;
+  };
+  const appendParts = (out, geos, begin, end) => {
+    for (let p = begin; p < end; p++) {
+      const geo = geos[p], shift = out.verts.length / 3;
       // Index walk, not a spread: a large geometry would overflow the stack.
       const v = geo.verts;
       for (let i = 0; i < v.length; i++) out.verts.push(v[i]);
@@ -246,6 +249,17 @@
         out.faces.push({ ...f, i: f.i.map((i) => i + shift) });
       }
       for (const l of geo.lines) out.lines.push({ ...l, i: l.i.map((i) => i + shift) });
+    }
+    return out;
+  };
+  const merge = (...geos) => appendParts(mergeTarget(geos), geos, 0, geos.length);
+  // Large assemblies can exhaust a frame just copying the parts. Preserve face and vertex order.
+  const mergeSteps = function* (geos, slice) {
+    const out = mergeTarget(geos);
+    if (!slice) return appendParts(out, geos, 0, geos.length);
+    for (let i = 0; i < geos.length; i += 16) {
+      appendParts(out, geos, i, Math.min(i + 16, geos.length));
+      yield* BL.buildTasks.pause(slice);
     }
     return out;
   };
@@ -531,6 +545,31 @@
       }
     }
   };
+  // Keep the public string keys (including half cells) used by character hooks. For a compact
+  // integer model, one dense occupancy byte replaces six string lookups per cell while meshing.
+  const meshCells = (vox, emit) => {
+    const size = vox.map?.size;
+    if (!(size >= 128 && size <= 65536)) return voxelFaces(fn => vox.each(fn), vox.has, emit);
+    const cells = new Int32Array(size * 3), colors = new Array(size);
+    let n = 0, lx = Infinity, ly = Infinity, lz = Infinity, hx = -Infinity, hy = -Infinity, hz = -Infinity;
+    vox.each((x, y, z, c) => {
+      if (n < 0) return;
+      if (x !== (x | 0) || y !== (y | 0) || z !== (z | 0)) { n = -1; return; }
+      cells[n * 3] = x; cells[n * 3 + 1] = y; cells[n * 3 + 2] = z; colors[n++] = c;
+      lx = Math.min(lx, x); ly = Math.min(ly, y); lz = Math.min(lz, z);
+      hx = Math.max(hx, x); hy = Math.max(hy, y); hz = Math.max(hz, z);
+    });
+    // A border of empty cells keeps neighbour indices in range. Sparse or fractional
+    // geometry uses its original lookup with exactly the same iteration order.
+    const sy = hz - lz + 3, sx = sy * (hy - ly + 3), volume = sx * (hx - lx + 3);
+    if (n !== size || volume > 16 * size) return voxelFaces(fn => vox.each(fn), vox.has, emit);
+    const occupied = new Uint8Array(volume);
+    const at = (x, y, z) => (x - lx + 1) * sx + (y - ly + 1) * sy + z - lz + 1;
+    for (let i = 0; i < cells.length; i += 3) occupied[at(cells[i], cells[i + 1], cells[i + 2])] = 1;
+    voxelFaces(fn => {
+      for (let i = 0; i < n; i++) fn(cells[i * 3], cells[i * 3 + 1], cells[i * 3 + 2], colors[i]);
+    }, (x, y, z) => occupied[at(x, y, z)], emit);
+  };
   const voxelGeometry = (vox, { unit, palette, origin = { x: 0, y: 0, z: 0 }, emissive = {}, rects = false }) => {
     const geo = geometry();
     geo.voxel = new Float32Array([unit, origin.x, origin.y, origin.z]);
@@ -545,7 +584,7 @@
       face(geo, [n, n + 1, n + 2, n + 3], rgb[c], { emissive: emissive[c] || 0 });
     };
     if (rects) gridRects(vox, quad);
-    else voxelFaces((fn) => vox.each(fn), vox.has, emit);
+    else meshCells(vox, emit);
     return geo;
   };
   // voxelGeometry's run-merged faces a slice at a time (`voxelFacesSteps`), the same geometry.
@@ -582,6 +621,7 @@
     return entry;
   };
   const setScope = (id) => { cacheScope = id; };
+  const scope = () => cacheScope;
   // Scope one synchronous build batch. Async builders call this again after each await, without borrowing the
   // active scene's scope while their code, images or next frame are pending.
   const withScope = (id, build, arg) => {
@@ -622,6 +662,18 @@
     forEach(fn, receiver) { super.forEach((value, key) => { this.#owners.get(key).use(); fn.call(receiver, value, key, this); }); }
   }
   const scopedMap = (values) => new ScopedMap(values);
+  // A canvas `w` by `h` painted by `paint` when it is first drawn, let go once its texture is up (gl-renderer.js
+  // `drawImageSurface`) and painted again for another; Canvas 2D, which draws from it every frame, keeps it.
+  const painted = (w, h, paint) => {
+    let canvas = null;
+    return {
+      fallback: () => {
+        if (!canvas) { canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; paint(canvas.getContext("2d"), w, h); }
+        return canvas;
+      },
+      dropPicture: () => { if (canvas) canvas.width = canvas.height = 0; canvas = null; }
+    };
+  };
   // A past hub read must not pin meshes absent from the newly built hub. Inspect payload containers, never their
   // vertex/face arrays or lazy accessors; the scratch releases every reference even when a payload is cyclic.
   const cacheProbe = [], cacheSeen = new Set();
@@ -999,8 +1051,7 @@
   };
   // Resting club angles: x tilts the head forward, z rolls it; carry is the working hang.
   const CLUB_REST = { x: 0.95, z: 0 };
-  // The four-legged gait DSB Land's dogs walk with (`rescue-dogs.js` reads it from crew.js, which keeps it by name, and Ooga Chat's island view
-  // from here), shared with a companion built
+  // The four-legged gait DSB Land's dogs walk with (`rescue-dogs.js` reads it from crew.js, which keeps it by name), shared with a companion built
   // with legs (a character's `parts.dog` whose node lists them as `legs`: fore left, fore right, hind left, hind right,
   // each hinged at its hip, and an optional `tail` at its root): the legs swing in diagonal pairs, `swing` radians at
   // `pace` metres a second, a stride `stride` radians a metre, the body bobbing `bob`; aloft they stretch fore and aft
@@ -1337,7 +1388,7 @@
   const colorOrders = new WeakMap();
   const buildCaveman = (traits) => {
     const { skin, hair, height: h, belly, rand } = traits;
-    const dress = traits.dress || {};
+    const dress = traits.dress || (traits.stoneIdentity && STYLE === "R" && BL.oogaRig?.dress) || {};
     const u = h / 16;
     const P = { skin: 0, skinDk: 1, hair: 2, hairDk: 3, fur: 4, spot: 5, white: 6, black: 7, nose: 8, stubble: 9, wood: 10, stone: 11, stoneDk: 12 };
     const palette = [
@@ -2131,6 +2182,8 @@
         {
           const surface = BL.heroBody.dressed(traits, () => BL.heroBody.trunk(ownSlim)), moved = rebuilt, mine = surface.own;
           for (const laid of parts.torso.children) {
+            // The sculpt already fits both the pendant and the lap to its own trunk.
+            if (laid.fittedStone || (traits.stoneIdentity && laid === parts.loin)) continue;
             // Where a piece is: its node, or the middle of its mesh where the mesh was drawn away from the node (SatsMason's
             // pockets), so it is moved by where it shows.
             const box = laid.geometry && laid.geometry.verts.length ? BL.scene.boundsOf(laid.geometry) : null, mid = (i) => box ? (box.min[i] + box.max[i]) / 2 * [laid.scale.x, laid.scale.y, laid.scale.z][i] : 0;
@@ -2333,27 +2386,49 @@
   // body still showing one keeps its own meshes, and once nothing does the renderer frees them at housekeeping. Asking
   // again for one let go builds it again.
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
+  // A smooth head can put glass first, then wax, ahead of matte details.
+  // Both counts travel in the character's look, including on older bake readers.
+  const headFinish = (body, { headGlossFaces: gloss, headGlassFaces: glass }) => {
+    if (!gloss && !glass) return;
+    const { headOpen, headClosed } = body;
+    if (!headOpen.smooth || !headClosed.smooth) return;
+    const limit = Math.min(headOpen.faces.length, headClosed.faces.length);
+    if (Number.isInteger(gloss) && gloss > 0 && gloss <= limit) headOpen.glossFaces = headClosed.glossFaces = gloss;
+    if (Number.isInteger(glass) && glass > 0 && glass <= limit) headOpen.glassFaces = headClosed.glassFaces = glass;
+  };
   const templateFor = (traits) => {
-    const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
+    const key = traits.name + (traits.stoneIdentity ? "\0sculpt" : "") + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
     // A baked character is restored, never built: its one template stands for every build of it and its bare heads come
     // with it. Only a worn wardrobe of one made from this page's own code of it (`reproducible`) is built, from that code.
     if (traits.baked && !(traits.wardrobeKey && BL.characterBaked.reproducible(traits))) {
       const name = traits.name + "\0baked";
       let baked = cavemen.get(name);
       if (!baked) {
-        baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        try {
+          baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        } catch (error) {
+          if (!BL.characterLive?.failBuild(traits)) throw error;
+          return templateFor((BL.contributors || BL.characters).traitsFor(traits.name));
+        }
         // Older files embed the shared prop. Refresh just the default once per template, leaving
         // hidden parts, character-specific meshes and alternate skins alone.
         const node = baked.parts.gunBody;
         if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
           node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
         }
+        const look = traits.baked.character.look;
+        headFinish(baked, look);
+        if (baked.bare) headFinish(baked.bare, look);
         cavemen.set(name, baked);
       }
       return baked;
     }
     let found = cavemen.get(key);
-    if (!found) cavemen.set(key, found = buildCaveman(traits));
+    if (!found) {
+      found = buildCaveman(traits);
+      headFinish(found, traits);
+      cavemen.set(key, found);
+    }
     if (traits.wardrobeKey) {
       wardrobeRecent.delete(key); wardrobeRecent.add(key);
       for (const old of wardrobeRecent) {
@@ -2362,6 +2437,12 @@
       }
     }
     return found;
+  };
+  // Everything built for a name, worn builds and bare heads too: a player met who has gone (character-live.js).
+  const forgetCharacter = (name) => {
+    for (const cache of [cavemen, bareHeads]) for (const key of [...cache.keys()]) if (key === name || key.startsWith(name + "\0")) {
+      cache.delete(key); wardrobeRecent.delete(key);
+    }
   };
   const cloneArticulated = (source, copies = new Map()) => {
     const root = cloneNode(source, copies);
@@ -2373,8 +2454,18 @@
     }
     return root;
   };
-  const caveman = (traits) => {
-    const template = templateFor(traits);
+  // Mark joints on the live clone, so a blink, wardrobe swap or bent knee keeps
+  // the same fill light. Shared geometry can also appear as a prop elsewhere.
+  const markBody = (node, parts) => {
+    if (node === parts.club || node === parts.gun || node === parts.snack || node === parts.dog) return;
+    node.oogaBody = true;
+    for (const child of node.children) markBody(child, parts);
+  };
+  const caveman = (traits, template) => {
+    if (!template) {
+      template = templateFor(traits);
+      if (traits.baked && !template.baked && !traits.wardrobeKey) traits = template.traits;
+    }
     // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
     if (template.baked && (template.traits.height !== traits.height || !!template.traits.slim !== !!traits.slim)) traits = { ...traits, height: template.traits.height, slim: template.traits.slim };
     const copies = new Map(), root = cloneArticulated(template.root, copies), parts = {};
@@ -2382,6 +2473,11 @@
       const part = template.parts[key];
       parts[key] = Array.isArray(part) ? part.map((node) => copies.get(node)) : copies.get(part);
     }
+    // Moving elbows and cloth belong to this copy, never to its cached template.
+    if (parts.loin) BL.oogaRig?.fitSkirt(parts);
+    markBody(parts.head, parts); markBody(parts.torso, parts);
+    markBody(parts.armR, parts); markBody(parts.armL, parts);
+    markBody(parts.legR, parts); markBody(parts.legL, parts);
     const skins = { club: { ...template.skins.club }, gun: { ...template.skins.gun } };
     // The face button's head is the template's, built when first read; a clone swapping colourways may set its own.
     let face;
@@ -2393,18 +2489,21 @@
       // The bare head of the build this clone shows, a worn wardrobe's (its height, its hair) included.
       bareHead() {
         if (this.template.baked) return this.template.bare || { headOpen: this.template.headOpen, headClosed: this.template.headClosed, portraitHead: this.template.portraitHead };
-        const worn = this.template.traits, key = traits.name + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
+        const worn = this.template.traits, key = traits.name + (worn.stoneIdentity ? "\0sculpt" : "") + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
         let bare = bareHeads.get(key);
         if (!bare) {
           // A fresh draw of the character's own hashes: the worn template's build has already spent its `rand`. The
-          // roster's, or the cast's where a page has no roster (Ooga Chat's island view).
-          const fresh = (BL.contributors || BL.characters).traitsFor(traits.name), body = buildCaveman({ ...(worn.wardrobeKey ? worn : fresh), rand: fresh.rand, equipmentBare: true });
+          // roster's, or the cast's where a page has no roster.
+          const fresh = (BL.contributors || BL.characters).traitsFor(traits.name), body = buildCaveman({ ...(worn.wardrobeKey ? worn : fresh), stoneIdentity: worn.stoneIdentity, rand: fresh.rand, equipmentBare: true });
           bare = { headOpen: body.headOpen, headClosed: body.headClosed, portraitHead: body.portraitHead };
           bareHeads.set(key, bare);
         }
         return bare;
       } };
   };
+  // The one plain body every Ooga away from a scene shares, under its own name and traits, so it costs no model until it
+  // comes back and has its own built (crew.js `embody`). Never shown.
+  const standIn = (traits) => caveman(traits, templateFor((BL.contributors || BL.characters).traitsFor("Ooga stand-in")));
   // A real die: opposite faces sum to seven. Round pip faces sit just above the
   // voxel shell so even the smallest die does not render them as square cells.
   const DIE_PIPS = [[], [[2, 2]], [[1, 1], [3, 3]], [[1, 1], [2, 2], [3, 3]],
@@ -2784,11 +2883,14 @@
     });
     return lathe({ profile: points, segments, color, emissive });
   };
-  const shaded = (round, flat = []) => {
-    const g = merge(...round);
+  const shadeParts = (g, flat) => {
     g.smooth = true;
     if (flat.length) BL.hubModels.flatInto(g, ...flat);
     return g;
+  };
+  const shaded = (round, flat = []) => shadeParts(merge(...round), flat);
+  const shadedSteps = function* (round, flat, slice) {
+    return shadeParts(yield* mergeSteps(round, slice), flat);
   };
   // A ring of round section: `R` to the middle of the tube, `r` its thickness, lying flat about +y.
   const torus = (R, r, color, emissive = 0, segments = 20, sides = 8) => lathe({
@@ -3058,5 +3160,19 @@
     for (const geo of set) if (geo.foliageLods?.owner === geo) { set.add(geo.foliageLods.medium); set.add(geo.foliageLods.far); }
     return set;
   };
-  BL.models = { cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  // A body whose head is at least DEEP_BODY of its height deep, front to back, is mostly head, as a round fruit is:
+  // seats sit it forward of their backs, lift it to the counters it eats at and pose its short arms to their handles.
+  // The cast's deepest other head is 0.69 of its height. Measured once a build; a wardrobe swap is a new build.
+  const DEEP_BODY = 0.8, deepBodies = new WeakMap();
+  const deepBody = (cave) => {
+    const t = cave.template;
+    let deep = deepBodies.get(t);
+    if (deep === undefined) {
+      const b = cave.gunHeadBounds;
+      deep = (b.max[2] - b.min[2]) * t.parts.head.scale.z >= DEEP_BODY * cave.traits.height;
+      deepBodies.set(t, deep);
+    }
+    return deep;
+  };
+  BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, scope, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

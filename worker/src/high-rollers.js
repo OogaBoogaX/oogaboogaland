@@ -1,3 +1,4 @@
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import "../../src/js/poker-treasury-layout.js";
 import "../../src/js/roller-motion.js";
 import "../../src/js/roller-guards.js";
@@ -6,6 +7,9 @@ const {lift}=globalThis.BL.pokerTreasuryLayout;
 // The guards give chase only once an Ooga has been over the deck, on it or on a jetpack above it, for CHASE.
 const H=M.height,GRACE=15000,CHASE=M.warningMs;
 export const HEIGHT=H;
+// Public floor presence is the one source for roof grants, rechecks and occupation.
+export const floorRoom = env => multiplayerRuntime(env) && env.DESTINATION_ADMISSION === "1" &&
+  env.DESTINATION_CASINO === "1" ? "emberden-casino" : "island";
 // Admission counts free chips and each sitting's spendable stack once. A pot, wager
 // or expected payout is never a stack. Read only the hosts identified by this wallet.
 // If a concurrent cash-out changed the wallet, discard the mixed view and read again.
@@ -23,7 +27,10 @@ export async function qualifies(env,id){
     }));
     if((await read())?.revision!==row.revision)continue;
     if(stacks.some(n=>!Number.isSafeInteger(n) || n<0))throw new Error("Unsettled sitting");
-    return stacks.reduce((sum,n)=>sum+n,row.chips)>=100000;
+    if(stacks.reduce((sum,n)=>sum+n,row.chips)>=100000)return true;
+    // Whatever they have left, one whose chair up here is kept since their page went comes back to it (game-host.js `seatKept`).
+    const kept=await Promise.all(seats.filter(([name])=>name.includes(":hr-")).map(([name])=>env.GAMES.get(env.GAMES.idFromName(name)).seatKept(name,id)));
+    return kept.some(until=>until>0);
   }
   throw new Error("Wallet changed during admission");
 }

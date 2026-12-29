@@ -29,11 +29,15 @@
   const requestedStatus = params.has("debug") ? params.get("status") : null;
   const debugState = requestedStatus === "clankin" ? "working" : requestedStatus === "chillin" ? "chilling" : requestedStatus === "sleepin" ? "sleeping" : null;
   const character = params.get("character")?.trim().toLowerCase().replace(/^(?:gorilla|clanker)-/, "");
+  // Bundled Oogas whose owners have only made a character: the hub keeps their places (its `CAST_SIZE`).
+  const players = solo ? 0 : BL.characters.all().filter((c) => BL.contributorIdentities.PLAYERS.has((c.github || c.handle).toLowerCase())).length;
   const activeRoster = solo ? roster.filter((entry) => entry.name.toLowerCase() === character) : roster;
   const byName = new Map(roster.map((contributor) => [contributor.name.toLowerCase(), contributor]));
   characters.forEach((c, i) => { if (c.github) byName.set(c.github.toLowerCase(), roster[i]); });
   // One server-vouched-for default per page, installed before the first scene.
   // Append rather than reorder: the bundled crew keeps its indices and NPC signature.
+  // `row.player` (open joining) is somebody who has contributed nothing yet: their Ooga is their avatar, as an invited
+  // guest's is (`addInvited`), in no Contributing Oogas list and never clanking, chilling or asleep by itself.
   let temporary = null;
   const addTemporary = (row, login) => {
     if (temporary || !row || typeof row.handle !== "string" || typeof login !== "string"
@@ -41,9 +45,10 @@
       || row.handle.includes("--") || BL.characters.get(row.handle)
       || !Number.isSafeInteger(row.joined) || !Number.isSafeInteger(row.lastCommit)
       || row.joined <= 0 || row.lastCommit < row.joined || row.lastCommit * 1000 > Date.now()) return false;
-    BL.characters.add({ handle: row.handle, joined: row.joined, lastCommit: row.lastCommit, temporary: true });
+    BL.characters.add({ handle: row.handle, joined: row.joined, lastCommit: row.lastCommit, temporary: true, generated: true });
     temporary = { name: row.handle, display: row.handle, lastCommitAt: row.lastCommit * 1000,
       lastContributionAt: row.lastCommit * 1000, activity: new Map(), maintainer: false, temporary: true };
+    if (row.player === true) Object.assign(temporary, { lastCommitAt: 0, lastContributionAt: 0, local: true, invited: true });
     roster.push(temporary);
     if (solo && character === row.handle) activeRoster.push(temporary);
     byName.set(row.handle, temporary);
@@ -200,6 +205,11 @@
       } else if (Array.isArray(snapshot.contributors)) {
         intakes.push({ repo: ENTROPY, contributors: snapshot.contributors });
       }
+      // Fork work follows the same clock and cave as OBL. Keep it out of
+      // repos[].contributors, which also decides the strip's repository chips.
+      if (version === 3 && Array.isArray(snapshot.obl_fork_activity)) {
+        intakes.push({ repo: "oogaboogax/oogaboogaland", contributors: snapshot.obl_fork_activity });
+      }
     }
     for (const { repo, contributors: list } of intakes) {
       const firstSnapshot = !snapshotRepos.has(repo), accepted = [];
@@ -246,12 +256,17 @@
   // An Ooga's lines: the sayings its owner saved in its Character Profile (profile-island.js, `BL.profileSayings`) in
   // place of its file's idle lines, keeping its file's poke; with none saved, its file's own.
   const voiceFor = (name) => {
-    const own = BL.characters.get(name)?.voice || null, saved = BL.profileSayings && BL.profileSayings.get(String(name).toLowerCase());
+    const character = BL.characters.get(name);
+    if (character?.filtered) return null;
+    const own = character?.voice || null, saved = BL.profileSayings && BL.profileSayings.get(String(name).toLowerCase());
     if (!saved) return own;
     return saved.length ? { poke: own ? own.poke : saved[0], idle: saved } : null;
   };
   // The look an Ooga is built from (characters.js `traitsFor`, which Ooga Chat's 3D view shares), named here as the
   // roster names it.
-  const traitsFor = (name) => BL.characters.traitsFor(name, byName.get(name.toLowerCase())?.display);
-  BL.contributors = { roster, activeRoster, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
+  const traitsFor = (name) => {
+    const entry = byName.get(name.toLowerCase());
+    return BL.characters.traitsFor(name, entry?.display, false, entry?.local);
+  };
+  BL.contributors = { roster, activeRoster, players, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
 })();

@@ -189,13 +189,12 @@
   };
 
   // The bridge leaves the south rim for `span`, sagging to its middle; the islet's middle sits past its end.
-  // `from` is where the search for the rim's edge starts.
-  const SITE = { from: 27.4, span: 13.5, sag: 0.45, width: 2.1, isletR: 7.2, isletDepth: 13, padR: 4.2, padH: 0.45, towerX: 5.1 };
+  const SITE = { span: 13.5, sag: 0.45, width: 2.1, isletR: 7.2, isletDepth: 13, padR: 4.2, padH: 0.45, towerX: 5.1 };
   // The bridge head sits where the ground under it runs out, at that ground's height, so planks meet the grass.
   // That height sets both ends of the site.
   const siteSpot = (island, out = {}) => {
-    let z = SITE.from;
-    while (island.surfaceAt(0, z + 0.1) > 0.5) z += 0.1;
+    let z = BL.terrain.MEADOW;
+    while (island.onLand(0, z + 0.1)) z += 0.1;
     out.y = island.surfaceAt(0, z) + 0.02;
     out.x = 0;
     out.bridgeZ = z;

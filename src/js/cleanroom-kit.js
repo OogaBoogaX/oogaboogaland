@@ -15,7 +15,7 @@
   const BL = window.BL = window.BL || {};
   const { models } = BL, { box, bevelBox, merge, moved, turnedY, turnedX, lathe, turn, shaded, beam, along, noShadow, torus } = models;
   const CM = BL.cleanroomModels, INK = CM.INK;
-  const TONE = { steel: INK.steel, dark: INK.steelDk, light: INK.steelLt, white: "#eef1f3", shade: "#dfe4e8", graphite: INK.graphite, rubber: "#1c2026", mat: "#333b44", mark: INK.fascia, media: "#ff9d1c", mediaDk: "#e07f00", glass: INK.glass,
+  const TONE = { steel: INK.steel, dark: INK.steelDk, light: INK.steelLt, white: "#f9fbfc", shade: "#d1dbe3", graphite: INK.graphite, rubber: "#141b22", mat: "#293640", mark: INK.fascia, media: "#ff9d1c", mediaDk: "#e07f00", glass: INK.glass,
     screen: "#0b1016", blue: "#2f6fd6", wfi: "#2fa46a", steam: "#f5c518", cip: "#3b9eff", gas: "#8a5cf0" };
 
   /** A station's gathering of parts, in a bay turned `turn` about (x, z): what is built through its pieces lands there. */

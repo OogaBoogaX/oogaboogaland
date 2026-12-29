@@ -90,7 +90,7 @@
       page.replaceChildren();line("small","FIRESIDE GATHERINGS");line("h3","A seat beneath the stars");
       line("p","Meet at the seven seats around the hearth. Use Act at a seat to sit, or rest on either end. The room’s usual voice settings still apply.");
       line("p","Look out from above the chapel with the live telescope. Leaving the telescope returns you to your place.");
-      button(page,"Open observatory",ui.observe);
+      button(page,"Open observatory",ui.observe).className="folio-observe";
     };
     for(const [label,show] of [["Blocks",pages],["Garden",garden],["Hearth",hearth]]){
       const tab=button(nav,label,()=>{

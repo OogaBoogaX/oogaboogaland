@@ -95,7 +95,6 @@
     });
     Object.assign(hooks, pilot.hooks);
     hud.onAction(action);
-    hud.onPreset(preset);
     fx = BL.fx.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 24, z: 138 } });
     const roster = BL.contributors.roster;
     const requested = world.pilot || query.get("character") || "";

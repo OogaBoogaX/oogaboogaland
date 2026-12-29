@@ -60,8 +60,8 @@
     pad(0,top-.08,back+.32,seatWidth-.028,.68,.32,"#f5f1e9",-.14);
     if(end)pad(end*(seatWidth*.5-.095),.275,back+.65,.22,.46,1.27,"#e7e1d8");
     const g=M.shaded(parts);
-    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,
-      atlasMin:[-seatWidth/2,0,back-.04],atlasMax:[seatWidth/2,1.10,to],rect:[0,0,1,1],version:1};
+    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,sharedAtlas:true,
+      atlasMin:[-seatWidth/2,0,back-.04],atlasMax:[seatWidth/2,1.10,to],rect:[0,0,1,1],version:1,rests:true};
     return g;
   });
   const desertThrow=M.cached(()=>{
@@ -92,7 +92,7 @@
       const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
       canvas.width=canvas.height=1;ctx.fillStyle="#23385c";ctx.fillRect(0,0,1,1);
       const [start,end]=[profile[0],profile[profile.length-1]].map(([x,y])=>(y-x)*diagonal);
-      const surface=cloth.imageSurface={canvas,rect:[-width/2,end,width,start-end],smooth:true,tessellated:true,version:0};
+      const surface=cloth.imageSurface={canvas,rect:[-width/2,end,width,start-end],smooth:true,tessellated:true,version:0,rests:true};
       const image=new Image();
       image.onload=()=>{
         canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
@@ -176,8 +176,34 @@
     parts.push(M.moved(M.turnedY(board,.25),-.75,.032,-.23));
     return M.merge(...parts);
   });
+  const tentX=-2.45,tentZ=r=>seatZ(r)-2.99,tentRadius=.38;
+  const catTeepee=M.cached(()=>{
+    const cream="#e8dcc6",wood="#b58657",hem="#d7c6ab",base=.035,top=.68,neck=.064;
+    const radiusAt=y=>tentRadius+(neck-tentRadius)*(y-base)/(top-base);
+    const shell=M.lathe({segments:36,color:t=>t<.5?cream:"#b8a589",
+      profile:[[tentRadius,base],[neck,top],[neck-.007,top],[tentRadius-.007,base]]});
+    // Bore through the front canvas only. The far panel and the cushion are visible inside the hem.
+    const eyeY=.237,eyeR=.169;
+    M.turnedX(shell,-Math.PI/2);
+    M.cutCylinder(shell,0,-eyeY,eyeR,.04,32);
+    M.turnedX(shell,Math.PI/2);
+    const parts=[shell,M.turn([[0,0],[tentRadius-.009,0],[tentRadius+.002,.012],[tentRadius,.031],[0,.031]],36,wood),
+      M.turn([[0,.032],[.348,.032],[.351,.053],[.308,.084],[.21,.081],[.105,.060],[0,.058]],32,"#eee3d0"),
+      M.moved(M.torus(tentRadius-.004,.006,hem,0,36,6),0,base+.005,0)];
+    parts.push(M.tube({rings:32,segments:6,radius:()=>.0065,colorFn:()=>hem,path:t=>{
+      const a=t*2*Math.PI,x=eyeR*Math.cos(a),y=eyeY+eyeR*Math.sin(a),r=radiusAt(y);
+      return {x,y,z:Math.sqrt(r*r-x*x)};
+    }}));
+    for(let i=0;i<3;i++){
+      const a=Math.PI+i*2*Math.PI/3,c=Math.sin(a),s=Math.cos(a);
+      parts.push(BL.hubModels.log(.34*c,.033,.34*s,-.078*c,.93+i*.025,-.078*s,.015,wood));
+    }
+    parts.push(BL.hubModels.lashing(0,.79,0,.12,1,-.08,.031,"#ede2cb"));
+    const tag=M.box({w:.052,h:.025,d:.006,color:"#9b6740",offset:{x:.014,y:.071,z:radiusAt(.071)+.003}});
+    return M.shaded(parts,[tag]);
+  });
   const rugWidth=modules*seatWidth+1.8,rugDepth=5.1,rugZ=r=>seatZ(r)-1.22;
-  const rug=M.cached(()=>{
+  const rug=M.cachedSteps(function* (slice){
     const w=rugWidth,d=rugDepth,g=M.panel({w,h:d,tilesX:1,tilesY:1,color:"#fcfaf5"});
     if(typeof CanvasRenderingContext2D!=="undefined"){
       const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=Math.round(canvas.width*d/w);
@@ -188,6 +214,7 @@
       c.lineCap="round";
       const pitch=4.6;
       for(let row=0;row*pitch<canvas.height;row++){
+        yield* BL.buildTasks.pause(slice);
         const tension=rand()*.5;
         for(let col=0;col*pitch<canvas.width;col++){
           // Alternate which strand crosses on top. Rounded ends and a fine crest give the wool loft.
@@ -204,10 +231,19 @@
           c.quadraticCurveTo(x-.48,y-.63,x+.60*dx-.2,y+.60*dy-.25);c.stroke();
         }
       }
-      g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,version:1};
+      g.imageSurface={canvas,rect:[-w/2,-d/2,w,d],smooth:true,version:1,rests:true};
     }
     g.castShadow=false;g.receiveProjection="matte";return g;
   });
+  const prepareSeats=function* (slice){
+    // The first module paints the common cloth. Both handed ends and the
+    // middle cushion can then be built on separate frames.
+    if(typeof CanvasRenderingContext2D!=="undefined")felt();
+    for(let i=0;i<3;i++){
+      yield* BL.buildTasks.pause(slice);
+      moduleGeometry(i);
+    }
+  };
   const sectional=(seats,solid,r)=>{
     for(let i=0;i<modules;i++){
       const x=(i-(modules-1)/2)*seatWidth,end=i===0?1:i===modules-1?-1:0,depth=end?chaiseDepth:seatDepth;
@@ -216,22 +252,27 @@
     }
     solid(0,tableZ(r),2*tableRadius,2*tableRadius);
     solid(toyX,toyZ(r),2*trayRadius,2*trayRadius);
+    solid(tentX,tentZ(r),2*tentRadius,2*tentRadius);
     const garden=BL.pokerLoungeFamily;
     solid(garden.gardenX,garden.gardenZ(seatZ(r)),.88,.88);
   };
-  const firesideTable=(room,r)=>{
+  const firesideTable=function* (room,r,slice){
     // Forward of the book cabinet, on the exposed outer edge of the right chaise.
     const corner=S.createNode({position:{x:modules*seatWidth/2,y:0,z:seatZ(r)-1.25},
       rotation:{x:0,y:Math.PI/2,z:0}});
     const blanket=S.createNode({geometry:desertThrow(),rotation:{x:-Math.PI/4,y:0,z:0}});
     S.addChild(corner,blanket);
     S.addChild(room,corner);
-    const mat=S.createNode({geometry:rug(),position:{x:0,y:.036,z:rugZ(r)},rotation:{x:-Math.PI/2,y:0,z:0}});
+    yield* BL.buildTasks.pause(slice);
+    const mat=S.createNode({geometry:yield* rug.steps(slice),position:{x:0,y:.036,z:rugZ(r)},rotation:{x:-Math.PI/2,y:0,z:0}});
     S.addChild(room,mat);
+    yield* BL.buildTasks.pause(slice);
     const table=S.createNode({geometry:coffeeTable(),position:{x:0,y:.036,z:tableZ(r)}});
     S.addChild(room,table);
+    yield* BL.buildTasks.pause(slice);
     const toys=S.createNode({geometry:playCorner(),position:{x:toyX,y:.036,z:toyZ(r)}});
-    S.addChild(room,toys);return {table,toys,blanket};
+    const tent=S.createNode({geometry:catTeepee(),position:{x:tentX,y:.036,z:tentZ(r)},rotation:{x:0,y:.42,z:0}});
+    S.addChild(room,toys,tent);return {table,toys,tent,blanket};
   };
   const {bayCount,bayWidth,bayCenter}=BL.pokerCathedral;
   const arch=t=>1-.48*t-.52*t*t;
@@ -292,9 +333,9 @@
     c.fillStyle="#fff3d2";c.shadowColor="#ffda91";c.shadowBlur=10;c.fill("evenodd");
     const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff"});
     g.castShadow=false;g.twoSided=true;
-    g.imageSurface={rect:[-.5,-.5,1,1],blend:"add",soft:true,cutout:true,fallback:()=>canvas};return g;
+    g.imageSurface={rect:[-.5,-.5,1,1],blend:"add",soft:true,cutout:true,bakedLight:true,fallback:()=>canvas};return g;
   });
-  const outfit=(room,r,lite,windowLight)=>{
+  const outfit=function* (room,r,lite,windowLight,slice){
     const add=(geometry,x=0,y=0,z=0,parent=room)=>{
       const n=S.createNode({geometry,position:{x,y,z}});S.addChild(parent,n);return n;
     };
@@ -311,6 +352,7 @@
     for(const side of [-1,1])for(let j=0;j<=bayCount;j++){
       const pos=BL.pokerCathedral.pier(r,side,j);const n=add(pier,pos.x,0,pos.z);n.scale.x=n.scale.z=2;
     }
+    yield* BL.buildTasks.pause(slice);
     const ray=vaultRay();
     const archRib=(side,endX,startZ,endZ,width)=>{
       const dx=endX-side*a,dz=endZ-startZ;
@@ -351,7 +393,9 @@
       bar(-half,sill,half,sill,.28,rib);
     }
     const bay=finish(M.merge(...vault),[-a,spring,-b],[a,r.h,b]);
+    yield* BL.buildTasks.pause(slice);
     const flame=archFlame(),windows=[];
+    yield* BL.buildTasks.pause(slice);
     const logoX=r.w/2-.152,logoY=sill+10.02,logoScale=.45;
     for(let j=0;j<bayCount;j++){
       const z=bayCenter(r,j);
@@ -380,5 +424,5 @@
     for(let j=0;j<bayCount;j++){const n=add(boss,0,r.h-.65,bayCenter(r,j));n.scale.x=n.scale.y=n.scale.z=2;}
     return {windows,rect:[-half,sill,2*half,lancetTop-sill]};
   };
-  BL.pokerLoungeStone=Object.freeze({sectional,firesideTable,seatZ,tableZ,sideTableX,sideTableZ,sideTableTop,rugWidth,rugDepth,rugZ,outfit,ceilingAt,sill});
+  BL.pokerLoungeStone=Object.freeze({prepareSeats,sectional,firesideTable,seatZ,tableZ,sideTableX,sideTableZ,sideTableTop,rugWidth,rugDepth,rugZ,outfit,ceilingAt,sill});
 })();

@@ -217,19 +217,22 @@
   // where his left hand steadies the scabbard.
   const KATANA = { x: 8.6 * U, y: 5 * U, z: 0, rest: [1.15, 0.18, -0.12], readyX: 5.2 * U, ready: [1.2, -0.88, 0],
     hold: 0.07 * BLADE_SCALE, hold2: 0.19 * BLADE_SCALE, tip: 0.705 * BLADE_SCALE, scab: -0.1 * BLADE_SCALE };
-  const geometries = cached(() => ({
-    headOpen: vg(headVox(false, false), -7, 0, -6.5),
-    headClosed: vg(headVox(true, false), -7, 0, -6.5),
-    headTalk: vg(headVox(false, true), -7, 0, -6.5),
-    redOpen: vg(headVox(false, false), -7, 0, -6.5, FLUSHED),
-    redClosed: vg(headVox(true, false), -7, 0, -6.5, FLUSHED),
-    redTalk: vg(headVox(false, true), -7, 0, -6.5, FLUSHED),
-    torso: vg(torsoVox(), -8, 0, -5),
-    upper: vg(upperVox(), -3.5, -17.5, -3.5),
-    fore: vg(foreVox(), -3.5, -8.5, -3.5),
-    thigh: vg(thighVox(), -3.5, -5.5, -3.5),
-    shin: vg(shinVox(), -3.5, -6.5, -3.5)
-  }));
+  const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
+  const geometries = M.cachedSteps(function* (slice = null) {
+    const parts = {};
+    parts.headOpen = vg(headVox(false, false), -7, 0, -6.5); yield* pause(slice);
+    parts.headClosed = vg(headVox(true, false), -7, 0, -6.5); yield* pause(slice);
+    parts.headTalk = vg(headVox(false, true), -7, 0, -6.5); yield* pause(slice);
+    parts.redOpen = vg(headVox(false, false), -7, 0, -6.5, FLUSHED); yield* pause(slice);
+    parts.redClosed = vg(headVox(true, false), -7, 0, -6.5, FLUSHED); yield* pause(slice);
+    parts.redTalk = vg(headVox(false, true), -7, 0, -6.5, FLUSHED); yield* pause(slice);
+    parts.torso = vg(torsoVox(), -8, 0, -5); yield* pause(slice);
+    parts.upper = vg(upperVox(), -3.5, -17.5, -3.5); yield* pause(slice);
+    parts.fore = vg(foreVox(), -3.5, -8.5, -3.5); yield* pause(slice);
+    parts.thigh = vg(thighVox(), -3.5, -5.5, -3.5); yield* pause(slice);
+    parts.shin = vg(shinVox(), -3.5, -6.5, -3.5); yield* pause(slice);
+    return parts;
+  });
   // A fresh rig over the shared geometry: the root at his hip, the head on its neck, arms from the shoulders jointed at
   // the elbow, legs jointed at the knee, and the katana's two pieces turned by quaternions. `ARM` is the length from
   // shoulder to elbow and from elbow to the middle of the fist, for his arms' two-bone reach.
@@ -301,11 +304,10 @@
   // A paper canvas in a hand-lettered face, as a flat face `w` by `h` facing +z.
   const NOTE_FONT = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", cursive';
   const paperFace = (canvas, w, h) => {
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
+    // Both renderers can draw the finished paper directly. Avoid a synchronous PNG readback on approach.
     const x = w / 2, y = h / 2;
     const out = { verts: [-x, -y, 0, x, -y, 0, x, y, 0, -x, y, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    out.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-x, -y, w, h] };
+    out.imageSurface = { fallback: () => canvas, rect: [-x, -y, w, h] };
     return out;
   };
   // A paper note pinned to the board, its lines centred, with a red pin and an underline.
@@ -449,7 +451,7 @@
     for (let i = 0; i < n; i++) round.push(moved(torus(r - i * 0.012, 0.02, i % 3 === 2 ? BLACK : RED, 0, 16, 6), x + Math.sin(i) * 0.01, y + 0.02 + i * 0.036, z + Math.cos(i * 1.7) * 0.01));
   };
 
-  const station = cached(() => {
+  const station = M.cachedSteps(function* (slice = null) {
     const B = BOARD, parts = [], round = [], glass = [], half = B.half;
     // The cabinet: a dark face in a timber border between posts at its ends, which run up to carry the sign, under a
     // cornice. The face is laid in tiles and the border in short lengths, so the Canvas 2D renderer's depth sort keeps
@@ -479,6 +481,7 @@
     const hole = forwardLathe(lathe({ profile: [[0.024, 0.008], [0, 0.008]], segments: 8, color: HOLE }));
     const collar = forwardLathe(torus(0.03, 0.006, BRASS_DK, 0, 8, 4));
     for (let r = 0; r < B.rows; r++) {
+      yield* pause(slice);
       const y = jackY(r);
       for (let c = 0; c < B.cols; c++) {
         const x = jackX(c);
@@ -487,6 +490,7 @@
       const sw = ((B.cols - 1) * B.pitch + 0.14) / 7;
       for (let i = 0; i < 7; i++) parts.push(box({ w: sw, h: 0.032, d: 0.006, color: STRIP, offset: { x: (i - 3) * sw, y: y - 0.075, z: 0.003 } }));
     }
+    yield* pause(slice);
     // The desk, a U round his stool: the shelf over his kneehole carries the plugs and keys, and the wings either side
     // come out further, each with a pedestal of drawers at its end, a leg at its inner corner and an open bay under it.
     const legH = B.shelf - 0.035, ped = 0.95, pedX = half - 0.05 - ped / 2;
@@ -523,6 +527,7 @@
       for (const p of plugParts(color, dark, false)) round.push(moved(turnedX(p, Math.PI / 2), x, y, 0.012));
     };
     for (let i = 0; i < B.patched; i++) {
+      yield* pause(slice);
       const a = anyJack(), ax = jackX(a % B.cols), ay = jackY(Math.floor(a / B.cols)), black = rnd() < 0.22;
       const color = black ? BLACK : RED, dark = black ? "#0e0c0c" : RED_DK;
       let bx = ax * 0.7 + (rnd() - 0.5) * 0.6, by = B.shelf + 0.05, bz = 0.32;
@@ -543,6 +548,7 @@
       round.push(tube({ path: at, radius: () => B.cordR, rings: 16, segments: 8, colorFn: () => color }));
     }
 
+    yield* pause(slice);
     // The left wing: a stack of books, more standing at the back by the post, his tote of tools, the logbook open
     // and the mug (its own node). Under it, the tomes that would not fit.
     for (const [y, len, thick, width, color, ang] of [[0, 0.36, 0.07, 0.27, "#2c3b5c", 0.06], [0.07, 0.33, 0.06, 0.25, "#6b3b22", -0.1],
@@ -563,6 +569,7 @@
     }
     book(round, parts, -0.93, 0, 0.5, 0.55, 0.32, 0.07, 0.24, "#25424a");
     book(round, parts, -0.93, 0.07, 0.5, 0.4, 0.3, 0.06, 0.22, "#d2bf8e");
+    yield* pause(slice);
     // The right wing: the red telephone, his routing notes, a cup of pencils and a lantern; under it a crate of
     // spare cord.
     parts.push(bevelBox({ w: 0.28, h: 0.1, d: 0.24, color: RED, offset: { x: 2.25, y: DESK + 0.05, z: 0.55 } }));
@@ -576,6 +583,7 @@
     lanternParts(0.42, 2.56, DESK, 0.68, parts, glass);
     crate(parts, 1.25, 0, 0.42, 0.4, 0.1, "#8a5a30");
     coil(round, 1.25, 0.4, 0.42, 0.15, 3);
+    yield* pause(slice);
     // The side cabinet out on the deck to the right: a drawer over a cupboard with iron straps, papers and his box of
     // cables and tools on top, a lantern on the floor beside it.
     const cab = { x: 2.25, z: 1.5, w: 0.82, h: 0.8, d: 0.56 };
@@ -601,6 +609,7 @@
     round.push(along(hammer(), tb.x + 0.06, tb.y + 0.01, tb.z + 0.01, -0.25, 1, 0.1), along(pliers(), tb.x + 0.02, tb.y + 0.01, tb.z - 0.06, 0.1, 1, -0.3));
     const [floorAlong, floorFoot, floorOut, floorScale] = FM.KORTIK.lanterns[1];
     lanternParts(floorScale, floorAlong, floorFoot, floorOut, parts, glass);
+    yield* pause(slice);
     // Out on the deck to the left, a crate with spare cord coiled on top; by the post, the lantern on its bracket.
     crate(parts, -2.5, 0, 1.95, 0.62, 0.12, "#8a5a30");
     coil(round, -2.5, 0.62, 1.95, 0.19, 4);
@@ -615,15 +624,18 @@
     for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) parts.push(FM.beam(lx * 0.19, 0, sz + lz * 0.19, lx * 0.16, 0.5, sz + lz * 0.16, 0.06, WOOD_DK));
     for (const [ax, az, bx, bz] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) parts.push(FM.beam(ax * 0.178, 0.2, sz + az * 0.178, bx * 0.178, 0.2, sz + bz * 0.178, 0.04, WOOD));
 
-    const body = shaded(round, parts);
+    const body = yield* M.shadedSteps(round, parts, slice);
+    yield* pause(slice);
     const lampAt = (color) => shaded([forwardLathe(turn([[0.026, 0], [0.026, 0.008], [0.02, 0.026], [0, 0.032]], 10, color, 1))]);
     // A lever key: a bat-handle standing up from its plate with a round knob, pivoting about x at its foot.
     const key = shaded([turn([[0.008, 0], [0.008, 0.06], [0, 0.06]], 8, "#c8c2b4"), turn([[0, 0.055], [0.018, 0.06], [0.02, 0.075], [0.014, 0.088], [0, 0.09]], 10, BLACK)]);
     // A cord segment: a unit round tube along +z, scaled to length and thickness where it is drawn.
     const segment = (color) => shaded([forwardLathe(lathe({ profile: [[1, -0.5], [1, 0.5]], segments: 10, color }))]);
+    const log = logbook(), notes = [];
+    for (const n of NOTES) { yield* pause(slice); notes.push(note(n.lines, n.size)); }
     return {
-      body, glass: noShadow(merge(...glass)), lamp: lampAt(LAMP), lampRed: lampAt("#ff3a22"), mug: mug(), log: logbook(),
-      plugs: { red: plug(RED, RED_DK), black: plug(BLACK, "#0e0c0c") }, key, segments: { red: segment(RED), black: segment(BLACK) }, notes: NOTES.map((n) => note(n.lines, n.size))
+      body, glass: noShadow(merge(...glass)), lamp: lampAt(LAMP), lampRed: lampAt("#ff3a22"), mug: mug(), log,
+      plugs: { red: plug(RED, RED_DK), black: plug(BLACK, "#0e0c0c") }, key, segments: { red: segment(RED), black: segment(BLACK) }, notes
     };
   });
   // Sparks off the board when his blade scrapes it, and the light his blade leaves along a cut.

@@ -8,24 +8,25 @@
   const { createNode, addChild, removeChild } = BL.scene;
   const { cached, variants } = BL.models;
   const HEIGHT = 1.7, TAU = Math.PI * 2;
-  const sources = [], names = ["front", "back", "side"];
-  let preparing = null;
-  const prepare = () => preparing || (preparing = Promise.all(names.map((name, i) => {
-    const image = new Image();
-    image.src = BL.ghostHeraldData[name];
-    return image.decode().then(() => { sources[i] = image; }, () => {});
-  })));
+  // Each visit owns its decoded views. A late decode only fills the array that requested it.
+  const prepare = cached(() => {
+    const sources = [];
+    ["front", "back", "side"].forEach((name, i) => {
+      const image = new Image();
+      image.src = BL.ghostHeraldData[name];
+      image.decode().then(() => { sources[i] = image; }, () => {});
+    });
+    return sources;
+  });
   const sprite = (canvas, body, foot, bright, soft = false) => {
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const w = canvas.width / body, h = canvas.height / body, x = -w / 2, y = -foot / body;
     return { verts: [x, y, 0, x + w, y, 0, x + w, y + h, 0, x, y + h, 0],
       faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false,
-      imageSurface: { asset: { width: canvas.width, height: canvas.height, load: () => image },
+      imageSurface: { fallback: () => canvas,
         rect: [x, y, w, h], cutout: true, soft, blend: soft ? "add" : null, bright } };
   };
   const picture = variants(key => {
-    const image = sources[Math.min(2, key)], canvas = document.createElement("canvas");
+    const image = prepare()[Math.min(2, key)], canvas = document.createElement("canvas");
     canvas.width = image.naturalWidth + 2; canvas.height = image.naturalHeight + 2;
     const g = canvas.getContext("2d");
     if (key === 3) { g.translate(canvas.width, 0); g.scale(-1, 1); }
@@ -50,7 +51,7 @@
     addChild(group, herald);
     used.add(glow);
     for (let i = 0; i < 4; i++) { const node = createNode({ geometry: glow }); addChild(group, node); wisps.push(node); }
-    prepare();
+    const sources = prepare();
     let lastX = NaN, lastZ = NaN, view = 0;
     const place = (dt, x, y, z, now) => {
       if (dt > 0 && Number.isFinite(lastX)) {

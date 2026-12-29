@@ -1,0 +1,2 @@
+/* Clear the lower lines of the monitor without changing the player's map setting. */
+.hq21-reading .minimap { visibility:hidden; }

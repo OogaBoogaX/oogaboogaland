@@ -188,7 +188,9 @@ chamber activates its room presentation.
 ## Preparing on approach
 
 Within 18 world units of the mirror, and six vertically, the hub prepares the
-room geometry and uploads its meshes. Repeated approaches reuse that work.
+room geometry and uploads its meshes over successive frames. A fast crossing
+waits at the glass for the room and its picking targets to finish. Repeated
+approaches reuse that work.
 No network asset is required: this is prebuilding and GPU warming, rather than
 a network fetch. Captures and audio begin only on entry. A direct debug arrival
 uses the same preparation path if nothing has been warmed yet.
@@ -196,6 +198,11 @@ uses the same preparation path if nothing has been warmed yet.
 The room remains prepared for the hub visit, with at most 34 small camera targets (32 area feeds and a clean face seed and a live face buffer);
 leaving the hub releases them with their owning geometries. Context restoration
 recreates targets and quality changes select the current target size.
+
+On entry the wall prepares one separate area at a time. Channels looking
+into the same area share its observer. A replacement keeps its previous
+picture until the new area can be captured. Leaving cancels unfinished
+uploads and releases the observers.
 
 ## Live camera screens
 
@@ -207,12 +214,11 @@ with no catch-up burst. Rotation also pauses during face broadcasts, prewarming 
 slot retains its last captured picture until the replacement has rendered; switches
 do not insert a CONNECTING or blank frame. Initial startup still needs a first capture.
 
-The catalog in `observatory-cameras.js` currently contains **34 views**: the
-original eleven (pile, lake, Merge Rock, Bifrost chamber, five cave entrances,
-Sphere exterior and Bifrost islet), seven public Timechain rooms, B.C.A. office,
-EntropyLab floor, HQ, HQ basement, Mempool chamber, Library nook, HQ window gallery
-and north pass, plus three Factory views, three Arcade views and two Hangar views.
-These are 34 camera views, not 34 distinct protocol zones.
+The catalog in `observatory-cameras.js` covers the pile, lake, Merge Rock,
+Bifrost chamber, five cave entrances, Sphere exterior, Bifrost islet,
+public Timechain rooms, B.C.A. office, EntropyLab floor, HQ, B1, Mempool
+chamber, HQ open gallery and north pass, plus three Factory views,
+three Arcade views and two Hangar views. Views can share a protocol zone.
 The wall mixes single screens with 2×2 and 3×3 mosaics. Each mosaic divides one
 image across its panels, allowing for the bezel gaps and cropping without
 stretching. Labels beneath the screens are removed. Independent groups share

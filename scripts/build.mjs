@@ -1,5 +1,5 @@
 // Builds one self-contained page; module order comes from src/index.html. A module tagged `data-defer="<group>"` is
-// inlined here like any other (but a hosted-only group, see `hostedOnly`), so the portable page and file:// keep working; `deferred` names each group's modules,
+// inlined here like any other, so the portable page and file:// keep working; `deferred` names each group's modules,
 // which scripts/site.mjs moves out of the hosted pages into one same-origin file that loads only when needed.
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
@@ -8,11 +8,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeCharacters } from "./characters.mjs";
-import { hostedOnly } from "./distribution-modules.mjs";
+import { pack } from "./distribution-minify.mjs";
 import { writeEquipmentHats } from "./equipment-hats.mjs";
 import { writeWardrobe } from "./equipment-wardrobe.mjs";
-import { catalogBaseline, catalogContinuation } from "./character-catalog-build.mjs";
 
+// Staging needs the original module text to extract the assets. It packs each final file itself.
+const standalone = process.argv[1] === fileURLToPath(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(join(root, "src", path), "utf8");
 const sha256 = (text) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
@@ -23,7 +24,12 @@ runInNewContext(read("js/cave-directory.js"), { window: {}, URL });
 writeCharacters();
 writeEquipmentHats();
 writeWardrobe();
-let html = read("index.html");
+// Drop whole-line developer comments before inlining. Keep notices, directives and literal blocks intact.
+let html = read("index.html").replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|^[ \t]*<!-- (?:[^-]|-(?!->))*-->[ \t]*\r?\n/gim,
+  (part, tag) => tag || /licen[cs]e|copyright|©|\(c\)|spdx|creative commons|cc by|@preserve|<!-- \[if/i.test(part) ? part : "");
+// Keep the separating newline and literal text, including the offline instructions.
+html = html.replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|>\r?\n[ \t]+(?=<)/gi,
+  (part, tag) => tag ? part : ">\n");
 
 // The source links its touch icon beside index.html; the single-file page has no file beside it (opened from disk it
 // asked for a missing apple-touch-icon.png), so it carries the icon's bytes, as it carries its favicons. Site staging
@@ -33,10 +39,16 @@ if (!touchTag.test(html)) throw new Error("index.html: apple-touch-icon link not
 html = html.replace(touchTag, () => `<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,${readFileSync(join(root, "src", "apple-touch-icon.png")).toString("base64")}">`);
 
 // The stylesheets join in link order (native.css, the look the Ooga Chat app shares, then style.css) into one block.
-const cssTag = /^[ \t]*<link rel="stylesheet" href="([^"]+)">\r?\n/gm;
-const sheets = [...html.matchAll(cssTag)].map((m) => m[1]);
-if (!sheets.length) throw new Error("index.html: stylesheet link not found");
-const css = sheets.map((path) => read(path).trim().replace(/\r\n/g, "\n")).join("\n\n");
+const cssTag = /^[ \t]*<link rel="stylesheet" href="([^"]+)"(?: data-defer="([a-z-]+)")?>\r?\n/gm;
+const sheetTags = [...html.matchAll(cssTag)];
+if (!sheetTags.length) throw new Error("index.html: stylesheet link not found");
+export const deferredStyles = new Map();
+for (const [, href, group] of sheetTags) if (group) deferredStyles.set(group, [...(deferredStyles.get(group) || []), href]);
+const styles = sheetTags.map(([, path, group]) => {
+  const text = read(path).trim().replace(/\r\n/g, "\n");
+  return group ? `/* ---- ${path} ---- */\n${text}\n/* ---- /${path} ---- */` : text;
+}).join("\n\n");
+const css = standalone ? pack(styles, "css") : styles;
 let firstSheet = true;
 html = html.replace(cssTag, (tag) => {
   if (!firstSheet) return "";
@@ -56,10 +68,16 @@ if (!sources.length) throw new Error("index.html: no script tags found");
 const latin1 = (code) => code.replace(/[^\x00-\xff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
 // Escape </script inside inlined JS: a literal closing tag would end the block early. `block` is also how
 // scripts/site.mjs finds a deferred module in the page.
-export const block = (src) => latin1(`// ---- ${src} ----\n${read(src).trim().replace(/\r\n/g, "\n")}`).replace(/<\/script/gi, "<\\/script");
-// A hosted-only group (scripts/distribution-modules.mjs `hostedOnly`) stays out of the portable page.
-const portable = new Set(tags.filter(([, , group]) => !group || !hostedOnly(group)).map((m) => m[1]));
-const js = catalogContinuation(sources.filter((src) => portable.has(src)), block, catalogBaseline(root));
+// Keep the module boundaries used by the offline pack and the hosted-page checks.
+// Pack one module at a time so the tokenizer never holds the entire game in memory.
+const lengths = new Map();
+export const block = (src) => {
+  const source = read(src).trim();
+  lengths.set(src, source.length);
+  const text = latin1(source.replace(/\r\n/g, "\n")).replace(/<\/script/gi, "<\\/script");
+  return `// ---- ${src} ----\n${standalone ? pack(text, "js") : text}`;
+};
+const js = sources.map(block).join("\n\n");
 // A module tagged `data-early` runs where it stands, before the page's one script arrives (the loading curtain's
 // line). Its block opens as `<script data-early>`, so the distribution steps still find the page's script as the
 // first `<script>`, and its hash follows that script's in the policy, which they rewrite.
@@ -98,10 +116,10 @@ const out = join(root, "oogaboogaland.html");
 writeFileSync(out, html);
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 // Per-module sizes make a payload regression visible instead of one 4-digit total.
-const sizes = sources.map((src) => [src, read(src).trim().length]).sort((a, b) => b[1] - a[1]);
+const sizes = sources.map((src) => [src, lengths.get(src)]).sort((a, b) => b[1] - a[1]);
 for (const [src, bytes] of sizes.slice(0, 8)) console.log(`  ${kb(bytes).padStart(9)}  ${src}`);
 // Compressing the page only says how big it is, so the site's build, which imports this one, leaves it out.
-const gzipped = process.argv[1] === fileURLToPath(import.meta.url) ? `gzip ${kb(gzipSync(html).length)}, ` : "";
+const gzipped = standalone ? `gzip ${kb(gzipSync(html).length)}, ` : "";
 console.log(`built ${out} (${kb(html.length)}, ${gzipped}${sources.length} scripts, js ${kb(js.length)}, css ${kb(css.length)})`);
 
 if (process.argv.includes("--offline-core")) {

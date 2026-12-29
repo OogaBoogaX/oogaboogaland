@@ -532,12 +532,12 @@ milestone 8, L1 and L3 draw at the same rate and L2 faster (each spire one mesh 
   - a preview of the level's environment, with the level's number in the picture's
     top-left corner;
   - the level's name alone on its own single row;
-  - its route length and status (New, the player's best, or a lock and "Complete Level N
+  - its route length and status (New, the player's best, or a lock and "Finish level N
     to unlock") on the rows below.
-- **Layout.** Four cards in a row on desktop, a 2×2 grid on phones.
+- **Layout.** All five cards fit across a wide screen. On phones, swipe the row or scroll down the cabinet's two-column list.
 - **Choosing.** Arrows or Tab move between rows, a click or tap selects, and Enter or Space
   starts, keeping the existing fresh-press guard.
-- **Locked rows** still show the preview, with a lock and the line "Complete Level N to
+- **Locked rows** still show the preview, with a lock and the line "Finish level N to
   unlock". Play is disabled while one is selected.
 - **Default selection.** The level played last this session, otherwise the highest
   unlocked level not yet completed, otherwise the highest unlocked.
@@ -627,7 +627,7 @@ it touches.
 | 2 | Lifetime classes, closed-form schedule with warnings, smooth drift, safety spine, neighbour spacing, `solidLeft`/`phase` | `cloud-hopper-course.js`, `test/run.mjs` (drift and schedule rules) |
 | 3 | Warning pulse and cue, simpler rider carry, pickups on permanent clouds | `cloud-hopper.js`, `cloud-hopper-audio.js`, `cloud-hopper-hud.js` (guide card wording) |
 | 4 | Level data module and course scaled by level | new `cloud-hopper-levels.js` (pure data, loadable in Node, loaded before the course), `cloud-hopper-course.js`, `cloud-hopper.js`, `src/index.html` (script tag), `scene-hub.js` (bound, camera far) |
-| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/style.css` |
+| 5 | Unlocks, level selector, result actions | `game.js`, `cloud-hopper-hud.js`, `cloud-hopper.js`, `src/cloud-hopper.css` |
 | 6 | Sessions and ghosts per level | `cloud-hopper.js`, `cloud-hopper-ghost.js`, `cloud-hopper-hud.js` |
 | 7 | Shared boards per level, legacy board retired | `highscore-rules.js`, `worker/migrations/0005_cloud_hopper_levels.sql`, `worker/test/highscores.test.mjs`, `docs/highscores.md`, `cloud-hopper-hud.js` |
 | 8 | Environments for L1–L3 | `scene-hub.js` (presets), new `cloud-hopper-sky.js` (decor), `cloud-hopper-models.js` (night variants, previews) |
@@ -716,7 +716,7 @@ Checked in Node, in the global tier:
 - **A11.** In a fresh save only L1 is unlocked. A clean finish unlocks the next level, also
   when signed out and offline. A disqualification unlocks nothing. Reloading keeps it, and
   `resetAll` clears it.
-- **A12.** A locked row shows its preview and "Complete Level N to unlock", and cannot be
+- **A12.** A locked row shows its preview and "Finish level N to unlock", and cannot be
   started. Any unlocked level can be chosen and replayed.
 - **A13.** After a clean finish, Next level, Replay and Level select appear in that order,
   with Return to dock still available.

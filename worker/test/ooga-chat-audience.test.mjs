@@ -220,6 +220,24 @@ test("the Audience: join answers a snapshot, others hear a delta, resync answers
   assert.equal(readPrincipal(JSON.stringify(principal(1, { provider: "x", eligible: true }))).eligible, false, "an X account is never eligible, whatever it is told");
 });
 
+test("regression: frames that say nothing are counted too: a flooding socket is put out and its account waits, the others untouched", async (t) => {
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const h = host(), audience = await h.make();
+  const { ws: amy } = await open(audience, principal(1)), { ws: bea } = await open(audience, principal(2));
+  let sent = 0;
+  while (!amy.closed && sent < 1000) { await audience.webSocketMessage(amy, "{}"); sent++; }
+  assert.deepEqual([amy.closed.code, amy.closed.reason, sent], [4429, "flood", 301]);
+  assert.equal(bea.closed, null);
+  const tried = audience.model.conns.size;
+  assert.equal((await open(audience, principal(1))).res.status, 101, "a socket, to say why");
+  assert.equal(audience.model.conns.size, tried, "and no connection");
+  t.mock.timers.setTime(start + 60000);
+  await open(audience, principal(1));
+  assert.equal(audience.model.conns.size, tried + 1, "back after its minute");
+  assert.equal(audience.floods.size, 0, "and forgotten");
+});
+
 test("the Audience: a speaker lease is decided by the island now, refused without it, expires unacknowledged, and is retried idempotently", async () => {
   const h = host();
   const audience = await h.make();

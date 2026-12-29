@@ -1,0 +1,19 @@
+{
+  // Isolated outside-only pilot. No public routes and no binding from the island.
+  "name": "oogaboogaland-movement-staging",
+  "main": "worker/src/movement-directory.js",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "ENVIRONMENT": "staging", "MOVEMENT_PILOT": "0", "DENSITY_BALANCE": "0" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "MOVEMENT", "class_name": "MovementDirectory" },
+      { "name": "MOVEMENT_OWNERS", "class_name": "MovementOwner" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MovementDirectory"] },
+    { "tag": "v2", "new_sqlite_classes": ["MovementOwner"] }
+  ]
+}

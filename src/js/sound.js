@@ -6,7 +6,7 @@
   // `gates`: each context's way out and its context, kept until that context is seen closed.
   // `uses`: how many channels play straight into a context's way out, so the last to let go takes it down.
   const listeners = new Set(), watchers = new Set(), outputs = new WeakMap(), gates = new Map(), uses = new WeakMap();
-  // Every sound a visitor can turn up or down by itself (the speaker button's panel, sound-panel.js), in the
+  // Every sound a visitor can turn up or down by itself (Menu → Sound, sound-panel.js), in the
   // panel's order. A module holds its channel while it lives, so the panel lists only what this place can sound.
   // `music` is every place's and game's music at once (a radio, a game's score, a room's tune): its row stands with the
   // level of everything, so it is never on the place's list.
@@ -18,7 +18,7 @@
     ["block", "Block Frenzy"], ["drop", "Ooga Drop"], ["mine", "Ooga Mine"], ["race", "Ooga Rally"], ["orbit", "Ooga Orbit"], ["raid", "Ooga Raid"],
     ["poker", "Table sounds"], ["room", "Room hum"], ["temple", "Temple bells"], ["newblock", "New block chime"],
     ["lecture", "Lecture"], ["genesis", "Museum voice"], ["dsb", "DSB Land"],
-    ["workshop", "Workshop hum"], ["wallets", "Wallet alarms"], ["keep", "Valhodl"]
+    ["workshop", "Workshop hum"], ["wallets", "Wallet alarms"], ["keep", "Valhodl"], ["deep", "The Ooga Deep"]
   ];
   const channelsById = new Map();
   for (const [id, label] of NAMES) channelsById.set(id, { id, label, level: 1, refs: 0, nodes: new Map(), listeners: new Set() });
@@ -40,7 +40,38 @@
     try { localStorage.setItem(LEVELS_KEY, JSON.stringify({ master, levels })); } catch {}
   };
   const ease = (node, context, value) => node.gain.setTargetAtTime(value, context.currentTime, 0.015);
-  const prune = () => { for (const [node, context] of gates) if (context.state === "closed") gates.delete(node); };
+  // One tap per game context, downstream of its normal level controls. No voice or device input.
+  let mix = null;
+  const soundscape = () => {
+    const audio = new AudioContext(), out = audio.createMediaStreamDestination(), taps = new Map();
+    const track = out.stream.getAudioTracks()[0];
+    const add = (node, context) => {
+      if (context.state === "closed" || taps.has(node)) return;
+      const sink = context.createMediaStreamDestination(), input = audio.createMediaStreamSource(sink.stream);
+      node.connect(sink);
+      input.connect(out);
+      taps.set(node, { sink, input });
+    };
+    const remove = (node) => {
+      const tap = taps.get(node);
+      if (!tap) return;
+      node.disconnect(tap.sink);
+      tap.input.disconnect();
+      tap.sink.stream.getAudioTracks()[0].stop();
+      taps.delete(node);
+    };
+    const close = () => {
+      mix = null;
+      track.stop();
+      for (const node of taps.keys()) remove(node);
+      audio.close().catch(() => {});
+    };
+    mix = { add, remove };
+    try { for (const [node, context] of gates) add(node, context); }
+    catch (error) { close(); throw error; }
+    return { track, close };
+  };
+  const prune = () => { for (const [node, context] of gates) if (context.state === "closed") { mix?.remove(node); gates.delete(node); } };
   const gate = () => {
     prune();
     for (const [node, context] of gates) ease(node, context, muted ? 0 : master);
@@ -67,7 +98,7 @@
     if (gain) return gain;
     prune();
     gain = context.createGain(); gain.gain.value = muted ? 0 : master;
-    gain.connect(context.destination); outputs.set(context, gain); gates.set(gain, context);
+    gain.connect(context.destination); outputs.set(context, gain); gates.set(gain, context); mix?.add(gain, context);
     return gain;
   };
   // One sound's level, held from a module's `create` to its `dispose`. `node(context)` is where that sound plays into
@@ -108,7 +139,7 @@
         for (const context of contexts) {
           const left = uses.get(context) - 1, gain = outputs.get(context);
           uses.set(context, left);
-          if (!left && gain) { gain.disconnect(); gates.delete(gain); outputs.delete(context); }
+          if (!left && gain) { mix?.remove(gain); gain.disconnect(); gates.delete(gain); outputs.delete(context); }
         }
         nodes.length = heard.length = contexts.length = 0;
         if (shown && --record.refs === 0) changed();
@@ -151,7 +182,7 @@
       changed();
     }
   });
-  BL.sound = { setMuted, toggle: () => setMuted(!muted), subscribe, output, channel, channels, setLevel, setMaster, resetLevels, watch,
+  BL.sound = { soundscape, setMuted, toggle: () => setMuted(!muted), subscribe, output, channel, channels, setLevel, setMaster, resetLevels, watch,
     setMusic: (value) => setLevel("music", value),
     get muted() { return muted; }, get master() { return master; }, get music() { return musicRecord.level; } };
 })();

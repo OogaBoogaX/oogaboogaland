@@ -23,21 +23,25 @@ export const checkBaked = (text) => {
   return vm.runInContext("(() => { let data; try { data = JSON.parse(text); } catch { return 'character: not JSON'; } return BL.characterBaked.validate(data); })()", context, { timeout: 5000 });
 };
 
-const bakeIn = `(name) => {
+export const bakeIn = (name, exact = false) => {
   const BL = window.BL, character = BL.characters.get(name);
   if (!character) throw new Error(name + " has no character file");
   if (!character.dress && !character.look) throw new Error(name + " has nothing to bake");
-  const traits = { ...BL.contributors.traitsFor(name), baked: undefined }, template = BL.models.caveman(traits).template;
+  const traits = { ...BL.contributors.traitsFor(name), baked: undefined }, original = BL.models.caveman(traits);
   // The bare heads a shared hat goes on (built with equipmentBare): kept only where they differ from the ordinary ones.
-  const bare = character.dress ? BL.models.caveman(traits).bareHead() : null;
-  const data = BL.characterBaked.bake(template, bare, character, {});
+  const bare = character.dress ? original.bareHead() : null;
+  const data = BL.characterBaked.bake(original.template, bare, character, {}, exact);
   // Shown anywhere its code is not (another page, a later edit of the code), its head is measured for hats as anyone's
   // is (character-equipment.js): it must take one.
   BL.models.forgetBaked(name);
   const shown = BL.models.caveman({ ...traits, source: undefined, baked: data }), hats = BL.characterEquipment.supports(shown);
+  // The migration check can preserve a reviewed one-piece mask. A mask
+  // with a separate hat still has to take a replacement, as do new heads.
+  const fixed = body => body.traits.gasMask && !body.parts.nativeHat?.length;
+  const fixedMask = !hats && fixed(original) && fixed(shown) && !BL.characterEquipment.supports(original);
   BL.models.forgetBaked(name);
-  return JSON.stringify({ text: JSON.stringify(data), hats });
-}`;
+  return JSON.stringify({ text: JSON.stringify(data), hats, fixedMask });
+};
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [name, target] = process.argv.slice(2);

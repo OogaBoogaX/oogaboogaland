@@ -8,13 +8,16 @@
     ["NOVEMBER 2012","FIRST HALVING"],["AUGUST 2017","SEGWIT ACTIVATES"],["NOVEMBER 2021","TAPROOT"]
   ];
   const M=BL.models,S=BL.scene;
+  // The bake reads each painting on the CPU, on every visit. In between a phone puts them away (picture-rest.js).
+  const REST=BL.pictureRest || {hold:canvas=>Promise.resolve(canvas),free(){}};
   // `read` keeps a canvas the bake reads back on the CPU, so reading it never waits for the GPU.
   const canvas=(width,height,read=false)=>{
     const c=document.createElement("canvas");c.width=width;c.height=height;
     if(read)c.getContext("2d",{willReadFrequently:true});
     return c;
   };
-  const fitGlass=(surface,kind,signal)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:5,until:0,work:0}),"poker",signal);
+  const fitGlass=(surface,kind,signal)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:2,until:0,work:0}),"poker",signal);
+  const warmGlass=function* (meshes,prepare){for(const mesh of meshes){prepare(mesh,true);yield;}};
   // One set of texture coordinates across the whole elevation. The real passage
   // cuts only the robe at the foot of the composition.
   const doorwayWall=(width,height,bottom,emissive)=>{
@@ -32,16 +35,30 @@
     g.castShadow=false;return g;
   };
   const readImage=src=>new Promise(resolve=>{
-    const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=src;
+    const image=new Image();
+    // Warm the portrait before painting the entrance.
+    image.onload=()=>{
+      if(image.decode)image.decode().then(()=>resolve(image),()=>resolve(image));
+      else resolve(image);
+    };
+    image.onerror=()=>resolve(null);image.src=src;
   });
+  // The glass sheets otherwise decode on the first draw
+  // into a smaller canvas, even after the image reports a successful load.
+  const readSheet=src=>typeof createImageBitmap==="function"?
+    BL.pokerCathedral.webpBitmap(src).catch(()=>readImage(src)):readImage(src);
   const wallImages=new Map();
   const wallTile=art=>{
-    if(!wallImages.has(art))wallImages.set(art,readImage(art).then(image=>{
-      if(!image)return null;
-      const tile=canvas(image.naturalWidth,image.naturalHeight);
-      tile.getContext("2d").drawImage(image,0,0);return tile;
-    }));
-    return wallImages.get(art);
+    if(!wallImages.has(art)){
+      wallImages.set(art,readSheet(art).then(image=>{
+        if(!image){if(art===BL.vaultGlassArt)wallImages.delete(art);return null;}
+        const tile=canvas(image.width,image.height,true);
+        tile.getContext("2d").drawImage(image,0,0);
+        image.close?.();
+        return tile;
+      }));
+    }
+    return wallImages.get(art).then(tile=>tile && REST.hold(tile));
   };
   // The inset glass follows the vault above and the ice-framed terrace opening below.
   const facade=(parent,lite)=>{
@@ -73,7 +90,7 @@
   const outsideTiles = new WeakMap();
   const exteriorTile = tile => {
     if (outsideTiles.has(tile)) return outsideTiles.get(tile);
-    const w = tile.width, h = tile.height, copy = canvas(w,h), c = copy.getContext("2d");
+    const w = tile.width, h = tile.height, copy = canvas(w,h,true), c = copy.getContext("2d");
     c.drawImage(tile,0,0);
     // The outer wall sees the back of the glass. Reverse just the lettering inside the book's gold rim.
     const x = .565 * w, y = .636 * h;
@@ -82,7 +99,7 @@
     outsideTiles.set(tile,copy);
     return copy;
   };
-  const wallGlass=(room,r,entrance,surfaces,signal,lite)=>{
+  const wallGlass=(room,r,entrance,surfaces,signal,lite,prepare)=>{
     const width=r.w-.24,height=r.h-.12,base=.02;
     const glass=entrance?doorwayWall(width,height,base,.58):M.panel({w:width,h:height-base,tilesX:lite?8:1,tilesY:lite?16:1,color:"#ffffff",emissive:.54});
     if(!entrance)M.moved(glass,0,(base+height)/2,0);
@@ -115,9 +132,11 @@
           const outer={...surface,canvas:exteriorTile(tile)};
           await fitGlass(outer,"entrance",signal);
           outside.imageSurface=outer;
+          if(!signal.aborted)prepare?.(outside,true);
         }
         await fitGlass(surface,entrance?"entrance":"hearth",signal);
         glass.imageSurface=surface;
+        if(!signal.aborted)prepare?.(glass,true);
         node.visible=true;
         return tile;
       } finally {
@@ -174,7 +193,7 @@
   };
   // Local x/y unwrap onto the ceiling plan. The luminous ribs and the glazing
   // follow the same groin vault, with the glass set just above the rib crowns.
-  const ceilingGlass=(room,r,surfaces,signal,lite)=>{
+  const ceilingGlass=(room,r,surfaces,signal,lite,prepare)=>{
     const width=r.w-.24,depth=r.d-.24;
     const glass=M.panel({w:width,h:depth,tilesX:lite?20:32,tilesY:lite?32:48,color:"#ffffff",emissive:.72});
     for(let i=0;i<glass.verts.length;i+=3){
@@ -185,11 +204,6 @@
     const node=S.createNode({geometry:glass,rotation:{x:-Math.PI/2,y:0,z:0}});
     node.visible=false;S.addChild(room,node);
     surfaces.vault=glass;
-    if(!vaultImage)vaultImage=readImage(BL.vaultGlassArt).then(image=>{
-      if(!image){vaultImage=null;return null;}
-      const tile=canvas(image.naturalWidth,image.naturalHeight);
-      tile.getContext("2d").drawImage(image,0,0);return tile;
-    });
     // The saddle bars follow the underside of the vault. Each stays within its
     // own bay and meets the existing tracery at its ends.
     const braces=[];
@@ -202,10 +216,14 @@
       }
     }
     S.addChild(room,S.createNode({geometry:M.merge(...braces)}));
-    return vaultImage.then(async tile=>{
+    return wallTile(BL.vaultGlassArt).then(async tile=>{
       if(!tile)return null;
-      glass.imageSurface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
-      await fitGlass(glass.imageSurface,"roof",signal);
+      const surface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
+      await fitGlass(surface,"roof",signal);
+      glass.imageSurface=surface;
+      // The nave has its own mesh, even when the outside already drew the vault painting. The roof and gables
+      // outside share the painting, and their own geometry pass can end before it is fitted.
+      if(prepare)await BL.buildTasks.run(warmGlass([...surfaces.outerVault||[],glass],prepare),"poker",signal);
       node.visible=true;return tile;
     });
   };
@@ -265,8 +283,8 @@
   };
   // Cut the colour filter to the stone opening before adding the opaque museum labels.
   const landscapeTop=.585;
-  const pane=(img,index,glass,rect,landscape)=>{
-    const w=img.naturalWidth/BL.pokerCathedral.bayCount,h=img.naturalHeight/2,tile=canvas(Math.round(w),Math.round(h));
+  const pane=function* (img,index,glass,rect,landscape,slice){
+    const w=img.width/BL.pokerCathedral.bayCount,h=img.height/2,tile=canvas(Math.round(w),Math.round(h),true);
     const c=tile.getContext("2d");
     c.drawImage(img,index%BL.pokerCathedral.bayCount*w,Math.floor(index/BL.pokerCathedral.bayCount)*h,w,h,0,0,tile.width,tile.height);
     const bays=BL.pokerCathedral.bayCount,column=index%bays,row=Math.floor(index/bays);
@@ -308,8 +326,8 @@
     ctx.putImageData(pixels,0,0);
     for(let k=0;k<3;k++)colour[k]/=255*Math.max(1,weight);
     for(let i=0;i<2;i++){
-      const x=w*(.25+.5*i),tag=canvas(640,80);
-      BL.pokerCathedral.engrave(tag.getContext("2d"),640,80,chapters[index][i],"",true);
+      const x=w*(.25+.5*i),tag=canvas(640,80,true);
+      yield* BL.pokerCathedral.engrave(tag.getContext("2d"),640,80,chapters[index][i],"",true,slice);
       c.drawImage(tag,x-w*.214,h*labelY,w*.428,h*.056);
       ctx.clearRect(size*(.25+.5*i-.214),size*labelY,size*.428,size*.056);
     }
@@ -369,25 +387,28 @@
   };
   // Diffuse return from the turf uses the painted grass beneath each pool of
   // light. A small neutral component models the leaf cuticle reflecting the glass colour.
-  const groundLight=(image,ground,r)=>{
+  const groundLight=function* (image,ground,r,slice){
     const ctx=image.getContext("2d"),w=image.width,h=image.height,pixels=ctx.getImageData(0,0,w,h),p=pixels.data;
+    yield* BL.buildTasks.pause(slice);
     const sample=canvas(w,h,true).getContext("2d"),turf=ground.imageSurface.canvas;
     const width=r.w-.36,depth=r.d-.36,rx=.18*turf.width/r.w,rz=.18*turf.height/r.d;
     sample.drawImage(turf,rx,rz,turf.width-2*rx,turf.height-2*rz,0,0,w,h);
     const leaf=sample.getImageData(0,0,w,h).data,glass=BL.pokerCathedral.studioRadius**2;
     for(let y=0,i=0;y<h;y++){
+      if(!(y&15))yield* BL.buildTasks.pause(slice);
       const z=((y+.5)/h-.5)*depth;
       for(let x=0;x<w;x++,i+=4){
-        const east=((x+.5)/w-.5)*width,onGlass=east*east+z*z<=glass;
+        const east=((x+.5)/w-.5)*width,radius2=east*east+z*z,onGlass=radius2<=glass;
         const high=Math.max(p[i],p[i+1],p[i+2]),low=Math.min(p[i],p[i+1],p[i+2]);
         const peak=Math.max(1,high),chroma=(high-low)/peak;
         for(let j=0;j<3;j++){
           const reflectance=onGlass?1:.57+.49*leaf[i+j]/160;
           p[i+j]=255*reflectance*Math.pow(p[i+j]/peak,onGlass?1.5:1.16);
         }
-        // Lift the dim transmitted colours on the turf, leaving the central glass clear.
+        // Keep the meadow luminous. The transparent inlay catches a faint
+        // tint at its rim, falling away over the opal flame in the middle.
         const energy=high/255;
-        p[i+3]*=onGlass?energy*(.37+.60*chroma):Math.sqrt(energy)*(.50+.64*chroma);
+        p[i+3]*=onGlass?energy*(.04+.19*radius2/glass):Math.sqrt(energy)*(.50+.64*chroma);
       }
     }
     ctx.putImageData(pixels,0,0);
@@ -422,7 +443,7 @@
   };
   const receive=(parent,g,position,rotation,rect,image,blend="add")=>{
     g.castShadow=false;
-    g.imageSurface={rect,blend,cutout:true,soft:true,bright:.035,fallback:()=>image};
+    g.imageSurface={rect,blend,cutout:true,soft:true,bright:.035,bakedLight:true,fallback:()=>image};
     const node=S.createNode({geometry:g,position,rotation,sightHidden:true});
     S.addChild(parent,node);return node;
   };
@@ -436,7 +457,7 @@
   // A thin section of illuminated air through a real row of the glass. Local
   // horizontal runs along the wall. The tilt supplies the inward travel, and
   // shifting the coloured row along the sheet supplies the drift down the nave.
-  const shafts=(group,window,filter,rect,r,lite)=>{
+  const shafts=(group,window,filter,rect,r,lite,prepare)=>{
     const p=window.position;
     if(p.x*source.x<=0)return;
     const [left,sill,width,height]=rect,side=Math.sign(p.x),floor=BL.pokerFloor.Y;
@@ -466,10 +487,22 @@
         c.globalAlpha=.83*(1-.73*t)*fade;
         c.drawImage(strip,x,row,w,1);
       }
+      // Thin the airborne light over the inlay too. Map the floor circle
+      // into this sloping sheet once, so it stays put as the eye moves.
+      const radius=BL.pokerCathedral.studioRadius*1.85;
+      c.globalCompositeOperation="destination-out";c.globalAlpha=1;
+      c.translate((-center-lo)*pixels,-p.x*haze.height/(dx*drop));
+      c.scale(pixels,haze.height/Math.abs(dx*drop));
+      const clear=c.createRadialGradient(0,0,0,0,0,radius);
+      clear.addColorStop(0,"rgba(0,0,0,.82)");
+      clear.addColorStop(.49,"rgba(0,0,0,.57)");
+      clear.addColorStop(1,"transparent");
+      c.fillStyle=clear;c.fillRect(-radius,-radius,radius*2,radius*2);
       const g=hazePanel(span,reach);
       const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
       g.imageSurface.featherEdge=true;
+      prepare?.(g,true);
       if(!lite)(group.shafts ||= []).push(shaft);
     }
   };
@@ -496,7 +529,7 @@
       S.addChild(group,n);return n;
     });
   };
-  let atlas,vaultImage;
+  let atlas;
   const layouts=new WeakMap();
   // Store only the sunward lancets in increasing world z. Black leading and
   // the pointed aperture are already in the same transmission masks used by bake().
@@ -519,18 +552,27 @@
       shape:new Float32Array([rect[2],rect[3],Math.sign(p.x),1/source.x]),
       direction:new Float32Array([source.x,source.y,source.z])};
   };
-  // Begin decoding while the geometry is built. Reuse the same promises at installation.
-  const prime=()=>{
-    if(typeof Image==="undefined")return;
-    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
-    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt])if(art)wallTile(art);
+  const timeline=()=>{
+    if(!atlas)atlas=readSheet(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    return atlas;
   };
-  const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
+  // Start the decodes separately. Parsing all the inline images together
+  // could already spend a frame before any of the chapel was built.
+  const prime=function* (slice){
+    if(typeof Image==="undefined")return;
+    timeline();
+    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt,BL.vaultGlassArt]){
+      if(!art || wallImages.has(art))continue;
+      if(slice)yield;
+      wallTile(art);
+    }
+  };
+  const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={},prepare)=>{
     if(typeof Image==="undefined")return [];
-    prime();
-    const entrance=wallGlass(group,r,true,surfaces,signal,lite),hearth=wallGlass(group,r,false,surfaces,signal,lite),vault=ceilingGlass(group,r,surfaces,signal,lite);
+    const entrance=wallGlass(group,r,true,surfaces,signal,lite,prepare);
+    const hearth=wallGlass(group,r,false,surfaces,signal,lite,prepare),vault=ceilingGlass(group,r,surfaces,signal,lite,prepare);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
-    const slice={budget:5,until:0,work:0};
+    const slice={budget:2,until:0,work:0};
     const illuminate=function* ([img,portrait,transfer,ceiling,landscape]){
       slice.until=performance.now()+slice.budget;
       if(!img || !landscape)return;
@@ -539,7 +581,7 @@
         const panes=[];
         for(const [i,node] of windows.entries()){
           yield* BL.buildTasks.pause(slice);
-          panes.push(pane(img,i,node.geometry,rect,landscape));
+          panes.push(yield* pane(img,i,node.geometry,rect,landscape,slice));
         }
         const floor=canvas(512,Math.round(512*depth/width),true),wall=canvas(512,Math.round(512*height/width));
         const floorPixel=(x,y,z,rx,rz)=>[(.5+(x+rx*(y-floorY))/width)*floor.width,(.5+(z+rz*(y-floorY))/depth)*floor.height];
@@ -552,27 +594,42 @@
         yield* bake(windows,panes,rect,floor,floorPixel,room,occluders,false,filter,r,slice);
         yield* ceilingSpill(floor,roof,room,occluders,floorPixel,slice);
         if(portrait)entranceSpill(floor.getContext("2d"),portrait,r);
-        groundLight(floor,groundMesh,r);
+        yield* BL.buildTasks.pause(slice);
+        yield* groundLight(floor,groundMesh,r,slice);
         yield* bake(windows,panes,rect,wall,wallPixel,room,occluders,true,null,r,slice);
         maps={floor,wall,panes,projector:incident(windows,panes,rect,r,filter,roof)};layouts.set(room.geometry,maps);
       }
       for(let i=0;i<windows.length;i++){
         const {tile,filter,colour}=maps.panes[i],win=windows[i],p=win.position,o=i*8;
-        win.geometry.imageSurface={canvas:tile,rect,version:1,smooth:true,tessellated:true};
-        yield* BL.pokerGlassMaterial.fitSteps(win.geometry.imageSurface,p.x*source.x>0?"sun":"shade",slice);
-        shafts(group,win,filter,rect,r,lite);
+        const surface={canvas:tile,rect,version:1,smooth:true,tessellated:true};
+        yield* BL.pokerGlassMaterial.fitSteps(surface,p.x*source.x>0?"sun":"shade",slice);
+        // These panes can finish after the exterior's geometry pass.
+        yield* BL.buildTasks.pause(slice);
+        win.geometry.imageSurface=surface;
+        prepare?.(win.geometry,true);
+        yield* BL.buildTasks.pause(slice);
+        shafts(group,win,filter,rect,r,lite,prepare);
         const intensity=p.x*source.x>0?.89:.38;
         group.lights.set([r.x+p.x-Math.sign(p.x)*.26,r.y+rect[1]+.48,r.z+p.z,13.2,
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }
       const ground=M.panel({w:width,h:depth,tilesX:1,tilesY:1,color:"#ffffff"});
-      group.spill=receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      group.spill=receive(group,ground,{x:0,y:floorY+.010,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      yield* BL.buildTasks.pause(slice);
+      prepare?.(ground,true);
       const g=doorwayWall(width,height,0,0);
       receive(group,g,{x:0,y:0,z:front},{x:0,y:Math.PI,z:0},[-width/2,0,width,height],maps.wall);
+      yield* BL.buildTasks.pause(slice);
+      prepare?.(g,true);
       if(!lite)group.dust=dust(group,windows,rect);
       group.projector=maps.projector;
+      img.close?.();atlas=null;
+      const {pokerCathedral:C}=BL,rose=C.roseGlass().imageSurface;
+      for(const tile of [portrait,portrait && outsideTiles.get(portrait),transfer,ceiling,landscape,rose?.canvas,groundMesh.imageSurface?.canvas,...maps.panes.map(p=>p.tile)])if(tile)REST.free(tile);
+      REST.free(maps.floor,true);REST.free(maps.wall,true);
     };
-    Promise.all([atlas,entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt)]).then(images=>{
+    const painted=[BL.pokerCathedral.roseGlass(),groundMesh].map(g=>g.imageSurface?.canvas).filter(Boolean);
+    Promise.all([timeline(),entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt),...painted.map(REST.hold)]).then(images=>{
       if(!signal.aborted)return BL.buildTasks.run(illuminate(images),"poker",signal);
     }).catch(error=>{if(!signal.aborted)throw error;});
     // The grove can overlap the lower glass from a chaise. Inspect the same
@@ -589,9 +646,10 @@
         const view=ui.element("canvas");view.className="lounge-landscape";
         view.setAttribute("role","img");view.setAttribute("aria-label",title);
         wallTile(BL.pokerFamilyGlassArt).then(tile=>{
-          if(!tile || !view.isConnected)return;
+          if(!tile || !view.isConnected){if(tile)REST.free(tile);return;}
           view.width=tile.width;view.height=tile.height/2;
           view.getContext("2d").drawImage(tile,0,row*view.height,view.width,view.height,0,0,view.width,view.height);
+          REST.free(tile);
         });
       }};
     });

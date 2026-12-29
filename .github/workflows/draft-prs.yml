@@ -1,0 +1,33 @@
+name: Check draft PRs
+
+on:
+  schedule:
+    - cron: '23 15 * * *'
+  workflow_dispatch: # Preview only
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: draft-prs
+  cancel-in-progress: false
+
+jobs:
+  drafts:
+    if: github.repository == 'OogaBoogaX/oogaboogaland' && github.ref == 'refs/heads/rock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: rock
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: node scripts/draft-prs.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_PR_AUTOCLOSE: ${{ vars.DRAFT_PR_AUTOCLOSE }}

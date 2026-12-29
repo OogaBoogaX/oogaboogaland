@@ -36,9 +36,10 @@ const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   if (m.t === "pose") {
     if (!vec(m.p, 5)) return null;
-    const [x, y, z, yaw, h] = m.p;
+    // Older pages include a fifth number for the drawing. Drop it at the boundary.
+    const [x, y, z, yaw] = m.p;
     if (Math.abs(x) > BOUND || Math.abs(z) > BOUND || y < -50 || y > 100) return null;
-    return { t: "pose", p: [x, y, z, yaw, Math.min(3, Math.max(0.5, h))] };
+    return { t: "pose", p: [x, y, z, yaw] };
   }
   if (m.t === "start") return { t: "start", r: Number.isInteger(m.r) && m.r > 1 && m.r <= SIM.ROUNDS.length + 1 ? m.r : 0 };
   if (m.t === "ready" || m.t === "leave" || m.t === "pause") return { t: m.t };
@@ -71,13 +72,13 @@ const create = () => {
   const takePose = (id, p, now) => {
     let q = poses.get(id);
     if (!q) {
-      poses.set(id, { x: p[0], y: p[1], z: p[2], yaw: p[3], h: p[4], at: now, speed: 0, awayUntil: 0 });
+      poses.set(id, { x: p[0], y: p[1], z: p[2], yaw: p[3], at: now, speed: 0, awayUntil: 0 });
       return;
     }
     const dt = Math.max(0.05, (now - q.at) / 1000), moved = Math.hypot(p[0] - q.x, p[2] - q.z);
     if (moved > MAX_SPEED * dt + JUMP_SLACK) q.awayUntil = now + AWAY_MS;
     q.speed = Math.min(MAX_SPEED, moved / dt);
-    q.x = p[0]; q.y = p[1]; q.z = p[2]; q.yaw = p[3]; q.h = p[4]; q.at = now;
+    q.x = p[0]; q.y = p[1]; q.z = p[2]; q.yaw = p[3]; q.at = now;
   };
   // The target table as it stood at hunt time `at`, into `past`, at most REWIND_MS back; false with none kept.
   const rewind = (at) => {
@@ -109,7 +110,7 @@ const create = () => {
     const tx = ox + dx * m.l, ty = oy + dy * m.l, tz = oz + dz * m.l;
     for (let k = 0; k < 2; k++) {
       const side = k ? -1 : 1;
-      SIM.monkeyOrigin(q.x, q.y, q.z, q.yaw, q.h, side, FROM);
+      SIM.monkeyOrigin(q.x, q.y, q.z, q.yaw, side, FROM);
       SIM.monkeyAim(ox, oz, tx, ty, tz, side, AIM);
       const mx = AIM.x - FROM.x, my = AIM.y - FROM.y, mz = AIM.z - FROM.z, len = Math.hypot(mx, my, mz) || 1;
       land(p, m.q, SIM.resolveShot(past, FROM.x, FROM.y, FROM.z, mx / len, my / len, mz / len, SIM.HIT.range, m.h[1 + k], MONKEY_PAD, MONKEY_PAD, MET), damage, MONKEY);

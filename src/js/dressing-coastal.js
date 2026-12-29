@@ -37,6 +37,31 @@
         for(const x of [-.15,.15])for(const z of [-.15,.15])box(x,.52,z,.045,.42,.045,"#584530");
         beam([-.08,.84,0],[0,.96,0],.045,wood);beam([0,.96,0],[.08,.84,0],.045,wood);
       }
+    }else if(kind==="shop-door"||kind==="blue-door"||kind==="green-door"){
+      // The existing door is the backboard. A glazed transom and a brass pull
+      // distinguish an open business from the closed louvres on the houses.
+      const open=kind==="shop-door",green=kind==="green-door";
+      const paint=green?"#398079":open?"#2868a4":"#406fa0",dark=green?"#184741":"#143b61";
+      box(0,1.11,0,1.11,2.2,.03,dark);
+      for(const side of [-1,1]){
+        box(side*.487,1.12,.024,.123,2.15,.045,paint);
+        box(side*.218,.73,.024,.385,.54,.041,paint);
+      }
+      for(const y of [.36,1.09,2.135])box(0,y,.027,.86,.116,.045,paint);
+      if(open){
+        box(0,1.61,.02,.816,.9,.02,"#eebd77");
+        box(0,1.61,.046,.047,.94,.04,dark);
+        box(0,1.7,.046,.84,.045,.04,dark);
+        box(.38,1.07,.08,.058,.29,.06,"#9c6233");
+        box(.38,1.07,.12,.045,.22,.04,"#ffcd70");
+      }else{
+        for(let i=0;i<7;i++){
+          const slat=M.turnedX(M.box({w:.81,h:.105,d:.042,color:paint}),-.34);
+          parts.push(M.moved(slat,0,1.22+i*.13,.037));
+        }
+        for(const y of [.36,1.09])box(-.36,y,.062,.27,.046,.023,"#273c48");
+      }
+      for(let i=0;i<parts.length;i++)for(const f of parts[i].faces)f.layer=i;
     }else if(kind==="windowglow"){
       box(0,0,0,.76,.9,.035,"#eebd77");
       box(0,0,.024,.055,.94,.04,"#486877");box(0,0,.024,.8,.055,.04,"#486877");
@@ -47,16 +72,30 @@
       for(const z of [-1.65,1.65])box(0,3,z,4.6,.24,.2,wood);
       for(let i=0;i<9;i++)box((i-4)*.5,3.17,0,.16,.16,3.6,"#aa8960");
       for(const x of [-2,2])for(const z of [-1.5,1.5])beam([x,2.2,z],[x*.7,3,z],.12,wood);
+    }else if(kind==="linen"){
+      // Two lengths of sun-bleached cloth with woven borders over a cedar rail.
+      for(const side of [-1,1]){
+        const x=side*1.08,h=side===1?1.45:1.13,trim=side===1?blue:"#b45845";
+        for(let i=0;i<5;i++){
+          const u=x+(i-2)*.158,z=i%2?.042:0;
+          box(u,h*.5,z,.162,h,.048,i%2?"#eadcbe":"#fff6df");
+          for(const y of [h-.22,h-.115])box(u,y,z,.163,.052,.063,trim);
+        }
+        for(const dx of [-.29,.29])box(x+dx,0,-.04,.052,.17,.15,wood);
+      }
     }else if(kind==="shade"){
       for(let i=0;i<7;i++)box((i-3)*.52,3.22,0,.5,.045,2.8,i%2?"#e9dbb9":"#c4ae83");
     }else if(kind==="parasol"){
-      box(0,1.13,0,.1,2.26,.1,wood);
-      for(let j=0;j<4;j++){const size=2.9-j*.6;for(let x=0;x<4;x++)for(let z=0;z<4;z++)box((x-1.5)*size/4,2.1+j*.15,(z-1.5)*size/4,size/4,.12,size/4,["#bda371","#cfb584","#d8c290","#ead4a2"][j]);}
-      for(let i=0;i<8;i++){const a=i*Math.PI/4;beam([0,2.66,0],[Math.cos(a)*1.35,2.06,Math.sin(a)*1.35],.055,"#92754c");}
+      box(0,1.35,0,.1,2.7,.1,wood);
+      const canopy=M.lathe({profile:[[.06,2.64],[1.5,2.13],[1.5,2.27],[.8,2.59],[.06,2.76]],segments:24,color:"#fff0bf"});
+      const coral=BL.math.hexToRgb("#f54b55");
+      for(let i=0;i<canopy.faces.length;i++)if(i%4<2)canopy.faces[i].color=coral;
+      parts.push(canopy,M.lathe({profile:[[.09,2.65],[.09,2.81],[0,2.9]],color:"#ffbf38"}));
+      for(let i=0;i<12;i++){const a=i*Math.PI/6;beam([0,2.62,0],[Math.cos(a)*1.48,2.1,Math.sin(a)*1.48],.04,"#985331");}
     }else if(kind==="lounger"){
       for(const x of [-.35,.35])for(const z of [-.72,.72])box(x,.18,z,.09,.36,.09,wood);
       box(0,.4,0,.85,.15,1.85,wood);box(0,.51,.1,.73,.09,1.44,blue);
-      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,-.48);parts.push(M.moved(back,0,.66,-.7));
+      const back=M.box({w:.74,h:.12,d:.66,color:"#e5d6b2"});M.turnedX(back,.48);parts.push(M.moved(back,0,.66,-.7));
       for(const x of [-.4,.4])box(x,.61,.05,.075,.06,.9,wood);
       box(0,.57,.35,.74,.035,.16,"#e7dabe");
     }else if(kind==="ropepost"){
@@ -81,11 +120,26 @@
     }else if(kind==="fender"){
       box(0,.48,0,.25,.96,.23,"#e9ddbc");box(0,.96,0,.14,.12,.14,blue);
     }else if(kind==="boat"){
-      // Moored decorative caique only: no movement, collision or boarding system.
-      for(let i=0;i<5;i++){const z=(i-2)*.66,w=[.6,1.25,1.6,1.55,1.1][i];box(0,.12,z,w,.3,.67,"#e7ddc3");for(const side of [-1,1]){box(side*w*.46,.38,z,.13,.45,.67,blue);box(side*w*.46,.63,z,.16,.08,.69,"#d8c7a0");}}
-      box(0,.43,.32,1.3,.1,1.8,wood);box(0,.8,.45,.85,.65,.8,stone);box(0,1.15,.45,1.05,.1,1,blue);
-      box(0,.89,.87,.55,.29,.03,"#305566");box(0,1.5,-.52,.075,1.5,.075,wood);
-      for(const x of [-.5,.5])box(x,.65,-.8,.14,.22,.14,"#c59253");
+      // Carvel hull with a rising sheer, painted strakes and a varnished gunwale.
+      const hull=M.geometry(),stations=[[-1.95,.04,.22],[-1.45,.56,.1],[-.81,.83,.03],[0,.91,0],[.93,.85,.02],[1.72,.64,.09]];
+      const rails=stations.map(([z,w,rise])=>[[-.62,-.21],[.62,-.21],[.98,.23],[1,.32],[1,.6],[1.04,.64],[1.04,.72],[-1.04,.72],[-1.04,.64],[-1,.6],[-1,.32],[-.98,.23]].map(([k,y])=>M.pushVert(hull,w*k,y+rise,z)));
+      const paint=["#623328","#f0e5c9","#bf5733","#285c8c","#e7c692","#bc8049","#bd8b53","#bc8049","#e7c692","#285c8c","#bf5733","#f0e5c9"].map(BL.math.hexToRgb);
+      for(let i=1;i<rails.length;i++)for(let j=0;j<paint.length;j++){
+        const a=rails[i-1],b=rails[i],k=(j+1)%paint.length;
+        M.face(hull,[a[j],a[k],b[k],b[j]],paint[j]);
+      }
+      M.face(hull,rails[0].slice().reverse(),paint[3]);M.face(hull,rails.at(-1),paint[3]);parts.push(hull);
+      box(0,.99,.58,1.02,.54,.93,stone);box(0,1.18,.58,1.045,.29,.95,"#254759");
+      for(const side of [-1,1]){
+        for(const z of [.115,.58,1.045])box(side*.515,1.18,z,.06,.34,.065,stone);
+        box(0,1.18,.58+side*.47,.055,.34,.055,stone);
+        box(side*.66,.839,-.81,.19,.15,.27,wood);
+      }
+      parts.push(M.bevelBox({w:1.33,h:.15,d:1.23,bevel:.05,color:blue,offset:{y:1.39,z:.58}}));
+      box(0,1.58,-.49,.074,1.75,.074,wood);box(0,2.43,-.49,.11,.1,.11,"#cb943f");
+      beam([0,2.32,-.49],[0,.94,-1.9],.025,rope);
+      for(let i=0;i<2;i++)parts.push(M.moved(M.torus(.21+i*.047,.026,rope,0,12,4),0,.825,-1.14));
+      for(const part of parts)for(const f of part.faces)f.emissive=.26;
     }else if(kind==="wall"){
       for(let j=0;j<3;j++)for(let i=0;i<3;i++)box((i-1)*.55+(j%2)*.08,.13+j*.25,0,.52,.24,.43,j%2?"#c7bda5":stone);
       box(0,.8,0,1.85,.14,.53,"#ece1c7");
@@ -102,7 +156,27 @@
     }else if(kind==="fragment"){
       box(0,.2,0,1.05,.4,.65,"#d4c7a8");box(-.12,.48,.06,.6,.2,.45,"#eee0bf");
     }else if(kind==="paving"){
-      for(let x=0;x<2;x++)for(let z=0;z<2;z++)box((x-.5)*.43,.006,(z-.5)*.37,.4,.012,.34,(x+z)%2?"#cebea0":"#e5d4b3");
+      // Hand-cut flags with a lime outline. Each fan lies in the same plane
+      // as its joint so distant lanes never flicker between two surfaces.
+      const g=M.geometry(),lime=BL.math.hexToRgb("#fbf4dc");
+      const flag=(x,z,color,outline)=>{
+        const rim=[],core=[];
+        for(const [dx,dz] of outline){
+          rim.push(M.pushVert(g,x+dx,.007,z+dz));
+          core.push(M.pushVert(g,x+dx*.89,.007,z+dz*.89));
+        }
+        const center=M.pushVert(g,x,.007,z),stoneColor=BL.math.hexToRgb(color);
+        for(let i=0;i<rim.length;i++){
+          const j=(i+1)%rim.length;
+          M.face(g,[center,core[i],core[j]],stoneColor);
+          M.face(g,[rim[i],rim[j],core[j],core[i]],lime);
+        }
+      };
+      flag(-.29,-.22,"#b8b2a4",[[-.28,-.21],[-.26,.17],[.13,.22],[.27,.04],[.21,-.25],[-.13,-.27]]);
+      flag(.26,-.24,"#bfb8a6",[[-.29,-.23],[-.25,.06],[.03,.22],[.29,.15],[.26,-.2]]);
+      flag(-.31,.23,"#c9bdab",[[-.24,-.25],[-.27,.16],[-.09,.26],[.24,.19],[.19,-.2]]);
+      flag(.22,.17,"#aaaca4",[[-.2,-.30],[-.31,-.15],[-.24,.26],[.21,.32],[.36,.13],[.34,-.23],[.06,-.16]]);
+      parts.push(g);
     }else if(kind==="mosaic"){
       for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)box(x*.2,.012,z*.2,.18,.024,.18,(x+z)%2?blue:stone);
     }else throw new Error(`Unknown coastal dressing: ${kind}`);

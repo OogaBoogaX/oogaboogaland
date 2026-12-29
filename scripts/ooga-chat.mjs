@@ -11,7 +11,7 @@
 // anything else (a renderer, a scene, the island's socket) fails the build. `--fixtures` also stages fixture.html with
 // the offline fixture adapter, for review only; without it no fixture code is in the folder. build.json records the
 // build identity and every file's bytes. _headers carries the same policy for Cloudflare, and 404.html sends an
-// unknown address home. The installable app (#657): manifest.webmanifest names it, icons/ draws the native cloud at
+// unknown address home. The installable app (#657): manifest.webmanifest names it, icons/ draws the Offbeat waveform at
 // each size, and sw.js (src/ooga-chat/service-worker.js with its build and file list filled in) keeps the public files
 // a visit loads; the production entry alone links the manifest and registers the worker.
 import { createHash } from "node:crypto";
@@ -22,25 +22,20 @@ import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { encode, ico, touchIcon } from "./distribution-icons.mjs";
 import { writeCharacters } from "./characters.mjs";
-import { catalogBaseline } from "./character-catalog-build.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(root, "src", "ooga-chat");
 // The island modules the app may share: each loads nothing at load but window.BL and the document.
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
-  "../js/commons-log.js",
-  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/character-profile.js", "../js/character-preview.js",
-  // The island view (island-view.js, with the hosted chats), and its 3D view: the game's own renderer, its models and the
-  // cast to build each speaker's Ooga from, what dresses it as the island does (the hat and wardrobe catalogs and the
-  // modules that put them on a body), and the baked scenery's reader (OPT_IN, fetched only for a device that can carry
-  // it); and what a walker's look may still need, each fetched only once one wears it: the hats' geometry (`hats`), the
-  // wardrobe's pieces (`wardrobe`) and the island's props for a jetpack (`gear`).
-  "../js/island-view-data.js", "../js/island-view.js", "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
+  "../js/zone-map.js", "../js/commons-log.js",
+  "../js/character-fits.js", "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/voice-quiet.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-throw-policy.js", "../js/chat-throws.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/achievements.js", "../js/character-profile.js",
+  "../js/icon-renderer.js", "../js/character-portrait.js", "../js/character-loads.js", "../js/character-movements.js", "../js/character-live.js", "../js/character-preview.js",
+  "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
-  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
+  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/lifehash.js", "../js/ooga-sculpt.js", "../js/ooga-rig.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
-  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
+  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/portrait-outfit.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];
 // Deferred groups a visit fetches only on the visitor's word, never ahead of it: kept out of the idle prefetch
 // (ooga-chat-chunks.js) and the service worker's shell, so an install never downloads them either.
@@ -83,7 +78,7 @@ export const ISLAND_RULES = [".roster", ".players-", ".chat-", ".section-head", 
   ".cloud-mic", ".cloud-foot", ".cloud-mute", ".cloud-voice", ".reaction", ".panel-foot", ".voice-handoff", ".mic-icon", ".game-menu"];
 // Pictures the app loads only when they are wanted, never on a first visit: the face sheet, when a stats strip opens, and
 // the island view's map, when a chat's speaker walks its island.
-export const LAZY_ART = ["ooga-faces.png", "island-view-main.webp"];
+export const LAZY_ART = ["ooga-faces.png"];
 // Smaller copies of a picture in a view's srcset, which a visit loads in place of the full one: the first load counts
 // only the full one, the most a visit can fetch.
 export const ALTERNATE_ART = ["sign-in-island-520.webp", "sign-in-island-680.webp"];
@@ -138,37 +133,26 @@ export const islandRules = (css, prefixes = ISLAND_RULES) => {
 };
 export const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-// The installable app's identity and colours, and its icons, all drawn from Ooga Chat's mark (native-icons.js `cloud`)
-// by whole pixels. On the black theme its dark outline would vanish, so each outline pixel takes the colour of what it
-// outlines: the dots' purple beside a dot, the cloud's white elsewhere. The manifest's icons are that mark on the theme
-// colour, at most `fill` of the side (a maskable icon keeps inside the platform's safe circle). The favicons are the
+// The installable app's identity and colours. Its icons scale the 16px Offbeat waveform (native-icons.js) by whole
+// pixels on the theme colour. Only the maskable icon needs extra padding for the platform's safe circle. The favicons are the
 // island's set (distribution-icons.mjs): 32px and 64px PNGs, here the mark on a rounded square of the theme colour,
 // favicon.ico holding both, and the Apple touch icon the 64px one at twice its size on the theme colour.
 export const APP = { name: "Ooga Chat", description: "Voice chats from Ooga Booga Land: join one and ask to speak.", theme: "#0a0a0b" };
-export const ICON_SIZES = [{ size: 192, fill: 0.75, purpose: "any" }, { size: 512, fill: 0.75, purpose: "any" }, { size: 512, fill: 0.5, purpose: "maskable" }];
+export const ICON_SIZES = [{ size: 192, fill: 1, purpose: "any" }, { size: 512, fill: 1, purpose: "any" }, { size: 512, fill: 0.5, purpose: "maskable" }];
 export const FAVICON_SIZES = [32, 64];
-const OUTLINE = "#2b1b10", DOT = "#b18aff";
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
-/** The mark as a grid of colours (null where clear), its outline filled in. */
-export const cloudMark = () => {
+/** The header's SVG rectangles as a grid of colours (null where clear). */
+export const appMark = () => {
   const context = { window: {} };
   runInNewContext(readFileSync(join(root, "src", "js", "native-icons.js"), "utf8"), context);
-  const [, viewBox, , parts] = context.window.BL.nativeIcons.ICONS.cloud;
+  const [, viewBox, , parts] = context.window.BL.nativeIcons.ICONS.offbeat;
   const [, , w, h] = viewBox.split(" ").map(Number), grid = new Array(w * h).fill(null);
-  for (const [colour, d, part] of parts) {
-    if (part === "cloud-near") continue;
-    const rects = [...d.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)H\d+z/g)];
-    if (!rects.length) throw new Error("ooga-chat: the native cloud's paths are not pixel rectangles");
+  for (const [colour, d] of parts) {
+    const rects = [...d.matchAll(/M(\d+) (\d+)h(\d+)v(\d+)H\1z/g)];
+    if (!rects.length || rects.map((r) => r[0]).join("") !== d) throw new Error("ooga-chat: Offbeat must use pixel rectangles");
     for (const [, x, y, rw, rh] of rects) for (let j = +y; j < +y + +rh; j++) for (let i = +x; i < +x + +rw; i++) grid[j * w + i] = colour;
   }
-  return { w, h, grid: grid.map((colour, k) => {
-    if (colour !== OUTLINE) return colour;
-    const x = k % w, y = (k - x) / w;
-    const near = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter(([i, j]) => i >= 0 && i < w && j >= 0 && j < h)
-      .map(([i, j]) => grid[j * w + i]).filter((c) => c && c !== OUTLINE);
-    if (!near.length) throw new Error("ooga-chat: an outline pixel of the native cloud outlines nothing");
-    return near.includes(DOT) ? DOT : near[0];
-  }) };
+  return { w, h, grid };
 };
 // The mark at `scale` a pixel with its corner at (left, top), over `px`, a size x size RGBA buffer.
 const lay = (px, size, mark, scale, left, top) => {
@@ -179,14 +163,14 @@ const lay = (px, size, mark, scale, left, top) => {
   }
   return px;
 };
-export const cloudIcon = (size, fill, mark = cloudMark()) => {
+export const appIcon = (size, fill, mark = appMark()) => {
   const scale = Math.floor(size * fill / Math.max(mark.w, mark.h)), px = Buffer.alloc(size * size * 4);
   for (let i = 0; i < size * size; i++) px.set([...rgb(APP.theme), 255], i * 4);
   return encode(size, size, lay(px, size, mark, scale, Math.floor((size - mark.w * scale) / 2), Math.floor((size - mark.h * scale) / 2)));
 };
 // A favicon: the mark at size/16 a pixel, centred on a rounded square of the theme colour (corners 7/32 of the side,
 // their edge smoothed by coverage), clear outside it.
-export const favicon = (size, mark = cloudMark()) => {
+export const favicon = (size, mark = appMark()) => {
   const scale = size / 16, left = (size - mark.w * scale) / 2, top = (size - mark.h * scale) / 2, r = size * 7 / 32;
   if (!Number.isInteger(scale) || !Number.isInteger(left) || !Number.isInteger(top) || left < 0 || top < 0) throw new Error(`ooga-chat: the mark does not fit a ${size}px favicon`);
   const inside = (x, y) => {
@@ -296,10 +280,7 @@ export const build = (out, { fixtures = false } = {}) => {
   // Each deferred group first, so the first-load script can name their hashed files.
   const deferredOf = (entry) => [...new Set(entry.scripts.map((src) => entry.groups.get(src)).filter(Boolean))];
   // A chunk that runs twice (a late copy after a timeout, ooga-chat-chunks.js) returns at its head: its group is here.
-  // The `live` chunk also carries the cast this build bundled (scripts/character-catalog-build.mjs `catalogBaseline`),
-  // which the island's published catalog is applied against (ooga-chat-catalog.js).
-  const baselineOf = (group) => group === "live" ? `\nwindow.BL.oogaChatCharacterBaseline = ${JSON.stringify(catalogBaseline(root))};\n` : "";
-  const chunkOf = (group) => `(() => {\nif (window.BL && window.BL.oogaChatChunks && window.BL.oogaChatChunks.present(${JSON.stringify(group)})) return;\n\n${bundle(main.scripts.filter((src) => main.groups.get(src) === group))}${baselineOf(group)}})();\n`;
+  const chunkOf = (group) => `(() => {\nif (window.BL && window.BL.oogaChatChunks && window.BL.oogaChatChunks.present(${JSON.stringify(group)})) return;\n\n${bundle(main.scripts.filter((src) => main.groups.get(src) === group))}})();\n`;
   const chunks = Object.fromEntries(deferredOf(main).map((group) => [group, chunkOf(group)]));
   const scripts = Object.fromEntries(Object.entries(chunks).map(([group, code]) => [group, named("js", `ooga-chat-${group}`, "js", code)]));
   const styleOf = (path) => {
@@ -308,26 +289,15 @@ export const build = (out, { fixtures = false } = {}) => {
     return text;
   };
   const styles = Object.fromEntries([...main.styles].map(([group, path]) => [`${group}.css`, named("css", `ooga-chat-${group}`, "css", styleOf(path))]));
-  // The island view's baked scenery (island-scene.js, scripts/island-scene.mjs): its layers staged as they are, gzipped,
-  // under scene/<hash>/, the folder named by them all, so a new bake is a new address; the page reads the folder from
-  // `BL.oogaChatScenery` (from source it reads art/, where the layers are kept).
-  const sceneFiles = readdirSync(join(app, "art")).filter((file) => /^island-scene-[\w-]+\.bin\.gz$/.test(file)).sort();
-  let sceneDir = "";
-  if (sceneFiles.length) {
-    const layers = sceneFiles.map((file) => [file, readFileSync(join(app, "art", file))]);
-    sceneDir = `scene/${hash(Buffer.concat(layers.map(([, bytes]) => bytes)))}`;
-    mkdirSync(join(out, sceneDir), { recursive: true });
-    for (const [file, bytes] of layers) write(`${sceneDir}/${file}`, bytes);
-  }
-  const head = `window.BL = window.BL || {};\nwindow.BL.oogaChatScripts = ${JSON.stringify({ ...scripts, ...styles })};\n${sceneDir ? `window.BL.oogaChatScenery = ${JSON.stringify(`/${sceneDir}`)};\n` : ""}\n`;
+  const head = `window.BL = window.BL || {};\nwindow.BL.oogaChatScripts = ${JSON.stringify({ ...scripts, ...styles })};\n`;
   const firstLoad = (entry) => `${head}${bundle(entry.scripts.filter((src) => !entry.groups.get(src)))}`;
   const used = new Set();
   const js = firstLoad(main);
   for (const [file, path] of art) if ([js, ...Object.values(chunks)].some((code) => code.includes(path))) used.add(file);
   for (const file of pictures) if (!used.has(file)) throw new Error(`ooga-chat: art/${file} is staged but no script shows it`);
-  const mark = cloudMark();
+  const mark = appMark();
   const icons = ICON_SIZES.map(({ size, fill, purpose }) => ({ size, purpose,
-    path: named("icons", `ooga-chat-${size}${purpose === "maskable" ? "-maskable" : ""}`, "png", cloudIcon(size, fill, mark)) }));
+    path: named("icons", `ooga-chat-${size}${purpose === "maskable" ? "-maskable" : ""}`, "png", appIcon(size, fill, mark)) }));
   // The favicons at the addresses browsers and link previews ask for unprompted, as the island's staged site has them.
   const favicons = FAVICON_SIZES.map((size) => ({ size, bytes: favicon(size, mark) }));
   for (const { size, bytes } of favicons) write(`favicon-${size}.png`, bytes);
@@ -442,7 +412,7 @@ const serve = async (out, port, manifest) => {
   const rules = readFileSync(join(out, "_headers"), "utf8");
   createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    const file = path === "/" ? "index.html" : path.slice(1);
+    const file = path === "/" || /^\/[\w-]{16}$/.test(path) ? "index.html" : path.slice(1);
     const known = servable.has(file);
     const served = known ? file : "404.html";
     response.writeHead(known ? 200 : 404, { "content-type": TYPES[extname(served)] || "application/octet-stream", ...headersFor(rules, path) });

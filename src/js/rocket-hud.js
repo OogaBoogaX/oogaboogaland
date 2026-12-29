@@ -1,7 +1,7 @@
 // Ooga Orbit HUD: builder, flight strip and meters, clamp gauge, calls/notices, results board.
 // Text and bars change only when their value does.
 //
-// The builder has a tab per part kind over tiles of each part, drawn once per page by `hud.renderIcon`; the
+// The builder has a tab per part kind over tiles of each part, drawn on first view by `hud.renderIcon`; the
 // readiness gauges for speed to spend and lift-off push; fact chips; the stack grouped by stage, with move
 // and remove through one delegated listener; problems, presets, pilot and Launch. Drag and drop runs on
 // pointer events alone: tiles onto the rocket (the scene's `slots` project its part boundaries) or into
@@ -18,7 +18,7 @@
   const MEDALS = { gold: 3600, silver: 2600, bronze: 1500 };
   const medalFor = (score) => score >= MEDALS.gold ? "gold" : score >= MEDALS.silver ? "silver" : score >= MEDALS.bronze ? "bronze" : null;
   const KIND_TAB = { pod: "Pods", shield: "Shields", engine: "Engines", tank: "Fuel", sep: "Knots", fins: "Fins" };
-  // Each part icon drawn once per visit; tiles and the stack show copies, so the cache never holds a tile.
+  // Each part icon drawn once per visit; the tile holds it, the stack and drag ghost take copies.
   // Emptied when the builder goes.
   const ICONS = new Map();
   const iconFor = (id) => {
@@ -104,6 +104,11 @@
     const groups = new Map(), tabs = new Map();
     const showKind = (kind) => {
       activeKind = kind;
+      // Paint the selected panel before exposing it. A tile keeps its canvas across tab changes.
+      const grid = groups.get(kind);
+      if (grid && !grid.querySelector("canvas")) {
+        for (const tile of grid.children) tile.prepend(iconFor(tile.dataset.id));
+      }
       for (const [k, g] of groups) g.hidden = k !== kind;
       for (const [k, t] of tabs) t.setAttribute("aria-pressed", String(k === kind));
     };
@@ -128,7 +133,9 @@
           b.className = "orbit-tile";
           b.dataset.id = p.id;
           b.title = `${p.note} · ${p.price} bananas`;
-          b.append(iconCopy(p.id), span(p.name, "orbit-tile-name"), span(keyStat(p), "orbit-tile-stat"), span(`${p.price}`, "orbit-price"));
+          const stat = keyStat(p);
+          b.setAttribute("aria-label", `Add ${p.name} for ${p.price} bananas. ${stat}`);
+          b.append(span(p.name, "orbit-tile-name"), span(stat, "orbit-tile-stat"), span(`${p.price}`, "orbit-price"));
           on(b, "click", () => {
             b.blur();
             onAdd(p.id);
@@ -212,14 +219,19 @@
         name.prepend(iconCopy(p.id, "orbit-mini"));
         const tools = document.createElement("span");
         tools.className = "orbit-tools";
-        tools.append(tool("↑", "orbit-tool", "up", i), tool("↓", "orbit-tool", "down", i), tool("×", "orbit-tool orbit-remove", "remove", i));
+        const up = tool("↑", "orbit-tool", "up", i), down = tool("↓", "orbit-tool", "down", i);
+        const remove = tool("×", "orbit-tool orbit-remove", "remove", i);
+        up.setAttribute("aria-label", "Move " + p.name + " up");
+        down.setAttribute("aria-label", "Move " + p.name + " down");
+        remove.setAttribute("aria-label", "Remove " + p.name);
+        tools.append(up, down, remove);
         li.append(name, tools);
         rows.push(li);
       }
       if (!rows.length) {
         const li = document.createElement("li");
         li.className = "orbit-empty";
-        li.textContent = "Empty pad. Pick a preset below, or tap an engine, fuel and a pod.";
+        li.textContent = "Empty pad. Pick a ready rocket or add an engine, fuel and a pod.";
         rows.push(li);
       }
       el.stack.replaceChildren(...rows);

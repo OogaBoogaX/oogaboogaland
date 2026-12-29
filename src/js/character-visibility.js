@@ -1,8 +1,15 @@
-// Character-attached UI shares one geometric visibility result per frame.
+// Character-attached UI shares one geometric visibility result per frame, held briefly between exact checks.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {}, { mat4 } = BL.math, { boundsOf } = BL.scene;
+  const BL = window.BL = window.BL || {}, { mat4, outwardBoxes } = BL.math, { boundsOf } = BL.scene;
   const UP = { x: 0, y: 1, z: 0 }, VERTICES = 64, FRAGMENTS = 1024, EPS = 1e-10;
+  // Whether scenery hides a character holds for HOLD seconds while its head keeps placing the anchor every frame.
+  // The answers past half of that are renewed with the first one due, sharing its pass over the scene's blockers. A view
+  // that moves farther than HOLD_MOVE or turns past HOLD_TURN (a cosine) since the answer asks again at once.
+  // One hidden behind rock is asked about ray by ray over its whole body: past RAYS in a frame the rest of the scan
+  // waits for the next, the last answer standing meanwhile (hidden, for one never answered). Every speaker gets
+  // RAYS_EACH of its own, enough to find one in plain view.
+  const HOLD = 0.1, HOLD_MOVE = 1, HOLD_TURN = 0.99, RAYS = 400, RAYS_EACH = 40;
   const meshes = new WeakMap(), sourceVertices = new WeakMap(), builds = new WeakMap();
   // A witness can lazily bake another actor sharing its source mesh. Keep that bake's cursor separate from
   // the visible-face cursor held across exposed(), so nested blocker queries cannot overwrite its polygon.
@@ -71,82 +78,202 @@
     }
     return pending;
   };
-  const buildMesh = function* (geometry, slice) {
-    const vertices = geometry.verts, nodes = [];
-    let count = 0;
-    for (let index = 0; index < geometry.faces.length; index++) {
-      if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-      const face = readFace(geometry, index);
-      if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
-    }
-    const indices = new Uint32Array(count * 3), boxes = new Float64Array(count * 6), order = new Uint32Array(count);
-    let n = 0;
-    for (let index = 0; index < geometry.faces.length; index++) {
-      if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-      const face = readFace(geometry, index);
-      if (face.visibility === false) continue;
-      for (let i = 1; i + 1 < face.i.length; i++) {
-        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
+  // Keep the long loops in ordinary functions. Only the outer traversal needs
+  // to suspend when an idle callback runs out of time.
+  const fillTriangles = (geometry, from, to, n, indices, boxes, order, keys) => {
+    const vertices = geometry.verts, data = BL.compactGeometry?.storageOf(geometry);
+    for (let index = from; index < to; index++) {
+      const face = data ? null : geometry.faces[index];
+      if (data ? data.flags[index] & 1 : face.visibility === false) continue;
+      // A packed face's corners run on in one array from its offset.
+      const ids = data ? data.indices : face.i, first = data ? data.offsets[index] : 0, end = data ? data.offsets[index + 1] : ids.length;
+      for (let i = first + 1; i + 1 < end; i++) {
+        const a = ids[first] * 3, b = ids[i] * 3, c = ids[i + 1] * 3;
         indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; order[n] = n;
-        for (let axis = 0; axis < 3; axis++) boxes[n * 6 + axis] = Math.min(vertices[a + axis], vertices[b + axis], vertices[c + axis]);
-        for (let axis = 0; axis < 3; axis++) boxes[n * 6 + axis + 3] = Math.max(vertices[a + axis], vertices[b + axis], vertices[c + axis]);
+        for (let axis = 0; axis < 3; axis++) {
+          const va = vertices[a + axis], vb = vertices[b + axis], vc = vertices[c + axis];
+          const low = Math.min(va, vb, vc), high = Math.max(va, vb, vc);
+          boxes[n * 6 + axis] = low; boxes[n * 6 + axis + 3] = high;
+          keys[n * 3 + axis] = low + high;
+        }
         n++;
       }
     }
-    const keys = new Float64Array(count * 3);
-    let ordered = true;
-    for (let i = 0; i < count; i++) for (let axis = 0; axis < 3; axis++) { const k = keys[i * 3 + axis] = boxes[i * 6 + axis] + boxes[i * 6 + axis + 3]; if (k !== k) ordered = false; }
+    return n;
+  };
+  const partition = (order, keys, axis, pivot, split, slice) => {
+    let { left, right } = split;
+    // Check only after making progress. A resumed scan may already be out of idle time.
+    let nextCheck = right - left - 512;
+    while (left <= right) {
+      while (keys[order[left] * 3 + axis] < pivot) left++;
+      while (keys[order[right] * 3 + axis] > pivot) right--;
+      if (left <= right) { const id = order[left]; order[left++] = order[right]; order[right--] = id; }
+      if (slice.until !== Infinity && right - left <= nextCheck) {
+        if (performance.now() >= slice.until) break;
+        nextCheck = right - left - 512;
+      }
+    }
+    split.left = left; split.right = right;
+    return left > right;
+  };
+  const growBox = (boxes, order, from, to, box) => {
+    let x0 = box[0], y0 = box[1], z0 = box[2], x1 = box[3], y1 = box[4], z1 = box[5];
+    for (let i = from; i < to; i++) {
+      const o = order[i] * 6;
+      x0 = Math.min(x0, boxes[o]); y0 = Math.min(y0, boxes[o + 1]); z0 = Math.min(z0, boxes[o + 2]);
+      x1 = Math.max(x1, boxes[o + 3]); y1 = Math.max(y1, boxes[o + 4]); z1 = Math.max(z1, boxes[o + 5]);
+    }
+    box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
+  };
+  // Triangle corners store component offsets (three times the vertex ID).
+  // Node counts include the complete subtree, and child IDs need a signed -1.
+  const offsetsFor = length => length <= 65536 ? Uint16Array : Uint32Array;
+  const rangesFor = count => count <= 65535 ? Uint16Array : Uint32Array;
+  const childrenFor = size => size <= 32768 ? Int16Array : Int32Array;
+  // The gallery walls already run in spatial order. Keep neighbouring
+  // triangles together and union their bounds bottom up. A first speech
+  // bubble then needs neither a median sort nor per-triangle scratch.
+  const orderedMesh = function* (vertices, data, slice) {
+    const { offsets, flags } = data;
+    let count = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (!(flags[f] & 1)) count += Math.max(0, offsets[f + 1] - offsets[f] - 2);
+    }
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), order = new Range(count);
+    // A complete tree stores each level contiguously. Split the original
+    // range evenly across the leaves, retaining the usual twelve-triangle cap.
+    let leaves = count ? 1 : 0;
+    while (leaves * 12 < count) leaves *= 2;
+    const size = Math.max(0, 2 * leaves - 1);
+    const Child = childrenFor(size), bounds = new Float64Array(size * 6), left = new Child(size), right = new Child(size);
+    const starts = new Range(size), counts = new Range(size);
+    let n = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (flags[f] & 1) continue;
+      const start = offsets[f];
+      for (let i = start + 2; i < offsets[f + 1]; i++) {
+        indices[3*n] = 3 * data.indices[start];
+        indices[3*n+1] = 3 * data.indices[i-1];
+        indices[3*n+2] = 3 * data.indices[i];
+        order[n] = n; n++;
+      }
+    }
+    for (let id = size - 1; id >= 0; id--) {
+      if (!(id & 63) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const at = id * 6;
+      if (id >= leaves - 1) {
+        left[id] = right[id] = -1;
+        const leaf = id - leaves + 1;
+        const from = starts[id] = Math.floor(leaf * count / leaves);
+        const end = Math.floor((leaf + 1) * count / leaves);
+        counts[id] = end - from;
+        for (let axis = 0; axis < 3; axis++) {
+          let lo = Infinity, hi = -Infinity;
+          for (let j = from * 3; j < end * 3; j++) {
+            const v = vertices[indices[j] + axis];
+            lo = Math.min(lo, v); hi = Math.max(hi, v);
+          }
+          bounds[at + axis] = lo; bounds[at + axis + 3] = hi;
+        }
+      } else {
+        const a = left[id] = 2 * id + 1, b = right[id] = a + 1;
+        for (let axis = 0; axis < 3; axis++) {
+          bounds[at + axis] = Math.min(bounds[a*6 + axis], bounds[b*6 + axis]);
+          bounds[at + axis + 3] = Math.max(bounds[a*6 + axis + 3], bounds[b*6 + axis + 3]);
+        }
+        starts[id] = starts[a];
+        counts[id] = counts[a] + counts[b];
+      }
+    }
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
+  };
+  const buildMesh = function* (geometry, slice) {
+    const orderedData = geometry.visibilityOrdered && BL.compactGeometry?.storageOf(geometry);
+    if (orderedData) return yield* orderedMesh(geometry.verts, orderedData, slice);
+    const vertices = geometry.verts, nodes = [];
+    // An immediate query drains the range. Idle work stops at 512-item boundaries.
+    const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);
+    const data = BL.compactGeometry?.storageOf(geometry), faceCount = geometry.faces.length;
+    let count = 0;
+    for (let index = 0; index < faceCount; index++) {
+      if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const face = data ? null : geometry.faces[index], size = data ? data.offsets[index + 1] - data.offsets[index] : face.i.length;
+      if (size > 2 && !(data ? data.flags[index] & 1 : face.visibility === false)) count += size - 2;
+    }
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
+    const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
+    let n = 0;
+    for (let i = 0; i < faceCount;) {
+      if (slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const end = chunkEnd(i, faceCount);
+      n = fillTriangles(geometry, i, end, n, indices, boxes, order, keys);
+      i = end;
+    }
+    const ordered = !keys.includes(NaN);
     let scratch = null;
-    // The BVH needs two equal-sized spatial halves, not a fully sorted range at
-    // every level. Partition around the median in place; equal keys still make
-    // progress. A bounded selection budget retains the sort fallback for unusual
-    // inputs, while ordinary bakes avoid repeated full sorts and their scratch.
-    const partition = function* (from, to, middle, axis) {
+    // A single resumable traversal. Save the right half while visiting the left,
+    // keeping the original node order without a generator per branch.
+    const pending = [];
+    let from = 0, to = count;
+    while (from < to) {
+      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = from; i < to;) {
+        if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+        const end = chunkEnd(i, to);
+        growBox(boxes, order, i, end, box);
+        i = end;
+      }
+      const node = { box, from, to, left: -1, right: -1 };
+      nodes.push(node);
+      if (to - from <= 12) {
+        if (!pending.length) break;
+        const parent = pending.pop();
+        parent.right = nodes.length;
+        from = (parent.from + parent.to) >>> 1;
+        to = parent.to;
+        continue;
+      }
+      let axis = 0;
+      if (box[4] - box[1] > box[3] - box[0]) axis = 1;
+      if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
+      const middle = (from + to) >>> 1;
+      // Split at the median without sorting both halves. Bound selection work on unusual inputs.
       let lo = from, hi = to - 1, budget = 2 * Math.ceil(Math.log2(to - from));
       while (lo < hi) {
         if (slice.until !== Infinity && performance.now() >= slice.until) yield;
         if (!ordered || --budget < 0) {
           if (!scratch) scratch = BL.math.sortScratch(count);
           BL.math.sortByKey(order, lo, hi + 1, keys, 3, axis, scratch);
-          return;
+          break;
         }
         const a = keys[order[lo] * 3 + axis], b = keys[order[(lo + hi) >>> 1] * 3 + axis], c = keys[order[hi] * 3 + axis];
         const pivot = a < b ? b < c ? b : Math.max(a, c) : a < c ? a : Math.max(b, c);
-        let left = lo, right = hi;
-        while (left <= right) {
-          if (!(left & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-          while (keys[order[left] * 3 + axis] < pivot) left++;
-          while (keys[order[right] * 3 + axis] > pivot) right--;
-          if (left <= right) { const id = order[left]; order[left++] = order[right]; order[right--] = id; }
-        }
-        if (middle <= right) hi = right;
-        else if (middle >= left) lo = left;
-        else return;
+        split.left = lo; split.right = hi;
+        while (!partition(order, keys, axis, pivot, split, slice)) yield;
+        if (middle <= split.right) hi = split.right;
+        else if (middle >= split.left) lo = split.left;
+        else break;
       }
-    };
-    const build = function* (from, to) {
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-      for (let i = from; i < to; i++) {
-        if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-        const o = order[i] * 6;
-        x0 = Math.min(x0, boxes[o]); y0 = Math.min(y0, boxes[o + 1]); z0 = Math.min(z0, boxes[o + 2]);
-        x1 = Math.max(x1, boxes[o + 3]); y1 = Math.max(y1, boxes[o + 4]); z1 = Math.max(z1, boxes[o + 5]);
-      }
-      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
-      const index = nodes.length, node = { box, from, to, left: -1, right: -1 }; nodes.push(node);
-      if (to - from > 12) {
-        let axis = 0;
-        if (box[4] - box[1] > box[3] - box[0]) axis = 1;
-        if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
-        const middle = (from + to) >>> 1;
-        yield* partition(from, to, middle, axis);
-        node.left = yield* build(from, middle); node.right = yield* build(middle, to);
-      }
-      return index;
-    };
-    if (count) yield* build(0, count);
-    return { vertices, indices, order, nodes };
+      pending.push(node);
+      node.left = nodes.length;
+      to = middle;
+    }
+    // Keep one tree for both character visibility and object outlines. Only the builder needs node objects.
+    const size = nodes.length, bounds = new Float64Array(size * 6);
+    const Child = childrenFor(size), left = new Child(size), right = new Child(size), starts = new Range(size), counts = new Range(size);
+    for (let i = 0; i < size; i++) {
+      if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const node = nodes[i];
+      bounds.set(node.box, i * 6);
+      left[i] = node.left; right[i] = node.right;
+      starts[i] = node.from; counts[i] = node.to - node.from;
+    }
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
     let records = new WeakMap(), memo = new WeakMap();
@@ -154,6 +281,7 @@
     const clipA = new Float64Array(VERTICES * 4), clipB = new Float64Array(VERTICES * 4), projected = new Float64Array(VERTICES * 2);
     const insideA = new Float64Array(VERTICES * 2), insideB = new Float64Array(VERTICES * 2), outside = new Float64Array(VERTICES * 2);
     const fragments = new Float64Array(FRAGMENTS * VERTICES * 2), counts = new Uint8Array(FRAGMENTS);
+    let clock = 0, rays = 0, rayBudget = Infinity, rayLimit = Infinity, scanFrom = 0, scanned = 0, paused = false;
     let frame = 0, viewVersion = 0, candidateCount = 0, prepared = false, width = 1, height = 1, tanX = 1, tanY = 1, invTanX = 1, invTanY = 1, sideX = 1, sideY = 1, near = 0.1, far = 1000;
     let orthoMix = 0, perspective = 1, projectionOffset = 0;
     const ray = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
@@ -186,7 +314,7 @@
       if (!list) { list = []; records.set(node, list); }
       const index = instance + 1;
       let entry = list[index];
-      if (!entry) { entry = { node, inverse: mat4.create(), camera: mat4.create(), world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
+      if (!entry) { entry = { node, inverse: null, camera: null, world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, maxDepth: Infinity, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
       const geometry = node.geometry, w = entry.world;
       const cloudOffset = node.matrixCloud && renderOpts ? Math.min(0, (renderOpts.cutawayCloudY || 0) - world[offset + 13]) * (renderOpts.cutawayCloudMix || 0) : 0;
       let changed = entry.geometry !== geometry || entry.cloudOffset !== cloudOffset;
@@ -239,25 +367,37 @@
     const projectEntry = (entry) => {
       if (!entry.projectionDirty) return;
       entry.projectionDirty = false;
+      // Only a projected candidate needs camera storage. Only a ray that
+      // reaches its bounds below needs the inverse. Both survive future frames.
+      if (!entry.camera) entry.camera = mat4.create();
       mat4.multiply(entry.camera, view, entry.world);
       const m = entry.camera, bounds = entry.bounds;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minDepth = Infinity;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minDepth = Infinity, maxDepth = -Infinity;
+      let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
       for (let i = 0; i < 8; i++) {
         const bx = i & 1 ? bounds.max[0] : bounds.min[0], by = i & 2 ? bounds.max[1] : bounds.min[1], bz = i & 4 ? bounds.max[2] : bounds.min[2];
         const depth = -(m[2] * bx + m[6] * by + m[10] * bz + m[14]);
-        minDepth = Math.min(minDepth, depth);
+        minDepth = Math.min(minDepth, depth); maxDepth = Math.max(maxDepth, depth);
+        const x = m[0] * bx + m[4] * by + m[8] * bz + m[12], y = m[1] * bx + m[5] * by + m[9] * bz + m[13];
+        left = Math.min(left, x); right = Math.max(right, x); bottom = Math.min(bottom, y); top = Math.max(top, y);
         if (depth <= near) continue;
         const span = projectionDepth(depth);
-        const px = (m[0] * bx + m[4] * by + m[8] * bz + m[12]) / (span * tanX), py = (m[1] * bx + m[5] * by + m[9] * bz + m[13]) / (span * tanY);
+        const px = x / (span * tanX), py = y / (span * tanY);
         minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
       }
-      // Perspective extrema lie at box corners only when the whole box is
-      // in front of the near plane. Straddlers keep the full exact query.
+      // A near-plane cut adds vertices between corners. Enclose their
+      // projection with the full camera-space extents at the cut depth.
+      if (minDepth <= near) {
+        const span = projectionDepth(near);
+        minX = Math.min(minX, left / (span * tanX)); maxX = Math.max(maxX, right / (span * tanX));
+        minY = Math.min(minY, bottom / (span * tanY)); maxY = Math.max(maxY, top / (span * tanY));
+      }
       // Allow Float32 transform rounding before the exact local ray test.
       const margin = 1e-6 * Math.max(1, Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY));
-      entry.minX = minDepth > near ? minX - margin : -Infinity; entry.minY = minDepth > near ? minY - margin : -Infinity;
-      entry.maxX = minDepth > near ? maxX + margin : Infinity; entry.maxY = minDepth > near ? maxY + margin : Infinity;
+      entry.minX = minX - margin; entry.minY = minY - margin;
+      entry.maxX = maxX + margin; entry.maxY = maxY + margin;
       entry.minDepth = minDepth - 1e-6 * Math.max(1, Math.abs(minDepth));
+      entry.maxDepth = maxDepth + 1e-6 * Math.max(1, Math.abs(maxDepth));
     };
     // Smoke and phase fields are translucent; their effects do not cover UI. Surface overlays (`surfaceOverlay`: the
     // path's 25k tiles, banner marks, totem paint) lie on a backing that already covers whatever they would. Not every
@@ -266,21 +406,39 @@
       const geometry = node.geometry;
       return geometry && geometry.faces && geometry.faces.length && !geometry.matrixGlyph && !geometry.surfaceOverlay
         && !geometry.mirrorRippleOnly && !node.mirrorRippleOnly && !node.mirrorPortal
+        && !(renderOpts?.streaming?.has(geometry) && !renderer.geometryReady(geometry))
         && !(node.smokeOpacity < 1) && !(renderOpts?.birdsEyeCutaway && geometry.cutawayHide);
     };
-    const visit = (node) => {
+    // A near speaker cannot be hidden by scenery behind its farthest
+    // vertex. Reject whole transformed boxes before caching individual
+    // instance poses. A second speaker gets the complete list below.
+    const behind = (b, m, i, limit) => {
+      if (m[i+3] || m[i+7] || m[i+11] || m[i+15] !== 1) return false;
+      const x = view[2], y = view[6], z = view[10];
+      const a = x*m[i] + y*m[i+1] + z*m[i+2];
+      const c = x*m[i+4] + y*m[i+5] + z*m[i+6];
+      const d = x*m[i+8] + y*m[i+9] + z*m[i+10];
+      const nearZ = -(x*m[i+12] + y*m[i+13] + z*m[i+14] + view[14])
+        - a*(a > 0 ? b.max[0] : b.min[0]) - c*(c > 0 ? b.max[1] : b.min[1]) - d*(d > 0 ? b.max[2] : b.min[2]);
+      return nearZ > limit;
+    };
+    let limited = false;
+    const visit = (node, limit = Infinity) => {
       if (!node.visible || node.cameraHidden) return;
       if (blockerGeometry(node)) {
         if (node.instanceData) {
           const data = node.instanceData, count = node.drawInstanceCount === undefined ? node.instanceCount : Math.min(node.instanceCount, node.drawInstanceCount);
-          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1) add(node, data, i * 20, i);
-        } else add(node, node.world);
+          const bounds = limit < Infinity && !node.matrixCloud && count ? boundsOf(node.geometry) : null;
+          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1 &&
+            (!bounds || !behind(bounds, data, i * 20, limit))) add(node, data, i * 20, i);
+        } else if (limit === Infinity || node.matrixCloud || !behind(boundsOf(node.geometry), node.world, 0, limit)) add(node, node.world);
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, limit);
     };
-    const prepare = () => {
-      if (prepared) return;
-      prepared = true; active.length = 0;
+    let viewFrame = -1;
+    const updateView = () => {
+      if (viewFrame === frame) return;
+      viewFrame = frame;
       const size = renderer.size, tangent = Math.tan(camera.fov / 2);
       const mix = camera.orthoHeight > 0 ? Math.max(0, Math.min(1, camera.orthoMix || 0)) : 0;
       const offset = mat4.projectionDepth(0, camera.fov, mix, camera.orthoHeight || 0);
@@ -294,19 +452,42 @@
         sideX = Math.hypot(1, perspective * tanX); sideY = Math.hypot(1, perspective * tanY);
         view.set(nextView); viewVersion++;
       }
-      visit(root);
     };
-    const rayBox = (box, x, y, z, dx, dy, dz, limit, min = box.min, max = box.max) => {
+    const prepare = owner => {
+      if (prepared) {
+        if (limited) {
+          active.length = 0;
+          visit(root);
+          limited = false;
+        }
+        return true;
+      }
+      active.length = 0;
+      updateView();
+      // A line from outside the view needs no blocker list. Use the very
+      // same conservative part bounds as the full visit, then restore its order.
+      visit(owner);
+      if (!active.length) return false;
+      actorBack = -Infinity;
+      boundActor(owner);
+      active.length = 0;
+      limited = actorBack < 16 && actorBack > 0;
+      visit(root, limited ? actorBack + 0.1 : Infinity);
+      prepared = true;
+      return true;
+    };
+    const rayBox = (box, x, y, z, dx, dy, dz, limit, at = 0, min = box.min, max = box.max) => {
       let low = near, high = limit;
       for (let axis = 0; axis < 3; axis++) {
         const p = axis === 0 ? x : axis === 1 ? y : z, d = axis === 0 ? dx : axis === 1 ? dy : dz;
-        const a = min ? min[axis] : box[axis], b = max ? max[axis] : box[axis + 3];
+        const a = min ? min[axis] : box[at + axis], b = max ? max[axis] : box[at + axis + 3];
         if (Math.abs(d) < 1e-15) { if (p < a || p > b) return false; }
         else { const u = (a - p) / d, v = (b - p) / d; low = Math.max(low, Math.min(u, v)); high = Math.min(high, Math.max(u, v)); if (high < low) return false; }
       }
       return true;
     };
     const nearest = (sx, sy, depth, owner) => {
+      rays++;
       let dx, dy, dz;
       if (orthoMix) {
         mat4.rayFromView(ray, view, width, height, camera.fov, camera.position, (sx + 1) * width / 2, (1 - sy) * height / 2, orthoMix, camera.orthoHeight);
@@ -323,18 +504,22 @@
       for (let candidate = 0; candidate < candidateCount; candidate++) {
         const entry = candidates[candidate];
         if (sx < entry.minX || sx > entry.maxX || sy < entry.minY || sy > entry.maxY || entry.minDepth >= hitDepth) continue;
-        if (entry.inverseDirty) { mat4.invert(entry.inverse, entry.world); entry.inverseDirty = false; }
+        if (entry.inverseDirty) {
+          if (!entry.inverse) entry.inverse = mat4.create();
+          mat4.invert(entry.inverse, entry.world);
+          entry.inverseDirty = false;
+        }
         const m = entry.inverse;
         const x = m[0] * ray.ox + m[4] * ray.oy + m[8] * ray.oz + m[12], y = m[1] * ray.ox + m[5] * ray.oy + m[9] * ray.oz + m[13], z = m[2] * ray.ox + m[6] * ray.oy + m[10] * ray.oz + m[14];
         const ux = m[0] * dx + m[4] * dy + m[8] * dz, uy = m[1] * dx + m[5] * dy + m[9] * dz, uz = m[2] * dx + m[6] * dy + m[10] * dz;
         if (!rayBox(entry.bounds, x, y, z, ux, uy, uz, hitDepth)) continue;
         const mesh = meshOf(entry.geometry), v = mesh.vertices, indices = mesh.indices;
-        let top = mesh.nodes.length ? 1 : 0; stack[0] = 0;
+        let top = mesh.counts.length ? 1 : 0; stack[0] = 0;
         while (top) {
-          const node = mesh.nodes[stack[--top]];
-          if (!rayBox(node.box, x, y, z, ux, uy, uz, hitDepth)) continue;
-          if (node.left >= 0) { stack[top++] = node.left; stack[top++] = node.right; continue; }
-          for (let i = node.from; i < node.to; i++) {
+          const id = stack[--top];
+          if (!rayBox(mesh.bounds, x, y, z, ux, uy, uz, hitDepth, id * 6)) continue;
+          if (mesh.left[id] >= 0) { stack[top++] = mesh.left[id]; stack[top++] = mesh.right[id]; continue; }
+          for (let i = mesh.starts[id], end = i + mesh.counts[id]; i < end; i++) {
             const at = mesh.order[i] * 3, a = indices[at], b = indices[at + 1], c = indices[at + 2];
             const abx = v[b] - v[a], aby = v[b + 1] - v[a + 1], abz = v[b + 2] - v[a + 2], acx = v[c] - v[a], acy = v[c + 1] - v[a + 1], acz = v[c + 2] - v[a + 2];
             const px = uy * acz - uz * acy, py = uz * acx - ux * acz, pz = ux * acy - uy * acx, determinant = abx * px + aby * py + abz * pz;
@@ -469,17 +654,19 @@
       }
       return false;
     };
-    const visiblePart = (node, owner) => {
-      if (!node.visible || node.cameraHidden) return false;
+    // Counts the faces it passes in `scanned`, starts at the `scanFrom`th and stops, `paused`, once the frame's rays are spent.
+    const visiblePart = (node, owner, skip) => {
+      if (node === skip || !node.visible || node.cameraHidden) return false;
       const entry = records.get(node)?.[0], geometry = node.geometry;
-      if (entry && entry.frame === frame && geometry) for (let index = 0; index < geometry.faces.length; index++) {
+      if (entry && entry.frame === frame && geometry) for (let index = Math.min(geometry.faces.length, Math.max(0, scanFrom - scanned)), before = (scanned += geometry.faces.length) - geometry.faces.length; index < geometry.faces.length; index++) {
+        if (rays >= rayLimit) { scanned = before + index; paused = true; return false; }
         const face = readFace(geometry, index, visibleCursors);
         for (let i = 1; i + 1 < face.i.length; i++) {
           const count = projectTriangle(entry, face.i[0] * 3, face.i[i] * 3, face.i[i + 1] * 3);
           if (count >= 3 && area(projected, count) >= 1e-14 && exposed(count, owner)) return true;
         }
       }
-      for (const child of node.children) if (visiblePart(child, owner)) return true;
+      for (const child of node.children) { if (visiblePart(child, owner, skip)) return true; if (paused) return false; }
       return false;
     };
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
@@ -489,6 +676,7 @@
       if (!node.visible || node.cameraHidden) return;
       const entry = records.get(node)?.[0];
       if (entry && entry.frame === frame) {
+        projectEntry(entry);
         const v = entry.geometry.verts, m = entry.camera;
         for (let i = 0; i < v.length; i += 3) {
           const x = v[i], y = v[i + 1], z = v[i + 2];
@@ -502,46 +690,78 @@
       }
       for (const child of node.children) projectHead(child);
     };
-    let actorMinX = Infinity, actorMinY = Infinity, actorMaxX = -Infinity, actorMaxY = -Infinity;
+    let actorMinX = Infinity, actorMinY = Infinity, actorMaxX = -Infinity, actorMaxY = -Infinity, actorBack = -Infinity;
     const boundActor = (node) => {
       if (!node.visible || node.cameraHidden) return;
       const entry = records.get(node)?.[0];
       if (entry && entry.frame === frame) {
         projectEntry(entry);
+        actorBack = Math.max(actorBack, entry.maxDepth);
         actorMinX = Math.min(actorMinX, entry.minX); actorMinY = Math.min(actorMinY, entry.minY);
         actorMaxX = Math.max(actorMaxX, entry.maxX); actorMaxY = Math.max(actorMaxY, entry.maxY);
       }
       for (const child of node.children) boundActor(child);
     };
     const selectCandidates = (owner) => {
-      actorMinX = actorMinY = Infinity; actorMaxX = actorMaxY = -Infinity;
+      actorMinX = actorMinY = Infinity; actorMaxX = actorMaxY = actorBack = -Infinity;
       boundActor(owner);
       const previous = candidateCount; candidateCount = 0;
       // One conservative character bound excludes unrelated scenery before
       // thousands of exact witness rays, preserving the active entry order.
       for (const entry of active) {
-        if (entry.maxX < actorMinX || entry.minX > actorMaxX || entry.maxY < actorMinY || entry.minY > actorMaxY || belongs(entry.node, owner)) continue;
+        if (entry.minDepth > actorBack || entry.maxX < actorMinX || entry.minX > actorMaxX || entry.maxY < actorMinY || entry.minY > actorMaxY || belongs(entry.node, owner)) continue;
         projectEntry(entry);
-        if (entry.maxX >= actorMinX && entry.minX <= actorMaxX && entry.maxY >= actorMinY && entry.minY <= actorMaxY) candidates[candidateCount++] = entry;
+        if (entry.minDepth <= actorBack && entry.maxDepth >= near && entry.maxX >= actorMinX && entry.minX <= actorMaxX && entry.maxY >= actorMinY && entry.minY <= actorMaxY) candidates[candidateCount++] = entry;
       }
       for (let i = candidateCount; i < previous; i++) candidates[i] = null;
     };
+    // Only an answer the head can place holds: with no head in view the anchor is the witness itself, found anew.
+    const held = (result) => {
+      if (!(clock - result.at < (prepared ? HOLD / 2 : HOLD))) return false;
+      const p = camera.position, dx = p.x - result.eyeX, dy = p.y - result.eyeY, dz = p.z - result.eyeZ;
+      return dx * dx + dy * dy + dz * dz < HOLD_MOVE * HOLD_MOVE
+        && view[2] * result.backX + view[6] * result.backY + view[10] * result.backZ > HOLD_TURN;
+    };
+    const placeByHead = (result, head) => {
+      headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
+      projectHead(head);
+      if (headTop === Infinity) return false;
+      result.x = (headMinX + headMaxX) / 2; result.y = headTop;
+      return true;
+    };
+    const forget = (result) => { result.at = -Infinity; result.seen = false; result.scan = 0; return result; };
     const query = (cave) => {
       let result = memo.get(cave);
-      if (!result) { result = { frame: -1, visible: false, x: 0, y: 0 }; memo.set(cave, result); }
+      if (!result) { result = { frame: -1, visible: false, x: 0, y: 0, at: -Infinity, seen: false, scan: 0, eyeX: 0, eyeY: 0, eyeZ: 0, backX: 0, backY: 0, backZ: 0 }; memo.set(cave, result); }
       if (result.frame === frame) return result;
       result.frame = frame; result.visible = false;
-      if (!present(cave.root) || occluded && occluded(cave)) return result;
-      prepare();
-      selectCandidates(cave.root);
-      if (!visiblePart(cave.root, cave.root)) return result;
-      result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2;
-      // the drawn head (a clanker's new body draws its own: agent.visualHead)
-      const head = cave.visualHead || cave.parts.head;
-      if (present(head)) {
-        headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        projectHead(head);
-        if (headTop !== Infinity) { result.x = (headMinX + headMaxX) / 2; result.y = headTop; }
+      if (!present(cave.root) || occluded && occluded(cave)) return forget(result);
+      updateView();
+      const head = cave.visualHead || cave.parts?.head, shown = present(head);
+      const first = shown && belongs(head, cave.root) ? head : null;
+      if (first && held(result)) {
+        if (!result.seen) return result;
+        const count = active.length;
+        visit(head);
+        result.visible = placeByHead(result, head);
+        active.length = count;
+      }
+      if (!result.visible) {
+        if (!prepare(cave.root)) return forget(result);
+        selectCandidates(cave.root);
+        // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
+        scanFrom = first ? result.scan : 0; scanned = 0; paused = false;
+        rayLimit = first ? Math.max(rayBudget, rays + RAYS_EACH) : Infinity;
+        const seen = first && visiblePart(first, cave.root) || !paused && visiblePart(cave.root, cave.root, first);
+        if (paused) result.scan = scanned;
+        else {
+          const p = camera.position;
+          result.scan = 0; result.at = first ? clock : -Infinity; result.seen = seen;
+          result.eyeX = p.x; result.eyeY = p.y; result.eyeZ = p.z;
+          result.backX = view[2]; result.backY = view[6]; result.backZ = view[10];
+        }
+        if (seen) { result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2; if (shown) placeByHead(result, head); }
+        else if (paused && result.seen) result.visible = placeByHead(result, head);
       }
       result.x = Math.max(0, Math.min(width, result.x)); result.y = Math.max(0, Math.min(height, result.y));
       return result;
@@ -598,7 +818,12 @@
     };
     return {
       warm,
-      begin: () => { frame++; prepared = false; },
+      // `dt` advances the hold; without it nothing is held or put off and every answer is found whole.
+      begin: (dt) => {
+        frame++; prepared = false; rays = 0;
+        if (dt === undefined) { clock = 0; rayBudget = Infinity; memo = new WeakMap(); }
+        else { clock += dt; rayBudget = RAYS; }
+      },
       visible: (cave) => query(cave).visible,
       anchor: (cave, out) => { const result = query(cave); if (!result.visible) return false; out.x = result.x; out.y = result.y; return true; },
       dispose: () => { if (warming) cancelIdleCallback(warming); warming = 0; active.length = candidates.length = candidateCount = 0; records = new WeakMap(); memo = new WeakMap(); hitEntry = null; }

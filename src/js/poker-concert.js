@@ -355,10 +355,10 @@
  const {wings,lounges,couches,coffee}=BL.pokerTreasuryLayout.outline,visitors=[];
  const floor=BL.pokerTreasuryLayout.bounds.deck;
  const [bar,booth]=wings;
- // The bar and listening booth look toward the nearer gaming table.
+ // Fan the seats toward the nearer poker row before turning the whole booth inward.
  const rowZ=z-BL.pokerTreasuryLayout.deck.rowGap/2;
  const seatYaw=(wing,x,dz)=>Math.atan2(Math.sign(wing.x)*BL.pokerTreasuryLayout.deck.pokerX-wing.x-x,rowZ-wing.z-dz);
- const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
+ const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z,booth.yaw);
  const plush="#a03950",lacquer="#371f28",jade="#175447";
  // Give all six rugs one woven surface. Keep them outside the stage's
  // Canvas depth layer so both renderers can use the pile texture.
@@ -366,7 +366,7 @@
    const mat=put(deck,rug,x,.076,z,yaw);
    mat.rotation.x=-pi/2;mat.scale.x=span;
  };
- layRug(bar.x,bar.z,0);layRug(booth.x,booth.z,0);
+ layRug(bar.x,bar.z,0);layRug(booth.x,booth.z,booth.yaw);
  const parts=[box(0,1.51,-1.56,4.77,2.94,.26,wood),box(0,1.67,-1.4,4.52,2.49,.12,green)];
  for(const h of [.89,1.64,2.39,2.98]){
    parts.push(box(0,h,-1.32,4.88,.112,.61,wood),box(0,h,-1,4.92,.043,.035,brass,.66),
@@ -457,13 +457,15 @@
    roll([[0,-.48],[.125,-.43],[.145,-.32],[.145,.46],[.13,.545],[0,.545]],velvet,.39),
    roll([[.143,.445],[.15,.45],[.15,.475],[.143,.48],[.134,.541],[.12,.56],[0,.56]],brass,.53),
    roll([[0,.56],[.102,.56],[.096,.576],[0,.576]],pine,.4),lens(0,1.01,.577,.046,gold,.62));
+ const boothCos=Math.cos(booth.yaw),boothSin=Math.sin(booth.yaw);
  for(const x of [-1.98,-.66,.66,1.98]){
    const z=-1.13+.045*x*x,yaw=seatYaw(booth,x,z);
    const node=put(salon,cushion,x,0,z,yaw);
    if(Math.abs(x)>1)put(node,armrest,Math.sign(x)*.61,0,0);
-   visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
+   visitors.push({node,label:"Listening booth",x:booth.x+x*boothCos+z*boothSin,
+     z:booth.z+z*boothCos-x*boothSin,floor,top:.79,yaw:booth.yaw+yaw});
  }
- const {tableZ,tableW,tableD,lampX,lampZ}=booth;
+ const {tableZ,tableW,tableD}=booth;
  // Turn the walnut apron, two brass fillets and recessed teal field in
  // one profile. The outer lip follows the collision ellipse exactly.
  function salonTop(w,d,y){
@@ -527,10 +529,6 @@
  const drinks=[[-.69,-.08,2],[-.40,.235,0],[.40,.21,1],[.71,-.085,3]];
  for(const [x,z,kind] of drinks)setGlass(salon,x,top,tableZ+z,kind);
  put(salon,M.merge(...table),0,0,tableZ);
- for(const side of [-1,1]){
-   put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
-   put(salon,lamp,side*lampX,1.76,lampZ);
- }
  // The listeners keep their hands free. Only the seats on a service route take drinks.
  const guestAt=(spot,id)=>{
    const cast=BL.pokerCrowdModels.CAST.find(c=>c.id===id);
@@ -692,6 +690,7 @@
  // pouring tools in one frame, with the waiter's feet back on the deck.
  const rise=.33,lip=.73;
  work=put(counter,null,0,rise,0);
+ work.visible=false;
  const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
  server.poseManaged(1,0,-rise,0,pi,0,false,true);
  const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
@@ -708,20 +707,22 @@
  // from the last handoff. Both legs end square to the counter.
  const pickup=-.46,collectZ=lip+1.96,offerZ=visitors[1].z-bar.z+1.86;
  const leftX=visitors[1].x-bar.x-.67,rightX=visitors[2].x-bar.x-.92;
+ // A fifth entry on a step is the curve it walks, in hall metres: the waiter faces along it, turning out of his last
+ // pose and into the next as he goes.
+ const barWalk=(x,z,u,v)=>BL.rollerMotion.curve([[x+bar.x,z+bar.z],[u+bar.x,v+bar.z]]);
  const barRoute=[
    [0,pickup,collectZ,pi],[.32,pickup,collectZ,pi],[1.3,pickup,offerZ,pi],
    [2.3,rightX,offerZ,pi],[4,rightX,offerZ,pi],[6.3,leftX,offerZ,pi],
-   [8,leftX,offerZ,pi],[8.65,leftX,offerZ,1.5*pi],[10.4,-3.77,3.15,1.58*pi],
-   [11.4,-3.77,3.15,2.25*pi],[12.2,-3.77,3.15,2.25*pi],[12.8,-3.77,3.15,2.45*pi],
-   [14.5,leftX,offerZ,3*pi],[16.2,leftX,offerZ,3*pi],[18.5,rightX,offerZ,3*pi],
+   [8,leftX,offerZ,pi],[10.4,-3.77,3.15,1.58*pi,barWalk(leftX,offerZ,-3.77,3.15)],
+   [11.4,-3.77,3.15,2.25*pi],[12.2,-3.77,3.15,2.25*pi],
+   [14.5,leftX,offerZ,3*pi,barWalk(-3.77,3.15,leftX,offerZ)],[16.2,leftX,offerZ,3*pi],[18.5,rightX,offerZ,3*pi],
    [20.2,rightX,offerZ,3*pi],[21.1,pickup,offerZ,3*pi],[22.1,pickup,collectZ,3*pi],
    [keeper.ready,pickup,collectZ,3*pi]
  ];
- // Map the shared aisles into the counter frame once. Walk out and
- // retrace the same clear stretch after both empties are on the tray.
- const loungeTrip=(bay,index)=>{
-   const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
-   const lane=lanes[index?4:1]-bar.x,back=crossAisles[0]-bar.z;
+ // Map the shared aisles into the counter frame once. Walk out on one curve
+ // and retrace it after both empties are on the tray.
+ const loungeTrip=function* (bay,index){
+   const {west,east,back,gap,behind}=BL.rollerMotion.aisles;
    const inward=Math.sin(bay.yaw),face=-bay.yaw;
    const stop=bay.x-bar.x+inward*(coffee.z-coffee.d-.51),mid=bay.z-bar.z;
    // Face the couch squarely. Offset each stop by the distance from the
@@ -730,24 +731,18 @@
    const route=[[0,pickup,collectZ,pi],[.32,pickup,collectZ,pi],[1.3,pickup,offerZ,pi]];
    let t=1.3;
    const add=(seconds,x,z,yaw)=>route.push([t+=seconds,x,z,yaw]);
-   const walk=(x,z)=>{
-     const [,u,v,yaw]=route.at(-1),heading=Math.atan2(x-u,z-v);
-     if(Math.cos(heading-yaw)<.99)add(.58,u,v,heading);
-     add(.43+Math.hypot(x-u,z-v)/3.35,x,z,heading);
+   const walk=(path,yaw)=>{
+     const curve=BL.rollerMotion.curve(path),[x,z]=path.at(-1);
+     route.push([t+=.43+curve.length/3.35,x-bar.x,z-bar.z,yaw,curve]);
    };
-   const exit=pickup+Math.sign(lane-pickup)*3.3;
-   // Round the north end of the table, then turn down the cushion aisle.
-   const edge=mid-coffee.w-1.1;
-   const path=[[exit,back]];
-   // Cross behind the quartet couch, never between it and the stage.
-   const {view,behind}=BL.pokerTreasuryLayout.outline,vx=view.x-bar.x,row=behind-bar.z;
-   if(Math.min(exit,lane)<vx-view.w && Math.max(exit,lane)>vx+view.w){
-     const near=lane>exit?lanes[2]-bar.x:lanes[3]-bar.x,far=lane>exit?lanes[3]-bar.x:lanes[2]-bar.x;
-     path.push([near,back],[near,row],[far,row],[far,back]);
-   }
-   path.push([lane,back],[lane,edge],[stop,edge],[stop,right]);
-   for(const [x,z] of path)walk(x,z);
-   add(.58,stop,right,face);
+   // Round the tables' carpets, to behind the quartet couch on the way east, never between it and the stage. Then come straight
+   // down the cushion aisle.
+   const path=[[pickup+bar.x,offerZ+bar.z]];
+   if(index)path.push([-gap-1.6,back],[-gap,-65],[1.6-gap,behind],[gap-1.6,behind],[gap,-65],[gap+1.6,back],[east,back],[east,bay.z-4]);
+   else path.push([west,back],[west,bay.z-4]);
+   path.push([stop+bar.x,bay.z-4],[stop+bar.x,right+bar.z]);
+   yield* BL.buildTasks.pause(slice);
+   walk(path,face);
    const arrival=t;
    add(1.82,stop,right,face);
    add(.95,stop,centre,face);
@@ -760,16 +755,16 @@
    add(1.82,stop,centre,face);
    add(.95,stop,right,face);
    add(1.82,stop,right,face);
-   for(let i=path.length-2;i>=0;i--)walk(...path[i]);
-   walk(pickup,offerZ);
-   add(.45,pickup,offerZ,pi);
+   yield* BL.buildTasks.pause(slice);
+   walk(path.reverse(),pi);
    add(.98,pickup,collectZ,pi);
    add(.5,pickup,collectZ,pi);
    return {route,ready:t,guests:[regulars[index*3+1],regulars[index*3+2]],
      take:[arrival+2.87,arrival+.1],give:[collect+.1,collect+2.87]};
  };
- const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]},
-   ...lounges.map(loungeTrip)];
+ const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]}];
+ for(let i=0;i<lounges.length;i++)trips.push(yield* loungeTrip(lounges[i],i));
+ yield* BL.buildTasks.pause(slice);
  let cycle=0;
  for(const trip of trips){
    trip.duration=trip.ready+keeper.exchange;
@@ -779,6 +774,7 @@
      r.skipped=-1;
    }
  }
+ const stride={x:0,z:0,moving:false,face:0};
  function carry(dt,trip,t,calm){
    const route=trip.route;
    let j=1;
@@ -787,10 +783,18 @@
    // Ease at the corners, but keep a steady stride down long aisles.
    const ramp=Math.min(.5,.43/duration),v=Math.min(u,1-u);
    const d=(v<ramp?.5*v*v/ramp:v-.5*ramp)/(1-ramp),k=u<.5?d:1-d;
-   const dx=b[1]-a[1],dz=b[2]-a[2],turn=b[3]-a[3];
-   const yaw=a[3]+Math.atan2(Math.sin(turn),Math.cos(turn))*smooth(u,0,1);
-   const speed=Math.hypot(dx,dz)*Math.min(1,v/ramp)/(duration*(1-ramp));
-   server.poseManaged(dt,lerp(a[1],b[1],k),-rise,lerp(a[2],b[2],k),yaw,
+   const path=b[4],turn=b[3]-a[3];
+   let dx=b[1]-a[1],dz=b[2]-a[2],x=lerp(a[1],b[1],k),z=lerp(a[2],b[2],k),yaw=a[3]+Math.atan2(Math.sin(turn),Math.cos(turn))*smooth(u,0,1);
+   if(path){
+     const d=k*path.length;
+     BL.rollerMotion.along(path,d,stride);
+     x=stride.x-bar.x;z=stride.z-bar.z;yaw=stride.face;dx=Math.sin(yaw);dz=Math.cos(yaw);
+     const off=a[3]-yaw,on=b[3]-yaw,swing=Math.min(1.8,path.length/2);
+     yaw+=Math.atan2(Math.sin(off),Math.cos(off))*(1-smooth(d,0,swing))+
+       Math.atan2(Math.sin(on),Math.cos(on))*smooth(d,path.length-swing,path.length);
+   }
+   const speed=(path?path.length:Math.hypot(dx,dz))*Math.min(1,v/ramp)/(duration*(1-ramp));
+   server.poseManaged(dt,x,-rise,z,yaw,
      calm?0:dx*Math.sin(yaw)+dz*Math.cos(yaw)<0?-speed:speed,false,true);
    // With the table behind him the waiter only needs a small lean.
    // Counterbalance the shoulder pitch so the tray stays level.
@@ -1038,13 +1042,16 @@
  const footShade=M.merge(pool,oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
+ yield* BL.buildTasks.pause(slice);
  const seat=put(band,null,x,.448,dz,turn);
  stands.push(seat);
+ seat.visible=false;
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
  const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
  if(cello)rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});
  players.push(rig);
+ yield* BL.buildTasks.pause(slice);
  // Use the house clanker's own stance and waist joint. Only the sleeves
  // and hands need bespoke articulation. Neither foot follows the sway.
  sc.updateWorld(rig.root);

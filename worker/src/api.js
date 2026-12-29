@@ -6,7 +6,14 @@
 // this Worker hosts itself (games.js, over the GAMES binding), each a page then follows over its own socket. Deleting the
 // account also deletes what those games keep for it (game-summaries.js `forgetGameAccounts`: Ember Den's chips). Its `reviews`
 // says this Worker keeps review notices (review-notices.js) for the banner's bell; deleting the account deletes them too.
+// Its `xLink`, for a signed-in player, says the Worker can link an X account to their profile (x-link.js), and its `seat` which
+// table keeps their chair since their page went (game-summaries.js `keptSeat`), for the page to load back into.
 
+import { access as bedroomsEnabled } from "./bedroom-features.js";
+import { refreshBedroomAccess } from "./main-room.js";
+import { handleBedroom } from "./bedroom-access.js";
+import { handleMerchant } from "./merchants.js";
+import { revokeHome } from "./socket-home.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
 import { fromSite, getSessionForRemoval, getSessionFromRequest, json, text } from "./http.js";
@@ -15,8 +22,10 @@ import { GAME_KINDS } from "./games.js";
 import { equipmentEnabled } from "./equipment-model.js";
 import { revokeChats } from "./chat-revoke.js";
 import { announceRename } from "./renames.js";
-import { forgetGameAccounts } from "./game-summaries.js";
-import { characterReposEnabled, syncOnVisit } from "./character-repos.js";
+import { forgetGameAccounts, keptSeat } from "./game-summaries.js";
+import { announce, characterReposEnabled, dropFiles, forgetFiles, publishedDigests, syncOnVisit } from "./character-repos.js";
+import { openJoining } from "./open-joining.js";
+import { teamMember } from "./poker-hosting.js";
 
 const BODY_MAX = 1024;
 
@@ -26,9 +35,16 @@ const me = async (request, env, ctx) => {
   catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   // A linked character repository is read again in the background, at most every few minutes (character-repos.js).
   if (request.method === "GET" && found && ctx && characterReposEnabled(env)) ctx.waitUntil(syncOnVisit(env, found.player).catch(() => {}));
+  // (a table out of reach costs a sign-in nothing but the chair)
+  const seat = request.method === "GET" && found ? await keptSeat(env, found.player.id).catch(() => null) : null;
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
     character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER, reviews: !!env.DB,
     games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
+    ...(found && bedroomsEnabled(env) ? { bedroomAccess: true } : {}),
+    ...(seat ? { seat } : {}),
+    ...(openJoining(env) ? { openJoining: true } : {}),
+    ...(found && teamMember(env, found.player.id) ? { moderator: true } : {}),
+    ...(found && env.DB && env.X_CLIENT_ID && env.X_CLIENT_SECRET ? { xLink: true } : {}),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (!found) return json({ error: "unauthenticated" }, 401);
@@ -56,14 +72,24 @@ const me = async (request, env, ctx) => {
     try {
       if (env.GAMES) await env.DB.prepare("UPDATE players SET rescue_deleting = 1 WHERE id = ?1").bind(found.player.id).run();
       await forgetGameAccounts(env, found.player.id, undefined, true);
+      // Its published characters' files are found by its rows alone, so they go first or the deletion waits.
+      if (characterReposEnabled(env)) await forgetFiles(env, found.player.id);
     }
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
-    await deletePlayer(env.DB, found.player.id);
+    // What a read under way published since is named by the rows still, which are read as they go.
+    const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
+    // The account is already gone. An unavailable island must not stop the remaining cleanup.
+    await refreshBedroomAccess(env).catch(() => {});
+    if (repos) {
+      await dropFiles(env, published.results.map((r) => r.digest));
+      await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));
+    }
+    await revokeHome(env, found.player.id, true);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
-    await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(found.player.id)).catch(() => {});
+    await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.
     await revokeChats(env, { id: `ob_${found.player.id}` }, "deleted").catch(() => 0);
-    if (equipmentEnabled(env)) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetEquipment(found.player.id)).catch(() => {});
+    if (equipmentEnabled(env)) await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetEquipment(found.player.id)));
     // Its chips at Ember Den's hosted tables (game-summaries.js): a table that fails is asked again, and one that still
     // cannot be reached sweeps the record itself within game-host.js's ACCOUNT_KEEP_MS.
     await forgetGameAccounts(env, found.player.id, undefined, false).catch(() => 0);
@@ -75,6 +101,8 @@ const me = async (request, env, ctx) => {
 };
 
 export const handleApi = (request, env, url, ctx) => {
+  if (url.pathname.startsWith("/api/merchants/")) return handleMerchant(request, env, url);
+  if (url.pathname === "/api/bedroom") return handleBedroom(request, env, ctx);
   if (url.pathname === "/api/me") return me(request, env, ctx);
   if (url.pathname === "/api/health") return text("ok", 200);
   return json({ error: "not found" }, 404);

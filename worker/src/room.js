@@ -1,9 +1,9 @@
-// The island room: one Durable Object holding every signed-in player's socket. The Worker is its
+// Each Room instance holds the sockets for one place, including the island and Ember Den Aquarium. The Worker is its
 // only door (`/room`), and it hands over who the player is in x-player-* headers after checking the
 // session; nothing a client sends can change its identity. Ported from the OBL-Audio prototype:
 // hibernatable sockets with attachments, a snapshot at most 15 times a second while anything moves, an
 // alarm sweeping silent sockets once a minute, and one socket per player, where a newer one kicks the older with `replaced`.
-// Every claim on an Ooga or gorilla passes `claimRefusal` against this Room's accepted character catalog.
+// Every claim on an Ooga or gorilla passes `claimRefusal` against this Room's embedded cast.
 // Voice: the room alone talks to the Realtime SFU (the secret stays here), decides who hears whom
 // (`voicePeers`: both driving a body in the same place) and re-checks it on every pull, so a page never
 // learns another player's session and cannot pull a voice it may not hear.
@@ -30,30 +30,65 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { BedroomPrivacy } from "./bedroom-privacy.js";
+import * as protocol from "./protocol.js";
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
+import { roomVoiceReceiver, receiverOffer, answerReceiver, cancelReceiverOffer } from "./room-voice-receiver.js";
+import { wideAttachment, retireReceiver, restoreReceivers, saveVoiceJobs, loadVoiceJobs } from "./receiver-state.js";
 import {
-  rollers, pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  LOCKABLE_ROOMS,
+  bedroomHost, bedroomsEnabled, bedroomPrivacy, closedBedroomGates, hqPrivate, interiors, outlook, rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
-  GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
+  GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE, lighting,
   CHALK, CHALK_HZ, CHALK_BURST, CHALK_IDLE_MS, CHALK_SAVE_MS, CHALK_TELL_MS, CHALK_FEATURE,
   WALLET_CAP, WALLET_HZ, WALLET_BURST,
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
-  chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
-  copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
+  chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
+  roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
+import { actionBatch, recoverInteractions, interactionMessage } from "./interaction-recovery.js";
+import { shareOutside, receiveOutside } from "./outside-events.js";
+import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
+import { ground, clear, arrival } from "./prop-ground.js";
+import { sweep, rockClear } from "./duel-sight.js";
 import { getPlayer } from "./db.js";
+import { venueRoster } from "./venue-roster.js";
+import * as hunts from "./hunt-matches.js";
 import { deliverHighscores } from "./highscore-store.js";
+import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
-import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
+import { islandMotion } from "./island-motion.js";
+import { movementAuthority } from "./movement-authority.js";
+import { placeNotes } from "./place-note.js";
+import { socketHome, splitIsland, venueName } from "./socket-home.js";
+import { hubRelay } from "./hub-relay.js";
+import { MOST } from "./partition-policy.js";
+import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
+import { relayHome, relayHub } from "../crowd/island-relay.js";
+import { occupiedRooms } from "./world-homes.js";
+import { publicCommons } from "./public-commons.js";
+import { STUDIO_TRANSPORT, STUDIO_ZONE, STUDIO_OWNER, studioStage, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
+import { venueMotion } from "./venue-motion.js";
+import { knockRoom } from "./bedroom-access.js";
 import { sweepRepositories } from "./character-repos.js";
+import { forgetRoomVoice, roomVoice } from "./room-voice.js";
+import { siteVoice } from "./site-voice.js";
+import { readLinkPages, writeLinkPages } from "./voice-link-pages.js";
+import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
+import * as transferVoice from "./voice-transfer.js";
+import * as voiceStage from "./voice-stage.js";
+import { readFeed } from "./feed-sources.js";
+import * as bedroomMoves from "./bedroom-moves.js";
 
-// The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
+// A missed wake cannot wait for a minute-long sweep. A seat has 25 seconds left when its renewal falls due.
+const SEAT_ALARM_GRACE_MS = 2500, HOME_BACKUP_MS = 20000, PASS_LOST_MS = 45000;
 // A held player's socket while its page is away (`hold`): anything written to it goes nowhere, as to a socket closing,
 // so every path that sends to a player or saves its attachment needs no word about holds.
 const GONE = Object.freeze({ readyState: 3, send() { throw new Error("held"); }, serializeAttachment() {}, deserializeAttachment() { return null; }, close() {} });
@@ -70,30 +105,112 @@ const cleanupJob = (job) => !!job && typeof job === "object" && typeof job.sessi
 // How long each of the World Map's two load windows runs (`countLoad`), short enough that the map's CPU follows a
 // change within a refresh or two, and the name its counts give Ooga Chat's community members, who report no zone.
 const LOAD_MS = 2000, LOAD_CHAT = "ooga-chat";
-// A chat's copy reports nothing to the World Map: its players stand in a copy, not on the island.
-const NO_WORLD = Object.freeze({ on: false, changed() {}, tick() {}, watch: () => null, stats: () => ({ on: false }) });
+
+// These deadlines stop the visitor waiting. A delayed release can still reach
+// the other Room, so it also needs a short-lived, single-use departure ticket.
+const ADMISSION_MS = 3000;
+// The page can request only a named entrance. It cannot choose a numbered
+// island, a private Sphere room, a Studio seat or an Arcade role this way.
+const VENUES = new Map([
+  ["timechain-sphere", ["DESTINATION_SPHERE", "sphere:"]],
+  ["dsb-studio", ["DESTINATION_STUDIO", "studio:"]],
+  ["arcade", ["DESTINATION_ARCADE", "arcade:"]],
+  ["island-hq", ["DESTINATION_HQ", "hq:"]]
+]);
+const venueZone = zone => {
+  if (zone === "hq" || zone === "hq-basement") return "island-hq";
+  if (zone === DOOR_ZONE || DOOR_ROOM.test(zone)) return "timechain-sphere";
+  if (zone === STUDIO_ZONE) return "dsb-studio";
+  const group = BLEND.group(zone);
+  return group === "arcade" || group === "ghost-arena" || group === "block-frenzy" ? "arcade" : null;
+};
+const VENUE_MESSAGES = new Set(["site-roster-resync", "back", "body", "zone", "pose", "hp", "visible", "mute", "call",
+  "chat", "pm", "react", "hand", "link", "link-all", "shot", "swing"]);
+const HQ_MESSAGES = new Set(["bedroom", "interior", "blend", "outlook"]);
+const ARCADE_MESSAGES = new Set(["cabinet", "hockey", "bf", "blend"]);
+async function admissionReply(call, wait = ADMISSION_MS) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Admission timed out")), wait);
+  });
+  try { return await Promise.race([call, deadline]); }
+  finally { clearTimeout(timer); }
+}
+
+const CASINO_MESSAGES = new Set(["site-roster-resync", "back", "body", "pose", "hp", "visible", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all",
+  "gallery-lift", "lift", "poker-voice", "chair-invite", "treasury"]);
+const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
+const AQUARIUM_MESSAGES = new Set(["site-roster-resync", "gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
+  static get propSurface() { return { ground, clear, sweep, ray: rockClear, arrival }; }
+
   constructor(ctx, env) {
     super(ctx, env);
-    // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
-    this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
+    // Retire only the old per-chat namespace. Never restore its players as island visitors.
+    this.retiredChat = /^chat:[A-Za-z0-9_-]{16}$/.test(ctx?.id?.name);
+    if (this.retiredChat) {
+      ctx.blockConcurrencyWhile(async () => {
+        for (const ws of ctx.getWebSockets()) {
+          try { ws.close(4404, "chat-ended"); } catch { /* already closing */ }
+        }
+        await ctx.storage.deleteAlarm();
+        await ctx.storage.deleteAll();
+      });
+      return;
+    }
+    this.aquarium = ctx?.id?.name === "emberden-aquarium";
+    this.casino = ctx?.id?.name === "emberden-casino";
+    this.hq = ctx?.id?.name === "island-hq";
+    if ((ctx?.id?.name === "island" || this.hq) && laptopEnabled(env) && bedroomPrivacy(env, ctx.id.name))
+      this.laptop = new BedroomLaptop(this);
     this.suiteViews=[];this.rollers=rollers.fresh();
-    this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
+    if (this.aquarium) this.galleryTrips = [null, null];
+    this.cast = castIndex(new.target.initialCast(ctx));
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
-    this.world = this.copy ? NO_WORLD : worldReporter(ctx, env, () => this.worldView());
+    this.world = worldReporter(ctx, env, () => this.worldView());
+    this.pressure = this.inspect.islandPressure(env, ctx?.id?.name, Date.now());
+    this.venueWire = this.inspect.venueWire(env, ctx?.id?.name);
     this.flushDue = 0;
     this.players = new Map();
+    // An empty island in drain offers no bedrooms. Surviving sockets still need their old doors.
+    const waking = ctx.getWebSockets();
+    if ((ctx.id?.name === "island" || this.hq) && bedroomPrivacy(env, ctx.id.name) &&
+        (waking.length || env.MOVEMENT_HOST !== "drain" || this.hq))
+      this.bedrooms = new BedroomPrivacy(this, protocol);
+    this.roster = roomRoster(this);
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
     this.chatVoices = new Map();
-    // Travellers in a chat's copy, GitHub id -> { chat, at, character }: their seats kept (room-copy.js).
-    this.away = new Map();
     // Each live hosted chat's title and counts, as the chat last said (room-chat-members.js), for every page's Online Oogas.
     this.chatRosters = new Map();
     // Each player socket to its record, so a message finds its sender without reading the socket's attachment. Rebuilt
     // from the sockets on every wake, as `players` is; a record leaves both together (`drop`).
     this.sockets = new Map();
+    if (env?.SITE_COMMONS === "1" && env.ROOM && splitIsland(env))
+      this.publicChat = publicCommons(this);
+    if (env?.MOVEMENT_CONTROL && env.MOTION_CONTROL && ctx.id?.name !== "island" && splitIsland(env)) {
+      if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
+        this.islandName = ctx.id.name;
+        this.homeTimer = env.HOME_TIMER === "1";
+        this.motion = islandMotion(this);
+        if (env.MOVEMENT_AUTHORITY === "1") {
+          this.authority = movementAuthority(this, this.constructor.propSurface);
+          this.placeNotes = placeNotes(this);
+        }
+        if (env.ROOM) this.hubRelay = hubRelay(this);
+        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) {
+          this.serverProps = propHome(this);
+          this.islandRelay = relayHome(this);
+        }
+      }
+      // Its own number: `capacity` is a venue's, and more than MAX_PLAYERS there means venue rules.
+      if (this.islandName) this.homeSeats = MOST;
+      if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
+      if (env.ROOM && env.SERVER_PROPS === "1") this.homeLinks = relayHub(this);
+    }
+    if (ctx.id?.name === "island" && multiplayerRuntime(env) && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
+        (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
     this.poseTimer = 0;
     this.highscoreRevisions = new Map();
     this.studio = studioState();
@@ -107,8 +224,7 @@ export class Room extends DurableObject {
     this.spawnSlot = 0;
     this.dirty = false;
     this.flushTimer = 0;
-    // A copy has no voice: its speakers speak in their chat.
-    this.sfu = this.copy ? null : sfuClient(env, (ms, failed) => {
+    this.sfu = sfuClient(env, (ms, failed) => {
       this.inspect.count("sfu");
       this.inspect.count("sfuMs", ms);
       this.inspect.peak("sfuMax", ms);
@@ -117,18 +233,48 @@ export class Room extends DurableObject {
     this.hostId = 0;
     this.followers = 0;
     this.lastNpc = null;
-    this.catalogRevision = null;
-    this.catalogGeneration = 0;
-    this.catalogRoster = null;
+    this.crewFollowers = 0;
+    this.floods = floodList();
+    this.joins = new Map();
+    // Staging pilot only. One pending seat per incoming account, scoped to the
+    // upgrade itself.
+    this.arrivals = env.ROOM && multiplayerRuntime(env) && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
+    this.splitCasino = !!this.arrivals && rollers.floorRoom(env) === "emberden-casino";
+    // Never seat one casino per numbered island if the venue pilot is missing.
+    this.partitionedIsland = multiplayerRuntime(env) &&
+      (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
+    this.venueUnavailable = this.partitionedIsland && !this.splitCasino;
+    this.venue = VENUES.has(ctx?.id?.name) ? ctx.id.name : null;
+    this.venues = this.partitionedIsland && this.arrivals
+      ? [...VENUES.keys()].filter(name => env[VENUES.get(name)[0]] === "1") : [];
+    // A venue keeps one door, game and permission authority. Island socket
+    // homes cannot grow through the destination switch.
+    const enabled = this.partitionedIsland && this.arrivals &&
+      ((this.casino || this.aquarium) && this.splitCasino || this.venues.includes(this.venue));
+    const limit = env.DESTINATION_CAPACITY;
+    this.capacity = enabled && typeof limit === "string" && /^[1-9]\d{1,3}$/.test(limit) &&
+      +limit > MAX_PLAYERS && +limit <= 1000 ? this.hq ? Math.min(128, +limit) : +limit : MAX_PLAYERS;
+    this.departures = this.arrivals ? new Map() : null;
+    // Pending entrants without a player record. The same account may
+    // temporarily lose its record during replacement, but keeps its seat.
+    this.pendingSeats = this.capacity > MAX_PLAYERS ? new Set() : null;
+    if (this.capacity > MAX_PLAYERS) this.venueRoster = venueRoster(this, bodyName);
+    this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();
     this.chatId = 0;
     this.chatAccepted = new Map();
     this.chatBuckets = new Map();
     this.pmAccounts = new Map();
     this.links = new Map();
+    // Consent remains intact. Pause only removes the extra hearing it grants.
+    this.audibleLinks = this.bedrooms?.audibleLinks ||
+      { get: id => this.players.get(id)?.linksPaused ? undefined : this.links.get(id) };
+    this.linkRead = 0;
     // Until the stored voice links load, the island's word to the Audience waits (room-audience.js `world`): sent sooner,
     // it would name no linked partner and close every pull a partner in Ooga Chat holds.
     this.linksReady = false;
+    // Until the stored receivers load, a woken socket names its checkpoint without the MIDs in it (receiver-state.js).
+    this.receiversReady = false;
     this.doorQueue = [];
     this.doorActive = null;
     this.doorPasses = new Map();
@@ -147,15 +293,7 @@ export class Room extends DurableObject {
     // Each stored key is restored on its own (`restoring`): a throw inside this block resets the object, and the same
     // stored value would then fail every wake and every connect after it.
     ctx.blockConcurrencyWhile(async () => {
-      if (this.catalog.enabled) {
-        await this.restoring(roomCatalog.key, (saved) => this.catalog.restore(saved));
-        await this.restoring(null, () => this.catalog.refresh(ctx.storage));
-        // A catalog outage is not a revocation. Never compare restored players
-        // to an embedded cast that predates their accepted characters.
-        this.catalogChanged();
-        const cast = this.catalog.current();
-        if (cast) for (const p of this.players.values()) if (!ownedBody(cast, p.login, p.contributor, p.id)) this.evict(p, "revoked");
-      }
+      if (ctx.id?.name === "island" && await ctx.storage.get("away") !== undefined) await ctx.storage.delete("away");
       await this.restoring("hockeyLimitsV1", (saved) => {
         if (saved !== undefined && !hockey.validLimits(saved)) throw new InvalidStoredValue("hockey limits are not their shape");
         return hockey.loadLimits(this, saved);
@@ -169,13 +307,23 @@ export class Room extends DurableObject {
         if (!studioSource(this.studio.source)) { this.studio.source = studioState().source; this.studio.position = 0; this.studio.playing = false; this.studio.at = Date.now(); this.studio.revision++; this.studio.playbackRevision = (this.studio.playbackRevision || 0) + 1; await ctx.storage.put("studio", this.studio); }
         this.studio.position = studioPosition(this.studio, this.studio.at);
         const seated = id => { const p = this.players.get(id); return !!p && p.zone === STUDIO_ZONE && !!p.body && Number.isInteger(p.studioSeat) && !p.studioRevoked && !(this.studio.restrictedIds || []).includes(id); };
-        this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, MAX_PLAYERS);
-        this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, MAX_PLAYERS) : [];
+        this.studio.hands = [...new Set((Array.isArray(this.studio.hands) ? this.studio.hands : []).filter(seated))].slice(0, this.capacity);
+        this.studio.invited = this.studio.mode === "qa" ? [...new Set((Array.isArray(this.studio.invited) ? this.studio.invited : []).filter(seated))].slice(0, this.capacity) : [];
       }, () => { this.studio = studioState(); });
+      // Reading the records is part of the storage read, as the links' pages are below. A partial list must never reach
+      // saveVoiceJobs, which would drop every job left out of it.
+      let records;
       await this.restoring("voiceCleanup", (jobs) => {
-        if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
-        this.cleanupJobs = jobs || [];
+        if (jobs?.individual === true) records = "individual";
+        else if (Number.isSafeInteger(jobs?.slots) && jobs.slots > 0 && jobs.slots <= CLEANUP_JOBS_MAX + 2 * MAX_PLAYERS) records = jobs.slots;
+        else if (jobs !== undefined && (!Array.isArray(jobs) || !jobs.every(cleanupJob))) throw new InvalidStoredValue("voiceCleanup is not a list of jobs");
+        this.cleanupJobs = !records && jobs || [];
       });
+      if (records) this.cleanupJobs = (await loadVoiceJobs(this, records)).filter(cleanupJob);
+      if (this.wideReceiver() || multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "drain" ||
+          [...this.players.values()].some(p => p.voice?.wide))
+        await restoreReceivers(this);
+      this.receiversReady = true;
       // Ooga Chat's speakers the island's open outdoor grants hear (#666), as the Audience last sent them.
       await this.restoring("chatVoices", (stored) => {
         this.chatVoices = new Map((Array.isArray(stored) ? stored : []).filter((e) => Array.isArray(e) && Number.isSafeInteger(e[0]) && typeof e[1] === "string"));
@@ -197,7 +345,22 @@ export class Room extends DurableObject {
         state.chase=state.chase.filter(a=>this.players.has(a.id));
         this.advanceRollers();
       });
-      await this.restoring("suiteViews",views=>{
+      if (this.aquarium) await this.restoring("galleryTrips", trips => {
+        if (Array.isArray(trips) && trips.length === 2) this.galleryTrips = trips;
+      });
+      // Before the split, the island held these suites. Retire its roster
+      // against the original generation before admitting any new visitors.
+      if (!this.aquarium && env.GAMES) await this.restoring("suiteViews", async views => {
+        if (!Array.isArray(views)) return;
+        await Promise.all(views.map(async view => {
+          if (!view) return;
+          const name = "poker:" + pokerSuites.privateVenues[view.index] + ":v1";
+          const host = env.GAMES.get(env.GAMES.idFromName(name));
+          for (const id of view.members) await host.changeSuite(name, id, view.generation, "disconnect");
+        }));
+        await ctx.storage.delete("suiteViews");
+      });
+      if (this.aquarium) await this.restoring("suiteViews",views=>{
         if(!Array.isArray(views))return;
         this.suiteViews=views;
         for(const view of views)if(view)for(const id of view.members){
@@ -206,14 +369,26 @@ export class Room extends DurableObject {
           this.background(this.suiteCommand({id},{op:"disconnect",index:view.index,generation:view.generation}));
         }
       });
-      await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
-      if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
-      else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
+      if ((this.aquarium || this.casino) && env.ROOM) {
+        if (this.players.size) await this.refreshCommons();
+      } else {
+        // Reading the pages is part of the storage read. A partial graph must never reach saveLinks.
+        let manifest;
+        await this.restoring("voiceLinks", links => {
+          if (links && Object.hasOwn(links, "pages")) manifest = links;
+          else this.links = restoreLinks(links);
+        });
+        if (manifest) this.links = await readLinkPages(this, manifest);
+      }
       // The links are here, and the players (rebuilt from their sockets below, which ran at the first await above): outdoor
       // grants held over a wake or a redeploy are checked again, taken back if the switch is now off, and the island's
       // word, held back until now, goes with every linked partner in it.
+      // Rebuild pauses before the first partner list can reach Ooga Chat.
+      if (this.bedrooms) await this.bedrooms.refresh();
       this.linksReady = true;
       audienceRoom.restore(this);
+      // A rollback must reach even a quiet receiver that survived a deployment.
+      if ([...this.players.values()].some(p => p.voice?.suppress)) this.updateVoice();
       await this.restoring("chalk", async (chalk) => {
         const marks = chalk && CHALK.restore(chalk.marks);
         // A board stored before the board grew (no `v`) is widened as it loads; the next save stores it widened.
@@ -235,9 +410,19 @@ export class Room extends DurableObject {
         }, () => { this[key] = key === "loopEpoch" ? Date.now() : Date.now() + SWEEP_MS; });
       }
       await this.restoring(null, () => {
+        if (this.studio.onAir) {
+          const owner = this.players.get(STUDIO_OWNER);
+          if (owner?.zone !== STUDIO_ZONE || !owner.body || owner.held) {
+            this.studio.onAir = false;
+            this.studio.revision++;
+            this.persistStudio();
+          } else this.clearStudioStage();
+        }
         if (this.studio.hostId && (!this.players.has(this.studio.hostId) || this.players.get(this.studio.hostId).zone !== STUDIO_ZONE || !studioHostAllowed(env, this.studio.hostId))) this.suspendStudio();
       });
+      if (multiplayerRuntime(env) && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
+      if (this.players.size) this.roster?.changed();
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
       if (this.sfu && this.cleanupJobs.length) {
@@ -248,16 +433,30 @@ export class Room extends DurableObject {
     // A woken room rebuilds its roster from the attachments its sockets carry. The runtime still lists a socket that is
     // closing, newest first, and a half-open one can stay closing for minutes: it must never take a player's record from
     // the socket that replaced it, or bring back a player evicted.
-    for (const ws of ctx.getWebSockets()) {
+    for (const ws of waking) {
       if (ws.readyState > 1) continue;
       const a = ws.deserializeAttachment();
       // Ooga Chat's community members (room-commons.js) have no player record.
       if (a && a.community) { commonsRoom.restore(this, ws, a, Date.now()); continue; }
       if (a) { const p = this.record(ws, a); this.players.set(a.id, p); this.sockets.set(ws, p); }
     }
+    if (this.venueRoster) for (const p of this.players.values()) this.venueRoster.index(p);
+    outlook.restore(this, Date.now());
     // Old guest sockets can survive a deployment in hibernated attachments.
     // Use the ordinary departure path so peers drop their presence and voice.
-    if (!this.catalog.enabled) for (const p of this.players.values()) if (!ownedBody(this.catalog.current(), p.login, p.contributor, p.id)) this.evict(p, "revoked");
+    for (const p of this.players.values()) if (!ownedBody(this.cast, p.login, p.contributor, p.id)) this.evict(p, "revoked");
+    // An upgrade may wake a socket inside the previous island's private room.
+    // Retire its presence and media before rebuilding locks or replaying passes.
+    if (this.partitionedIsland) for (const p of this.players.values()) {
+      const privatePose = this.islandName && this.partitionedIsland &&
+        (hqPrivate(p.x, p.y, p.z) || p.pet && hqPrivate(p.pet[0], p.pet[1], p.pet[2]) ||
+          p.camera && hqPrivate(p.camera[0] / 100, p.camera[1] / 100, p.camera[2] / 100));
+      if (privatePose || this.privateDoorClosed(this.roomOf(p.zone)) || this.wrongVenue(p.zone)) this.evict(p, "venue-unavailable");
+      else if (p.door && p.door.dir === "in" && this.privateDoorClosed(p.door.room)) {
+        p.door = null;
+        this.send(p.ws, { t: "door", op: "denied", reason: "unavailable" });
+      }
+    }
     // A conversation stands only while both ends are here and hold each other; an invite only to someone here.
     for (const p of this.players.values()) {
       const pm = p.pm && typeof p.pm === "object" ? p.pm : {};
@@ -267,14 +466,33 @@ export class Room extends DurableObject {
     }
     for (const p of this.players.values()) if (p.pm.open && this.players.get(p.pm.open).pm.open !== p.id) p.pm.open = 0;
     this.restoreDoor();
-    this.hostId = electHost(this.players.values(), 0, (p) => this.npcEligible(p));
+    this.hostId = this.hubRelay ? 0 : electHost(this.players.values(), 0, (p) => this.npcEligible(p));
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
+    this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
+    if (this.hq) {
+      this.electBedReporter();
+      // The previous reporter may still have its page open across a wake.
+      for (const p of this.players.values()) if (p !== this.bedReporter)
+        this.send(p.ws, { t: "bed-reporter", on: false });
+    }
     this.inspect.woke(this.players.size);
+    if (this.motion) for (const p of this.players.values()) this.motion.changed(p);
+    if (this.socketHome) for (const p of this.players.values()) {
+      // A lapsed or missing seat is not a newer tab. Close with a reason the page retries.
+      if (!p.seat || p.seat.until <= Date.now()) this.evict(p, "stale");
+      else this.socketHome.changed(p);
+    }
+    if (this.hubRelay && this.players.size) this.hubRelay.changed();
+    if (this.publicChat && !this.publicChat.central && this.players.size) this.background(this.publicChat.seed(true));
+    if(this.aquarium)this.scheduleSlotPull();
   }
+
+  // A synthetic Room can supply its own cast before any socket attachment is restored.
+  static initialCast() { return CAST_ROWS; }
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
-    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
+    return { ws, linksPaused: !!(a.manualPause || a.bedroomPending), voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, hereAt: Date.now(), ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
   }
 
   // Read once, then restore that snapshot. Only a value rejected by explicit validation is deleted; a failed write or an
@@ -319,11 +537,12 @@ export class Room extends DurableObject {
   // Retain account debt across socket records, only while awake. Reclaim fully replenished
   // inactive accounts on demand; at capacity refuse new debt rather than evict depleted buckets.
   chatBucketFor(id, now) {
-    for (const [account, bucket] of this.chatBuckets) {
+    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.homeSeats || this.capacity || 0) * 2);
+    if (this.chatBuckets.size >= limit) for (const [account, bucket] of this.chatBuckets) {
       if (!this.players.has(account) && !commonsRoom.has(this, account) && bucket.tokens + (now - bucket.at) * CHAT_HZ / 1000 >= CHAT_BURST) this.chatBuckets.delete(account);
     }
     let bucket = this.chatBuckets.get(id);
-    if (!bucket && this.chatBuckets.size < CHAT_BUCKET_KEEP) {
+    if (!bucket && this.chatBuckets.size < limit) {
       bucket = { tokens: CHAT_BURST, at: now };
       this.chatBuckets.set(id, bucket);
     }
@@ -331,31 +550,59 @@ export class Room extends DurableObject {
   }
 
   attachment(p) {
-    const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    const data = this.playerAttachment(p);
+    this.attachmentSession?.(p, data);
+    this.attachmentReceiver?.(p, data);
+    return data;
   }
 
-  view(p) {
-    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: p.zone, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, blendTo: p.blendTo, blendK: p.blendK,
+  playerAttachment(p) {
+    const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null, bedroomPose: !!p.bedroomPose } : {};
+    const use = interiors.enabled(this.env) ? { interior: p.interior || null, bedroomPose: !!p.bedroomPose, homeBeds: p.homeBeds } : {};
+    return { ...use, ...(p.manualPause || p.autoPause ? { manualPause: !!p.manualPause, autoPause: !!p.autoPause } : {}),
+      ...(p.returnKey ? { returnKey: p.returnKey } : {}),
+      ...(p.bedroomPending ? { bedroomPending: true } : {}),
+      ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.huntSeat ? { huntSeat: p.huntSeat } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, ...(p.nextArrival ? { nextArrival: p.nextArrival } : {}), studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
+  }
+
+  playerStatus(p) {
+    return { voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko,
       ...(this.inCall(p) ? { call: true } : {}) };
+  }
+
+  cameraVisible(p, scope) {
+    return !!(scope && p.camera && !p.held && p.body && p.zone === p.cameraZone &&
+      broadcastWire.scope(p.zone) === scope && Date.now()-p.cameraAt < 800 && !p.suite && !p.suiteEntry &&
+      this.chatRosters?.get(p.cameraChat)?.publisher === "gh:" + p.id);
+  }
+
+  view(p, scope = null) {
+    return { ...(this.cameraVisible(p, scope) ? { bc:p.camera, cameraAt:p.cameraAt } : {}), id: p.id, login: p.login, display: p.display, body: p.body, zone: pokerSuites.zoneOf(p), x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, ...this.playerStatus(p), blendTo: p.blendTo, blendK: p.blendK };
   }
 
   // Every message the room sends goes through here, players' and Ooga Chat members' alike, so the inspector's `out` and
   // `outBytes` are the room's whole outbound traffic (text counted by its length, a binary frame by its bytes).
   // The one place the room writes to a socket; a test scans the room's files for any other.
-  send(ws, msg) {
+  send(ws, msg, snapshot = false) {
     let data;
     try {
       data = typeof msg === "string" || msg instanceof ArrayBuffer ? msg : JSON.stringify(msg);
       ws.send(data);
     } catch {
       // A socket closing under us is dropped by its close event.
+      if (ws !== GONE) {
+        this.inspect.meter?.failed();
+        this.venueWire?.failed();
+      }
       return false;
     }
+    this.pressure?.sent(data);
+    this.venueWire?.sent(data);
+    this.inspect.meter?.sent(data, snapshot);
     this.inspect.count("out");
     this.inspect.count("outBytes", typeof data === "string" ? data.length : data.byteLength);
     const to = this.sockets.get(ws);
-    this.countLoad(to ? to.zone : LOAD_CHAT, false);
+    this.countLoad(to ? pokerSuites.zoneOf(to) : LOAD_CHAT, false);
     return true;
   }
 
@@ -386,15 +633,27 @@ export class Room extends DurableObject {
 
   broadcast(msg, except = null) {
     const text = JSON.stringify(msg);
-    for (const p of this.players.values()) if (p.ws !== except) this.send(p.ws, text);
+    const source = this.aquarium && AQUARIUM_LOCAL.has(msg.t) && this.players.get(msg.id);
+    for (const p of this.players.values()) {
+      if (p.ws !== except && (!source || pokerSuites.together(source, p))) this.send(p.ws, text, msg.t === "state");
+    }
+    if (source) return;
+    if (msg.t === "chat" && this.publicChat?.central) {
+      commonsRoom.relay(this, msg);
+      this.publicChat.changed();
+      return;
+    }
     // The Commons and Online Oogas for Ooga Chat's contributors, without positions (room-commons.js).
     commonsRoom.relay(this, msg);
+    if (msg.t === "chat" && !this.aquarium && !this.casino && !this.venue && this.env?.ROOM) {
+      this.background(this.env.ROOM.getByName("emberden-aquarium").publicLine(msg));
+      if (this.splitCasino) this.background(this.env.ROOM.getByName("emberden-casino").publicLine(msg));
+    }
   }
 
   // Whether this Room's own cast and contributor rule give the account an Ooga (an Ooga Chat member is vouched for).
   memberOwns(login, id) {
-    const cast = this.catalog.current();
-    return !!cast && !!ownedBody(cast, login, true, id);
+    return !!ownedBody(this.cast, login, true, id);
   }
 
   broadcastZone(zone, msg) {
@@ -404,14 +663,123 @@ export class Room extends DurableObject {
 
   // Whether anyone signed in is in the Ember Den (blackjack and the poker floor alike): a kept poker table plays on until nobody is.
   denOccupied() {
-    for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
+    for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "emberden-aquarium" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
     return false;
+  }
+
+  // Only this Room sees the live B2 bodies. One shared timer while
+  // occupied, no player ids, coordinates or client pull messages sent.
+  scheduleSlotPull(beat) {
+    if(this.slotTimer || !this.env.GAMES)return;
+    const now=Date.now(),F=pokerSlotFloor;
+    const index=beat===undefined?-1:F.pull(beat);
+    const seat=index<0?null:F.seats[index].chair;
+    let live=false,blocked=false;
+    for(const p of this.players.values()){
+      if(!p.body || p.held || p.suite || p.zone!=="emberden-aquarium" || !F.downstairs(p.y))continue;
+      live=true;
+      if(seat && Math.abs(p.y+27.6)<1 && (p.x-seat.x)**2+(p.z-seat.z)**2<.45**2)blocked=true;
+    }
+    if(!live)return;
+    const next=Math.floor(now/F.beatMs)+1;
+    this.slotTimer=setTimeout(()=>{
+      this.slotTimer=0;
+      this.scheduleSlotPull(next);
+    },next*F.beatMs-now);
+    if(seat && !blocked && beat===next-1){
+      const games=this.env.GAMES;
+      this.background(games.get(games.idFromName(F.host)).guestPull(beat));
+    }
   }
 
   deckGuest(id) {
     const p=this.players.get(id),s=this.rollers;
     return !!p && !!p.body && !p.held && p.zone==="emberden" && rollers.deck(p) &&
       !!rollers.guest(s,id) && !rollers.controlled(s,id);
+  }
+
+  // The aquarium serializes both cars. One timestamp covers the closing doors,
+  // travel and reopening, so a parked car needs neither a timer nor a driver.
+  // Only the two trip records cross the room boundary, never the passengers.
+  galleryFree() {
+    const zone = this.aquarium ? "emberden-aquarium" : "emberden";
+    let free = 3;
+    for (const p of this.players.values()) {
+      if (p.zone !== zone || !p.body || p.z >= -35.5) continue;
+      if (Math.abs(p.x - 34.15) < 4.1) free &= ~1;
+      if (Math.abs(p.x - 41.65) < 4.1) free &= ~2;
+    }
+    return free;
+  }
+  async galleryCars(order) {
+    const snapshot = () => ({ trips: this.galleryTrips });
+    if (!order) return snapshot();
+    const { aboard, floor } = order, now = Date.now();
+    let { car, to } = order, start = now;
+    if (order.service) {
+      const slot = pokerService.windowAt(now);
+      if (!slot || this.galleryHint === slot) return snapshot();
+      this.galleryHint = slot;
+      // Ask the island about the other ends of the same two cars. Read the
+      // trips again afterwards so any passenger call in flight wins.
+      let free = await this.env.ROOM.getByName(this.splitCasino ? "emberden-casino" : "island").galleryFree() & this.galleryFree();
+      if (pokerService.windowAt(Date.now()) !== slot) return snapshot();
+      for (let i = 0; i < 2; i++) {
+        const last = this.galleryTrips[i];
+        if (last?.waiter === slot) return snapshot();
+        if (last && now < last.start + 12000) free &= ~(1 << i);
+      }
+      const plan = pokerService.choose(slot, free, this.galleryTrips[0]?.to ?? 0, this.galleryTrips[1]?.to ?? 0);
+      if (!plan) return snapshot();
+      ({ car, to, start } = plan);
+    }
+    const previous = this.galleryTrips[car], from = previous?.to ?? 0;
+    if ((!order.service && (previous?.start ?? 0) !== order.start) || from === to || (aboard && from !== floor) ||
+        (previous && now < previous.start + previous.travel + 1300)) return snapshot();
+    const heights = [.04, -14.4, -27.6];
+    const trips = this.galleryTrips.slice();
+    trips[car] = { from, to, start, travel: 2200 + 85 * Math.abs(heights[to] - heights[from]) };
+    if (order.service) trips[car].waiter = this.galleryHint;
+    else if (previous?.waiter > now - 16000) trips[car].waiter = previous.waiter;
+    this.galleryTrips = trips;
+    await this.ctx.storage.put("galleryTrips", trips);
+    this.galleryChanged(trips);
+    // A request from the island returns the same state to that Room directly.
+    if (floor !== 0) this.background(this.env.ROOM.getByName(this.splitCasino ? "emberden-casino" : "island").galleryChanged(trips));
+    return { trips, changed: true };
+  }
+
+  galleryChanged(trips) {
+    const zone = this.aquarium ? "emberden-aquarium" : "emberden";
+    for (const p of this.players.values()) if (p.zone === zone && !p.held) this.send(p.ws, { t: "gallery-lifts", trips });
+  }
+
+  async galleryCommand(p, msg) {
+    if (p.held || p.zone !== (this.aquarium ? "emberden-aquarium" : "emberden")) return;
+    let order = null;
+    if (msg.service) {
+      if (!p.body || p.suite || p.cabinet) return;
+      order = { ...msg, floor: this.aquarium ? 2 : 0 };
+    } else if (msg.car !== undefined) {
+      // Upper Gallery feet still use the P1/P2 door elevation on the wire.
+      const floor = this.aquarium ? (p.y < -15 ? 2 : 1) : 0, aboard = p.z < -40;
+      const dx = Math.abs(p.x - (34.15 + msg.car * 7.5));
+      if (!p.body || p.suite || p.cabinet || Math.abs(p.y - [.04, -7.8, -27.6][floor]) > .48 ||
+          (aboard ? dx > 3.32 || p.z < -46.2 : dx > 6.5 || p.z > -34.5 || msg.to !== floor)) {
+        this.send(p.ws, { t: "gallery-lifts", refused: msg.car }); return;
+      }
+      order = { ...msg, floor, aboard };
+    }
+    const ws = p.ws;
+    try {
+      const owner = this.aquarium ? this : this.env.ROOM.getByName("emberden-aquarium");
+      const { trips, changed } = await owner.galleryCars(order);
+      if (changed) {
+        if (!this.aquarium) this.galleryChanged(trips);
+      } else if (!msg.service && p.ws === ws) this.send(ws, { t: "gallery-lifts", trips, reply: msg.car });
+    } catch {
+      if (!msg.service && p.ws === ws) this.send(ws, { t: "gallery-lifts", refused: msg.car });
+    }
   }
 
   showRollers(p) {
@@ -445,7 +813,7 @@ export class Room extends DurableObject {
 
   async rollerEntry(p,floor,check=false) {
     const s=this.rollers,token=p.connectionToken;
-    if(!s || this.copy || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
+    if(!s || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
       rollers.controlled(s,p.id) || (floor==null?!rollers.over(p):!rollers.near(p,floor)))return;
     p.rollerCheck=true;
     try{
@@ -469,7 +837,7 @@ export class Room extends DurableObject {
 
   async checkShaftFall(p) {
     const s=this.rollers,fall=p.shaftFall;
-    if(this.copy || p.suite || p.suiteEntry || p.cabinet || !fall || fall.checking || fall.retry>Date.now() || s.shaft || !rollers.atShaftBottom(p) || !p.body || p.held || p.zone!=="emberden" || rollers.controlled(s,p.id))return;
+    if(p.suite || p.suiteEntry || p.cabinet || !fall || fall.checking || fall.retry>Date.now() || s.shaft || !rollers.atShaftBottom(p) || !p.body || p.held || p.zone!=="emberden" || rollers.controlled(s,p.id))return;
     fall.checking=true;
     try {
       const qualified=await rollers.qualifies(this.env,p.id);
@@ -513,21 +881,70 @@ export class Room extends DurableObject {
     this.advanceRollers();
   }
 
+  // Asked by a suite's table for someone connecting to it: whether they are in the room, in session `generation` (null:
+  // an unlocked room's, whichever it is).
   suitePresent(id,index,generation) {
     const p=this.players.get(id);
-    return !!p && !!p.body && !p.held && p.zone==="emberden" && p.suite?.index===index &&
-      p.suite.generation===generation && pokerSuites.atSuite(p)===index;
+    if(!(p && p.body && !p.held && p.zone==="emberden-aquarium" && p.suite?.index===index &&
+      (generation===null || p.suite.generation===generation) && pokerSuites.atSuite(p,p.suite)===index))return false;
+    // An unlocked suite's table hears nothing of its door, only of someone it has seen leaving (`changeSuite`).
+    const view=this.suiteViews?.[index],o=view && !view.locked && view.occupants?.find(q=>q.id===id);
+    if(o && !o.table){o.table=true;this.background(this.ctx.storage.put("suiteViews",this.suiteViews));}
+    return true;
   }
 
   sendSuite(p,view) {
-    const {index,generation,revision,available,opened}=view;
-    this.send(p.ws,{t:"suite",index,generation,revision,available,opened,host:view.host===p.id,
-      admitted:view.members.includes(p.id)});
+    const {index,generation,revision,locked,opened}=view;
+    this.send(p.ws,{t:"suite",index,generation,revision,locked,opened,host:view.host===p.id,guest:!!view.guests?.includes(p.id),
+      admitted:view.members.includes(p.id),table:!!(view.host || view.played),mayHost:pokerSuites.mayHost(this.env,p.id)});
   }
 
   showSuites(p) {
-    if(p.zone!=="emberden")return;
+    if(p.zone!=="emberden-aquarium")return;
     for(const view of this.suiteViews || [])if(view)this.sendSuite(p,view);
+  }
+
+  // A suite's door, changed where its session is kept (poker-suites.js): here while it is unlocked, at its table's object
+  // while a private game has it locked. The table's `{ moved }` is a session it has just handed back, whole, so the
+  // crossing is made here after all.
+  async changeSuite(index,id,generation,op,arg) {
+    const name="poker:"+pokerSuites.privateVenues[index]+":v1", table=()=>this.env.GAMES.get(this.env.GAMES.idFromName(name));
+    for(let asked=false;;asked=true){
+      const view=this.suiteViews[index];
+      if(!view?.locked){
+        const done=pokerSuites.openDoor(view,index,id,generation,op,Date.now());
+        // (taken at once, so the next crossing starts from it; `suiteChanged` runs to its storage write without a wait)
+        this.background(this.suiteChanged(done.view));
+        // Whoever was at the table leaves it too. One out of reach finds their socket closed by their own page.
+        if(done.table)this.background(Promise.resolve(table().suiteLeft(name,id,op)).catch(()=>{}));
+        return {ok:done.ok,...done.view};
+      }
+      if(asked)throw new Error("The suite is changing hands");
+      const result=await table().changeSuite(name,id,generation,op,arg);
+      if(!result?.moved)return result;
+    }
+  }
+
+  // The table's word on its suite while the Room keeps the session: who hosts, and whether a private game locks the
+  // door. Locking answers with the session, which is the table's from then on.
+  async suiteGoverned(index,host,locked) {
+    const said=pokerSuites.governOpen(this.suiteViews[index],index,host,locked,Date.now());
+    if(!said)return null;
+    await this.suiteChanged(said.view);
+    return said.session;
+  }
+
+  expireSuites(now) {
+    for(const view of this.suiteViews || [])if(pokerSuites.openDeadline(view)<=now){
+      const next=pokerSuites.expireOpen(view,view.index,now);
+      if(next)this.background(this.suiteChanged(next));
+    }
+  }
+
+  // An account deleted: the unlocked suites forget it (a private game's table forgets its own, game-host.js).
+  forgetSuites(id) {
+    for(const view of this.suiteViews || [])if(view && !view.locked && view.occupants?.some(p=>p.id===id))
+      this.background(this.suiteChanged({...view,revision:view.revision+1,members:view.members.filter(m=>m!==id),occupants:view.occupants.filter(p=>p.id!==id)}));
   }
 
   async suiteChanged(view) {
@@ -536,22 +953,28 @@ export class Room extends DurableObject {
     this.suiteViews[i]=view;
     let changed=false;
     for(const p of this.players.values()){
-      if(p.zone!=="emberden")continue;
-      if((p.suite?.index===i || p.suiteEntry?.index===i) && !view.members.includes(p.id)){
-        p.suite=p.suiteEntry=null;changed=true;this.saveAttachment(p);
+      if(p.zone!=="emberden-aquarium")continue;
+      const grant=p.suite || p.suiteEntry;
+      if(grant?.index===i && (grant.generation!==view.generation || !view.members.includes(p.id))){
+        if(p.suite){
+          pokerSuites.outside(p,i);
+          this.switchSuite(p,null);
+        }
+        p.suiteEntry=null;changed=true;this.roster?.changed();this.saveAttachment(p);
       }
       this.sendSuite(p,view);
     }
-    if(changed)this.updateVoice();
+    if(changed){this.updateVoice();this.dirty=true;this.scheduleFlush();}
     await this.ctx.storage.put("suiteViews",this.suiteViews);
+    if(Number.isFinite(pokerSuites.openDeadline(view)))await this.scheduleAlarm();
   }
 
   async suiteCommand(p,msg) {
     const {op,index,generation}=msg, token=p.connectionToken;
     const internal=op==="disconnect" || op==="leave";
-    if(!this.env.GAMES || this.copy)return;
-    if(!internal && (p.zone!=="emberden" || !p.body || p.held || p.cabinet))return;
-    const crossing=op==="claim" || op==="enter";
+    if(!this.env.GAMES)return;
+    if(!internal && (p.zone!=="emberden-aquarium" || !p.body || p.held || p.cabinet))return;
+    const crossing=op==="enter";
     if(crossing && (p.suiteEntry && p.suiteEntry.index!==index || p.suite && p.suite.index!==index || !pokerSuites.atDoor(p,index) || p.pokerVoice!=null)){
       this.send(p.ws,{t:"suite",error:"Stand at the suite entrance with a free Ooga."});return;
     }
@@ -559,20 +982,18 @@ export class Room extends DurableObject {
     try{
       const link=op==="invite"?randomToken():typeof msg.arg==="string"?msg.arg:null;
       const arg=link?await sha256Hex(link):msg.arg;
-      const name="poker:"+pokerSuites.privateVenues[index]+":v1";
-      const host=this.env.GAMES.get(this.env.GAMES.idFromName(name));
-      const result=await host.changeSuite(name,p.id,generation,op,arg);
+      const result=await this.changeSuite(index,p.id,generation,op,arg);
       if(!result)return;
       const {ok,...view}=result;
-      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden" || !pokerSuites.atDoor(p,index))){
-        const cancelled=await host.changeSuite(name,p.id,view.generation,"disconnect");
+      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden-aquarium" || !pokerSuites.atDoor(p,index))){
+        const cancelled=await this.changeSuite(index,p.id,view.generation,"disconnect");
         if(cancelled)await this.suiteChanged(cancelled);
         return;
       }
-      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.roster?.changed();this.saveAttachment(p);}
       await this.suiteChanged(view);
       if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
-      if(!ok)this.send(p.ws,{t:"suite",error:"Suite access was declined or the session changed."});
+      if(!ok)this.send(p.ws,{t:"suite",error:op==="enter"?"This game is private. Ask its host for an invitation.":"Suite access was declined or the session changed."});
       else if(op==="invite")this.send(p.ws,{t:"suite",index,generation,link});
       else if(!crossing)this.send(p.ws,{t:"suite",confirmed:op,index,generation});
     } catch(error){
@@ -584,22 +1005,62 @@ export class Room extends DurableObject {
   releaseSuite(p,op) {
     const old=p.suite || p.suiteEntry;
     if(!old)return;
+    if(p.suite && op==="leave"){
+      // Body changes may release a suite without a new public pose.
+      pokerSuites.outside(p,old.index);
+      this.switchSuite(p,null);
+    }
     p.suite=p.suiteEntry=null;
+    this.roster?.changed();
+    if(op==="leave")this.saveAttachment(p);
     this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
   }
 
-  suitePose(p,msg) {
-    if(p.zone!=="emberden")return true;
-    const index=pokerSuites.atSuite(msg), view=this.suiteViews?.[index];
-    if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
-    if(index>=0 && (!view || view.available || !view.members.includes(p.id)))return false;
-    if(p.suite && p.suite.index!==index){
-      this.releaseSuite(p,"leave");this.updateVoice();
+  // The roster still supports lookup by login. Withdraw each body from
+  // its old audience and introduce it only to peers in the new session.
+  switchSuite(p,next) {
+    const before={suite:p.suite};
+    p.suite=next;
+    p.suiteResumed=false;
+    if (this.venueRoster && this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.moved(this, p, p.zone);
+    p.sent=null;
+    const status=this.playerStatus(p);
+    const location={t:"zone",id:p.id,name:pokerSuites.zoneOf(p)};
+    for(const q of this.players.values()){
+      if(q===p)continue;
+      this.send(q.ws,location);
+      const together=pokerSuites.together(p,q);
+      if(!together && !pokerSuites.together(before,q))continue;
+      this.send(q.ws,{t:"body",id:p.id,name:together?p.body:null,status:together?status:undefined});
+      this.send(p.ws,{t:"body",id:q.id,name:together?q.body:null,status:together?this.playerStatus(q):undefined});
+      if (this.env.EQUIPMENT_ENABLED === "1" && together !== pokerSuites.together(before, q)) {
+        equipmentRoom.peer(this, p, q, together);
+        equipmentRoom.peer(this, q, p, together);
+      }
     }
-    if(index>=0 && view && !view.available && !p.suite){
+    this.world.changed();
+    this.roster?.changed();
+    // Revoke existing SFU subscriptions as well as changing future pulls.
+    this.enforceStudio();
+  }
+
+  suitePose(p,msg) {
+    if(p.zone!=="emberden-aquarium")return true;
+    const index=pokerSuites.atSuite(msg,p.suite || p.suiteEntry), view=this.suiteViews?.[index];
+    if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
+    if(index>=0 && (!view || !view.members.includes(p.id) || p.suite && p.suite.generation!==view.generation))return false;
+    // A player may have walked through the exit during the socket hold.
+    // Only the first outside pose on resume can skip the door check.
+    const leftOffline=p.suiteResumed && index<0;
+    if(p.suiteResumed)p.suiteResumed=false;
+    if(p.suite && p.suite.index!==index){
+      if(!leftOffline && !pokerSuites.atDoor(msg,p.suite.index))return false;
+      this.releaseSuite(p,"leave");
+    }
+    if(index>=0 && !p.suite){
       if(!pokerSuites.atDoor(p,index) || !pokerSuites.atDoor(msg,index) || p.suiteEntry?.generation!==view.generation || p.suiteEntry.index!==index || msg.j)return false;
-      p.suiteEntry=null;p.suite={index,generation:view.generation};
-      this.saveAttachment(p);this.updateVoice();
+      p.suiteEntry=null;this.switchSuite(p,{index,generation:view.generation});
+      this.saveAttachment(p);
     }
     return true;
   }
@@ -694,17 +1155,34 @@ export class Room extends DurableObject {
   }
 
   lockedRooms() {
+    if (this.partitionedIsland && !this.venues.includes("timechain-sphere")) return LOCKABLE_ROOMS;
     return [...this.roomLocks.keys()].sort((a, b) => a - b);
+  }
+
+  // A PIN or attempt budget in one island home cannot protect a second home.
+  privateDoorClosed(room) {
+    return this.partitionedIsland && this.venue !== "timechain-sphere" && LOCKABLE_ROOMS.includes(room);
+  }
+
+  wrongVenue(zone) {
+    if (zone === "none") return false;
+    const name = venueZone(zone);
+    if (this.bedrooms && !this.hq && name === "island-hq") return false;
+    if (this.venue) return this.venue !== name || !this.venues.includes(name);
+    if (this.partitionedIsland && name === "island-hq") return true;
+    return !!name && this.venues.includes(name);
   }
 
   // A locked room lets in whoever is holding a pass; everyone else needs the PIN.
   mayEnter(p, room, now) {
+    if (this.privateDoorClosed(room)) return false;
     const lock = this.roomLocks.get(room);
     return !lock || (lock.passes.get(p.id) || 0) > now;
   }
 
   // Every occupant carries the lock, so whichever socket a hibernated room wakes with still has it.
   shareRoomLock(room, lock) {
+    this.roster?.changed();
     for (const o of this.players.values()) if (this.roomOf(o.zone) === room) {
       o.roomLock = lock ? { room, pin: lock.pin } : null;
       o.ws.serializeAttachment(this.attachment(o));
@@ -723,6 +1201,7 @@ export class Room extends DurableObject {
 
   // A pass is spent on walking in; the new occupant holds the lock with everyone else inside.
   roomZoneChanged(p, from) {
+    if (p.huntSeat) hunts.leave(this, p, false);
     const entered = this.roomOf(p.zone), left = this.roomOf(from), lock = entered >= 0 ? this.roomLocks.get(entered) : null;
     if (lock) {
       lock.passes.delete(p.id); p.roomLock = { room: entered, pin: lock.pin };
@@ -754,6 +1233,7 @@ export class Room extends DurableObject {
 
   roomLockMessage(p, msg, now) {
     const reply = (ok, reason = "") => this.send(p.ws, { t: "door", op: "lock-result", action: msg.op, room: msg.room, ok, reason });
+    if (this.privateDoorClosed(msg.room)) return reply(false, "unavailable");
     const lock = this.roomLocks.get(msg.room);
     if (msg.op === "lock") {
       if (!p.body || this.roomOf(p.zone) !== msg.room) return reply(false, "wrong-room");
@@ -796,7 +1276,7 @@ export class Room extends DurableObject {
       if (!p.body || p.zone !== DOOR_ZONE) { this.send(p.ws, { t: "door", op: "denied", reason: "not-at-door" }); return; }
       if (msg.dir === "in" && !this.mayEnter(p, msg.room, now)) { this.send(p.ws, { t: "door", op: "denied", reason: "locked" }); return; }
       if (p.door) { this.send(p.ws, { t: "door", op: "denied", reason: "already-waiting" }); return; }
-      if (this.doorQueue.length >= MAX_PLAYERS) { this.send(p.ws, { t: "door", op: "denied", reason: "full" }); return; }
+      if (this.doorQueue.length >= this.capacity) { this.send(p.ws, { t: "door", op: "denied", reason: "full" }); return; }
       p.door = { phase: "queued", dir: msg.dir, room: msg.room, at: now, exp: Number.MAX_SAFE_INTEGER };
       this.doorQueue.push(p.id);
       p.ws.serializeAttachment(this.attachment(p));
@@ -806,6 +1286,11 @@ export class Room extends DurableObject {
       const a = this.doorActive;
       if (!a || a.id !== p.id || a.cycle !== msg.cycle || a.phase !== "grant" || a.exp <= now || !p.body || p.zone !== DOOR_ZONE) {
         this.send(p.ws, { t: "door", op: "denied", reason: "stale-grant" });
+        return;
+      }
+      if (this.venue === "timechain-sphere" && a.dir === "in" && !this.mayEnter(p, a.room, now)) {
+        this.finishDoor(now);
+        this.send(p.ws, { t: "door", op: "denied", reason: "locked" });
         return;
       }
       a.phase = p.door.phase = "active";
@@ -834,6 +1319,12 @@ export class Room extends DurableObject {
     while (!this.doorActive && this.doorQueue.length) {
       const p = this.players.get(this.doorQueue.shift());
       if (!p || !p.body || p.zone !== DOOR_ZONE || !p.door || p.door.phase !== "queued") continue;
+      if (this.venue === "timechain-sphere" && p.door.dir === "in" && !this.mayEnter(p, p.door.room, now)) {
+        p.door = null;
+        p.ws.serializeAttachment(this.attachment(p));
+        this.send(p.ws, { t: "door", op: "denied", reason: "locked" });
+        continue;
+      }
       const cycle = this.doorCycle(p), exp = now + DOOR_GRANT_MS;
       p.door = { ...p.door, phase: "grant", cycle, exp };
       this.doorActive = { ...p.door, id: p.id };
@@ -876,41 +1367,104 @@ export class Room extends DurableObject {
   }
 
   // Binding-only notification. No new timers, sockets or storage writes in the room.
+  publishBoard(board) {
+    if (!this.players.size) return false;
+    if (board.revision > (this.highscoreRevisions.get(board.game) ?? -1)) {
+      this.broadcast({ t: "highscore", board });
+      this.highscoreRevisions.set(board.game, board.revision);
+    }
+    return true;
+  }
+
   async refreshHighscores(game = null) {
-    // A copy never takes a board's revision: delivered there, the island would never hear it.
-    if (this.copy || !this.env.DB || !this.players.size) return;
-    await deliverHighscores(this.env.DB, board => {
-      if (!this.players.size) return false;
-      if (board.revision > (this.highscoreRevisions.get(board.game) ?? -1)) {
-        this.broadcast({ t: "highscore", board });
-        this.highscoreRevisions.set(board.game, board.revision);
-      }
-      return true;
-    }, game);
+    if (!this.env.DB) return;
+    if (this.env.MOVEMENT_HOST && splitIsland(this.env)) {
+      // The existing D1 receipt covers all homes. Do not acknowledge it
+      // after only the first Room receives the board. A retry is idempotent.
+      if (!this.players.size && !game) return;
+      await deliverHighscores(this.env.DB, async board => {
+        const names = await occupiedRooms(this.env);
+        const sent = await Promise.all(names.map(name => name === this.ctx.id.name ?
+          this.publishBoard(board) : this.env.ROOM.getByName(name).publishBoard(board)));
+        return sent.some(Boolean);
+      }, game);
+    } else if (this.players.size) await deliverHighscores(this.env.DB, board => this.publishBoard(board), game);
   }
 
   // Binding-only notification from character-repos.js: characters published (a digest) or withdrawn (null) from a
   // contributor's repository. Every live page fetches the file once and swaps that Ooga in place (character-live.js).
+  // The editor and furniture hosts use these on the island binding only.
+  bedroomVoiceChanged() { audienceRoom.world(this); }
+  bedroomRecipients(key) { return this.bedrooms?.occupants(key) || []; }
+  relocateBedroom(key, ids = null) { return this.bedrooms?.evacuate(key, ids) || 0; }
+
+  // Binding only. A roster writer must await this before acknowledging a change.
+  refreshBedrooms(effect) {
+    if (this.bedrooms) return this.ctx.blockConcurrencyWhile(async () => {
+      if (effect) return bedroomMoves.applyEdit(this, effect);
+      await this.bedrooms.refresh();
+      this.refreshBedroomLighting?.();
+    });
+  }
+
   async charactersPublished(changes) {
-    if (this.copy || !this.players.size || !Array.isArray(changes)) return;
+    if (this.bedrooms) await this.refreshBedrooms();
+    if (!this.players.size || !Array.isArray(changes)) return;
     const list = changes.filter((c) => c && typeof c.handle === "string" && (c.digest === null || /^[a-f0-9]{64}$/.test(c.digest))).slice(0, 8)
       .map((c) => ({ handle: c.handle, digest: c.digest }));
     if (list.length) this.broadcast({ t: "characters", list });
   }
 
+  // Binding only. The account comes from the authenticated Worker route.
+  commitBedroom(id, body) {
+    if (this.ctx.id.name !== bedroomHost(this.env)) return null;
+    return bedroomMoves.commitAndRefresh(this, id, body);
+  }
+
   // Binding-only account API. Saving in the hosted Studio never opens or replaces a room socket.
   equipmentFor(id, tokenHash, command = null) { return equipmentRoom.request(this, id, tokenHash, command); }
   equipmentCharacter(login, id) {
-    const cast = this.catalog.current();
-    if (!cast) throw Object.assign(new Error("Equipment character authority unavailable"), { code: "catalog_unavailable" });
-    return ownedBody(cast, login, true, id);
+    return ownedBody(this.cast, login, true, id);
   }
-  equipmentVisible(a, b) { return seenTogether(a, b); }
+  // The island owns the write. The aquarium checks the session of its own socket
+  // and reads the committed revision without accepting a second command.
+  async petTrip(id, trip) {
+    const p = this.players.get(id);
+    if (this.aquarium && p && this.env.EQUIPMENT_ENABLED === "1") await equipmentRoom.refresh(this, p, true, trip);
+  }
+  equipmentVisible(a, b, from = b.zone) {
+    return seenTogether(a.zone, from) && (!this.aquarium || pokerSuites.together(a, b));
+  }
+  equipmentRoster() {
+    return this.rosterAccounts ||= JSON.stringify(CAST_ROWS.map(row => (row.github_login || row.handle).toLowerCase()));
+  }
   async forgetEquipment(id) {
     // Deletion committed first. Even if the account was immediately recreated, its old socket
     // must not keep the deleted choice. A newer socket caught by delayed cleanup reconnects.
     const p = this.players.get(id);
     if (p) this.evict(p, "revoked");
+  }
+
+  // Only the account authenticated by the bedroom API can read or
+  // change its own switches. No gate, position or visit token travels.
+  async bedroomSettings(id, key, change) {
+    if (!this.hq || !this.bedrooms) return null;
+    if (change) {
+      const saved = await this.bedrooms.setOwner(id, key, change.op, change.on, true);
+      if (!saved || saved.refreshPending) return saved;
+    }
+    return this.bedrooms.ownerSettings(id, key);
+  }
+
+  // Only the door authority checks proximity. Delivery runs separately
+  // so the knock result never reveals whether the owner is online.
+  knockBedroom(visitor, key) {
+    return !this.aquarium && bedroomsEnabled(this.env, this.ctx.id.name) && knockRoom(this, visitor, key);
+  }
+
+  bedroomRequest(owner, notice) {
+    const p = this.players.get(owner);
+    if (p && !p.held && !p.pm.blocked.includes(notice.visitor)) this.send(p.ws, notice);
   }
 
   // A private bell receipt, already stored: their page hears it now if it is
@@ -922,123 +1476,492 @@ export class Room extends DurableObject {
     return true;
   }
 
+  // Compatibility acknowledgment only. The constructor has drained this obsolete Room before RPC.
+  copyEnd() { return { ok: this.retiredChat }; }
+
   async fetch(request) {
+    if (this.retiredChat) return new Response("Gone", { status: 410 });
     const path = new URL(request.url).pathname;
-    // A copy has no voice and no Ooga Chat members.
-    if (this.copy && (path.startsWith("/voice/") || path === "/community")) return new Response("Not found", { status: 404 });
-    const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close"].includes(path);
-    if (this.catalog.enabled && !cleanup) { await this.catalog.refresh(this.ctx.storage); this.catalogChanged(); }
+    if (this.homeLinks) return path === "/link" ? this.homeLinks.accept(request) : new Response("Not found", { status: 404 });
     if (path.startsWith("/voice/")) return this.voiceRequest(path.slice("/voice/".length), request);
-    const cast = this.catalog.current();
-    if (!cast) return new Response("Character catalog unavailable", { status: 503, headers: { "cache-control": "no-store", "retry-after": "60" } });
     // Ooga Chat's contributors, through the private bridge alone: the public `/room` never has this path.
     if (path === "/community") return commonsRoom.connect(this, request, (login, id) => this.memberOwns(login, id), Date.now());
     if (request.headers.get("upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
     const who = playerFromHeaders(request.headers);
-    if (!who || !ownedBody(cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
+    if (!who || !ownedBody(this.cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
+    if (this.socketHome && !await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+    if (this.placeNotes) await this.placeNotes.take(who, new URL(request.url).searchParams.get("place"));
+    if (this.publicChat && !this.publicChat.central) await this.publicChat.seed();
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
       if (!/^[a-f0-9]{64}$/.test(session || "")) return new Response("Session required", { status: 403 });
       who.equipmentSession = session;
     }
 
+    if (this.bedrooms) await this.ctx.blockConcurrencyWhile(() => this.bedrooms.refresh());
+    if (this.casino && !this.splitCasino || this.aquarium && this.venueUnavailable)
+      return new Response("Casino unavailable", { status: 503 });
+    if (this.venue && (!this.venues.includes(this.venue) || this.hq && !this.bedrooms)) return new Response("Venue unavailable", { status: 503 });
+    if (this.aquarium || this.casino || this.venue || !this.env.ROOM) return this.acceptPlayer(request, who);
+
+    // Serialize upgrades for this account only, including the peer's admission.
+    // No seat or resume token survives in the other room. The destination owns
+    // the socket directly, so poses and voice never pass through this queue.
+    const prior = this.joins.get(who.id);
+    const join = this.joinRoom(request, who, prior);
+    this.joins.set(who.id, join);
+    try { return await join; }
+    finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
+  }
+
+  async joinRoom(request, who, prior) {
+    if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
+    const params = new URL(request.url).searchParams;
+    if (prior && this.socketHome && !await this.socketHome.verify(who, request.headers))
+      return new Response("Admission expired", { status: 503 });
+    if (who.seat?.source) {
+      const headers = new Headers(request.headers);
+      headers.set("x-transfer-revision", String(who.seat.revision));
+      request = new Request(request.url, { headers });
+    }
+    // A fresh page has no venue list yet. Let an existing HQ seat reconnect
+    // before moving it home would turn a reload into a new, refused entrance.
+    const reloadHQ = this.env.MOVEMENT_HOST === "drain" && who.seat?.source === "island-hq" &&
+      this.venues.includes("island-hq") && !params.has("room") && !params.has("zone") && !params.has("arrival");
+    const name = reloadHQ ? "island-hq" : params.get("room");
+    if (VENUES.has(name)) {
+      if (!reloadHQ && (params.has("zone") || params.getAll("room").length !== 1)) return new Response("Ambiguous venue", { status: 400 });
+      if (!this.venues.includes(name) || !who.seat?.source) return new Response("Venue unavailable", { status: 503 });
+      const destination = this.env.ROOM.getByName(name);
+      if (!await admissionReply(destination.destinationReady(name))) return new Response("Venue unavailable", { status: 503 });
+      return admissionReply(destination.fetch(request), 12000);
+    }
+    if (this.venueUnavailable && (params.get("room") === "emberden-casino" || params.get("zone") === "emberden-aquarium"))
+      return new Response("Casino unavailable", { status: 503 });
+    if (this.splitCasino && params.get("room") === "emberden-casino") {
+      if (params.get("zone") === "emberden-aquarium") return new Response("Ambiguous destination", { status: 400 });
+      const casino = this.env.ROOM.getByName("emberden-casino");
+      if (!await admissionReply(casino.destinationReady("casino"))) return new Response("Admission unavailable", { status: 503 });
+      return admissionReply(casino.fetch(request), 12000);
+    }
+    const aquarium = this.env.ROOM.getByName("emberden-aquarium");
+    if (params.get("zone") === "emberden-aquarium") {
+      // With the pilot on, only the destination can release the old owner.
+      // Refuse an unmatched peer instead of accidentally opening two seats.
+      if (!this.arrivals) await this.replacePlayer(who.id);
+      else if (!await admissionReply(aquarium.destinationReady(this.splitCasino ? "split" : "aquarium"))) return new Response("Admission unavailable", { status: 503 });
+      return this.arrivals ? admissionReply(aquarium.fetch(request), 12000) : aquarium.fetch(request);
+    }
+    if (!this.arrivals) await aquarium.replacePlayer(who.id);
+    return this.acceptPlayer(request, who);
+  }
+
+  destinationReady(kind = "aquarium") {
+    if (VENUES.has(kind)) return this.venue === kind && (!this.hq || !!this.bedrooms) && this.venues.includes(kind) && !!this.socketHome;
+    if (kind === "casino") return this.casino && this.splitCasino;
+    return this.aquarium && !!this.arrivals && this.splitCasino === (kind === "split");
+  }
+
+  // Internal only. The public upgrade can ask for its own seat, never
+  // nominate a match or invite another person.
+  reserveHuntParty(players, watchers = []) { return hunts.reserve(this, players, watchers); }
+  huntOffer(id, game) { return hunts.offer(this, id, game); }
+  consumeHunt(id, game, match, token) { return hunts.consume(this, id, game, match, token); }
+  huntVisitors(match, seats) { return hunts.visitors(this, match, seats); }
+
+  // Binding only. A ticket lives on this incarnation of this record. An
+  // attachment restored after restart has none, and a resume rotates the
+  // connection token. The token itself never leaves its owner in these calls.
+  async departureOffer(id, arrival) {
+    if (!this.arrivals || this.arrivals.has(id) || this.departures.has(id)) return false;
+    const p = this.players.get(id);
+    if (!p) {
+      await audienceRoom.settled(this, id);
+      return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id) ? null : false;
+    }
+    if (arrival && p.nextArrival && p.nextArrival !== arrival) return "replaced";
+    const ticket = crypto.randomUUID();
+    p.departure = { ticket, connection: p.connectionToken, until: Date.now() + ADMISSION_MS };
+    return ticket;
+  }
+
+  async releaseDeparture(id, ticket, arrival, destination) {
+    const p = this.players.get(id), offer = p?.departure;
+    const current = () => this.arrivals && offer && this.players.get(id) === p && p.departure === offer &&
+      offer.ticket === ticket && offer.connection === p.connectionToken && offer.until > Date.now() &&
+      !this.arrivals.has(id) && this.departures.size < this.capacity;
+    if (!current()) return false;
+    // A concurrent resume, cancellation or superseding offer wins while
+    // the directory is saving the old island position.
+    if (this.authority && (!await this.authority.depart(p) || !current())) return false;
+    if (this.hq && p.body && (p.zone === "hq" || p.zone === "hq-basement") && destination === "island:" + p.seat?.home &&
+        (!await this.socketHome.exitHq(p) || !current())) return false;
+    p.departure = null;
+    this.reserveVoiceTransfer?.(p, arrival, destination);
+    if (this.world.on && destination && destination !== this.ctx.id.name)
+      this.world.depart(p, pokerSuites.zoneOf(p), this.capacity, ADMISSION_MS);
+    const release = this.replacePlayer(id);
+    this.departures.set(id, release);
+    try { await release; }
+    finally { this.departures.delete(id); }
+    return !this.players.has(id) && !this.arrivals.has(id);
+  }
+
+  async confirmDeparture(id, ticket) {
+    if (!this.arrivals || typeof ticket !== "string") return false;
+    // Cancel a release still on the wire. If already evicted, wait for the
+    // same grant retirement before confirming the account is absent.
+    const p = this.players.get(id);
+    if (p?.departure?.ticket === ticket) p.departure = null;
+    const pending = this.departures.get(id);
+    if (pending) await pending;
+    return !this.players.has(id) && !this.arrivals.has(id) && !this.departures.has(id);
+  }
+
+  async leaveSource(id, arrival, home, sourceName, destination) {
+    // The authenticated lease identifies the only possible source. Older
+    // aquarium and casino pilots without a directory retain their peer checks.
+    const peers = [];
+    if (sourceName) {
+      if (sourceName === destination) return true;
+      if (sourceName !== home && sourceName !== "emberden-aquarium" && sourceName !== "emberden-casino" && !VENUES.has(sourceName)) return false;
+      peers.push(sourceName);
+    } else {
+      if (this.aquarium || this.casino) peers.push(home);
+      if (!this.aquarium) peers.push("emberden-aquarium");
+      if (this.splitCasino && !this.casino) peers.push("emberden-casino");
+    }
+    const offers = await Promise.all(peers.map(name => admissionReply(this.env.ROOM.getByName(name).departureOffer(id, arrival))));
+    if (offers.includes("replaced")) return "replaced";
+    const index = offers.findIndex(offer => offer !== null);
+    if (index < 0) return true;
+    if (offers.some((offer, i) => i !== index && offer !== null)) return false;
+    const ticket = offers[index], name = peers[index];
+    if (typeof ticket !== "string") return false;
+    if (arrival && name === sourceName && this.voiceBridge && transferVoice.enabled(this))
+      this.voiceBridge.beginMove(id, name, destination);
+    const source = this.env.ROOM.getByName(name);
+    try {
+      return await admissionReply(source.releaseDeparture(id, ticket, arrival, destination)) === true;
+    } catch (error) {
+      // An RPC failure can invalidate its stub. Re-read through a fresh one,
+      // never repeat an eviction against an unknown or replacement socket.
+      const fresh = this.env.ROOM.getByName(name);
+      if (await admissionReply(fresh.confirmDeparture(id, ticket)) !== true) throw error;
+      this.crossings.reconciled++;
+      return true;
+    }
+  }
+
+  async replacePlayer(id) {
+    const p = this.players.get(id);
+    if (p) this.evict(p, "replaced");
+    await audienceRoom.settled(this, id);
+  }
+
+  // Exclude the requesting account at both checks. A held player remains in
+  // players, a traveller keeps a seat in away, and an arrival can overlap
+  // either while a lease move or equipment refresh is outstanding.
+  occupiedSeats(id = 0) {
+    let used = this.players.size - (this.players.has(id) ? 1 : 0);
+    if (this.pendingSeats)
+      return used + this.pendingSeats.size - (this.pendingSeats.has(id) ? 1 : 0);
+    if (this.arrivals) for (const other of this.arrivals)
+      if (other !== id && !this.players.has(other)) used++;
+    return used;
+  }
+
+  async acceptPlayer(request, who) {
+    // Put out for flooding (protocol.js): back once it has waited.
+    if (this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
+    if ((this.aquarium || this.casino) && this.env.ROOM) {
+      if (this.arrivals) await admissionReply(this.refreshCommons());
+      else await this.refreshCommons();
+    }
+    if (!this.arrivals) return this.openPlayer(request, who);
+    let home = "island";
+    if (this.env.MOVEMENT_HOST === "partitioned" || this.env.MOVEMENT_HOST === "drain") {
+      // socketHome.verify has checked the edge lease. The URL cannot choose a source.
+      const n = who.seat?.home;
+      if (!Number.isInteger(n) || n < 1 || n > 32 || !(who.seat.until > Date.now()))
+        return new Response("Admission expired", { status: 503 });
+      home += ":" + n;
+      if (!this.casino && !this.aquarium && !this.venue && this.islandName !== home) return new Response("Wrong home", { status: 409 });
+    }
+    const destination = this.venue || (this.aquarium ? "emberden-aquarium" : this.casino ? "emberden-casino" : home);
+    const source = who.seat?.source;
+    if (this.venues.length && !source) return new Response("Missing admission authority", { status: 503 });
+    if (source) {
+      if (destination !== home && request.headers.get("x-transfer-revision") !== String(who.seat.revision))
+        return new Response("Stale upgrade", { status: 409 });
+      if (!this.socketHome?.canEnter(who, destination)) return new Response("Venue draining", { status: 503 });
+    }
+    // The crossing's first resume key is known to the page before it dials.
+    // A lost welcome can then reclaim a half-open or restored destination.
+    const arrival = new URL(request.url).searchParams.get("arrival");
+    if (arrival !== null && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(arrival))
+      return new Response("Invalid crossing", { status: 400 });
+    if (arrival) {
+      this.crossings.attempts++;
+      const older = this.players.get(who.id);
+      if (older && older.resumeKey !== arrival) {
+        this.crossings.conflicts++;
+        return this.openPlayer(request, who, "replaced");
+      }
+    }
+
+    // Reserve without yielding. A held connection and a traveller's return
+    // already occupy a seat, including while that account is being replaced.
+    if (this.arrivals.has(who.id)) return new Response("Upgrade pending", { status: 409 });
+    const used = this.occupiedSeats(who.id);
+    // A lower limit on wake drains excess seats. Existing accounts may still
+    // reconnect or reclaim their own return without adding a seat.
+    const reserved = this.players.has(who.id);
+    if (!reserved && used >= (this.homeSeats || this.capacity)) return this.openPlayer(request, who, "full");
+    this.arrivals.add(who.id);
+    if (this.pendingSeats && !this.players.has(who.id)) this.pendingSeats.add(who.id);
+    try {
+      const released = await this.leaveSource(who.id, arrival, home, source, destination);
+      if (released !== true) {
+        this.crossings.conflicts++;
+        if (released === "replaced") return this.openPlayer(request, who, "replaced");
+        return new Response("Source changed", { status: 409 });
+      }
+      if (source && !await admissionReply(this.socketHome.move(who, destination)))
+        return new Response("Stale admission", { status: 409 });
+      return await this.openPlayer(request, who, null, arrival, reserved, source);
+    } catch (error) {
+      this.crossings.failed++;
+      throw error;
+    } finally {
+      if (source !== destination) this.voiceBridge?.finishMove(who.id);
+      this.pendingSeats?.delete(who.id);
+      this.arrivals.delete(who.id);
+    }
+  }
+
+  refuseUpgrade(who, upgrade, server, reason) {
+    if (reason === "full") this.inspect.event("full", who);
+    this.send(server, { t: "kick", reason });
+    server.close(CLOSE_KICK, reason);
+    return upgrade;
+  }
+
+  async openPlayer(request, who, refusal = null, arrival = null, reserved = false, source = null) {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
-    // A copy admits only the chat's speakers, on the chat's word now (room-copy.js).
-    if (this.copy) {
-      const { ok, reason } = await copyRoom.admit(this, who.id);
-      if (!ok) {
-        this.inspect.event("refused", who, { reason });
-        this.send(server, { t: "kick", reason });
-        server.close(CLOSE_KICK, reason);
-        return new Response(null, { status: 101, webSocket: client });
-      }
-    }
+    // The page can request stricter link privacy before transfer, publication
+    // or welcome. Only echo the known offers, never arbitrary request data.
+    const offer = request.headers?.get("sec-websocket-protocol");
+    const flags = /^ooga-links-v1-[12367]$/.test(offer) ? Number(offer.at(-1)) : 0;
+    const upgrade = new Response(null, { status: 101, webSocket: client,
+      headers: flags ? { "sec-websocket-protocol": offer } : {} });
+    if (refusal) return this.refuseUpgrade(who, upgrade, server, refusal);
 
     // The same page back with the key its last welcome gave (`hold`) takes its record again; any other connection of the
     // account replaces it. The key is no credential: the session already lets this account replace its record.
-    const older = this.players.get(who.id), key = new URL(request.url).searchParams.get("resume");
+    const older = this.players.get(who.id), key = arrival || new URL(request.url).searchParams.get("resume");
     const back = !!older && !!key && key === older.resumeKey;
     if (back) this.reclaim(older);
-    else if (older) this.evict(older, "replaced");
+    else if (older) {
+      if (older.outsideAnchor) who.outsideAnchor = older.outsideAnchor;
+      this.evict(older, "replaced");
+    }
     // The account's last connection's outdoor grants are taken back before this one's welcome (#667).
     await audienceRoom.settled(this, who.id);
-    const admitted = this.catalog.current();
-    if (!admitted || !ownedBody(admitted, who.login, who.contributor, who.id)) {
-      server.close(CLOSE_KICK, admitted ? "revoked" : "catalog-unavailable");
-      return new Response(null, { status: 101, webSocket: client });
-    }
     if (back && this.players.get(who.id) === older) {
       if (this.env.EQUIPMENT_ENABLED === "1") {
-        try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return new Response(null, { status: 101, webSocket: client }); } }
-        catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return new Response(null, { status: 101, webSocket: client }); }
-        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
+        try { if (!await equipmentRoom.refresh(this, older)) { server.close(CLOSE_KICK, "revoked"); return upgrade; } }
+        catch { server.close(CLOSE_ERROR, "equipment-unavailable"); return upgrade; }
+        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
       }
-      this.resume(older, server, who);
+      if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
+        await this.refreshVoiceStage(older, who.seat);
+        if (this.players.get(who.id) !== older) {
+          server.close(CLOSE_KICK, "replaced");
+          return upgrade;
+        }
+      }
+      // A held body keeps its accepted position or its pending pose.
+      // A drop before body selection has no such position to resume.
+      if (flags) this.restoreLinkPause(older, older.body ? flags & 3 : flags);
+      if (this.hq) older.bedroomPending = older.linksPaused = true;
+      this.resume(older, server, who, arrival);
+      if ((flags || this.hq) && older.linksPaused) {
+        this.bedroomVoiceChanged();
+        // A pause lost with the old socket also changes the distance
+        // rule on a stationary partner's page. Don't wait for a pose.
+        if (this.bedrooms) this.bedrooms.sync();
+        else this.enforceStudio();
+      }
+      if (arrival) this.crossings.recovered++;
       await this.ensureSweep();
-      return new Response(null, { status: 101, webSocket: client });
+      return upgrade;
     }
-    // Seats kept for travellers in a chat's copy count as taken, but never against the traveller's own return.
-    if (this.players.size + copyRoom.awayOthers(this, who.id) >= MAX_PLAYERS) {
-      this.inspect.event("full", who);
-      this.send(server, { t: "kick", reason: "full" });
-      server.close(CLOSE_KICK, "full");
-      return new Response(null, { status: 101, webSocket: client });
-    }
+    if (!reserved && this.occupiedSeats(who.id) >= (this.homeSeats || this.capacity)) return this.refuseUpgrade(who, upgrade, server, "full");
 
-    const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
-    const p = this.record(server, { ...who, connectionToken: crypto.randomUUID(), resumeKey: crypto.randomUUID(), body: null, x: spawn.x, y: 0, z: spawn.z, yaw: spawn.yaw });
+    const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: arrival || crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
+    if (flags) this.restoreLinkPause(p, flags);
+    if (this.casino) p.zone = "emberden";
+    if (this.hq) {
+      // Both floors use this socket. Silence starts before the first roster publication.
+      p.zone = "hq";
+      p.bedroomPending = p.linksPaused = true;
+    } else if (this.venue) p.zone = this.venue === "timechain-sphere" ? DOOR_ZONE : "none";
+    if (this.arrivals) p.nextArrival = crypto.randomUUID();
+    // A roster refresh can flush voice while admission is awaiting a
+    // transfer. An empty plan before welcome would silence the carried MIDs.
+    if (arrival && source && source !== this.ctx.id.name) p.awaitingWelcome = true;
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
+    if (this.authority) {
+      this.authority.anchor(p, spawn);
+      this.authority.restore(p);
+    }
     server.serializeAttachment(this.attachment(p));
     // An owner arriving takes either body back from whoever holds it.
-    const own = ownedBody(admitted, p.login, p.contributor, p.id);
-    if (own) for (const o of this.players.values()) if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
+    const own = ownedBody(this.cast, p.login, p.contributor, p.id);
+    if (own) for (const o of this.venueRoster?.owners(own) || this.players.values())
+      if (o.body && bodyName(o.body).toLowerCase() === own) this.release(o, "owner-here");
+    this.pendingSeats?.delete(p.id);
     this.players.set(p.id, p);
+    this.socketHome?.changed(p);
     this.sockets.set(server, p);
+    if (this.world.on) this.world.arrive(p, source && source !== this.ctx.id.name, this.capacity, ADMISSION_MS);
     if (this.env.EQUIPMENT_ENABLED === "1") {
       // A read that fails admits the player in their own look: a fresh record has no saved choice to protect, and the
       // sweep reads it again. A cosmetic read never keeps anyone off the island.
-      try { if (!await equipmentRoom.refresh(this, p, false)) return new Response(null, { status: 101, webSocket: client }); }
+      try { if (!await equipmentRoom.refresh(this, p, false)) return upgrade; }
       catch { /* retried at the next sweep */ }
-      if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return new Response(null, { status: 101, webSocket: client }); }
+      if (this.players.get(p.id) !== p) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
+    }
+    // A stage can change while the page is between Rooms. Reconcile
+    // before restoring a microphone or describing this visit to the page.
+    if (this.socketHome && this.env.SITE_VOICE === "1" && this.refreshVoiceStage) {
+      await this.refreshVoiceStage(p);
+      if (this.players.get(p.id) !== p || p.ws !== server) {
+        server.close(CLOSE_KICK, "replaced");
+        return upgrade;
+      }
+    }
+    if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
+      await this.acceptVoiceTransfer(p, arrival, source);
+      this.voiceBridge?.finishMove(p.id);
+      if (this.players.get(p.id) !== p || p.ws !== server) {
+        server.close(CLOSE_KICK, "replaced");
+        return upgrade;
+      }
     }
     this.world.changed();
     if (this.inspect.on) this.inspect.event("join", p, { replaced: !!older });
     this.welcome(p, false);
-    // Back from a chat's copy: other pages beam the Ooga in.
-    this.broadcast({ t: "join", p: this.view(p), ...(returning ? { travel: true } : {}) }, server);
+    if (!this.venueRoster) {
+      const join={ t: "join", p: this.view(p) };
+      if(this.aquarium){
+        for(const q of this.players.values())if(q!==p)this.send(q.ws,q.suite?
+          {t:"join",p:{id:p.id,login:p.login,display:p.display,zone:p.zone,body:null}}:join);
+      }else this.broadcast(join,server);
+    }
     chatMembersRoom.players(this);
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
-    if (this.copy) copyRoom.walking(this);
     else this.sendStudio(p);
     this.updateVoice();
     await this.ensureSweep();
-    return new Response(null, { status: 101, webSocket: client });
+    return upgrade;
   }
+
+  restoreLinkPause(p, flags) {
+    // A held record can already be paused. Only an explicit command may lift it.
+    if (flags & 1) p.manualPause = true;
+    if (flags & 2) p.autoPause = true;
+    if (flags & 4 && this.bedrooms) p.bedroomPending = true;
+    if (p.manualPause || p.bedroomPending) p.linksPaused = true;
+  }
+
+  // The local partner needs the same distance rule before and after travel.
+  tellPausePartners(p) {
+    for (const id of this.links.get(p.id) || []) {
+      const other = this.players.get(id);
+      if (other && !other.held && this.links.get(id)?.has(p.id)) this.sendGameLinks(other);
+    }
+  }
+
+  connectionToken() {
+    if (this.venue) return VENUES.get(this.venue)[1] + crypto.randomUUID();
+    return (this.aquarium ? "aquarium:" : this.casino ? "casino:" : "") + crypto.randomUUID();
+  }
+
+  refreshBedroomLighting(key, replacing) { lighting.refresh(this, key, replacing); }
 
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {
+    p.awaitingWelcome = false;
+    p.lighting = null;
     const server = p.ws, others = [];
-    const catalog = this.catalog.metadata();
-    for (const o of this.players.values()) if (o !== p) others.push(this.view(o));
-    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
-    // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
-    const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
-    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, locks: this.lockedRooms(),
-      ...(copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
+    if (this.venueRoster) this.venueRoster.welcome(p);
+    else for (const o of this.players.values()) if (o !== p) {
+      others.push(pokerSuites.together(p,o)?this.view(o,broadcastWire.scope(p.zone)):
+        {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
+    }
+    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
+    if (this.serverProps) shared.push("server-props-v1");
+    if (this.authority) shared.push("movement-authority-v1");
+    if (this.roster) shared.push(ROSTER_FEATURE);
+    const localVenue = this.venue && [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE,
+      HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared, ...(this.venue === "timechain-sphere" ? ["door", ROOM_LOCK_FEATURE] :
+        this.venue === "arcade" ? [CABINETS.FEATURE, "hockey-v4", BLOCK.FEATURE] : [])];
+    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, ...(this.hq && this.bedReporter === p ? { bedReporter: this.bedRevision } : {}), followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
+      ...(interiors.enabled(this.env) && !this.aquarium && !this.casino && (this.bedrooms || !this.partitionedIsland && !this.venue) ? { interiors: true } : {}),
+      ...(this.laptop && this.bedrooms ? { laptop: true } : {}),
+      ...(this.chairs ? { outlook: this.chairs } : {}),
+      ...(lighting.enabled(this.env) && !this.aquarium && this.bedrooms ? { lighting: true } : {}),
+      ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
+        : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
+      ...(!this.copy && this.wideReceiver() ? { wideVoice: true } : {}),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
-      ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
-      // A copy says whose and of what; the island, who is away in one.
-      ...(this.copy ? { copy: { chat: this.copy.chat, zone: this.copy.zone } } : { ...copyRoom.awayWelcome(this), ...chatMembersRoom.welcome(this) }) });
-    if (this.copy) copyRoom.welcome(this, p);
-    else {
-      // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
-      this.send(server, { t: "chat-history", messages: this.chat.list() });
+      ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
+      ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}),
+      ...(this.arrivals ? { nextArrival: p.nextArrival } : {}),
+      ...this.transferVoiceWelcome?.(p),
+      ...(this.splitCasino ? { splitCasino: true } : {}),
+      ...(localVenue ? { features: localVenue } : {}),
+      ...(this.venues?.length ? { venues: this.venues, destination: this.venue } : {}),
+      ...(this.islandName && this.partitionedIsland ? { hqFence: true } : {}),
+      ...(this.venues?.includes("island-hq") && !this.hq && (this.islandDraining() ||
+        this.env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === "island-hq")) ? { hqDraining: true } : {}),
+      ...(this.partitionedIsland && !this.venues.includes("timechain-sphere") ? { privateDoorClosed: true } : {}),
+      ...chatMembersRoom.welcome(this) });
+    if (this.bedrooms) {
+      p.bedroomSent = null;
+      this.bedrooms.publish(p);
+      if (p.returnKey) this.bedrooms.sendReturn(p);
+    }
+    if (this.islandName && bedroomsEnabled(this.env)) {
+      // Even a page predating HQ transfers gets closed gates on a public home.
+      this.send(server, { t: "bedrooms", gates: closedBedroomGates, manual: !!p.manualPause,
+        auto: !!p.autoPause, quiet: !!p.linksPaused, paused: [] });
+    }
+    this.roster?.welcomed(p);
+    // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
+    const lines = p.suite ? [] : this.chat.list();
+    // After a wake the ring can hold a line that the others here have yet to be sent (public-commons.js).
+    if (this.publicChat && lines.length) p.chatFrom = lines.at(-1).id;
+    this.send(server, { t: "chat-history", messages: lines });
+    p.pauseSent = null;
+    this.sendLinks(p);
+    if (!this.bedrooms && p.linksPaused) this.tellPausePartners(p);
+    if (this.aquarium) {
+      if (!resumed) this.showSuites(p);
+    } else if (this.casino) {
+      this.showRollers(p);
+      this.showExhibits(p);
+    } else if (this.venue) {
+      if (this.venue === "arcade") this.sendCabinets(server);
+      if (this.venue === "dsb-studio" && p.zone === STUDIO_ZONE) this.sendStudio(p);
+    } else {
       this.sendCabinets(server);
-      this.sendLinks(p);
       this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
       audienceRoom.welcome(this, p);
       duel.welcome(this, p);
@@ -1054,18 +1977,27 @@ export class Room extends DurableObject {
   // grant outlives its connection). They host no NPCs while away. `detail` is the close's, for the inspector.
   hold(p, detail) {
     if (this.players.get(p.id) !== p || p.held) return;
+    p.lighting = null;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
     this.finishExhibit(p);
+    this.laptop?.leave(p);
     // The resume key carries the same body and voice through HOLD_MS. Keep its suite
     // partition too. A revocation still reaches the held record, and expiry calls drop.
     this.exitRollers(p,true);
+    interiors.leave(this, p);
+    outlook.leave(this, p, true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }
+    if (p.camera) { p.camera = null; this.dirty = true; this.scheduleFlush(); }
     p.ws = GONE;
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
+    if (detail?.said === "travel" && this.voiceBridge && transferVoice.enabled(this)) this.voiceBridge.holdSpeaker(p);
+    this.bedrooms?.leave(p, true);
+    step("roster", () => this.roster?.changed());
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
     step("cabinet", () => this.releaseCabinet(p));
+    step("motion", () => this.motion?.changed(p));
     step("hockey", () => hockey.leave(this, p.id));
     step("block", () => block.leave(this, p.id));
     step("duel", () => duel.leave(this, p));
@@ -1091,32 +2023,37 @@ export class Room extends DurableObject {
 
   // The held record on its page's new socket: the same Ooga, place and voice sessions, a new connection token, and a new
   // key for the next time. Nobody else hears anything; the page hears a welcome that says so.
-  resume(p, server, who) {
+  resume(p, server, who, arrival = null) {
+    this.voiceBridge?.forgetMove(p.id);
     clearTimeout(p.held.timer);
     const away = Date.now() - p.held.at;
     p.held = null;
     p.ws = server;
+    if (this.socketHome) {
+      p.seat = who.seat;
+      this.socketHome.changed(p);
+    }
     p.login = who.login; p.display = who.display; p.contributor = who.contributor;
     if (this.env.EQUIPMENT_ENABLED === "1") p.equipmentSession = who.equipmentSession;
-    p.connectionToken = crypto.randomUUID();
-    p.resumeKey = crypto.randomUUID();
-    p.seenAt = Date.now();
+    p.connectionToken = this.connectionToken();
+    p.resumeKey = arrival || crypto.randomUUID();
+    if (this.arrivals) p.nextArrival = crypto.randomUUID();
+    p.seenAt = p.hereAt = Date.now();
     // Its voice list is sent again whatever it was; its outdoor grants went with the hold, and it asks again as a new
     // connection does.
     p.sent = null;
+    p.suiteResumed = !!p.suite;
     p.outdoor = null;
-    // A resumed socket must report the roster its page actually booted before hosting again.
-    if (this.catalog.enabled) p.catalogRoster = null;
     server.serializeAttachment(this.attachment(p));
     this.sockets.set(server, p);
     if (this.inspect.on) this.inspect.event("resume", p, { away });
     this.welcome(p, true);
+    this.motion?.changed(p);
+    if(this.aquarium)this.scheduleSlotPull();
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
-    if (!this.copy) {
       this.rearrive(p);
       tessQueue.presence(this, p);
       this.sendStudio(p);
-    }
     this.electHost();
     this.updateVoice();
     this.world.changed();
@@ -1157,6 +2094,9 @@ export class Room extends DurableObject {
   // A message whose handling throws, at once or in the promise it returns, ends the socket that sent it and nothing else:
   // uncaught, it would reach the runtime, which may reset the object and drop every player and Ooga Chat member with it.
   webSocketMessage(ws, message) {
+    if (this.retiredChat) return;
+    // The props room has no players. Its sockets are the island homes' own.
+    if (this.homeLinks) return this.homeLinks.message(ws, message);
     let out;
     try { out = this.handleMessage(ws, message); } catch (error) { this.messageFailed(ws, message, error); return; }
     if (out && typeof out.then === "function") return out.catch((error) => this.messageFailed(ws, message, error));
@@ -1172,30 +2112,54 @@ export class Room extends DurableObject {
       // drop runs each of its steps alone, so a helper's fault cannot stop it; this is the last resort should drop itself fail.
       try { this.drop(p, "failed", { code: CLOSE_ERROR }); } catch (again) {
         this.failed("message", p, again, { t: "drop" });
-        if (this.players.get(p.id) === p) this.players.delete(p.id);
+        if (this.players.get(p.id) === p) {
+          this.players.delete(p.id);
+          if (this.pendingSeats && this.arrivals.has(p.id)) this.pendingSeats.add(p.id);
+          this.venueRoster?.leave(p);
+        }
         this.sockets.delete(ws);
+        this.motion?.changed(p);
       }
     }
     try { ws.serializeAttachment(null); } catch { /* a failed attachment must not prevent the close */ }
     try { ws.close(CLOSE_ERROR, "server error"); } catch { /* already closed */ }
   }
 
+  // A socket sending far more than a page does (protocol.js `flooding`) is put out, and its account waits to come back.
+  flooded(p, message) {
+    const now = Date.now();
+    if (!flooding(p, message, now)) return false;
+    this.floods.add(p.id, now);
+    this.evict(p, "flood");
+    return true;
+  }
+
   handleMessage(ws, message) {
+    this.pressure?.incoming(message);
     const p = this.byWs(ws);
+    const meter = this.inspect.meter;
     if (!p) {
       const a = ws.deserializeAttachment();
-      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now()); }
+      meter?.incoming(a && a.community ? "community" : "unknown", message);
+      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now(), message); }
       return;
     }
-    this.countLoad(p.zone, true);
+    this.countLoad(pokerSuites.zoneOf(p), true);
+    if (this.socketHome && !(p.seat?.until > Date.now())) { this.evict(p, "stale"); return; }
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
-    if (this.catalog.enabled && this.catalogRoster !== this.catalog.roster()) this.catalogChanged();
-    const cast = this.catalog.current();
-    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); return; }
+    if (this.flooded(p, message)) { meter?.incoming("rejected", message); return; }
+    if (!ownedBody(this.cast, p.login, p.contributor, p.id)) { meter?.incoming("rejected", message); this.evict(p, "revoked"); return; }
     if (typeof message !== "string") {
-      // A copy relays no NPC, prop or game frames.
-      if (this.copy) return;
+      meter?.incoming("binary", message);
+      // Copies and the aquarium relay no NPC, prop or game frames.
+      if (this.aquarium || this.casino) return;
+      if (this.laptop && message instanceof ArrayBuffer && message.byteLength >= 4) {
+        const magic = new DataView(message).getUint32(0, true);
+        if (magic === VIDEO || magic === AUDIO) return this.laptop.frame(p, message, magic);
+      }
+      if (this.venue && (this.venue !== "arcade" || !(message instanceof ArrayBuffer) ||
+          message.byteLength < 4 || new DataView(message).getUint32(0, true) !== BLOCK.MAGIC)) return;
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === GHOST_MAGIC) return; // HALLOWEEN: a page from before the hunt ran on the server (game-host.js)
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === PROP_MAGIC) this.propFrame(p, message);
@@ -1203,19 +2167,81 @@ export class Room extends DurableObject {
       return;
     }
     const msg = parseClientMessage(typeof message === "string" ? message : "");
+    meter?.incoming(msg ? msg.t : "rejected", message);
     if (msg === false) {
       this.drop(p, "protocol", { code: CLOSE_PROTOCOL });
       ws.close(CLOSE_PROTOCOL, "unreadable message");
       return;
     }
+    // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
+    if (msg && msg.t === "laptop") {
+      p.seenAt = Date.now();
+      return this.laptop?.command(p, msg);
+    }
+    if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
+    if (msg?.t === "lighting" && !this.aquarium) {
+      p.seenAt = Date.now();
+      if (msg.index !== undefined) p.hereAt = p.seenAt;
+      return lighting.command(this, p, msg);
+    }
     p.seenAt = Date.now();
+    if (msg?.t !== "interior" || msg.i >= 0) p.hereAt = p.seenAt;
     if (!msg) return;
-    if (this.copy && copyRoom.refuses(this, msg)) return;
+    // If the wake never arrived, service the same due batch from a live socket. tick takes its
+    // busy flag before yielding, so neither a second message nor a late alarm can duplicate the call.
+    if (this.socketHome && p.seenAt > this.socketHome.deadline() + SEAT_ALARM_GRACE_MS)
+      this.background(this.socketHome.tick().then(() => this.scheduleAlarm()));
+    // Kept now, so a room that sleeps until its next sweep still knows it.
+    if (msg.t === "here") { ws.serializeAttachment(this.attachment(p)); return; }
+    // Only the two link settings travel. All other bedroom commands stay
+    // behind the island's ordinary message and access checks.
+    if (!this.bedrooms && msg.t === "bedroom" && (msg.op === "pause" || msg.op === "auto")) {
+      const field = msg.op === "pause" ? "manualPause" : "autoPause";
+      if (p.held || !!p[field] === msg.on || !msg.on && p.nextPause > p.seenAt) return;
+      p.nextPause = p.seenAt + 300;
+      p[field] = msg.on;
+      p.linksPaused = !!p.manualPause;
+      this.saveAttachment(p);
+      this.sendGameLinks(p);
+      if (msg.op === "pause") {
+        this.tellPausePartners(p);
+        this.bedroomVoiceChanged();
+        this.enforceStudio();
+      }
+      return;
+    }
+    // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
+    if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
+    if (this.casino && !CASINO_MESSAGES.has(msg.t)) return;
+    // Furniture and laptop use require a live hub visit, never NPC or prop authority.
+    if (this.hq && msg.t === "hub") {
+      p.inHub = msg.on;
+      this.electBedReporter();
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      return;
+    }
+    if (this.venue && !(this.hq && HQ_MESSAGES.has(msg.t)) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
+        !(this.venue === "dsb-studio" && msg.t === "studio") && !(this.venue === "arcade" && ARCADE_MESSAGES.has(msg.t))) return;
+    if (this.partitionedIsland && !this.bedrooms && msg.t === "interior") return;
+    if (this.partitionedIsland && msg.t === "zone" && this.wrongVenue(msg.name)) return;
+    if (this.venues?.length) {
+      if (msg.t === "door" && this.venues.includes("timechain-sphere") && this.venue !== "timechain-sphere") return;
+      if (msg.t === "studio" && this.venues.includes("dsb-studio") && this.venue !== "dsb-studio") return;
+      if ((msg.t === "bf" || msg.t === "hockey") && this.venues.includes("arcade") && this.venue !== "arcade") return;
+    }
+    if ((this.splitCasino || this.venueUnavailable) && msg.t === "zone" && BLEND.group(msg.name) === "emberden") return;
+    if (msg.t === "zone" && /^emberden-(?:aquarium|p[1-6])$/.test(msg.name)) return;
     // Once a connection, after a rejoin: why the page's last socket ended, as the page saw it (net.js).
     if (msg.t === "back") {
       if (!p.backSaid) { p.backSaid = true; this.inspect.event("back", p, { why: msg.why, code: msg.code, clean: msg.clean, down: msg.down }); }
       return;
     }
+    if (msg.t === "action-reply") {
+      if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1") interactionMessage(this, p, msg);
+      return;
+    }
+    if (msg.t === "bedroom") return this.bedrooms?.command(p, msg);
+    if (msg.t === "outlook") return outlook.command(this, p, msg);
     if (msg.t === "cabinet") { this.cabinetMessage(p, msg); return; }
     // While playing, the room owns the floor pose and body, regardless of game-scene reports.
     if (p.cabinet && ["pose", "zone", "body", "blend", "hp", "shot", "swing", "prop", "hockey", "bf", "duel"].includes(msg.t)) return;
@@ -1233,12 +2259,20 @@ export class Room extends DurableObject {
       return;
     }
     if (msg.t === "treasury") { this.startExhibit(p,msg.index); return; }
-    if (msg.t === "duel") { duel.message(this, p, msg); return; }
+    if (msg.t === "duel") {
+      if (this.islandName && routeDuel(this, p, msg)) return;
+      if (msg.op === "wind" || msg.op === "relax") return;
+      duel.message(this, p, msg);
+      return;
+    }
     if (msg.t === "hockey") { hockey.message(this, p, msg); ws.serializeAttachment(this.attachment(p)); return; }
     if (CONTROL_FRAMES.has(msg.t)) {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if (msg.t === "interior" && !this.aquarium) return interiors.command(this, p, msg);
+    if (msg.t === "site-roster-resync") return this.roster?.resync(p);
+    if (msg.t === "gallery-lift") return this.galleryCommand(p, msg);
     if(msg.t==="lift"){
       if(msg.exit!==undefined){
         if(this.rollers && rollers.exitTrip(this.rollers,p,msg.exit,Date.now())){
@@ -1252,22 +2286,53 @@ export class Room extends DurableObject {
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
-      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
+      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)
+          || this.bedrooms && !this.bedrooms.admit(p, msg)) { meter?.refusedPose(); return; }
+      // No home can decide if the body, its pet or its broadcast eye may enter HQ.
+      if (this.islandName && this.partitionedIsland) {
+        if (hqPrivate(msg.x, msg.y, msg.z)) { meter?.refusedPose(); return; }
+        if (msg.pet && hqPrivate(msg.pet[0], msg.pet[1], msg.pet[2])) msg.pet = undefined;
+        if (msg.bc && hqPrivate(msg.bc[0] / 100, msg.bc[1] / 100, msg.bc[2] / 100)) msg.bc = undefined;
+      }
+      this.pressure?.pose(p, p.seenAt);
+      meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      // All four bridges and the air off the rim share mainland coordinates.
+      // Keep validating each step so returning inland isn't one long move.
+      if (this.authority && (p.zone === "outside" || p.zone === "between")) this.authority.pose(p, msg);
+      if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
+      if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
       // Only an Ooga wears a jetpack or holds a weapon; a pose without one says it has none.
       const ooga = !!p.body && !p.body.startsWith("gorilla:");
       p.j = ooga && msg.j ? msg.j : 0;
       p.f = p.j ? msg.f : undefined;
-      p.pet = ooga && !msg.r ? msg.pet : undefined;
+      p.pet = ooga && !msg.r && !(p.equipment?.trip > 0) ? msg.pet : undefined;
       p.w = ooga && msg.w ? msg.w : 0;
       p.sg = ooga && msg.sg ? msg.sg : 0;
+      p.camera = null;
+      if (msg.bc && p.body && (ooga || msg.bc.length === 7) && broadcastWire.scope(p.zone) && !p.suite && !p.suiteEntry && this.chatRosters) {
+        for (const [id, chat] of this.chatRosters) if (chat.publisher === "gh:" + p.id) {
+          const a = msg.bc;
+          if (a[5] === 4 || Math.hypot(a[0]/100-p.x,a[1]/100-p.y,a[2]/100-p.z) <= 55.02) {
+            p.camera = a; p.cameraAt = p.seenAt; p.cameraZone = p.zone; p.cameraChat = id;
+          }
+          break;
+        }
+      }
       p.v = ooga && msg.v ? msg.v : null; p.va = p.v ? p.seenAt : 0;
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
+      p.bedroomPose = !!p.body && (p.zone === "hq" || p.zone === "hq-basement");
+      this.bedrooms?.pose(p);
+      if (this.petHomes) equipmentRoom.pose(this, p);
       if (p.duelRec) duel.pose(this, p);
+      if (p.sharedFight) rememberDuelPose(this, p);
+      outlook.pose(this, p);
+      if (p.interior) interiors.pose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
+      this.serverProps?.walk(p);
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
       if (this.chalkEditor && this.chalkEditor.id === p.id && this.chalkRefusal(p)) this.chalkLetGo(p);
@@ -1278,27 +2343,42 @@ export class Room extends DurableObject {
       // Nothing else a pose changes is in the attachment unless it took away a Studio seat, which is saved at once.
       if (!seatLost && p.seenAt - p.savedAt < POSE_SAVE_MS) { this.saveLater(p); return; }
     } else if (msg.t === "prop") {
+      if (this.serverProps) {
+        if (takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST))
+          this.serverProps.input(p, msg);
+        return;
+      }
       // A follower's own round, blow or poke at a loose prop, for the island's host alone, which simulates the props
       // (src/js/prop-sync.js); nothing says who sent it and nothing is kept.
       const host = this.players.get(this.hostId);
+      if (this.hubRelay && !host && this.hostId && p.props && this.npcEligible(p)) {
+        if (takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST))
+          this.hubRelay.offer(p, msg);
+        return;
+      }
+      if (this.hubRelay && !this.hubRelay.leader(host)) return;
       if (!this.npcEligible(p) || !p.props || !host || host === p || !this.npcEligible(host) || !host.props) return;
       if (!takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST)) return;
       this.send(host.ws, JSON.stringify({ t: "prop", k: msg.k, a: msg.a }));
       return;
     } else if (msg.t === "hub") {
+      const crew = msg.on && msg.crew === true, sameCrew = crew === !!p.crew && (msg.on && msg.props === true) === !!p.props;
       p.props = msg.on && msg.props === true;
-      const roster = msg.on ? msg.roster || null : null;
-      if (msg.on === p.inHub && roster === p.catalogRoster) return;
-      p.catalogRoster = roster;
+      p.crew = crew;
+      if (msg.on === p.inHub && sameCrew) return;
       p.inHub = msg.on;
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
-      if (this.npcEligible(p) && p.id !== this.hostId && this.lastNpc && this.send(p.ws, this.lastNpc)) { this.inspect.count("npcOut"); this.inspect.count("npcBytes", this.lastNpc.byteLength); }
+      if (this.npcEligible(p) && p.crew && p.id !== this.hostId && this.lastNpc && this.send(p.ws, this.lastNpc)) { this.inspect.count("npcOut"); this.inspect.count("npcBytes", this.lastNpc.byteLength); }
     } else if (msg.t === "visible") {
       // A page hidden in a Block Frenzy match hands its hosting on; shown again, it comes back a guest (block.js).
       if (msg.on === p.visible) return;
       p.visible = msg.on;
+      if (this.hq) this.electBedReporter();
+      if (this.petHomes) equipmentRoom.pose(this, p);
+      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
@@ -1314,13 +2394,31 @@ export class Room extends DurableObject {
       this.finishExhibit(p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
+      interiors.leave(this, p);
+      p.bedroomPose = false;
+      p.camera = null;
+      if (this.islandName) {
+        p.g = p.gx = null;
+        p.j = p.w = p.sg = p.va = 0;
+        p.f = p.r = p.d = undefined;
+        p.v = null;
+      }
       p.zone = msg.name;
+      if (p.zone === "outside" || p.zone === "between") this.authority?.restore(p, from);
+      if (this.bedrooms) p.outsidePose = false;
+      // A fresh connection sends its cached pose before its zone.
+      if (p.bedroom) {
+        if (p.bedroom.zone === p.zone) this.bedrooms.pose(p);
+        else this.bedrooms.leave(p, false);
+      }
+      if (p.zone === STUDIO_ZONE && this.studio.onAir) this.returnFromStage(p);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
       this.world.changed();
+      this.roster?.changed();
       this.roomZoneChanged(p, from);
       hockey.arrive(this, p);
       block.arrive(this, p);
@@ -1338,7 +2436,8 @@ export class Room extends DurableObject {
       if (leavingStudio) this.leaveStudio(p);
       this.walletsArrive(p);
       if (p.zone === STUDIO_ZONE) { this.enforceStudio(); this.sendStudio(p); }
-      this.broadcast({ t: "zone", id: p.id, name: p.zone });
+      if (this.venueRoster) this.venueRoster.zone(p, BLEND.sameFrame(from, p.zone));
+      else this.broadcast({ t: "zone", id: p.id, name: p.zone });
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.moved(this, p, from);
       if (p.blendTo) this.broadcast({ t: "blend", id: p.id, to: p.blendTo, k: p.blendK }, p.ws);
       // A page that moved groups let go of every voice, so it always hears where it is now, changed list or not.
@@ -1378,22 +2477,21 @@ export class Room extends DurableObject {
       // In a hosted chat's voice (docs/ooga-chat-hosts.md): the page has paused its island voice; others show the mark.
       if (!callOn(this.env) || msg.on === !!p.call) return;
       p.call = msg.on;
+      this.siteBridge()?.observe(p);
+      if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.broadcast({ t: "call", id: p.id, on: this.inCall(p) }, p.ws);
-    } else if (msg.t === "travel") {
-      // Its page leaves for a chat's copy and closes next: that close is a leave that keeps its seat (`drop`).
-      if (!copyRoom.copies(this.env)) return;
-      p.travel = true;
     } else if (msg.t === "chat") {
       // Nothing in the attachment changes.
-      return this.say(p, msg.text, msg.clientId);
+      return this.say(p, msg.text, msg.clientId, msg.suite);
     } else if (msg.t === "pm") {
       // Saves each attachment it changes itself.
       return this.privateMessage(p, msg);
     } else if (msg.t === "react") {
       // A reaction over a driven body, for the players who can see it to draw; nothing is kept.
       if (!p.body || !this.reactToken(p)) return;
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify({ t: "react", id: p.id, e: msg.e });
-      for (const other of this.players.values()) if (other !== p && seenTogether(other.zone, p.zone)) this.send(other.ws, out);
+      for (const other of this.players.values()) if (other !== p && pokerSuites.together(p,other) && seenTogether(other.zone, p.zone)) this.send(other.ws, out);
       // Speaking outdoors, Ooga Chat's audience sees it too (#668).
       audienceRoom.islandReaction(this, p, msg.e);
       return;
@@ -1413,15 +2511,20 @@ export class Room extends DurableObject {
       audienceRoom.world(this);
     } else if (msg.t === "outdoor") {
       // Ooga Chat's outdoor handshake (room-audience.js): each frame in order, the grant saved on the attachment there.
-      if (msg.op === "enter" && !cast) { audienceRoom.sendOutdoor(this, p, { op: "refused", epoch: msg.epoch, reason: "unavailable" }); return; }
       return audienceRoom.outdoor(this, p, msg);
     } else if (msg.t === "audience-view" || msg.t === "audience-resync") {
       // Ooga Chat's panel (room-audience.js): its zone rides the attachment, saved there.
       return audienceRoom.view(this, p, msg.zone, msg.t === "audience-resync");
+    } else if ((msg.t === "link" || msg.t === "link-all") && this.siteBridge()) {
+      return this.siteBridge().link(p, msg);
+    } else if (this.aquarium && (msg.t === "link" || msg.t === "link-all")) {
+      return this.aquariumLink(p, msg);
     } else if (msg.t === "link") {
+      if (this.casino) return this.aquariumLink(p, msg);
       // Nothing in the attachment changes: asks live in storage, by account.
       return this.linkMessage(p, msg);
     } else if (msg.t === "link-all") {
+      if (this.casino) return this.aquariumLink(p, msg);
       return this.linkAllMessage(p);
     } else if (msg.t === "door") {
       return this.doorMessage(p, msg);
@@ -1431,27 +2534,42 @@ export class Room extends DurableObject {
       // Nothing in the attachment changes: a room that sleeps forgets the wallets, which end within a minute anyway.
       return this.walletMessage(p, msg);
     } else if (msg.t === "shot" || msg.t === "swing") {
-      // A driven Ooga's own shot or strike, for the players in its zone to draw; nothing is hit and nothing is kept.
+      // Cosmetic by default. In the staging pilot the same rate-admitted
+      // attack drives physics, duel resolution and the relayed visual.
       if (!p.body || p.body.startsWith("gorilla:")) return;
+      if (msg.aim && (!this.authority || p.zone !== "outside")) return;
       const shot = msg.t === "shot", burst = shot ? SHOT_BURST : SWING_BURST;
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
         : p.swingBucket || (p.swingBucket = { tokens: burst, at: p.seenAt });
-      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) return;
+      if (!takeToken(bucket, shot ? SHOT_HZ : SWING_HZ, p.seenAt, burst)) {
+        if (shot) p.duelShotIntent = null;
+        else p.duelSwing = p.duelWind = null;
+        return;
+      }
+      if (this.authority && p.zone === "outside" && !this.authority.weapon(p, msg)) return;
+      if (shot && (p.duelShotIntent || this.authority && p.sharedFight)) admitDuelShot(this, p, msg.a);
+      if (!shot && p.sharedFight) admitDuelSwing(this, p, msg.bash);
+      if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and
       // hear the hunt; one from the hallway stays there.
       const arena = inGhostArena(p);
-      for (const other of this.players.values()) if (other !== p && (arena ? watchesGhost(other) : seenTogether(other.zone, p.zone))) this.send(other.ws, out);
+      for (const other of this.players.values()) {
+        if (other === p || !(arena ? watchesGhost(other) : seenTogether(other.zone, p.zone))) continue;
+        if (arena && (p.huntSeat?.role === "watch" || p.huntSeat?.match !== other.huntSeat?.match)) continue;
+        this.send(other.ws, out);
+      }
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
+      interiors.leave(this, p);
+      outlook.leave(this, p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       this.finishExhibit(p);
-      if (msg.name !== null && !cast) { this.send(ws, { t: "release", name: msg.name, reason: "catalog-unavailable" }); return; }
       hockey.leave(this, p.id);
       block.leave(this, p.id);
       duel.leave(this, p);
-      const refusal = claimRefusal(cast, p.login, msg.name, this.players.values(), p.contributor, p.id);
+      const refusal = claimRefusal(this.cast, p.login, msg.name, this.players.values(), p.contributor, p.id);
       if (refusal) {
         this.send(ws, { t: "release", name: msg.name, reason: refusal });
         if (p.body === null) return;
@@ -1459,23 +2577,37 @@ export class Room extends DurableObject {
       } else {
         p.body = msg.name;
       }
+      if (!p.body) this.bedrooms?.leave(p, false);
       if (!p.body) { this.cancelDoor(p); this.clearPasses(p); }
+      if (!p.body && p.huntSeat) hunts.leave(this, p, true);
       this.chalkLetGo(p);
+      p.bedroomPose = false;
+      p.camera = null;
       // Another body, or none: its normalized health is reported afresh.
       p.hp = 100;
       p.ko = false;
       p.g = p.gx = null;
       p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
       if (!p.body) this.leaveStudio(p);
-      this.broadcast({ t: "body", id: p.id, name: p.body });
+      const body={ t: "body", id: p.id, name: p.body };
+      if (this.aquarium) this.scheduleSlotPull();
+      if (this.venueRoster) this.venueRoster.body(p);
+      else if(this.aquarium){
+        for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,body);
+      }else this.broadcast(body);
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
       this.enforceStudio(); this.updateVoice();
     }
     // A zone, body or crossing that no longer matches an open outdoor grant takes it back (#667).
+    if (this.motion && (msg.t === "body" || msg.t === "zone")) {
+      if (msg.t === "body") p.motionSession = null;
+      this.motion.changed(p);
+    }
     audienceRoom.check(this, p);
     ws.serializeAttachment(this.attachment(p));
     p.savedAt = p.seenAt;
     p.posePending = false;
+    if (this.placeNotes) this.background(this.placeNotes.give(p));
   }
 
   // One timer for the room, armed by the first pose held back and gone once it fires: every player still holding one
@@ -1495,6 +2627,7 @@ export class Room extends DurableObject {
       try {
         p.ws.serializeAttachment(this.attachment(p));
         p.savedAt = now;
+        if (this.placeNotes) this.background(this.placeNotes.give(p));
       } catch (error) {
         // A deferred save has the same socket-local failure policy as an immediate message save.
         // Keep flushing the other players, even if this socket's attachment can no longer be written.
@@ -1506,21 +2639,21 @@ export class Room extends DurableObject {
   // The prototype's note stands: on this compatibility date close handlers must not call ws.close().
   // A clean close is a leave; one without a close frame, or the page's own CLOSE_RECONNECT, is held for its page (`hold`).
   webSocketClose(ws, code, reason, wasClean) {
+    if (this.retiredChat) return;
+    if (this.homeLinks) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     if (!p) return;
-    // Gone to a chat's copy, however the socket closed: no hold, its seat kept instead.
-    if (p.travel) this.drop(p, "travel", { code, said: reason, clean: wasClean });
-    else if (code === CLOSE_RECONNECT || wasClean === false) this.hold(p, { code, said: reason, clean: wasClean });
+    if (code === CLOSE_RECONNECT || wasClean === false) this.hold(p, { code, said: reason, clean: wasClean });
     else this.drop(p, "closed", { code, said: reason, clean: wasClean });
   }
 
   webSocketError(ws, error) {
+    if (this.retiredChat) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     const detail = { error: String((error && error.message) || error || "") };
-    if (p && p.travel) this.drop(p, "travel", detail);
-    else if (p) this.hold(p, detail);
+    if (p) this.hold(p, detail);
   }
 
   sendCabinets(ws = null) {
@@ -1570,8 +2703,13 @@ export class Room extends DurableObject {
   // often in the same helper that failed it, and so do a close and a socket error.
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
+    if (!this.voiceTransfers?.has(p.id)) this.voiceBridge?.forgetMove(p.id);
+    interiors.leave(this, p);
+    this.laptop?.leave(p);
+    outlook.leave(this, p, true);
     p.seen = null;
-    for (const r of this.players.values()) r.seen?.delete(p.id);
+    this.venueMotion?.drop(p);
+    if (!(this.capacity > MAX_PLAYERS)) for (const r of this.players.values()) r.seen?.delete(p.id);
     this.finishExhibit(p);
     this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }
@@ -1580,6 +2718,7 @@ export class Room extends DurableObject {
     step("cabinet", () => this.releaseCabinet(p));
     step("hockey", () => hockey.leave(this, p.id));
     step("block", () => block.leave(this, p.id));
+    if (p.huntSeat) step("hunt", () => hunts.leave(this, p, true));
     step("duel", () => duel.leave(this, p));
     step("door", () => this.cancelDoor(p));
     step("passes", () => this.clearPasses(p));
@@ -1587,13 +2726,14 @@ export class Room extends DurableObject {
     step("chalk", () => this.chalkLetGo(p));
     step("voice", () => this.background(this.clearVoice(p)));
     step("pm", () => this.privateLeave(p));
+    if (this.pendingSeats && this.arrivals.has(p.id)) this.pendingSeats.add(p.id);
     this.players.delete(p.id);
+    this.motion?.changed(p);
     this.sockets.delete(p.ws);
+    step("bedroom", () => this.bedrooms?.leave(p, false));
+    if (!this.bedrooms && p.linksPaused) step("link-pause", () => this.tellPausePartners(p));
+    step("roster", () => this.roster?.depart(p, reason === "replaced" || reason === "closed" && detail?.said === "travel"));
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
-    // The chat hears who walks its copy now; a traveller from the island keeps its seat.
-    let away = null;
-    if (this.copy) step("walking", () => copyRoom.walking(this));
-    else if (reason === "travel") step("away", () => { away = copyRoom.depart(this, p); });
     step("world", () => this.world.changed());
     step("audience", () => audienceRoom.leave(this, p));
     step("tess", () => tessQueue.presence(this, p, true, reason === "revoked"));
@@ -1603,11 +2743,16 @@ export class Room extends DurableObject {
       if (held) held.passes.set(p.id, Date.now() + PIN_PASS_MS);
       this.freeEmptyRoom(lockedIn);
     });
-    // Gone to a chat's copy: other pages beam that Ooga out and keep its NPC hidden.
-    step("leave", () => { this.broadcast({ t: "leave", id: p.id, reason, ...(away ? { character: away.character } : {}) }); chatMembersRoom.players(this); });
+    step("leave", () => {
+      if (this.venueRoster) this.venueRoster.leave(p);
+      else this.broadcast({ t: "leave", id: p.id, reason });
+      chatMembersRoom.players(this);
+    });
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
     if (!this.players.size && this.flushTimer) {
+      this.pressure?.cancel();
+      this.inspect.meter?.cancel();
       clearTimeout(this.flushTimer);
       this.flushTimer = 0;
     }
@@ -1615,10 +2760,11 @@ export class Room extends DurableObject {
       clearTimeout(this.poseTimer);
       this.poseTimer = 0;
     }
-    if (this.copy && !this.players.size) copyRoom.stopWalk(this);
   }
 
   release(p, reason) {
+    interiors.leave(this, p);
+    outlook.leave(this, p);
     this.releaseCabinet(p);
     hockey.leave(this, p.id);
     block.leave(this, p.id);
@@ -1627,13 +2773,17 @@ export class Room extends DurableObject {
     this.clearPasses(p);
     this.send(p.ws, { t: "release", name: p.body, reason });
     p.body = null;
+    this.motion?.changed(p);
+    this.bedrooms?.leave(p, false);
+    p.camera = null;
     p.g = p.gx = null;
     p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
     this.leaveStudio(p);
     this.chalkLetGo(p);
     audienceRoom.check(this, p);
     p.ws.serializeAttachment(this.attachment(p));
-    this.broadcast({ t: "body", id: p.id, name: null });
+    if (this.venueRoster) this.venueRoster.body(p);
+    else this.broadcast({ t: "body", id: p.id, name: null });
     if (this.env?.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     this.updateVoice();
   }
@@ -1658,7 +2808,10 @@ export class Room extends DurableObject {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = 0;
       // How late the timer fired: the room's one sign of being too busy to keep its own pace.
-      this.inspect.peak("late", Date.now() - this.flushDue);
+      const at = Date.now();
+      this.inspect.peak("late", at - this.flushDue);
+      this.pressure?.tick(at, this.flushDue);
+      this.inspect.meter?.tick(at, this.flushDue);
       this.snapshot();
       this.inspect.tick();
       this.world.tick();
@@ -1669,13 +2822,49 @@ export class Room extends DurableObject {
     if (!this.dirty) return;
     this.dirty = false;
     this.inspect.count("snapshots");
+    this.motion?.tick();
     const all = [...this.players.values()];
+    if (this.authority) {
+      const now = Date.now();
+      for (const p of all) if (p.outsideAnchor?.turnTarget != null) this.authority.finishTurn(p, now);
+    }
+    if (this.capacity > MAX_PLAYERS) {
+      (this.venueMotion ??= venueMotion(this)).deliver(all);
+      return;
+    }
+    if(this.aquarium && all.some(p=>p.suite)){
+      // One encoding per occupied table (plus the public gallery). Never
+      // send a pose, jetpack, pet or animation across these boundaries.
+      const groups=new Map();
+      for(const p of all){
+        const key=p.suite?p.suite.index+"/"+p.suite.generation:"gallery";
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(p);
+      }
+      for(const group of groups.values()){
+        const data=JSON.stringify(this.stateOf(group));
+        for(const p of group)this.send(p.ws,data,true);
+      }
+      return;
+    }
     let tiered = false;
     for (const r of all) if (TIERED_GROUPS.has(BLEND.group(r.zone))) { tiered = true; break; }
-    if (!tiered) this.broadcast(this.stateOf(all));
-    else this.tieredSnapshot(all);
-    // The chat's island view hears where its walkers stand and, when it changes, how they look (room-copy.js).
-    if (this.copy) { copyRoom.walked(this); copyRoom.looked(this); }
+    // Ordinary poses keep their existing audience. A camera belongs only to
+    // its public scene, independently of joining or watching the chat.
+    const scoped = all.some(p => p.camera);
+    if (tiered) this.tieredSnapshot(all, scoped);
+    else if (!scoped) {
+      if (!this.motion?.deliver(all)) this.broadcast(this.stateOf(all));
+    }
+    else {
+      const frames = new Map();
+      for (const r of all) this.send(r.ws, this.sceneFrame(all, frames, broadcastWire.scope(r.zone)), true);
+    }
+  }
+
+  sceneFrame(players, frames, scope) {
+    if (!frames.has(scope)) frames.set(scope, JSON.stringify(this.stateOf(players,scope)));
+    return frames.get(scope);
   }
 
   // With anyone in a tiered group (`poseTier`, #1025), a snapshot of its own for each of them: everyone near, the ones
@@ -1684,13 +2873,13 @@ export class Room extends DurableObject {
   // the snapshots coming until it is) and nothing is sent again once everyone stands still. An entry carries the key of
   // the record it was for (`snapKey`, one a record, never the record itself), so a player's new record is never mistaken
   // for its old one; a player's leaving clears its own map and its entry in everyone else's.
-  tieredSnapshot(all) {
+  tieredSnapshot(all, scoped) {
     const tick = this.snapTick = (this.snapTick || 0) + 1, pick = [];
-    let full = null, owed = false;
+    const full = new Map();
+    let owed = false;
     for (const r of all) {
       if (!TIERED_GROUPS.has(BLEND.group(r.zone))) {
-        full ??= JSON.stringify(this.stateOf(all));
-        this.send(r.ws, full);
+        this.send(r.ws, this.sceneFrame(all,full,scoped ? broadcastWire.scope(r.zone) : null), true);
         continue;
       }
       const seen = r.seen ??= new Map();
@@ -1711,14 +2900,15 @@ export class Room extends DurableObject {
         pick.push(p);
         if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { key, seq, x: p.x, y: p.y, z: p.z });
       }
-      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick)));
+      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick,broadcastWire.scope(r.zone))), true);
     }
     this.inspect.count("tieredSnapshots");
     if (owed) { this.dirty = true; this.scheduleFlush(); }
   }
 
   // The `state` frame for these players: each one's pose and what it carries (see the wire format in protocol.js).
-  stateOf(players) {
+  stateOf(players, scope = null) {
+    let cameras;
     const ps = [], gs = [], gxs = [], js = [], fuel = [], pets = [], weapons = [], signatures = [], visuals = [], rests = [], dances = [];
     for (const p of players) {
       ps.push(p.id, p.x, p.y, p.z, p.yaw);
@@ -1729,6 +2919,9 @@ export class Room extends DurableObject {
       if (p.pet) pets.push(p.id, ...p.pet);
       if (p.w) weapons.push(p.id, p.w);
       if (p.sg) signatures.push(p.id, p.sg);
+      if (p.camera && this.cameraVisible(p,scope)) {
+        (cameras ||= []).push([p.id,p.cameraAt,p.camera]);
+      }
       if (p.v) visuals.push([p.id, p.va, ...p.v]);
       if (p.r !== undefined) rests.push(p.r === 0 ? [p.id, 0] : [p.id, ...p.r]);
       if (p.d !== undefined) dances.push(p.id, p.d);
@@ -1740,6 +2933,7 @@ export class Room extends DurableObject {
     if (fuel.length) state.fuel = fuel;
     if (pets.length) state.pets = pets;
     if (weapons.length) state.ws = weapons;
+    if (cameras) state.cameras = cameras;
     if (signatures.length) state.sgs = signatures;
     if (visuals.length) state.vs = visuals;
     if (rests.length) state.rs = rests;
@@ -1747,41 +2941,141 @@ export class Room extends DurableObject {
     return state;
   }
 
+  // The island owns the public ring, its retry ids and rate buckets. An
+  // aquarium wake or new arrival catches up before the ordinary welcome.
+  commonsSnapshot() { return { lines: this.chat.list(), links: storedLinks(this.links) }; }
+  publicHistory() { return this.publicChat?.central ? this.chat.list() : []; }
+  commonsLines(prior, lines) { return this.publicChat?.receive(prior, lines); }
+
+  async refreshCommons() {
+    const revision = ++this.linkRead;
+    const snapshot = await this.env.ROOM.getByName("island").commonsSnapshot();
+    const { lines, links } = snapshot;
+    snapshot[Symbol.dispose]?.();
+    if (!this.publicChat) {
+      this.chat = chatLog();
+      for (const line of lines) this.chat.push(line);
+    }
+    if (revision !== this.linkRead) return;
+    this.links = restoreLinks(links, this.linkLimit());
+    this.enforceStudio();
+  }
+
+  // A private table alone does not change chat. When suites provide a
+  // conversation boundary, use it for both sides of the Commons relay.
+  inCommons(p) {
+    return !p.suite || !pokerSuites.together;
+  }
+
+  publicLine(message) {
+    for (const p of this.players.values()) if (!p.suiteEntry && this.inCommons(p) && !(message.id <= p.chatFrom)) this.send(p.ws, message);
+  }
+
+  retryLine(key, fingerprint, clientId) {
+    return this.chatAccepted.get(key) === fingerprint
+      ? { t: "chat-ack", clientId } : { t: "chat-rejected", clientId, reason: "conflict" };
+  }
+
+  newLine(p, text) {
+    // Never acknowledge a public line that displaces an unpublished one.
+    if (this.publicChat?.backlogged()) return null;
+    const now = p.seenAt ?? Date.now();
+    if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, now);
+    if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, now, CHAT_BURST)) {
+      return null;
+    }
+    const at = Date.now();
+    // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
+    // Distinct numeric IDs for messages accepted on different homes in the same millisecond.
+    this.chatId = this.islandName ? Math.max(at * 32 + Number(this.islandName.slice(7)) - 1, this.chatId + 32) :
+      Math.max(at, this.chatId + 1);
+    return { id: this.chatId, at, login: p.login, name: p.display, text };
+  }
+
+  rememberLine(key, fingerprint) {
+    this.chatAccepted.set(key, fingerprint);
+    const accounts = this.publicChat?.central ? 1000 : this.homeSeats || this.capacity || MAX_PLAYERS;
+    if (this.chatAccepted.size > CHAT_RETRY_KEEP / MAX_PLAYERS * accounts) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
+  }
+
+  // An authenticated public line from downstairs. No private conversation,
+  // player record or socket crosses this boundary.
+  aquariumLine(author, text, clientId, key, fingerprint) {
+    if (key && this.chatAccepted.has(key)) return this.retryLine(key, fingerprint, clientId);
+    const line = this.newLine(author, text);
+    if (!line) return { t: "chat-rejected", clientId, reason: "rate" };
+    if (key) {
+      this.rememberLine(key, fingerprint);
+    }
+    this.chat.push(line);
+    this.broadcast({ t: "chat", ...line });
+    if (key) return { t: "chat-ack", clientId };
+  }
+
   // A line from a player, named by the session's login and display name; over the rate its sender is told.
-  async say(p, text, clientId) {
+  async say(p, text, clientId, suite) {
+    // A revocation can reach the room before a line already on the wire.
+    if (!pokerSuites.together(p, { suite })) {
+      this.send(p.ws, { t: "chat-rejected", clientId, reason: "conflict" });
+      return;
+    }
     // Scope retry ids to the authenticated account, never to a socket or client-supplied identity.
     const key = clientId === undefined ? null : `${p.id}:${clientId}`;
     // Only the fingerprint outlives the visible ring. After the async hash, the identity check,
     // dedup lookup and acceptance run synchronously, so simultaneous retries cannot both accept.
+    const audience=p.suite;
     const fingerprint = key ? await sha256Hex(text) : null;
     // A player, or an Ooga Chat member (room-commons.js), still here after the hash.
     if (this.players.get(p.id) !== p && !commonsRoom.live(this, p)) return;
-    if (key && this.chatAccepted.has(key)) {
-      this.send(p.ws, this.chatAccepted.get(key) === fingerprint
-        ? { t: "chat-ack", clientId } : { t: "chat-rejected", clientId, reason: "conflict" });
+    // Never deliver a private line to the gallery if its author crossed
+    // the threshold while the digest was being computed.
+    if(p.suite!==audience){
+      this.send(p.ws,{t:"chat-rejected",clientId,reason:"conflict"});
       return;
     }
-    if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, p.seenAt);
-    if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, p.seenAt, CHAT_BURST)) {
+    if (this.publicChat && !this.publicChat.central && this.inCommons(p)) {
+      if (p.suiteEntry || p.held || p.travel || !(p.seat?.until > Date.now()))
+        return this.send(p.ws, { t: "chat-rejected", clientId, reason: "conflict" });
+      return this.publicChat.say(p, text, clientId, key, fingerprint);
+    }
+    if (key && this.chatAccepted.has(key)) {
+      this.send(p.ws, this.retryLine(key, fingerprint, clientId));
+      return;
+    }
+    if ((this.aquarium || this.casino) && this.inCommons(p) && this.env?.ROOM) {
+      const author = { id: p.id, login: p.login, display: p.display };
+      const reply = await this.env.ROOM.getByName("island").aquariumLine(author, text, clientId, key, fingerprint);
+      if (reply && this.players.get(p.id) === p) this.send(p.ws, reply);
+      return;
+    }
+    const line = this.newLine(p, text);
+    if (!line) {
       this.send(p.ws, { t: "chat-rejected", ...(clientId === undefined ? {} : { clientId }), reason: "rate" });
       return;
     }
-    const at = Date.now();
-    // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
-    this.chatId = Math.max(at, this.chatId + 1);
-    const line = { id: this.chatId, at, login: p.login, name: p.display, text };
     if (key) {
-      this.chatAccepted.set(key, fingerprint);
-      if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
+      this.rememberLine(key, fingerprint);
     }
-    this.chat.push(line);
-    this.broadcast({ t: "chat", ...line });
+    if(!p.suite)this.chat.push(line);
+    const message={ t: "chat", ...line };
+    if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, message);
+    if(this.aquarium){
+      for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,message);
+    }else this.broadcast(message);
     if (key) this.send(p.ws, { t: "chat-ack", clientId });
   }
+
+  privateBridge() {
+    if (!multiplayerRuntime(this.env) || this.env.SITE_PM !== "1" || !this.roster || this.copy) return null;
+    return this.privateRelay ||= sitePrivate(this);
+  }
+  siteMailbox(p) { return this.privateBridge()?.mailbox(p); }
+  sitePrivateReceive(q) { return this.privateBridge()?.receive(q) || null; }
 
   // A private conversation (#188): invites, the conversation itself, and its sealed frames relayed as they come. The
   // room never reads a frame; it checks only that both ends still hold the conversation and the sender's rate.
   privateMessage(p, msg) {
+    if (this.privateBridge()) return this.privateRelay.dispatch(p, msg);
     const now = p.seenAt, q = this.players.get(msg.to), to = msg.to;
     const tell = (x, m) => this.send(x.ws, { t: "pm", ...m });
     const account = this.pmAccount(p);
@@ -1837,12 +3131,12 @@ export class Room extends DurableObject {
     }
   }
 
-  // An account's blocks and rate limits, kept across its reconnects while the room is awake. At PM_ACCOUNT_KEEP the
+  // An account's blocks and rate limits, kept across its reconnects while the room is awake. At twice capacity the
   // oldest account no longer here makes room; a woken room starts afresh, with each socket's blocks in its attachment.
   pmAccount(p) {
     let a = this.pmAccounts.get(p.id);
     if (!a) {
-      if (this.pmAccounts.size >= PM_ACCOUNT_KEEP) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
+      if (this.pmAccounts.size >= Math.max(PM_ACCOUNT_KEEP, 2 * (this.homeSeats || this.capacity || MAX_PLAYERS))) for (const id of this.pmAccounts.keys()) if (!this.players.has(id)) { this.pmAccounts.delete(id); break; }
       a = { blocked: p.pm.blocked.slice(), data: { tokens: PM_BURST, at: p.seenAt }, invite: { tokens: PM_INVITE_BURST, at: p.seenAt },
         control: { tokens: PM_CONTROL_BURST, at: p.seenAt } };
       this.pmAccounts.set(p.id, a);
@@ -1874,6 +3168,7 @@ export class Room extends DurableObject {
 
   // A player leaving ends their conversation and every invite to or from them, each told it was a leave, not a no.
   privateLeave(p) {
+    this.privateRelay?.leave(p);
     for (const q of this.players.values()) {
       if (q === p) continue;
       let changed = false;
@@ -1886,13 +3181,51 @@ export class Room extends DurableObject {
 
   saveAttachment(p) { p.ws.serializeAttachment(this.attachment(p)); }
 
+  // A single player's unanswered invitations. A whole room refresh groups these in one pass below.
+  incomingLinks(id) {
+    const incoming = [], wants = this.links.get(id);
+    for (const [from, asks] of this.links) if (asks.has(id) && !wants?.has(from)) incoming.push(from);
+    return incoming;
+  }
+
+  // Without a new link view, only publish a change in the distance rule.
+  // Older pages only know "linked". Keep the complete mutual list for
+  // current pages without changing the stored asks or the Commons view.
+  sendGameLinks(p, view, incoming, reply) {
+    let paused;
+    if (!this.bedrooms && !p.held) {
+      paused = [];
+      for (const id of this.links.get(p.id) || []) {
+        if (!this.links.get(id)?.has(p.id)) continue;
+        const local = this.players.get(id);
+        if (local ? local.linksPaused : this.roster?.voices?.().get(id)?.paused) paused.push(id);
+      }
+      const packet = JSON.stringify({ t: "link-pause", paused, manual: !!p.manualPause,
+        auto: !!p.autoPause, quiet: !!p.linksPaused });
+      if (packet !== p.pauseSent) {
+        if (this.send(p.ws, packet)) p.pauseSent = packet;
+      } else if (!view) return;
+    }
+    view ??= linkView(this.links, p.id);
+    const game = { t: "links", ...view, app: audienceRoom.partners(this, p.id), ...reply };
+    if (paused?.length) {
+      game.mutual = view.linked;
+      game.linked = view.linked.filter(id => !paused.includes(id));
+    }
+    incoming ??= this.incomingLinks(p.id);
+    if (incoming.length) game.incoming = incoming;
+    this.send(p.ws, game);
+  }
+
   // The asker's own socket hears why (`refused`, `all`); the account's other sockets, its island player and its Ooga
   // Chat members (room-commons.js), hear the same asks and links without it. An island socket also hears `app`, its
   // linked partners in Ooga Chat, who can hear it wherever it is, so Online Oogas shows each of them with the link.
-  sendLinks(p, refused, all, n) {
-    const view = linkView(this.links, p.id), app = audienceRoom.partners(this, p.id), q = this.players.get(p.id);
-    this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : { app }), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
-    if (q && q !== p) this.send(q.ws, { t: "links", ...view, app });
+  sendLinks(p, refused, all, n, incoming) {
+    const view = linkView(this.links, p.id), q = this.players.get(p.id);
+    const reply = refused || all ? { ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) } : null;
+    if (p.peers) p.reply = { refused, all, n };
+    else if (p !== q) this.send(p.ws, { t: "links", ...view, ...reply });
+    if (q) this.sendGameLinks(q, view, incoming, q === p ? reply : null);
     commonsRoom.links(this, p.id, { t: "links", ...view }, p);
   }
   // Account `id`'s asks and links, to every socket it has here: on the island, in Ooga Chat, or both.
@@ -1903,76 +3236,153 @@ export class Room extends DurableObject {
   }
   linkViewOf(id) { return linkView(this.links, id); }
 
-  saveLinks() { if (this.ctx && this.ctx.storage) this.background(this.ctx.storage.put("voiceLinks", storedLinks(this.links))); }
+  // One durable set of asks, on the island. Only account ids are needed
+  // to check that an aquarium request names someone in the same room.
+  async aquariumLink(p, msg) {
+    if (!this.linkToken(p)) return;
+    const peers = msg.t === "link-all" ? [...this.players.keys()] : this.players.has(msg.to) ? [msg.to] : [];
+    const reply = await this.env.ROOM.getByName("island").applyLink(p.id, msg, peers);
+    if (!reply) return;
+    await this.refreshLinks();
+    if (this.players.get(p.id) === p) this.sendLinks(p, reply.refused, reply.all, reply.n);
+  }
 
-  // One player asking for a voice link or taking their ask back. Only the asker is told, unless that made or broke a
-  // link: then the other is told too, and who hears whom changes (`enforceStudio` closes what may no longer be heard).
+  applyLink(id, msg, peers) {
+    const p = { id, peers };
+    if (msg.t === "link") this.linkMessage(p, msg);
+    else this.linkAllMessage(p);
+    return p.reply;
+  }
+
+  linkToken(p) {
+    if (p.peers) return true; // Spent by the sending room.
+    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
+    return takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST);
+  }
+
+  linkLimit() {
+    return multiplayerRuntime(this.env) && this.env.SITE_VOICE === "1" &&
+      ["partitioned", "drain"].includes(this.env.MOVEMENT_HOST) ? 2048 : LINK_ACCOUNTS;
+  }
+
+  writeLinks(id) {
+    this.linkVersion = null;
+    if (this.linkPages || this.linkLimit() > LINK_ACCOUNTS && this.links.size > 64) return writeLinkPages(this, id);
+    return this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+  }
+
+  linkRevision() { return this.linkVersion ||= crypto.randomUUID(); }
+  linkSnapshot() { return storedLinks(this.links); }
+
+  async refreshLinks() {
+    if (!this.players.size) return;
+    const revision = ++this.linkRead;
+    const links = await this.env.ROOM.getByName("island").linkSnapshot();
+    links[Symbol.dispose]?.();
+    if (revision !== this.linkRead) return;
+    this.links = restoreLinks(links, this.linkLimit());
+    this.enforceStudio();
+    const incoming = new Map();
+    for (const id of this.players.keys()) incoming.set(id, []);
+    for (const [from, asks] of this.links) for (const to of asks) {
+      if (incoming.has(to) && !this.links.get(to)?.has(from)) incoming.get(to).push(from);
+    }
+    for (const player of this.players.values()) this.sendLinks(player, null, null, 0, incoming.get(player.id));
+  }
+
+  saveLinks(p) {
+    this.linkVersion = null;
+    if (this.linkPages || this.linkLimit() > LINK_ACCOUNTS) {
+      this.background(this.writeLinks(p?.id));
+      if (!p?.peers) this.siteBridge()?.invalidate();
+      return;
+    }
+    if (this.ctx && this.ctx.storage) this.background(this.ctx.storage.put("voiceLinks", storedLinks(this.links)));
+    if (this.splitCasino) {
+      this.background(this.env.ROOM.getByName("emberden-casino").refreshLinks());
+      this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+      return;
+    }
+    if (!p?.peers && this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+  }
+
+  // Notify both ends on an ask or withdrawal. Only a change in mutual consent can change who hears whom.
   linkMessage(p, msg) {
     if (msg.to === p.id) return;
-    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
-    if (!takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST)) return;
+    if (!this.linkToken(p)) return;
     const wants = this.links.get(p.id);
     if (!!wants?.has(msg.to) === msg.on) return;
-    if (msg.on && !this.players.has(msg.to)) return;
-    if (msg.on && (wants ? wants.size >= LINK_WANTS : this.links.size >= LINK_ACCOUNTS)) return this.sendLinks(p, "full");
+    if (msg.on && !(p.peers ? p.peers.includes(msg.to) : this.players.has(msg.to))) return;
+    if (msg.on && (wants ? wants.size >= LINK_WANTS : this.links.size >= this.linkLimit())) return this.sendLinks(p, "full");
     const was = voiceLinked(this.links, p.id, msg.to);
     if (!msg.on) {
       wants.delete(msg.to);
       if (!wants.size) this.links.delete(p.id);
     } else if (wants) wants.add(msg.to);
     else this.links.set(p.id, new Set([msg.to]));
-    this.saveLinks();
+    this.saveLinks(p);
     this.sendLinks(p);
-    if (was === voiceLinked(this.links, p.id, msg.to)) return;
     this.tellLinks(msg.to);
+    if (was === voiceLinked(this.links, p.id, msg.to)) return;
+    if (this.bedrooms) this.bedrooms.sync();
     this.enforceStudio();
     audienceRoom.world(this);
   }
 
   // The L key: link with everyone in the room who has asked this player and has not been asked back, as far as the
-  // limits allow, or with nobody waiting take back every ask of this player's. One token, however many it changes; only
-  // those whose link was made or broken are told.
+  // limits allow, or with nobody waiting take back every ask of this player's. One token, however many it changes.
   linkAllMessage(p) {
-    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
-    if (!takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST)) return;
+    if (!this.linkToken(p)) return;
     let wants = this.links.get(p.id);
     const waiting = [];
-    for (const id of this.players.keys()) if (id !== p.id && this.links.get(id)?.has(p.id) && !wants?.has(id)) waiting.push(id);
+    for (const id of p.peers || this.players.keys()) if (id !== p.id && this.links.get(id)?.has(p.id) && !wants?.has(id)) waiting.push(id);
     if (waiting.length) {
-      if (!wants && this.links.size >= LINK_ACCOUNTS) return this.sendLinks(p, "full");
+      if (!wants && this.links.size >= this.linkLimit()) return this.sendLinks(p, "full");
       if (!wants) this.links.set(p.id, wants = new Set());
       const fits = waiting.slice(0, LINK_WANTS - wants.size);
       for (const id of fits) wants.add(id);
       if (!fits.length) return this.sendLinks(p, "full");
-      this.saveLinks();
+      this.saveLinks(p);
       this.sendLinks(p, fits.length < waiting.length ? "full" : undefined, "linked", fits.length);
       for (const id of fits) this.tellLinks(id);
     } else if (wants) {
-      const broken = [...wants].filter((id) => voiceLinked(this.links, p.id, id));
       this.links.delete(p.id);
-      this.saveLinks();
+      this.saveLinks(p);
       this.sendLinks(p, undefined, "unlinked", wants.size);
-      for (const id of broken) this.tellLinks(id);
+      for (const id of wants) this.tellLinks(id);
     } else return this.sendLinks(p, undefined, "none", 0);
+    if (this.bedrooms) this.bedrooms.sync();
     this.enforceStudio();
     audienceRoom.world(this);
   }
 
   // An account deleted (`DELETE /api/me`, through the Worker's binding alone): its asks, and every ask of it, go.
   async forgetVoiceLinks(id) {
-    const told = [];
+    if (this.voiceTransfers?.has(id)) await transferVoice.cancelTransfer(this, id);
+    this.forgetSuites(id);
+    const authority = this.ctx?.id?.name === "island";
+    // Only the canonical Room controls the service. Also delete accounts with
+    // no current island socket, asks or movement assignment.
+    const forgetting = authority && this.env?.ENVIRONMENT === "staging" && this.env.VOICE_CONTROL &&
+      forgetRoomVoice(this.env.VOICE_CONTROL, id);
+    const told = this.links.get(id) || new Set();
     let changed = this.links.delete(id);
     for (const [other, wants] of this.links) {
       if (!wants.delete(id)) continue;
       changed = true;
-      told.push(other);
+      told.add(other);
       if (!wants.size) this.links.delete(other);
     }
-    if (!changed) return;
-    await this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+    if (!changed) return forgetting;
+    if (!this.aquarium && (!this.siteBridge() || authority)) {
+      await this.writeLinks();
+      if (this.siteBridge()) this.voiceBridge.invalidate();
+      else if (this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+    }
     for (const other of told) this.tellLinks(other);
     this.enforceStudio();
     audienceRoom.world(this);
+    return forgetting;
   }
 
   // One bucket a record for reactions and the hand, made full on first use.
@@ -1984,78 +3394,175 @@ export class Room extends DurableObject {
   // Also after any page's `hub` flag changes: the host sends frames only while someone follows.
   // A player held over a lost socket (`hold`) neither hosts nor follows until its page is back.
   npcEligible(p) {
-    if (this.copy || !p.inHub || p.held) return false;
-    return !this.catalog.enabled || !!p.catalogRoster && p.catalogRoster === this.catalog.roster();
+    return !this.hq && p.inHub && !p.held;
   }
 
-  // Called only when an accepted catalog changes or expires. Cosmetics may change the
-  // revision without changing binary NPC indices; only the roster discards cached frames.
-  catalogChanged() {
-    if (!this.catalog.enabled) return;
-    const catalog = this.catalog.metadata(), roster = catalog?.roster || null;
-    if (this.catalogRevision === (catalog?.revision || null) && this.catalogGeneration === (catalog?.generation || 0) && this.catalogRoster === roster) return;
-    if (this.catalogRoster !== roster) this.lastNpc = null;
-    this.catalogRevision = catalog?.revision || null;
-    this.catalogGeneration = catalog?.generation || 0;
-    this.catalogRoster = roster;
-    this.broadcast({ t: "catalog", catalog });
-    this.electHost();
+  // HQ has no NPC or prop host. Give one visible page the narrower job
+  // of reporting which lower bunks its local sleepers currently occupy.
+  electBedReporter() {
+    const old = this.bedReporter;
+    const id = electHost(this.players.values(), old?.id, p => p.inHub && p.visible && !p.held);
+    const next = this.players.get(id);
+    if (next === old) return;
+    this.bedReporter = next;
+    if (old && !old.held && this.players.get(old.id) === old) this.send(old.ws, { t: "bed-reporter", on: false });
+    if (next) {
+      next.homeBeds = null;
+      this.bedRevision = Math.max(Date.now(), (this.bedRevision || 0) + 1);
+      this.send(next.ws, { t: "bed-reporter", on: true, beds: this.bedRevision });
+    }
   }
 
   electHost() {
+    if (this.hq) return this.electBedReporter();
+    if (this.hubRelay) return this.hubRelay.changed();
     const here = [...this.players.values()];
     const eligible = (p) => this.npcEligible(p);
     const id = electHost(here, this.hostId, eligible);
-    const followers = npcFollowers(here, id, eligible);
-    if (id === this.hostId && followers === this.followers) return;
+    const followers = npcFollowers(here, id, eligible), crew = npcFollowers(here, id, (p) => eligible(p) && p.crew);
+    if (id === this.hostId && followers === this.followers && crew === this.crewFollowers) return;
     if (this.inspect.on && id !== this.hostId) this.inspect.event("host", null, { login: id ? this.players.get(id).login : "", followers });
-    if (id !== this.hostId) this.lastNpc = null;
+    if (id !== this.hostId) { this.lastNpc = null; if (id) this.players.get(id).homeBeds = null; }
     this.hostId = id;
     this.followers = followers;
-    this.broadcast({ t: "host", id, followers });
+    this.crewFollowers = crew;
+    this.broadcast({ t: "host", id, followers, crew });
   }
+
+  actionBatch(open) {
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
+      actionBatch(this, open);
+  }
+
+  actionMovement(p, assignment) {
+    if (multiplayerRuntime(this.env) && this.env.INTERACTION_PILOT === "1")
+      recoverInteractions(this, p, assignment);
+  }
+
+  outsideEvents(events) { return receiveOutside(this, events); }
+  duelPose(id, actor, generation, exit) { return duelPose(this, id, actor, generation, exit); }
+  duelDelivery(target, actor, revision, frames) { duelDelivery(this, target, actor, revision, frames); }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is
   // kept: the host says where everything is whenever its followers change.
   propFrame(p, data) {
+    if (this.serverProps) return;
+    if (this.hubRelay && !this.hubRelay.leader(p)) return;
     if (p.id !== this.hostId || !this.npcEligible(p) || data.byteLength > PROP_FRAME_MAX) return;
     const now = Date.now();
     if (!takeToken(p.propBucket || (p.propBucket = { tokens: PROP_HZ, at: now }), PROP_HZ, now)) return;
     p.seenAt = now;
     for (const q of this.players.values()) if (q !== p && this.npcEligible(q) && q.props) this.send(q.ws, data);
+    this.hubRelay?.publish(p, "props", data);
   }
 
   // A binary frame is the NPC host's poses: taken only from the current host, capped in size and rate,
-  // and relayed unchanged to every other page showing the island.
+  // and relayed unchanged to the pages that asked for its crew (`hub`'s `crew`): the others follow the server's island
+  // world, or their own, so no visitor's page has a say in what they see the Oogas do.
   npcFrame(p, data) {
-    if (p.id !== this.hostId || !this.npcEligible(p)) return;
+    if (this.hubRelay && !this.hubRelay.leader(p)) return;
+    if (p.id !== this.hostId || !this.crewFollowers || !this.npcEligible(p)) return;
     if (!(data instanceof ArrayBuffer) || data.byteLength > NPC_FRAME_MAX) return;
     if (!takeToken(p.npcBucket, NPC_HZ, Date.now())) return;
     p.seenAt = Date.now();
     this.lastNpc = data;
+    this.hubRelay?.publish(p, "crew", data);
     // The largest outbound stream at a full room, so its frames and bytes are also counted on their own.
     this.inspect.count("npc");
     let relayed = 0;
-    for (const q of this.players.values()) if (q !== p && this.npcEligible(q) && this.send(q.ws, data)) relayed++;
+    for (const q of this.players.values()) if (q !== p && q.crew && this.npcEligible(q) && this.send(q.ws, data)) relayed++;
     this.inspect.count("npcOut", relayed);
     this.inspect.count("npcBytes", relayed * data.byteLength);
+  }
+
+  siteBridge() {
+    if (!multiplayerRuntime(this.env) || this.env.SITE_VOICE !== "1" || !this.roster?.voices || this.copy) return null;
+    return this.voiceBridge ||= siteVoice(this);
+  }
+  siteVoiceSummary(p) { return this.siteBridge()?.summary(p); }
+  siteVoiceChanged() {
+    const bridge = this.siteBridge();
+    if (!bridge) return;
+    // A private route can change while both outside players stay put.
+    for (const p of this.players.values()) if (!p.held && this.links.has(p.id)) {
+      if (this.bedrooms) this.bedrooms.publish(p);
+      else this.sendGameLinks(p);
+    }
+    bridge.changed();
+  }
+  siteLinkRefresh() { return this.siteBridge()?.refresh(); }
+  siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
+  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+
+  transferVoiceWelcome(p) {
+    if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
+    const v = p.voice;
+    if (!p.voiceTransferred || !v.carry || !v.sub) return { voiceTransfer: true, voiceTransferred: false };
+    // Only this listener's own retained tracks. A moving speaker may
+    // keep the same publication even when their listener lost its MID.
+    return { voiceTransfer: true, voiceTransferred: true, voiceMids: Object.keys(v.mids),
+      voicePublishing: !!(v.pub && v.track) };
+  }
+  reserveVoiceTransfer(p, arrival, destination) {
+    this.voiceBridge?.forgetMove(p.id);
+    if (this.env?.VOICE_TRANSFER === "1") transferVoice.reserveTransfer(this, p, arrival, destination);
+  }
+  claimVoiceTransfer(...args) { return transferVoice.claimTransfer(this, ...args); }
+  finishVoiceTransfer(...args) { return transferVoice.finishTransfer(this, ...args); }
+  acceptVoiceTransfer(p, arrival, source) {
+    if (this.env?.VOICE_TRANSFER === "1") return transferVoice.acceptTransfer(this, p, arrival, source);
+  }
+
+  voiceMovement(p, assignment) {
+    if (this.env?.ENVIRONMENT === "staging" && this.env.VOICE_ROOM_PILOT === "1") roomVoice(this, p, assignment);
   }
 
   // Tells each player whom to hear, with each one's publication (`gens`: a microphone published again is
   // pulled again), only when that changed since the list the player last got (`sent`, kept through a
   // hibernation; null sends regardless). Called wherever it can change: a join or leave, a body or zone, a
   // voice session opened, announced or left.
-  updateVoice() {
+  updateVoice(authorized) {
     if (!this.sfu) return;
-    const desired = this.voicePlan();
+    if (this.bedrooms || !(this.capacity > 32)) return this.sendVoicePlan(authorized || this.voicePlan());
+    // A burst of arrivals can change every listener's list. Only the announcement
+    // waits. Pulls, answers and revocation always consult live state synchronously.
+    if (!this.players.size) {
+      if (this.voiceTimer) clearTimeout(this.voiceTimer);
+      this.commonVoices = null;
+      this.voiceTimer = null;
+    } else if (!this.voiceTimer) {
+      this.voiceTimer = setTimeout(() => {
+        this.voiceTimer = null;
+        if (this.players.size && this.sfu) this.flushVoice();
+      }, 100);
+    }
+  }
+
+  flushVoice() {
+    const shared = venueAudience(this);
+    if (shared) return sendVenueAudience(this, shared);
+    this.commonVoices = null;
+    for (const p of this.players.values()) p.commonVoice = null;
+    this.sendVoicePlan(this.voicePlan());
+  }
+
+  sendVoicePlan(desired) {
     // Who hears a speaker the speaker does not hear (they publish nothing, or sit at a poker table it stands by) is on no
     // list of the speaker's own, so count them for it.
-    const quiet = new Map();
-    for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) if (!q.voice.track || !(desired.get(id) || []).includes(q.id)) quiet.set(id, (quiet.get(id) || 0) + 1);
+    const quiet = new Map(), audiences = new Map();
+    for (const [id, peers] of desired) if (peers.length > 32) audiences.set(id, new Set(peers));
+    for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) {
+      if (!q.voice.track || !(audiences.get(id)?.has(q.id) ?? desired.get(id)?.includes(q.id)))
+        quiet.set(id, (quiet.get(id) || 0) + 1);
+    }
     for (const p of this.players.values()) {
+      if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
+      this.siteBridge()?.observe(p);
+      if (p.awaitingWelcome) continue;
       const peers = desired.get(p.id) || [];
-      const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const src = this.voiceSource(id), gen = src ? src.gen : 0;
+      this.voiceBridge?.keepPlaying(p, peers);
+      const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const gen = this.voiceSource(id)?.gen || this.voiceBridge?.movingGen(id) || 0;
         return gen < 0 ? gen - (reopened[id] || 0) : gen + (reopened[id] || 0); });
       // Receiving attendees do not publish tracks. Their receive sessions, rather
       // than the list of speakers this player hears, keep a Studio microphone live.
@@ -2063,28 +3570,53 @@ export class Room extends DurableObject {
       let listeners;
       if (p.zone === STUDIO_ZONE) {
         listeners = 0;
-        for (const q of this.players.values()) if (q !== p && q.voice && q.voice.sub && (q.zone === STUDIO_ZONE || voiceLinked(this.links, p.id, q.id))) listeners++;
-        listeners += audienceRoom.ears(this, p.id);
+        for (const q of this.players.values()) if (q !== p && q.voice && q.voice.sub && (q.zone === STUDIO_ZONE || voiceLinked(this.audibleLinks || this.links, p.id, q.id))) listeners++;
+        listeners += audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
       }
       // Someone back from an earlier session with the microphone closed, or a linked partner in a Studio audience.
       // Linked partners hearing it from Ooga Chat count too.
-      const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id);
-      const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.links, p.id, id); });
+      const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
+      const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.audibleLinks || this.links, p.id, id); });
       // (and from the floor, which of the peers play at the table stood by or watched)
       const table = peers.filter((id) => { const q = this.players.get(id); return !!q && toRail(p, q); });
       // Which table each of those plays at, for the page's fade by distance; only with more than one table in reach.
       const tables = Array.isArray(p.pokerNear) && table.length ? table.map((id) => this.players.get(id).pokerVoice) : [];
       const near = tableListeners(this.players.values(), p);
       const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "") + (near ? `n${near}` : "") + (table.length ? `t${table.join()}` : "") + (tables.length ? `T${tables.join()}` : "");
-      if (p.sent === sig) continue;
+      const suppress = multiplayerRuntime(this.env) && this.env.VOICE_SUPPRESS === "1" &&
+        !!p.voice.sub && !p.voice.passive && p.zone === "outside" && !p.call && !this.copy && !this.aquarium;
+      if (p.sent === sig && !!p.voice.suppress === suppress) continue;
+      if (suppress) p.voice.suppress = true;
+      else delete p.voice.suppress;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(suppress ? { suppress: true } : {}), ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
     }
   }
 
   // Ooga Chat speakers join the plan for island players with an open outdoor grant (room-audience.js).
-  voicePlan() { return audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links)); }
+  voicePlan(listener, candidates) {
+    // Pull and answer checks need only this batch's sources. Keep all
+    // socket, place and speaker checks even when the shared list is fresh.
+    let participants;
+    if (candidates && listener) {
+      participants = [];
+      for (const id of candidates) {
+        const source = this.players.get(id);
+        if (source) participants.push(source);
+      }
+    } else participants = [...this.players.values()];
+    if (this.socketHome) {
+      const now = Date.now(), name = this.ctx.id.name;
+      const seated = p => !p.held && !p.travel && p.seat?.until > now && p.seat.source === name;
+      if (listener && !seated(listener)) return new Map([[listener.id, []]]);
+      participants = participants.filter(seated);
+    }
+    const audible = this.audibleLinks || this.links;
+    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, audible, listener), listener);
+    const result = this.siteBridge()?.plan(plan, listener, candidates) || plan;
+    return this.bedrooms ? this.bedrooms.filter(result, voiceLinked) : result;
+  }
 
   // Presence is not a microphone: an account may stand on the island while speaking from Ooga Chat. Only a live
   // island publication wins. Negative chat generations distinguish handoffs even when both clocks issued the same count.
@@ -2092,11 +3624,14 @@ export class Room extends DurableObject {
     const v = this.players.get(id)?.voice;
     if (v && v.pub && v.track) return { session: v.pub, track: v.track, gen: v.gen || 0 };
     const s = audienceRoom.sourceOf(this, id);
-    return s ? { session: s.session, track: s.track, gen: -(s.gen || 0) - 1 } : null;
+    if (s) return { session: s.session, track: s.track, gen: -(s.gen || 0) - 1 };
+    const route = this.siteBridge() && !this.players.has(id) && this.roster.voices().get(id);
+    return route?.gen ? { gen: route.gen, remote: true } : null;
   }
 
   // Every other page's roster shows who is in voice (a live microphone) and who muted it: sent on a change only.
   voiceState(p) {
+    this.siteBridge()?.observe(p);
     this.broadcast({ t: "vstate", id: p.id, voice: inVoice(p), muted: p.muted }, p.ws);
     audienceRoom.world(this);
     // Back in island voice while a chat holds the account's stage (Switch here): the chat gives it up.
@@ -2120,8 +3655,23 @@ export class Room extends DurableObject {
   }
 
   /** In a hosted chat: this page said so (`call`), or the account holds a chat's stage from another device. */
-  inCall(p) { return !!p.call || this.onChatStage(p.id); }
-  onChatStage(id) { return !!this.chatVoices && this.chatVoices.has(id); }
+  inCall(p) { return !!p.call || !p.stageUnknown && this.onChatStage(p.id); }
+  onChatStage(id) {
+    const p = this.players.get(id);
+    if (p?.stageRead) return p.stageActive || p.stageUnknown;
+    return !!this.chatVoices?.has(id);
+  }
+  refreshVoiceStage(p, seat) {
+    if (this.env.SITE_VOICE === "1" && callOn(this.env)) return voiceStage.refreshStage(this, p, seat);
+    return true;
+  }
+  stageFor(...args) { return voiceStage.stageFor(this, ...args); }
+  async stageChanged(id) {
+    if (!this.socketHome || !voiceStage.splitStage(this)) return false;
+    if (this.voiceTransfers?.has(id)) await transferVoice.cancelTransfer(this, id);
+    const p = this.players.get(id);
+    return !!p && voiceStage.refreshStage(this, p, p.seat, true);
+  }
   keepChatVoices() { this.later(this.ctx.storage.put("chatVoices", [...this.chatVoices])); }
   later(task) { if (this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
@@ -2132,12 +3682,12 @@ export class Room extends DurableObject {
    */
   async chatVoice(id, chat, on) {
     if (!Number.isSafeInteger(id) || typeof chat !== "string" || !callOn(this.env)) return { ok: false };
-    // Off that chat's stage: a seat kept while it walked the chat's copy goes.
-    if (!on) copyRoom.stageLeft(this, id, chat);
+    const relay = this.ctx?.id?.name === "island" && this.env.SITE_VOICE === "1" && voiceStage.splitStage(this);
     if (on) this.chatVoices.set(id, chat);
     else if (this.chatVoices.get(id) === chat) this.chatVoices.delete(id);
-    else return { ok: true };
+    else return relay ? voiceStage.relayStage(this, id) : { ok: true };
     this.keepChatVoices();
+    if (relay) return voiceStage.relayStage(this, id);
     const p = this.players.get(id);
     if (!p) return { ok: true };
     if (on && inVoice(p)) {
@@ -2154,29 +3704,9 @@ export class Room extends DurableObject {
     return { ok: true };
   }
 
-  // A chat's copy (room-copy.js), from its chat: GitHub account `id` sent home (`stage`: off the stage; `removed`).
-  copyRevoke(id, reason) {
-    const p = this.copy && Number.isSafeInteger(id) && this.players.get(id);
-    if (p) this.evict(p, copyRoom.reason(reason));
-    return { ok: !!this.copy };
-  }
-
-  // The chat ended: everyone home, and the copy keeps nothing.
-  async copyEnd() {
-    if (!this.copy) return { ok: false };
-    this.copy.ending = true;
-    copyRoom.stopWalk(this);
-    for (const p of [...this.players.values()]) this.evict(p, "chat-ended");
-    await this.ctx.storage.deleteAll();
-    await this.ctx.storage.deleteAlarm();
-    return { ok: true };
-  }
-
-  // The chat's clouds in its copy: every speaker not walking it, a seat each.
-  copyClouds(list) { return this.copy ? copyRoom.clouds(this, list) : null; }
 
   // A hosted chat's members now (audience.js `reportMembers`), an empty list as it ends: every page's Online Oogas hears.
-  chatMembers(chat, title, speakers, listeners, ids, people) { return chatMembersRoom.update(this, chat, title, speakers, listeners, ids, people); }
+  chatMembers(chat, title, speakers, listeners, ids, people, publisher) { return chatMembersRoom.update(this, chat, title, speakers, listeners, ids, people, publisher); }
 
   // Ooga Chat's audience (audience.js) sends each change of a zone a panel here watches, and its speakers' publications.
   audienceDelta(delta) { audienceRoom.delta(this, delta); }
@@ -2204,6 +3734,7 @@ export class Room extends DurableObject {
       n++;
     }
     commonsRoom.rename(this, id, display);
+    if (n) this.roster?.changed();
     this.broadcast({ t: "renamed", id, display });
     audienceRoom.world(this);
     return { renamed: n };
@@ -2218,12 +3749,11 @@ export class Room extends DurableObject {
   // refused, and one player's calls run one at a time.
   async voiceRequest(op, request) {
     const p = this.players.get(Number(request.headers.get("x-player-id")));
+    if (this.socketHome && !(p?.seat?.until > Date.now())) return new Response("Admission expired", { status: 409 });
     if (!p) return new Response(JSON.stringify({ error: "join the island first" }), { status: 409, headers: { "content-type": "application/json" } });
-    if (!p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
+    if (p.bedroomPending && p.held || !p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
     if (op === "ice") {
-      const cast = this.catalog.current();
-      if (!cast) return new Response(JSON.stringify({ error: "character catalog unavailable" }), { status: 503, headers: { "cache-control": "no-store", "content-type": "application/json" } });
-      if (!ownedBody(cast, p.login, p.contributor, p.id)) {
+      if (!ownedBody(this.cast, p.login, p.contributor, p.id)) {
         this.evict(p, "revoked");
         return new Response(JSON.stringify({ error: "contributors with an Ooga only" }), { status: 403, headers: { "cache-control": "no-store", "content-type": "application/json" } });
       }
@@ -2232,14 +3762,15 @@ export class Room extends DurableObject {
       const data = await turnCredentials(this.env).catch(() => null);
       if (this.players.get(p.id) !== p || p.connectionToken !== request.headers.get("x-room-token"))
         return new Response(null, { status: 409, headers: { "cache-control": "no-store" } });
-      const current = this.catalog.current();
-      if (!current || !ownedBody(current, p.login, p.contributor, p.id))
+      if (!ownedBody(this.cast, p.login, p.contributor, p.id))
         return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
       return new Response(JSON.stringify(data || {}), { headers: {
         "cache-control": "no-store", "content-type": "application/json", "x-content-type-options": "nosniff",
       } });
     }
-    const result = (p.voiceQueue || Promise.resolve()).catch(() => {}).then(() => this.voiceOperation(op, request, p));
+    p.voiceBusy = (p.voiceBusy || 0) + 1;
+    const result = (p.voiceQueue || Promise.resolve()).catch(() => {}).then(() => this.voiceOperation(op, request, p))
+      .finally(() => { p.voiceBusy--; });
     if (this.inspect.on) result.then((res) => {
       this.inspect.count("voiceOps");
       // A failed SFU call has its own line (`voice-fail`); refusals by the room are counted and logged here.
@@ -2254,16 +3785,32 @@ export class Room extends DurableObject {
     return result;
   }
 
+  wideReceiver() { return multiplayerRuntime(this.env) && this.env.VOICE_WIDE === "1"; }
+  cleanupCapacity() { return this.homeSeats ? 2 * this.homeSeats : this.capacity > 32 ? 2 * this.capacity : CLEANUP_JOBS_MAX; }
+
+  receiverSignalling() {
+    const env = this.env;
+    return multiplayerRuntime(env) && (env.VOICE_WIDE === "1" || env.VOICE_VERIFY_ROOM === "1" ||
+      env.VOICE_SUPPRESS === "1" || env.SITE_VOICE === "1");
+  }
+
+  attachmentReceiver(p, data) {
+    // Neither the complete live MID map nor the peer signature fits a busy socket.
+    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, data);
+  }
+
+  receiverChanged(p) {
+    if (p.voice.wide) p.voice.wideRevision = (p.voice.wideRevision || 0) + 1;
+  }
+
   async voiceOperation(op, request, expected) {
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     const started = Date.now();
     if (!this.sfu) return json({ error: "voice is not configured" }, 503);
     const p = this.players.get(Number(request.headers.get("x-player-id")));
     if (!p || p !== expected) return json({ error: "connection replaced" }, 409);
-    const cast = this.catalog.current();
     const cleanup = ["leave", "unpublish", "close"].includes(op);
-    if (!cast && !cleanup) return json({ error: "character catalog unavailable" }, 503);
-    if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) {
+    if (!ownedBody(this.cast, p.login, p.contributor, p.id)) {
       this.evict(p, "revoked");
       return json({ error: "contributors with an Ooga only" }, 403);
     }
@@ -2274,14 +3821,14 @@ export class Room extends DurableObject {
       // No body.
     }
     if (this.players.get(p.id) !== p || (p.connectionToken && request.headers.get("x-room-token") !== p.connectionToken)) return json({ error: "connection replaced" }, 409);
-    if (!["leave", "unpublish", "close"].includes(op) && !(await this.shedCleanup())) return json({ error: "media cleanup backlog; try later" }, 503);
+    if (!cleanup && !(await this.shedCleanup())) return json({ error: "media cleanup backlog; try later" }, 503);
     const was = inVoice(p);
     const voice = p.voice;
     let generation = voice.version || 0;
     const current = () => {
-      const authority = this.catalog.current();
       return this.players.get(p.id) === p && p.voice === voice && (voice.version || 0) === generation
-        && (cleanup || authority && !!ownedBody(authority, p.login, p.contributor, p.id));
+        && (cleanup || !this.socketHome || p.seat?.until > Date.now() && p.seat.source === this.ctx.id.name)
+        && (cleanup || !!ownedBody(this.cast, p.login, p.contributor, p.id));
     };
     if (this.studio && this.studio.hostId && !studioHostAllowed(this.env, this.studio.hostId)) this.suspendStudio();
     const mayPublish = () => p.zone !== STUDIO_ZONE || studioCanSpeak(this.studio, p);
@@ -2289,6 +3836,11 @@ export class Room extends DurableObject {
       if (op === "session") {
         const kind = body.kind === "pub" ? "pub" : "sub";
         if (kind === "pub" && !mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);
+        if (this.socketHome && this.env.SITE_VOICE === "1" && callOn(this.env) && (kind === "pub" || body.passive !== true)) {
+          const take = body.takeover === true && kind === "pub" && p.stageActive;
+          const valid = await voiceStage.refreshStage(this, p, p.seat, take, take);
+          if (!valid || !current() || p.stageActive) return json({ error: "voice stage changed" }, 409);
+        }
         await this.clearVoiceKind(p, kind);
         generation = voice.version || 0;
         const { sessionId } = await this.sfu.newSession();
@@ -2302,6 +3854,11 @@ export class Room extends DurableObject {
         // A receive session the page opened by itself to overhear the public conversation (voice.js `overhear`), until a
         // session of the visitor's own replaces it or a microphone is published over it.
         p.voice.passive = kind === "sub" ? body.passive === true && !p.voice.pub : false;
+        if (kind === "sub") {
+          p.voice.delta = body.delta === true;
+          p.voice.carry = p.voice.delta && body.carry === true && this.env?.VOICE_TRANSFER === "1";
+          p.voiceTransferred = false;
+        }
         // A restarted client cleared its local list, even if the room's list
         // and audience count have not changed since its previous receiver.
         if (kind === "sub") p.sent = null;
@@ -2329,12 +3886,14 @@ export class Room extends DurableObject {
         p.voice.pubMid = mid;
         p.voice.pending = VOICE_TRACK;
         p.ws.serializeAttachment(this.attachment(p));
-        return json({ sessionDescription: res.sessionDescription });
+        // VOICE_DTX=1 asks the page to send almost nothing while its microphone hears nothing (voice-quiet.js).
+        return json({ sessionDescription: res.sessionDescription, ...(this.env.VOICE_DTX === "1" ? { dtx: true } : {}) });
       }
       if (op === "live") {
         if (!mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);
         if (!p.voice.pub || !p.voice.pending) return json({ error: "nothing published" }, 400);
         p.voice.track = p.voice.pending;
+        p.voice.pending = null;
         // A new count for every microphone that goes live, never reused: whoever heard an older one pulls this one.
         p.voice.gen = Math.max(Date.now(), (p.voice.gen || 0) + 1);
         p.ws.serializeAttachment(this.attachment(p));
@@ -2344,48 +3903,82 @@ export class Room extends DurableObject {
       }
       if (op === "pull") {
         if (!p.voice.sub || !Array.isArray(body.ids)) return json({ error: "bad pull" }, 400);
-        const allowed = new Set(this.voicePlan().get(p.id) || []);
-        if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
+        if (p.receiverOffer) return json({ error: "answer pending" }, 409);
+        const verify = this.env?.ENVIRONMENT === "staging" && this.env.VOICE_VERIFY_ROOM === "1";
+        const capacity = this.wideReceiver() ? 1200 : 64;
+        if ((verify || capacity > 64) && body.ids.length > 64) return json({ error: "too many subscriptions" }, 409);
+        const batch = new Set(body.ids.slice(0, 64));
+        const allowed = new Set(this.voicePlan(p, batch).get(p.id) || []);
+        if (Object.keys(p.voice.mids || {}).length >= capacity) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
-        for (const id of [...new Set(body.ids.slice(0, 64))]) {
-          const src = this.voiceSource(id);
+        const ids = new Set(body.ids.slice(0, 64));
+        const bridge = this.siteBridge();
+        const pending = bridge && new Set([...ids].filter(id => allowed.has(id) && this.voiceSource(id)?.remote));
+        const remote = pending?.size ? await bridge.resolve(p, pending) : null;
+        if (remote && (!current() || !p.voice.sub)) return json({ error: "voice membership changed" }, 409);
+        const audible = remote ? new Set(this.voicePlan(p, ids).get(p.id) || []) : allowed;
+        for (const id of ids) {
+          const src = remote?.get(id) || this.voiceSource(id);
           // An Ooga Chat speaker the plan allows is pulled by the Audience's reference, never by anything the page sent.
           const pub = src && src.session, track = src && src.track;
-          if (!allowed.has(id) || !pub || !track) continue;
+          if (!allowed.has(id) || !audible.has(id) || !pub || !track) continue;
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
-          requested.set(pub, { id, track, gen: src.gen });
+          requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
-        if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
+        if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
+        const check = verify && roomVoiceReceiver(this, p, requested);
+        if (check && (!await check() || !current() || p.voice.sub !== receivingSession))
+          return json({ error: "voice membership changed" }, 409);
         let res;
         try { res = await this.sfu.newTracks(receivingSession, { tracks }); } catch (err) {
           // Unknown MIDs after timeout: abandon this receiver and inspect its server allocations.
-          if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
+          if (p.voice.sub === receivingSession) {
+            if (p.voice.wide) retireReceiver(this, p.voice);
+            p.voice.sub = null; p.voice.mids = {}; delete p.voice.reopened;
+            p.voice.answerPending = false; p.sent = null;
+            p.ws.serializeAttachment(this.attachment(p));
+          }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
+        // The serialized operation ends before the page answers. Keep the offer with its receiver across sleep.
+        if (res.requiresImmediateRenegotiation && p.voice === voice && voice.sub === receivingSession) {
+          voice.answerPending = true;
+          p.ws.serializeAttachment(this.attachment(p));
+        }
+        const confirmed = remote?.size ? await bridge.resolve(p, new Set(remote.keys())) : null;
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
-        const live = current() && p.voice.sub === receivingSession;
-        const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
+        const live = (!check || await check()) && current() && p.voice.sub === receivingSession;
+        const allowedNow = live ? new Set(this.voicePlan(p, batch).get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
-          const asked = requested.get(t.sessionId), src = asked && this.voiceSource(asked.id);
+          const asked = requested.get(t.sessionId);
+          const src = asked && (asked.remote ? confirmed?.get(asked.id) : this.voiceSource(asked.id));
           const still = !!src && src.session === t.sessionId && src.track === asked.track && src.gen === asked.gen;
           if (live && asked && allowedNow.has(asked.id) && still) {
             kept.push({ id: asked.id, mid: t.mid, errorCode: t.errorCode });
           } else if (typeof t.mid === "string" && !t.errorCode) close.push(t.mid);
         }
+        if (bridge && live) bridge.allocated(p, kept, confirmed);
         // Kept MIDs take their receiver slots before any await, so a change during cleanup still closes them.
         if (live) {
           p.voice.mids = p.voice.mids || {};
           for (const t of kept) if (!t.errorCode && typeof t.mid === "string") p.voice.mids[t.mid] = t.id;
+          this.receiverChanged(p);
           p.ws.serializeAttachment(this.attachment(p));
         }
         if (close.length) await this.queueClose(receivingSession, close);
         if (!live) return json({ error: "voice membership changed" }, 409);
+        let offer;
+        if (this.receiverSignalling() && res.requiresImmediateRenegotiation) {
+          if (!current() || p.voice.sub !== receivingSession) return json({ error: "voice membership changed" }, 409);
+          offer = receiverOffer(this, p, requested, kept);
+        }
         return json({
+          ...(offer ? { offer } : {}),
           tracks: kept,
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
@@ -2393,7 +3986,14 @@ export class Room extends DurableObject {
       }
       if (op === "renegotiate") {
         if (!p.voice.sub || typeof body.sdp !== "string") return json({ error: "bad renegotiate" }, 400);
-        await this.sfu.renegotiate(p.voice.sub, body.sdp);
+        const session = voice.sub;
+        if (this.receiverSignalling() || p.receiverOffer || body.offer !== undefined) {
+          if (!await answerReceiver(this, p, body, current)) return json({ error: "voice offer expired" }, 409);
+        } else await this.sfu.renegotiate(session, body.sdp);
+        if (p.voice === voice && voice.sub === session && voice.answerPending) {
+          voice.answerPending = false;
+          p.ws.serializeAttachment(this.attachment(p));
+        }
         return json({ ok: true });
       }
       if (op === "close") {
@@ -2401,6 +4001,7 @@ export class Room extends DurableObject {
         const mids = body.mids.filter((m) => typeof m === "string" && Object.hasOwn(p.voice.mids || {}, m)).slice(0, 64);
         if (mids.length) await this.queueClose(p.voice.sub, mids);
         for (const mid of mids) delete p.voice.mids[mid];
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
         return json({ ok: true });
       }
@@ -2429,10 +4030,30 @@ export class Room extends DurableObject {
     }
   }
 
+  returnFromStage(p) {
+    if (p.id === STUDIO_OWNER || !studioStage.restricted(p.x, p.y, p.z)) return false;
+    Object.assign(p, studioStage.landing(p.id, this.players));
+    p.yaw = Math.PI;
+    return true;
+  }
+
+  clearStudioStage() {
+    let moved = false;
+    for (const p of this.players.values()) {
+      if (p.zone !== STUDIO_ZONE || p.id === STUDIO_OWNER) continue;
+      const seated = p.studioSeat >= 36;
+      if (!this.returnFromStage(p) && !seated) continue;
+      if (Number.isInteger(p.studioSeat)) { delete p.studioSeat; this.removeStudioSpeaker(p.id); }
+      p.ws.serializeAttachment(this.attachment(p));
+      moved = true;
+    }
+    if (moved) { this.dirty = true; this.scheduleFlush(); }
+  }
+
   sendStudio(p) {
     if (!this.studio) return;
     const seats = [...this.players.values()].filter(q => q.zone === STUDIO_ZONE && Number.isInteger(q.studioSeat)).map(q => ({ id: q.id, seat: q.studioSeat }));
-    this.send(p.ws, { t: "studio-state", state: { ...this.studio, duration: (studioSource(this.studio.source) || {}).duration || 0, cleanupPending: !!(this.cleanupJobs && this.cleanupJobs.length), seats, allowedHost: studioHostAllowed(this.env, p.id), canSpeak: studioCanSpeak(this.studio, p) } });
+    this.send(p.ws, { t: "studio-state", state: { ...this.studio, stageOwner: p.id === STUDIO_OWNER, duration: (studioSource(this.studio.source) || {}).duration || 0, cleanupPending: !!(this.cleanupJobs && this.cleanupJobs.length), seats, allowedHost: studioHostAllowed(this.env, p.id), canSpeak: studioCanSpeak(this.studio, p) } });
   }
 
   // The chalkboard (chalk-board.js, CHALK_HZ in protocol.js): why this player may not write on it now, or null.
@@ -2592,7 +4213,9 @@ export class Room extends DurableObject {
   }
 
   leaveStudio(p) {
-    if (!this.studio || (!Number.isInteger(p.studioSeat) && !p.studioRevoked && this.studio.hostId !== p.id && !(this.studio.hands || []).includes(p.id) && !(this.studio.invited || []).includes(p.id))) return;
+    const ending = this.studio?.onAir && p.id === STUDIO_OWNER;
+    if (ending) this.studio.onAir = false;
+    if (!this.studio || (!ending && !Number.isInteger(p.studioSeat) && !p.studioRevoked && this.studio.hostId !== p.id && !(this.studio.hands || []).includes(p.id) && !(this.studio.invited || []).includes(p.id))) return;
     delete p.studioSeat; p.studioRevoked = false; this.removeStudioSpeaker(p.id);
     if (this.studio.hostId === p.id) this.suspendStudio();
     else { this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
@@ -2626,7 +4249,13 @@ export class Room extends DurableObject {
     if (transport && msg.playback !== undefined && msg.playback !== (s.playbackRevision || 0)) return reply("The program changed; try again");
     const host = p.id === s.hostId;
     if (host && !studioHostAllowed(this.env, p.id)) { this.suspendStudio(); return reply("Studio hosting is disabled for this account"); }
-    if (msg.action === "seat") {
+    if (msg.action === "air") {
+      if (p.id !== STUDIO_OWNER || p.held || !p.body || typeof msg.on !== "boolean") return reply("Only Yellow can switch ON AIR from inside the Studio");
+      if (s.onAir === msg.on) return reply();
+      s.onAir = msg.on;
+      if (s.onAir) this.clearStudioStage();
+    } else if (msg.action === "seat") {
+      if (s.onAir && p.id !== STUDIO_OWNER && msg.seat >= 36) return reply("ON AIR · Stage reserved for Yellow");
       if (!studioSeatAllowed(p, msg.seat, this.players.values())) return reply("Seat unavailable or too far away");
       p.studioSeat = msg.seat;
     } else if (msg.action === "stand") { delete p.studioSeat; this.removeStudioSpeaker(p.id); }
@@ -2691,37 +4320,64 @@ export class Room extends DurableObject {
         this.send(p.ws, { t: "studio-mic-revoked" });
       }
     }
-    const desired = this.voicePlan();
+    // Skip the full permission graph during join bursts until there is a
+    // subscription to revoke. Never postpone closing an existing track.
+    let desired, shared;
     for (const p of this.players.values()) {
-      const allowed = new Set(desired.get(p.id));
-      const mids = Object.keys(p.voice.mids || {}).filter(mid => !allowed.has(p.voice.mids[mid]));
+      const active = Object.keys(p.voice.mids || {});
+      if (!active.length) continue;
+      if (!desired && !shared) {
+        shared = !this.bedrooms && this.capacity > 32 && venueAudience(this);
+        if (!shared) desired = this.voicePlan();
+      }
+      const allowed = new Set(shared ? shared.extra(p) : desired.get(p.id));
+      const mids = active.filter(mid => {
+        const id = p.voice.mids[mid];
+        return !allowed.has(id) && !this.voiceBridge?.continuing(p, id, mid) &&
+          !(shared && p.voice.sub && id !== p.id && shared.byId.get(p.id).speakers.has(id));
+      });
       if (mids.length) {
         this.background(this.queueClose(p.voice.sub, mids));
         // The page cannot see this close: a speaker back in its list with the same publication must still read as new, or it is never pulled again.
         const reopened = p.voice.reopened ||= {};
         for (const id of Object.keys(reopened)) if (!this.players.has(Number(id))) delete reopened[id];
         for (const mid of mids) { reopened[p.voice.mids[mid]] = (reopened[p.voice.mids[mid]] || 0) + 1; delete p.voice.mids[mid]; }
+        this.receiverChanged(p);
         p.ws.serializeAttachment(this.attachment(p));
       }
     }
-    this.updateVoice();
+    this.updateVoice(desired);
   }
 
   background(task) { if (this.ctx && this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
   async clearVoiceKind(p, kind) {
+    if (kind === "sub" && p.receiverOffer) cancelReceiverOffer(p);
     const v = p.voice;
     v.version = (v.version || 0) + 1;
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
-    if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
+    if (kind === "pub") { v.track = v.pending = v.pubMid = null; }
+    // Generation bumps belong to this receiver. Abandonment saves the
+    // socket before cleanup finishes, with no checkpoint for these maps.
+    else { v.mids = {}; delete v.reopened; v.answerPending = false; }
+    if (p.roomVoice) this.voiceMovement(p, this.motion?.assignment(p));
     await this.queueClose(session, mids, !!session && !mids.length, true);
+    if (kind === "sub" && v.wide) retireReceiver(this, v);
   }
 
   async clearVoice(p) {
+    if (p.receiverOffer) cancelReceiverOffer(p);
     const old = p.voice;
+    if (p.roomVoice) this.voiceMovement(p, null);
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
+    if (old.wide) retireReceiver(this, old);
+  }
+
+  saveCleanup() {
+    if (this.wideReceiver() || this.voiceSlots || this.voiceLedger || this.capacity > 32) return saveVoiceJobs(this);
+    return this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
   }
 
   async queueClose(session, mids, inspect = false, deferred = false) {
@@ -2732,13 +4388,18 @@ export class Room extends DurableObject {
     // kept refusing never reached CLEANUP_MS.
     if (existing) { existing.revision = (existing.revision || 0) + 1; existing.mids = [...new Set(existing.mids.concat(mids))]; existing.midVersions = existing.midVersions || {}; for (const mid of mids) existing.midVersions[mid] = existing.revision; existing.inspect = existing.inspect || inspect; if (inspect) existing.inspectUntil = Date.now() + 20000; }
     else this.cleanupJobs.push({ session, at: Date.now(), revision: 0, mids: [...new Set(mids)], midVersions: Object.fromEntries(mids.map(mid => [mid, 0])), inspect, inspectUntil: inspect ? Date.now() + 20000 : 0 });
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    const queued = existing || this.cleanupJobs.at(-1);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
     // Persist and arm the retry before upstream I/O. Retired sessions never hold up a new one.
     if (!this.cleanupAt) this.cleanupAt = Date.now() + SWEEP_MS;
     if (this.ctx && this.ctx.storage) await this.ensureSweep();
-    if (deferred) this.background(this.retryCleanup(session, true));
-    else await this.retryCleanup(session);
+    if (deferred) return this.background(this.retryCleanup(session, true));
+    await this.retryCleanup(session);
+    // Expiry or a missing session removes a job without confirming its
+    // tracks. Only a provider receipt takes the MIDs off the job itself.
+    // Someone else's track may have joined the same job meanwhile.
+    return !mids.some(mid => queued.mids.includes(mid));
   }
 
   // A full queue lets go of its oldest jobs for sessions no player holds any more, rather than refuse everyone's voice
@@ -2747,21 +4408,32 @@ export class Room extends DurableObject {
   // a queue full of those refuses. True when there is room.
   async shedCleanup() {
     const jobs = this.cleanupJobs || [];
-    if (jobs.length < CLEANUP_JOBS_MAX) return true;
+    const limit = this.cleanupCapacity();
+    if (jobs.length < limit) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
-    const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);
+    const shed = free.slice(0, jobs.length - limit + 1);
     if (!shed.length) return false;
     // In place: a cleanup run walking the queue checks each job is still in it before taking it.
     for (const job of shed) jobs.splice(jobs.indexOf(job), 1);
-    if (this.ctx && this.ctx.storage) await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+    if (this.ctx && this.ctx.storage) await this.saveCleanup();
     return true;
   }
 
-  // One job: inspect the session if asked, close its mids, and leave the queue once the SFU confirms. Never throws.
-  async cleanupOne(job, background) {
+  // An SFU call closes 64 tracks, and a wide receiver can lose hundreds of sources at once: take the next batches in the
+  // same run, within one pass's budget, not one a sweep. Each is a task of its own, so a request for this session waits for
+  // one batch, closes one, and leaves the rest to follow it.
+  async cleanupBatches(job, background) {
+    const tried = new Set(), until = Date.now() + CLEANUP_BUDGET_MS;
+    while (await this.cleanupOne(job, background, tried) && Date.now() < until)
+      if (!background) return this.background(this.retryCleanup(job.session, true));
+  }
+
+  // One job: inspect the session if asked, close its next mids, and leave the queue once the SFU confirms. Never throws.
+  // True when it was answered and mids beyond this call's 64 are still to be tried.
+  async cleanupOne(job, background, tried) {
     const tasks = this.cleanupTasks ||= new Map();
     // Taken out only while still in the queue: a shed (`shedCleanup`) or another run may have taken it already.
     const done = () => { const i = this.cleanupJobs.indexOf(job); if (i >= 0) this.cleanupJobs.splice(i, 1); };
@@ -2797,7 +4469,8 @@ export class Room extends DurableObject {
           // even if those closes succeed: the timed-out allocation may still have left other tracks behind.
         }
       }
-      const mids = job.mids.slice();
+      const due = job.mids.filter(mid => !tried.has(mid)), mids = due.slice(0, 64);
+      for (const mid of mids) tried.add(mid);
       const versions = { ...(job.midVersions || {}) };
       if (mids.length) attempt.operation = "close";
       const res = mids.length ? await this.sfu.closeTracks(job.session, mids, background) : { tracks: [] };
@@ -2808,7 +4481,7 @@ export class Room extends DurableObject {
       // A close this pass sent that the SFU did not confirm; a mid queued while it was on its way is simply next.
       if (mids.some(mid => job.mids.includes(mid))) job.inspect = true;
       // A concurrent queue may have appended/reallocated owned MIDs while upstream was pending.
-      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return;
+      if (!inspected || (job.revision || 0) !== revision || job.mids.length || (job.inspect && Date.now() < job.inspectUntil)) return due.length > 64;
       done();
     } catch (err) {
       attempt.status = Number(err.status) || 0;
@@ -2824,13 +4497,24 @@ export class Room extends DurableObject {
     const running = (async () => {
       // A request waits for its own session's job alone; a wake's pass is bounded in time and runs a few jobs at once
       // (`cleanupPass`), what is left waiting for the next wake, which starts with the jobs this one never reached.
-      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupOne(job, background);
-      else await cleanupPass(this.cleanupJobs, job => this.cleanupOne(job, background));
-      // Remaining jobs retry at the next wake: at most a sweep interval away, and sooner if another wake comes first.
-      if (!this.cleanupJobs.length) this.cleanupAt = 0;
+      if (session) for (const job of this.cleanupJobs.filter(job => job.session === session)) await this.cleanupBatches(job, background);
+      else {
+        // A large simultaneous departure can take several bounded passes.
+        // Visit the untouched tail promptly, then give failed jobs their
+        // normal sweep interval. The queue order already survives a wake.
+        // A foreground close can remove any job between passes.
+        const tail = this.cleanupTail || new Set(this.cleanupJobs);
+        await cleanupPass(this.cleanupJobs, job => {
+          tail.delete(job);
+          return this.cleanupBatches(job, background);
+        }, Date.now, tail);
+        this.cleanupTail = this.cleanupJobs.some(job => tail.has(job)) ? tail : null;
+      }
+      if (!this.cleanupJobs.length) { this.cleanupAt = 0; this.cleanupTail = null; }
+      else if (!session && this.cleanupTail) this.cleanupAt = Date.now() + 2000;
       else if (!this.cleanupAt || this.cleanupAt <= Date.now()) this.cleanupAt = Date.now() + SWEEP_MS;
       if (this.ctx && this.ctx.storage) {
-        await this.ctx.storage.put("voiceCleanup", this.cleanupJobs);
+        await this.saveCleanup();
         if (this.cleanupJobs.length) await this.ensureSweep();
       }
       for (const p of this.players.values()) if (p.zone === STUDIO_ZONE) this.sendStudio(p);
@@ -2847,6 +4531,27 @@ export class Room extends DurableObject {
       return true;
     } catch { return false; }
   }
+
+  hubFrame(frame) { return this.hubRelay?.receive(frame) ?? false; }
+  propsFrame(token, seq, data) { return this.serverProps?.receive(token, seq, data) ?? false; }
+  propsUpdate(q) {
+    if (this.ctx.id.name !== PROP_ROOM || !splitIsland(this.env) || this.env.SERVER_PROPS !== "1" ||
+        !this.constructor.propSurface) return false;
+    return (this.pieces ??= propWorld(this, this.constructor.propSurface)).update(q);
+  }
+  hubProp(input) { return this.hubRelay?.input(input) ?? false; }
+
+  attachmentSession(p, data) {
+    if (this.authority) data.outsideAnchor = this.authority.anchor(p);
+    if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    if (this.socketHome && p.seat) data.seat = p.seat;
+  }
+
+  motionReady(epoch) {
+    if (this.islandName && Number.isSafeInteger(epoch) && epoch > 0) this.motion.ready(epoch);
+  }
+
+  islandDraining() { return this.env.MOVEMENT_HOST === "drain"; }
 
   async ensureSweep() {
     // A player arriving while only Commons members were here brings the five-minute sweep back to one a minute.
@@ -2866,24 +4571,41 @@ export class Room extends DurableObject {
 
   // The earliest wake the room needs: the next sweep and door expiry while anyone is here, and the next
   // retry of pending media cleanup, which still runs after the last player left, but only with an SFU to run
-  // it and for at most CLEANUP_MS. null: nothing to wake for.
+  // it and for at most CLEANUP_MS. An unlocked suite forgets whoever dropped out of it on time too. null: nothing to wake for.
   nextAlarm(now = Date.now()) {
     const here = this.players.size > 0 || commonsRoom.size(this) > 0;
-    const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
-    const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
-      audienceRoom.retryDue(this));
+    let cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
+    if (this.voiceTransfers) for (const item of this.voiceTransfers.values()) cleanup = Math.min(cleanup, item.until);
+    const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, outlook.deadline(this), tessQueue.deadline(this),
+      this.motion?.deadline() ?? Infinity,
+      this.socketHome?.deadline() ?? Infinity,
+      this.hubRelay?.deadline() ?? Infinity,
+      audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
 
-  async scheduleAlarm() {
-    const next = this.nextAlarm();
+  // HOME_TIMER=1: a timer starts an island home's next pass, and the alarm is only its backup. A home with players is
+  // awake anyway and always has something due within three seconds, and each alarm is a billed write and request. An
+  // object that loses its memory loses the timer, and wakes by the alarm well inside every lease.
+  startNext(next) {
+    if (!this.homeTimer || !this.players.size) return next;
+    clearTimeout(this.nextTimer);
+    this.nextTimer = setTimeout(() => this.background(this.alarm()), Math.max(0, next - Date.now()));
+    return Math.max(next, Date.now() + HOME_BACKUP_MS);
+  }
+
+  // `own` is for the end of this home's own work. Anything another object's call set off has to go by the alarm: a
+  // timer would carry that call's depth into every call it leads to.
+  async scheduleAlarm(own = false) {
+    let next = this.nextAlarm();
     if (next === null) return;
+    if (own) next = this.startNext(next);
     const set = await this.ctx.storage.getAlarm();
     this.alarmRegisteredAt = set;
     const now = Date.now();
     // An old registered deadline is not proof that its callback will run: platform retries are finite. A wake or
-    // new cleanup job repairs an alarm overdue by a sweep interval instead of preserving that stale deadline forever.
-    if (set === null || set > next || set < now - SWEEP_MS) {
+    // new cleanup job repairs it after a sweep interval, sooner in rooms that must renew seats.
+    if (set === null || set > next || set < now - (this.socketHome ? SEAT_ALARM_GRACE_MS : SWEEP_MS)) {
       this.alarmRegisteredAt = Math.max(next, now);
       await this.ctx.storage.setAlarm(this.alarmRegisteredAt);
     }
@@ -2902,13 +4624,37 @@ export class Room extends DurableObject {
     }
   }
 
-  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  // The platform runs one alarm at a time, and so must the timer. A pass arms the next before its slow reads, so one
+  // due meanwhile is turned away and starts as this one ends. The platform stops an alarm that hangs but not a pass
+  // from a timer, so after a whole lease that one is given up and the next wake runs.
   async alarm() {
+    if (this.retiredChat) return;
+    const now = Date.now(), running = this.passing;
+    if (running && now - running.at < PASS_LOST_MS) {
+      running.missed = true;
+      return this.ctx.storage.setAlarm(now + HOME_BACKUP_MS);
+    }
+    const pass = this.passing = this.homeTimer ? { at: now, missed: false } : null;
+    try { await this.alarmPass(); } finally {
+      if (pass && this.passing === pass) {
+        this.passing = null;
+        if (pass.missed) await this.scheduleAlarm(true);
+      }
+    }
+  }
+
+  // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
+  async alarmPass() {
     this.alarmStarted = Date.now();
+    if (this.socketHome) await this.socketHome.tick();
+    this.hubRelay?.tick();
+    if (this.motion && this.motion.deadline() <= this.alarmStarted) this.motion.tick();
     hockey.sweep(this);
     block.sweep(this);
     duel.sweep(this);
     tessQueue.sweep(this);
+    if (this.voiceTransfers) for (const [id, item] of this.voiceTransfers)
+      if (item.until <= Date.now()) await transferVoice.cancelTransfer(this, id);
     // Ooga Chat's audience told again what it missed, and grants still closing asked about again (#667).
     await audienceRoom.retry(this);
     // A chat that did not give an account's voice back when its island voice went live is asked again.
@@ -2916,36 +4662,41 @@ export class Room extends DurableObject {
     const now = Date.now();
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
+    outlook.settle(this, now);
+    for (const p of this.players.values()) {
+      if (p.interior?.until <= now) interiors.leave(this, p);
+      // The mainland motion publisher doesn't visit idle players off the rim.
+      if (p.zone === "between") this.authority?.settle(p, now);
+    }
+    this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
-      if (this.catalog.enabled) { await this.restoring(null, () => this.catalog.refresh(this.ctx.storage)); this.catalogChanged(); }
-      const cast = this.catalog.current();
+      this.inspect.meter?.sweep();
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }
       }
       for (const p of [...this.players.values()]) {
-        if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); continue; }
+        if (!ownedBody(this.cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); continue; }
         // The existing operator D1 ban also ends active presence at the next successful sweep.
         // Retry on a later alarm if D1 is unavailable; never infer a ban from a failed read.
         if (this.env.DB) {
           let player;
-          try { player = await getPlayer(this.env.DB, p.id); } catch { /* Retry the account check next sweep; stale eviction still applies. */ }
+          const meter = this.inspect.meter;
+          meter?.read();
+          try { player = await getPlayer(this.env.DB, p.id); } catch { meter?.readFailed(); /* Retry next sweep. */ }
           if (this.players.get(p.id) !== p) continue;
           if (player !== undefined && (!player || player.banned_at)) { this.evict(p, "revoked"); continue; }
         }
         // A held player has no socket to go stale: its hold ends it.
-        if (!p.held && now - this.heardAt(p) > STALE_MS) this.evict(p, "stale");
+        if (p.held) continue;
+        // Silent, or only ever pinging (protocol.js IDLE_MS). A page reconnects after either.
+        if (now - this.heardAt(p) > STALE_MS || now - p.hereAt > IDLE_MS) this.evict(p, "stale");
       }
-      await commonsRoom.sweep(this, now, (login, id) => !cast || !!ownedBody(cast, login, true, id), STALE_MS);
-      // A copy asks its chat who may still walk it; the island lets kept seats go past their time.
-      if (this.copy) await copyRoom.sweep(this);
-      else {
-        copyRoom.sweepAway(this, now);
+      await commonsRoom.sweep(this, now, (login, id) => !!ownedBody(this.cast, login, true, id), STALE_MS);
         // A chat that ended without its last word reaching here leaves every page's Online Oogas.
         if (this.players.size) await chatMembersRoom.sweep(this);
-      }
     }
     // Cleanup retries run on every wake, not only at sweep time, and last: a pass is bounded (`cleanupPass`), and the
     // sweep's account and stale checks never wait behind an SFU slow to answer.
@@ -2953,13 +4704,24 @@ export class Room extends DurableObject {
     // The next sweep is counted from this wake's completion, so a pass that ran long never leaves it overdue.
     if (sweepDue) {
       this.sweepAt = Date.now() + (this.players.size || !commonsRoom.size(this) ? SWEEP_MS : MEMBER_SWEEP_MS);
+      if (this.players.size) this.roster?.changed();
       await this.ctx.storage.put("sweepAt", this.sweepAt);
     }
     const next = this.nextAlarm();
-    if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
+    if (this.homeTimer) await this.scheduleAlarm(true);
+    else if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
     // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
     // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
-    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes), (_env, id, notice) => this.notifyReview(id, notice)); } catch { /* Read again at the next sweep. */ }
+    if (sweepDue && this.players.size) try {
+      await sweepRepositories(this.env, [...this.players.keys()], async (_env, changes) => {
+        await this.charactersPublished(changes);
+        if (this.socketHome) {
+          const names = await occupiedRooms(this.env);
+          await Promise.allSettled(names.filter(name => name !== this.ctx.id.name).map(async name =>
+            this.env.ROOM.getByName(name).charactersPublished(changes)));
+        } else await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").charactersPublished(changes);
+      }, (_env, id, notice) => this.notifyReview(id, notice));
+    } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
     this.inspect.tick();
     this.world.tick();
@@ -2971,39 +4733,141 @@ export class Room extends DurableObject {
     return Math.max(p.seenAt, pinged ? pinged.getTime() : 0);
   }
 
+  // Private staging control surface. Physical sockets can stay behind when their movement
+  // lease changes owner. Never attach these measurements to the new logical owner.
+  motionPressure(owner) {
+    return this.pressure?.sample(owner, Date.now());
+  }
+
+  reportIslandCpu(reading) {
+    return this.pressure?.ingest(reading, Date.now()) ?? false;
+  }
+
+  // A reconnect can already own a seat. Count only extra seats and never mutate admission state.
+  pendingAdmissions() {
+    if (this.occupiedSeats) return this.occupiedSeats() - this.players.size;
+    let pending = 0;
+    if (this.arrivals) for (const id of this.arrivals) if (!this.players.has(id)) pending++;
+    return pending;
+  }
+
+  islandOperations() {
+    const env = this.env, name = this.ctx.id.name;
+    const home = /^island:([1-9]|[12]\d|3[0-2])$/.test(name) ? Number(name.slice(7)) : 0;
+    const venue = env.DESTINATION_ADMISSION === "1" && (name === "emberden-aquarium" ||
+      name === "emberden-casino" && env.DESTINATION_CASINO === "1" ||
+      name === "timechain-sphere" && env.DESTINATION_SPHERE === "1" ||
+      name === "dsb-studio" && env.DESTINATION_STUDIO === "1" ||
+      name === "arcade" && env.DESTINATION_ARCADE === "1" ||
+      name === "island-hq" && env.DESTINATION_HQ === "1");
+    if (!multiplayerRuntime(env) || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)
+        || !home && !venue) return { ok: false };
+    const at = Date.now();
+    let held = 0;
+    for (const player of this.players.values()) if (player.held) held++;
+    const writes = home ? this.motion?.stats?.() : null;
+    const capacity = home ? this.homeSeats || MAX_PLAYERS : this.capacity ?? MAX_PLAYERS;
+    const pending = this.pendingAdmissions(), occupied = this.players.size + pending;
+    const delivery = venue ? this.venueMotion?.stats() : null;
+    let venueMotion;
+    if (delivery) {
+      const { ticks, receivers, rows, deferred, bytes, failures } = delivery;
+      venueMotion = { ticks, receivers, rows, deferred, bytes, failures };
+    } else if (this.venueWire && !this.venueMotion) {
+      // The scheduler is lazy. Start the observation before the first
+      // admission without creating the scheduler or discarding early joins.
+      venueMotion = { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 };
+    }
+    return { ok: true, at, since: this.inspect.startedAt, home, venue: venue ? name : null,
+      capacity, occupied, venueMotion, wire: this.venueWire?.read(),
+      doors: this.doorQueue.length + (this.doorActive ? 1 : 0), locks: this.roomLocks.size,
+      inputBatches: writes?.inputBatches, frameWrites: writes?.frameWrites,
+      draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
+      sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved: 0, pending,
+      joining: this.joins.size, releasing: this.departures?.size ?? 0, upgrading: this.arrivals?.size ?? 0,
+      cleanup: this.cleanupJobs.length, busy: this.cleanupTasks?.size ?? 0, pressure: this.pressure?.read(at) };
+  }
+
   // The room as the inspector shows it; `detail` adds a row per player while someone watches. No positions, chat,
   // tokens, session descriptions or SFU ids.
   inspectState(detail) {
+    // Inspector reports this physical Room's limit even if a drain has left
+    // more existing accounts than new admissions would permit.
+    const MAX_PLAYERS = this.homeSeats || this.capacity;
     const zones = {}, rows = detail ? [] : undefined;
+    const meter = detail && this.inspect.meter;
+    let held = 0, activeBodies = 0;
     let hub = 0, hidden = 0, driving = 0, speaking = 0, listening = 0, pulled = 0, maxPulled = 0, attachMax = 0;
     for (const p of this.players.values()) {
-      zones[p.zone] = (zones[p.zone] || 0) + 1;
+      const zone = pokerSuites.zoneOf(p);
+      zones[zone] = (zones[zone] || 0) + 1;
       if (p.inHub) hub++;
       if (!p.visible) hidden++;
       if (p.body) driving++;
+      if (p.held) held++;
+      else if (p.body) activeBodies++;
       const hears = Object.keys(p.voice.mids || {}).length, voice = p.voice.track ? "speaking" : p.voice.sub ? "listening" : "off";
       if (voice === "speaking") speaking++; else if (voice === "listening") listening++;
       pulled += hears;
       maxPulled = Math.max(maxPulled, hears);
       if (!detail) continue;
-      attachMax = Math.max(attachMax, JSON.stringify(this.attachment(p)).length);
-      rows.push({ id: p.id, login: p.login, zone: p.zone, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
+      if (meter && !p.held) attachMax = Math.max(attachMax, meter.payloadBytes(JSON.stringify(this.attachment(p))));
+      rows.push({ id: p.id, login: p.login, zone, held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId });
     }
     const host = this.players.get(this.hostId);
-    return { status: this.players.size ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets: this.ctx.getWebSockets().length,
-      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
-      cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
+    const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this), connected = this.players.size - held;
+    const pending = this.pendingAdmissions();
+    // As in worldView, the remainder includes sockets still closing. It can also include an upgrade awaiting admission.
+    const seats = { connected, held, activeBodies, commons, otherSockets: Math.max(0, sockets - connected - commons),
+      reserved: 0, expired: 0, occupied: this.players.size + pending, joiningAccounts: this.joins.size };
+    // Recovery counters survive a new watch but reset on wake. Sample only
+    // existing memory. A roster view would itself trigger a revision check.
+    let crossing, relay, draining;
+    if (multiplayerRuntime(this.env)) {
+      const ops = this.islandOperations();
+      draining = ops.draining;
+      if (ops.venue) {
+        seats.venue = ops.venue;
+        seats.occupied = ops.occupied;
+        seats.locks = ops.locks;
+        seats.motion = ops.venueMotion;
+        seats.wire = ops.wire;
+      }
+      if (this.crossings) {
+        const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;
+        crossing = { attempts, recovered, reconciled, conflicts, failed, pending,
+          upgrading: this.arrivals.size, releasing: this.departures.size };
+      }
+      if (this.roster?.summary) {
+        const { revision, ready, checks, repairs, outages } = this.roster.summary();
+        relay = { revision, ready, checks, repairs, outages };
+      }
+    }
+    return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
+      crossing, relay, draining, pressure: this.pressure?.read(Date.now()),
+      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: this.wideReceiver?.() ? 1200 : 64,
+      cleanup: this.cleanupJobs.length, cleanupCap: this.cleanupCapacity?.() || CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
       alarmStarted: this.alarmStarted || 0, alarmFinished: this.alarmFinished || 0,
       alarmRegisteredAt: this.alarmRegisteredAt || 0,
-      flushPending: !!this.flushTimer, alarmAt: this.nextAlarm(), attachMax: detail ? attachMax : undefined, rows };
+      flushPending: !!this.flushTimer, alarmAt: this.nextAlarm(), attachMax: meter ? attachMax : undefined, rows,
+      sample: meter ? meter.report() : undefined };
   }
 
   // The Inspector, when a viewer connects: report now, with the rows.
   inspectWatch(until) {
     this.inspect.watch(until);
   }
+
+  // Private calls from SiteRoster. Never relay these frames to the Commons or hosted chats.
+  rosterView() {
+    if (!this.roster) throw new Error("Directory disabled");
+    const view = this.roster.view(p => ownedBody(this.cast, p.login, p.contributor, p.id));
+    return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
+  }
+  rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }
+  rosterChatCount(ids) { return this.roster && !this.aquarium ? chatMembersRoom.siteCount(this, new Set(ids)) : 0; }
 
   // WorldWatch asking as a map viewer connects (world-report.js `watch`): the view now, and reports from now on.
   worldWatch() {
@@ -3017,7 +4881,8 @@ export class Room extends DurableObject {
     const zones = {}, now = Date.now();
     let held = 0;
     for (const p of this.players.values()) {
-      (zones[p.zone] || (zones[p.zone] = [])).push({ display: p.display || p.login, login: p.login });
+      const zone = pokerSuites.zoneOf(p);
+      (zones[zone] || (zones[zone] = [])).push({ display: p.display || p.login, login: p.login });
       if (p.held) held++;
     }
     const L = this.turnLoad(now);
@@ -3033,7 +4898,8 @@ export class Room extends DurableObject {
     // by its page coming back) whose close the page has not finished, usually because the page itself is gone. A
     // player `held` over a lost socket (`hold`) is still a player, standing where they were, with no socket at all.
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this);
-    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: MAX_PLAYERS, commons,
+    return { name: this.ctx.id.name || "", sockets, players: this.players.size, held, maxPlayers: this.homeSeats || this.capacity, commons,
+      ...(this.world?.on ? this.world.transfers(now) : {}),
       closing: Math.max(0, sockets - (this.players.size - held) - commons), zones, load: { seconds: Math.round(ms) / 1000, zones: rates } };
   }
 }

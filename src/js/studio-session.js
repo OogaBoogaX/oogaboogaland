@@ -4,36 +4,42 @@
   "use strict";
   const BL=window.BL;
   // Page-wide, so a command id never repeats across DSB visits.
-  let sequence=0;
+  let sequence=0,current=null;
   const create=({onOpen=()=>{},onSeatRejected=()=>{}}={})=>{
     const dialog=document.createElement("dialog");dialog.className="studio-session";dialog.setAttribute("aria-label","DSB Studio shared session");
-    dialog.innerHTML='<header><h2>DSB Studio</h2><button type="button" data-close>Return to room</button></header><p data-status role="status">Sign in to join the shared Studio.</p><video playsinline preload="metadata" aria-label="Shared Studio program"></video><p data-program></p><p data-playback role="status"></p><p data-screen-state role="status"></p><div class="studio-controls"><button type="button" data-sound>Enable Studio sound</button><button type="button" data-retry hidden>Retry sound</button><button type="button" data-mic>Join conversation</button><button type="button" data-listen-off>Leave Studio audio</button></div><p data-audio role="status">Studio sound off.</p><p data-mic-reason></p><p data-mic-error role="status"></p><div class="studio-controls"><button type="button" data-raise hidden>Raise hand</button><button type="button" data-lower hidden>Lower hand</button><button type="button" data-captions>Show captions</button></div><details><summary>Transcript and description</summary><p data-transcript></p><a data-transcript-link>Open transcript</a></details><details><summary>Personal sound and microphone setup</summary><label>Program level for you <input data-program-level type="range" min="0" max="1" step=".05" value="1"></label><label>Voice level for you <input data-voice-level type="range" min="0" max="1" step=".05" value="1"></label><label>Microphone <select data-device><option value="">Default microphone</option></select></label><button type="button" data-preflight>Test microphone locally</button><button type="button" data-cancel-preflight>Release test microphone</button><label>Local microphone level <meter data-meter min="0" max="1" value="0"></meter></label><p data-preflight-state>Testing never publishes your microphone. Joining conversation is a separate action.</p></details><section data-host hidden><h3>Host controls</h3><button type="button" data-claim>Become host</button><div data-presenter hidden><button type="button" data-presentation>Present</button><button type="button" data-discussion>Open discussion</button><button type="button" data-qa>Open Q&amp;A</button><label>Reviewed program <select data-source></select></label><button type="button" data-next>Next reviewed program</button><button type="button" data-play>Play program</button><button type="button" data-pause>Pause program</button><label>Program position <input data-seek type="range" min="0" max="0" step=".1" value="0"></label><label>Shared program volume <input data-volume type="range" min="0" max="1" step=".05" value=".65"></label><label>Participant <select data-participant></select></label><button type="button" data-invite>Invite raised hand</button><button type="button" data-restore>Restore speaking eligibility</button><button type="button" data-transfer>Transfer host</button><button type="button" data-revoke>Revoke speaking</button><button type="button" data-release>Release host</button></div></section><p data-error role="status"></p>';
+    dialog.innerHTML='<header><h2>DSB Studio</h2><button type="button" data-close>Return to room</button></header><p data-status role="status">Sign in to join the shared Studio.</p><div class="studio-controls" data-stage hidden><button type="button" data-air hidden>ON AIR</button><span data-air-status role="status"></span></div><video playsinline preload="metadata" aria-label="Shared Studio program"></video><p data-program></p><p data-playback role="status"></p><p data-screen-state role="status"></p><div class="studio-controls"><button type="button" data-sound>Enable Studio sound</button><button type="button" data-retry hidden>Retry sound</button><button type="button" data-mic>Join conversation</button><button type="button" data-listen-off>Leave Studio audio</button></div><p data-audio role="status">Studio sound off.</p><p data-mic-reason></p><p data-mic-error role="status"></p><div class="studio-controls"><button type="button" data-raise hidden>Raise hand</button><button type="button" data-lower hidden>Lower hand</button><button type="button" data-captions>Show captions</button></div><details><summary>Transcript and description</summary><p data-transcript></p><a data-transcript-link>Open transcript</a></details><details><summary>Personal sound and microphone setup</summary><label>Program level for you <input data-program-level type="range" min="0" max="1" step=".05" value="1"></label><label>Voice level for you <input data-voice-level type="range" min="0" max="1" step=".05" value="1"></label><label>Microphone <select data-device><option value="">Default microphone</option></select></label><button type="button" data-preflight>Test microphone locally</button><button type="button" data-cancel-preflight>Release test microphone</button><label>Local microphone level <meter data-meter min="0" max="1" value="0"></meter></label><p data-preflight-state>Testing never publishes your microphone. Joining conversation is a separate action.</p></details><section data-host hidden><h3>Host controls</h3><button type="button" data-claim>Become host</button><div data-presenter hidden><button type="button" data-presentation>Present</button><button type="button" data-discussion>Open discussion</button><button type="button" data-qa>Open Q&amp;A</button><label>Reviewed program <select data-source></select></label><button type="button" data-next>Next reviewed program</button><button type="button" data-play>Play program</button><button type="button" data-pause>Pause program</button><label>Program position <input data-seek type="range" min="0" max="0" step=".1" value="0"></label><label>Shared program volume <input data-volume type="range" min="0" max="1" step=".05" value=".65"></label><label>Participant <select data-participant></select></label><button type="button" data-invite>Invite raised hand</button><button type="button" data-restore>Restore speaking eligibility</button><button type="button" data-transfer>Transfer host</button><button type="button" data-revoke>Revoke speaking</button><button type="button" data-release>Release host</button></div></section><p data-error role="status"></p>';
     document.body.appendChild(dialog);
     const q=s=>dialog.querySelector(s),video=q("video"),status=q("[data-status]"),error=q("[data-error]"),mic=q("[data-mic]"),sound=q("[data-sound]"),participant=q("[data-participant]"),sourceSelect=q("[data-source]"),deviceSelect=q("[data-device]"),events=new AbortController();
     const catalogue=BL.studioMedia;
     for(const source of catalogue.sources){const option=document.createElement("option");option.value=source.id;option.textContent=source.title;sourceSelect.appendChild(option);}
     video.muted=true;
-    let active=false,disposed=false,room=null,state=null,soundEnabled=false,soundWanted=false,soundAttempt=false,soundGeneration=0,soundFailure="",muted=false,attempting=false,playBlocked=false,buffering=false,elapsed=0,returnFocus=null,visit=0,playGeneration=0,seatClaim=null,awaitingSeat=false,micRequested=false,micRequestGeneration=0,programGain=1,personalProgram=1,selectedSource=null,captions=false;
+    let active=false,disposed=false,room=null,state=null,soundEnabled=false,soundWanted=false,soundAttempt=false,soundGeneration=0,soundFailure="",muted=false,attempting=false,playBlocked=false,buffering=false,elapsed=0,returnFocus=null,visit=0,playGeneration=0,seatClaim=null,awaitingSeat=null,micRequested=false,micRequestGeneration=0,programGain=1,personalProgram=1,selectedSource=null,captions=false;
     const mediaUrl=path=>location.protocol==="file:"?new URL((location.pathname.endsWith("/src/index.html")?"":"src/")+path.slice(1),location.href).href:path;
     const currentSource=()=>catalogue.byId[state?.source]||catalogue.sources[0];
     const isHost=()=>state?.hostId===BL.net.state.selfId;
     const soundState=()=>{
       const voice=BL.voice.stats;
       if(!soundWanted)return "off";
-      if(soundAttempt||voice.joining&&!voice.ready)return "connecting";
+      if(soundAttempt||voice.reconnecting||(voice.joining||micRequested)&&!voice.ready)return "connecting";
       if(playBlocked||voice.blocked)return "blocked";
       if(soundFailure||voice.error||voice.receiveState==="failed"||voice.receiveState==="disconnected")return "error";
-      if(!voice.ready||!voice.enabled||voice.peers>0&&voice.receiveState==="connecting")return "connecting";
+      if(!voice.ready||!voice.enabled)return "error";
+      if(voice.peers>0&&voice.receiveState==="connecting")return "connecting";
       return voice.hearing>0?"listening":"ready";
     };
     const command=(action,fields={})=>{
       error.textContent="";
-      if(!BL.net.studioCommand(action,{...fields,playback:state?.playbackRevision,commandId:`studio-${++sequence}`}))error.textContent="The room is disconnected. Rejoin before changing the session.";
+      const commandId=`studio-${++sequence}`;
+      if(BL.net.studioCommand(action,{...fields,playback:state?.playbackRevision,commandId}))return commandId;
+      error.textContent="The room is disconnected. Rejoin before changing the session.";
+      return null;
     };
     const syncSound=()=>{soundEnabled=soundWanted&&BL.voice.stats.ready===true&&BL.voice.stats.enabled===true&&!BL.voice.stats.blocked&&!playBlocked&&!BL.voice.stats.error&&!soundFailure&&BL.voice.stats.receiveState!=="failed"&&BL.voice.stats.receiveState!=="disconnected";video.muted=!soundEnabled||muted||BL.sound.muted;};
     const offSound=BL.sound.subscribe(syncSound);
     const micReason=()=>{
       if(BL.net.state.room!=="live"||!state)return "Connect to the room before speaking.";
+      if(!state.hostId)return state.allowedHost?"Choose Become host to open discussion.":"An approved host must open discussion. ON AIR only reserves the stage.";
+      if(state.canSpeak&&BL.voice.stats.muted&&BL.voice.stats.publishing)return "Your microphone is muted. Choose Unmute microphone to speak.";
       if(state.canSpeak)return BL.voice.stats.publishing?"Your microphone is publishing. Choose Mute microphone to release it.":micRequested?"Connecting your microphone by your explicit choice…":"Your microphone remains off until you choose Join conversation.";
       if((state.restrictedIds||[]).includes(BL.net.state.selfId))return "The host has revoked your speaking eligibility. Ask the host to restore it.";
       if(!isHost()&&!state.seats.some(seat=>seat.id===BL.net.state.selfId))return "Sit in an available Studio seat to join discussion or raise your hand.";
@@ -46,9 +52,19 @@
       const connected=BL.net.state.room==="live"&&!!state,stage=soundState();
       status.textContent=!connected?"Sign in and connect to join the shared Studio.":state.hostId?`${state.mode} · Host: ${BL.net.remotes.get(state.hostId)?.display||(isHost()?BL.net.state.me?.display:"connected participant")}`:state?.allowedHost?"Session suspended · You can claim the Studio.":"Session suspended · Awaiting an approved host. Host accounts are configured by the operator.";
       if(state?.cleanupPending)status.textContent+=" · Media cleanup pending; permissions revoked";
+      const live=connected&&state.onAir,owner=connected&&state.stageOwner;
+      q("[data-stage]").hidden=!live&&!owner;
+      q("[data-air]").hidden=!owner;
+      q("[data-air]").setAttribute("aria-pressed",live?"true":"false");
+      q("[data-air]").textContent=live?"Go off air":"Go ON AIR";
+      q("[data-air-status]").textContent=live?"ON AIR · Stage reserved for Yellow":"Stage open to everyone. ON AIR reserves it for you.";
       q("[data-host]").hidden=!connected||!state.allowedHost;q("[data-claim]").hidden=!!state?.hostId;q("[data-presenter]").hidden=!isHost();
-      mic.disabled=!connected||!state.canSpeak||micRequested;mic.textContent=micRequested?"Joining microphone…":BL.voice.stats.publishing?BL.voice.stats.muted?"Unmute microphone":"Mute microphone":"Join conversation";
-      q("[data-mic-reason]").textContent=micReason();q("[data-mic-error]").textContent=BL.voice.stats.micError||"";
+      const busy=micRequested||!!BL.voice.stats.joining||!!BL.voice.stats.reconnecting;
+      mic.disabled=!connected||!state.canSpeak||busy||soundAttempt||!!BL.voice.stats.preflightPending;
+      mic.textContent=micRequested?"Joining microphone…":BL.voice.stats.publishing?BL.voice.stats.muted?"Unmute microphone":"Mute microphone":"Join conversation";
+      q("[data-mic-reason]").textContent=micReason();
+      q("[data-mic-error]").textContent=BL.voice.stats.micError||"";
+      deviceSelect.disabled=busy;
       sound.disabled=!connected;sound.textContent=soundWanted?"Turn Studio sound off":"Enable Studio sound";
       q("[data-retry]").hidden=stage!=="blocked"&&stage!=="error";
       q("[data-audio]").textContent=stage==="off"?"Studio sound off.":stage==="connecting"?"Connecting Studio sound…":stage==="ready"?"Studio sound ready. No speakers are currently audible.":stage==="listening"?"Listening to Studio voices.":stage==="blocked"?"Sound needs your gesture. Press Retry sound.":`Sound unavailable. ${soundFailure||BL.voice.stats.error||"Press Retry sound."}`;
@@ -91,32 +107,86 @@
       }else video.pause();
     };
     const requestSound=async()=>{
-      if(!active||BL.net.state.room!=="live")return;
+      if(!active||soundAttempt||BL.voice.stats.joining||BL.voice.stats.reconnecting||BL.net.state.room!=="live")return;
       soundWanted=true;soundFailure="";soundAttempt=true;playBlocked=false;reflect();const token=visit,generation=++soundGeneration;
       const failedConnection=BL.voice.stats.enabled&&!BL.voice.stats.blocked&&(BL.voice.stats.error||BL.voice.stats.receiveState==="failed"||BL.voice.stats.receiveState==="disconnected");
-      try{await BL.voice.listen();if(!active||token!==visit||generation!==soundGeneration)return;if(failedConnection)await BL.voice.restart();if(!active||token!==visit||generation!==soundGeneration)return;if(!BL.voice.stats.ready||!BL.voice.stats.enabled)soundFailure=BL.voice.stats.error||"Voice connection could not become ready.";}
+      try{
+        await BL.voice.listen();
+        if(!active||token!==visit||generation!==soundGeneration)return;
+        if(failedConnection)await BL.voice.restart();
+        if(!active||token!==visit||generation!==soundGeneration)return;
+        const voice=BL.voice.stats;
+        if(!voice.reconnecting&&(!voice.ready||!voice.enabled))soundFailure=voice.error||"Voice connection could not become ready.";
+      }
       catch{if(active&&token===visit&&generation===soundGeneration)soundFailure="Voice connection failed. Retry sound to reconnect.";}
       finally{if(active&&token===visit&&generation===soundGeneration){soundAttempt=false;syncSound();reconcile();reflect();}}
     };
+    let revealStage=null;
     const accept=message=>{
       if(!active)return;
-      if(message.t==="studio-result"){if(message.action==="seat")awaitingSeat=false;if(!message.ok){error.textContent=message.error||"The room rejected this action.";if(message.action==="seat"){seatClaim=null;onSeatRejected();}}return;}
+      if(message.t==="studio-result"){
+        if(message.action==="air"&&revealStage&&message.commandId===revealStage){
+          revealStage=null;
+          if(message.ok)close();
+        }
+        if(message.action==="seat"){
+          // A delayed refusal for an earlier chair must not evict a later sitter.
+          if(!awaitingSeat||message.commandId!==awaitingSeat)return;
+          awaitingSeat=null;
+        }
+        if(!message.ok){
+          error.textContent=message.error||"The room rejected this action.";
+          if(message.action==="seat"){seatClaim=null;onSeatRejected();}
+        }
+        return;
+      }
       const incoming=message.state;
       if(state&&incoming&&(incoming.epoch<state.epoch||(incoming.epoch===state.epoch&&incoming.revision<state.revision)))return;state=incoming;
-      if(!state){video.pause();if(BL.voice.stats.publishing||micRequested){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}reflect();return;}
-      if(!state.canSpeak&&(BL.voice.stats.publishing||micRequested)){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}
+      if(!state?.canSpeak&&(BL.voice.stats.micWanted||BL.voice.stats.publishing||micRequested)){micRequestGeneration++;micRequested=false;BL.voice.dropMic();}
+      if(!state){video.pause();reflect();return;}
       if(seatClaim!==null&&!awaitingSeat&&!state.seats.some(seat=>seat.id===BL.net.state.selfId&&seat.seat===seatClaim)){seatClaim=null;onSeatRejected();}
       reconcile();reflect();
     };
     const unsubscribeVoice=BL.voice.subscribe(()=>{if(active){reflect();}});
-    const unsubscribe=BL.net.subscribeStudio(accept),unsubscribeAccount=BL.net.subscribe(()=>{if(active){if(BL.net.state.room!=="live"){state=null;awaitingSeat=false;video.pause();}reflect();}});
+    const unsubscribe=BL.net.subscribeStudio(accept),unsubscribeAccount=BL.net.subscribe(()=>{if(active){if(BL.net.state.room!=="live"){state=null;awaitingSeat=null;video.pause();}reflect();}});
     const listen=(el,event,fn)=>el.addEventListener(event,fn,{signal:events.signal});
     const refreshDevices=async()=>{const token=visit;try{const devices=await BL.voice.devices();if(!active||token!==visit)return;deviceSelect.replaceChildren();const fallback=document.createElement("option");fallback.value="";fallback.textContent="Default microphone";deviceSelect.appendChild(fallback);for(const device of devices){if(!device.deviceId)continue;const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||"Microphone";deviceSelect.appendChild(option);}deviceSelect.value=BL.voice.stats.deviceId||"";}catch{if(active&&token===visit)error.textContent="Microphone device list unavailable. Default microphone remains usable.";}};
+    listen(q("[data-air]"),"click",()=>{
+      if(!active||!state?.stageOwner||BL.net.state.room!=="live")return;
+      const request=command("air",{on:!state.onAir});
+      // The modal covers the throw. Check before the Room moves the guests,
+      // and return to the room only on confirmation of this switch.
+      revealStage=null;
+      if(request&&!state.onAir&&!room.reducedMotion)for(const p of BL.net.remotes.values()){
+        if(p.body&&p.zone===room.id&&p.poseZone===room.id&&BL.studioStage.restricted(p.x,p.y,p.z)){
+          revealStage=request;break;
+        }
+      }
+    });
     listen(q("[data-close]"),"click",()=>close());listen(dialog,"cancel",e=>{e.preventDefault();close();});
-    listen(sound,"click",()=>{if(soundWanted){soundGeneration++;soundWanted=false;soundEnabled=false;soundAttempt=false;soundFailure="";video.muted=true;BL.voice.stop();reflect();}else void requestSound();});
+    const leaveAudio=()=>{
+      soundGeneration++;micRequestGeneration++;micRequested=false;
+      soundWanted=soundEnabled=soundAttempt=false;soundFailure="";video.muted=true;
+      BL.voice.stop();reflect();
+    };
+    listen(sound,"click",()=>{if(soundWanted)leaveAudio();else void requestSound();});
     listen(q("[data-retry]"),"click",()=>void requestSound());
-    listen(mic,"click",()=>{if(!state?.canSpeak)return;if(BL.voice.stats.publishing){if(BL.voice.stats.muted)BL.voice.toggle();else BL.voice.dropMic();}else{soundWanted=true;soundFailure="";playBlocked=false;micRequested=true;const generation=++micRequestGeneration;void BL.voice.enable().finally(()=>{if(generation===micRequestGeneration){micRequested=false;reconcile();reflect();}});}reflect();});
-    listen(q("[data-listen-off]"),"click",()=>{soundGeneration++;soundWanted=false;soundEnabled=false;soundAttempt=false;video.muted=true;BL.voice.stop();reflect();});
+    listen(mic,"click",async()=>{
+      if(!active||mic.disabled||!state?.canSpeak||BL.net.state.room!=="live")return;
+      if(BL.voice.stats.publishing){if(BL.voice.stats.muted)BL.voice.toggle();else BL.voice.dropMic();reflect();return;}
+      soundWanted=true;soundFailure="";playBlocked=false;micRequested=true;
+      const generation=++micRequestGeneration;
+      reflect();
+      try{await BL.voice.enable();}
+      catch{if(generation===micRequestGeneration)soundFailure="Voice connection failed. Retry sound to reconnect.";}
+      if(generation!==micRequestGeneration)return;
+      micRequested=false;
+      // Joining also asked to listen. A refused input must not strand that
+      // first join without a receiver, or retry a microphone on its own.
+      if(BL.voice.stats.micError&&!BL.voice.stats.enabled&&!soundFailure)void requestSound();
+      reconcile();reflect();
+    });
+    listen(q("[data-listen-off]"),"click",leaveAudio);
     for(const action of ["claim","play","pause","release","raise","lower"])listen(q(`[data-${action}]`),"click",()=>command(action));
     for(const mode of ["presentation","discussion","qa"])listen(q(`[data-${mode}]`),"click",()=>command("mode",{mode}));
     listen(sourceSelect,"change",()=>command("source",{source:sourceSelect.value}));
@@ -133,15 +203,30 @@
     for(const event of ["loadedmetadata","loadeddata","durationchange"])listen(video,event,reconcile);listen(video,"error",()=>{if(active)reflect();});
     for(const event of ["waiting","stalled"])listen(video,event,()=>{buffering=true;if(active)reflect();});for(const event of ["playing","canplay","seeked"])listen(video,event,()=>{buffering=false;if(active){reconcile();reflect();}});
     listen(document,"visibilitychange",()=>{if(active&&!document.hidden){reconcile();reflect();}});
-    const close=()=>{if(dialog.open){dialog.close();BL.dsbMenuShell?.present(dialog,false);onOpen(false);returnFocus?.focus();returnFocus=null;}};
+    const close=()=>{revealStage=null;if(dialog.open){dialog.close();BL.dsbMenuShell?.present(dialog,false);onOpen(false);returnFocus?.focus();returnFocus=null;}};
+    const open=()=>{if(!active||dialog.open)return;returnFocus=document.activeElement;dialog.showModal();BL.dsbMenuShell?.present(dialog,true);onOpen(true);reflect();};
+    const audioControls={open,leaveAudio};
     const leave=()=>{
-      if(!active)return;visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=false;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
+      if(!active)return;
+      if(current===audioControls)current=null;
+      visit++;soundGeneration++;playGeneration++;attempting=false;active=false;micRequestGeneration++;micRequested=false;programGain=1;close();state=null;seatClaim=null;awaitingSeat=null;soundEnabled=false;soundWanted=false;soundAttempt=false;soundFailure="";playBlocked=false;buffering=false;selectedSource=null;video.pause();video.muted=true;video.removeAttribute("src");video.querySelectorAll("track").forEach(track=>track.remove());video.load();
       if(room?.screen)delete room.screen.geometry.imageSurface;room=null;BL.voice.stop();
     };
     return {
-      enter:r=>{if(disposed)return;visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface={dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
-      leave,open:()=>{if(!active||dialog.open)return;returnFocus=document.activeElement;dialog.showModal();BL.dsbMenuShell?.present(dialog,true);onOpen(true);reflect();},close,
-      seat:seat=>{seatClaim=seat;awaitingSeat=seat!==null;command(seat===null?"stand":"seat",seat===null?{}:{seat});},
+      enter:r=>{
+        if(disposed)return;
+        // Do not carry an outdoor publication or a pending permission prompt into a moderated room.
+        const v=BL.voice.stats;
+        if(v.enabled||v.joining||v.reconnecting||v.returning||v.preflight||v.preflightPending||v.passive)BL.voice.stop();
+        current=audioControls;
+        visit++;attempting=false;active=true;room=r;state=BL.net.state.studio||null;loadSource();r.screen.geometry.imageSurface=r.previewStandby&&new URLSearchParams(location.search).get("net")==="0"?r.previewStandby:{dynamic:true,asset:{width:320,height:180,load:()=>video},rect:[-3.5,-1.75,7,3.5]};reconcile();reflect();},
+      leave,open,close,
+      seat:seat=>{
+        seatClaim=seat;awaitingSeat=null;
+        if(BL.net.state.room!=="live")return;
+        if(seat===null)command("stand");
+        else awaitingSeat=command("seat",{seat});
+      },
       update:dt=>{if(!active)return;const talking=state?.hostId&&(isHost()?BL.voice.stats.speaking:BL.voice.speaking?.(state.hostId));const target=talking?0.35:1;programGain+=(target-programGain)*(1-Math.exp(-Math.min(dt,.1)/(talking?0.08:0.45)));if(state)video.volume=Math.max(0,Math.min(1,state.volume*programGain*personalProgram));elapsed+=dt;if(elapsed>.5){elapsed=0;reconcile();reflect();}},
       setMuted:on=>{muted=!!on;syncSound();},
       get isOpen(){return dialog.open;},get playing(){return active&&!video.paused;},
@@ -149,5 +234,5 @@
       dispose:()=>{offSound();leave();disposed=true;events.abort();unsubscribe();unsubscribeAccount();unsubscribeVoice();dialog.remove();}
     };
   };
-  BL.studioSession={create};
+  BL.studioSession={create,openAudio:()=>current?.open(),leaveAudio:()=>{if(!current)return false;current.leaveAudio();return true;}};
 })();

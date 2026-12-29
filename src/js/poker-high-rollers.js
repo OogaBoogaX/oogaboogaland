@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
-  const cream="#ffe4a1",green="#154438";
+  const cream="#ffe4a1";
   // Two rows continue the hall's poker banks, with a blackjack dealer against the chapel side of each row.
   const {bounds,deck:{centerX,centerZ,pokerX,rowGap,blackjackX}}=BL.pokerTreasuryLayout;
   const places=[];
@@ -12,9 +12,8 @@
     places.push(tablePlace("poker",places.length,x,centerZ+row*rowGap/2,0));
   const blackjackPlaces=[1,-1].map((row,i)=>tablePlace("blackjack",i,blackjackX,centerZ+row*rowGap/2,Math.PI/2));
   places.push(...blackjackPlaces);
-  // Each table's rug, an oval of semi-axes `a` across the table and `b` along it (scene-poker.js plays a table's sounds
-  // to a visitor on it).
-  const RUGS=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
+  // Each table's rug (scene-poker.js plays a table's sounds to a visitor on it).
+  const RUGS=BL.pokerTreasuryLayout.outline.rug;
   // The lift's band puts its gold line level with the glazing's transom on the wall behind it.
   const BAND=BL.pokerGlazing.TRANSOM_Y-.053,SEAM=BAND-.02;
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
@@ -34,7 +33,7 @@
   // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
   // follows the oval through every border, including the small counterturned vines.
   const rugWeave=(green,lite,lounge)=>{
-    const canvas=document.createElement("canvas"),size=lite?512:1024;
+    const canvas=document.createElement("canvas"),size=lite || BL.pokerMarble.compact()?512:1024;
     canvas.width=canvas.height=size;
     const c=canvas.getContext("2d"),tau=Math.PI*2,rand=BL.math.mulberry32(green?191:392);
     const ground=green?"#214b3d":"#692c42",ink=green?"#132e29":"#342033";
@@ -142,7 +141,9 @@
     }
     const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#214b3d":"#692c42");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
-    if(textured)g.imageSurface={canvas:rugWeave(green,lite,lounge),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
+    // Its alpha is the pile's height, which a rested picture's JPEG would lose: it never rests.
+    let weave=null;
+    if(textured)g.imageSurface={get canvas(){return weave ||= rugWeave(green,lite,lounge);},rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
   // Lay both surfaces in crosswise courses so the carpet follows the ice.
@@ -167,9 +168,9 @@
   };
   // One woven field, including the operator's pedestal. Work in hall
   // proportions so the binding has the same width on both turns.
-  const cabinRug=M.variants(lite=>{
+  const cabinWeave=lite=>{
     const {cabinEdge,corner,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],loom=164;
-    const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
+    const canvas=document.createElement("canvas"),size=lite || BL.pokerMarble.compact()?512:1024,c=canvas.getContext("2d");
     canvas.width=canvas.height=size;c.translate(size/2,size/2);c.scale(size/(2*a*loom),size/(2*b*loom));
     const claret="#792f3d",navy="#2b3740",silk="#bea074",ochre="#9d7453",sage="#72867b";
     const rim=new Path2D();
@@ -228,8 +229,12 @@
     const rand=BL.math.mulberry32(7351);
     for(let y=-480;y<480;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-640,y,1280,.65);
       c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<16;k++)c.fillRect(rand()*1280-640,y,3+rand()*9,.85);}
-    const g=cabinFloor();g.castShadow=false;
-    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};return g;
+    return canvas;
+  };
+  const cabinRug=M.variants(lite=>{
+    const {cabinEdge,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],g=cabinFloor();
+    let weave=null;g.castShadow=false;
+    g.receiveProjection="matte";g.imageSurface={get canvas(){return weave ||= cabinWeave(lite);},rect:[-a,-b,2*a,2*b],smooth:true,pile:true,rests:true,version:1};return g;
   });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
@@ -294,9 +299,8 @@
       oval(1.44,.72,[[.94,.12],[.95,.145],[.92,.16]],champagne,n),
       oval(1.44,.72,[[.92,.16],[.73,.23],[.63,.42],[.82,.54],[0,.54]],walnut,n));
   };
-  // A double cantilever carries the oval lantern from the numbered dealer standard.
-  // Two ranks of cut-glass prisms surround the opal lens, with a bronze gallery above.
-  const lampSpan=1.48,lampRise=1.18;
+  // The walkable lid and the dealer standard scale with the shade.
+  const lampSpan=1.48,lampRise=1.18,lampEnamel=["#732239","#125044"];
   // Footprints follow the mesh in table-local coordinates, including the flat dealer edge of blackjack.
   const tableTop=(q,x,z)=>{
     const PM=BL.pokerModels,dx=x-q.x,dz=z-q.z;
@@ -321,68 +325,93 @@
     const top=tableTop(q,x,z);
     return top<=limit?base+top:-Infinity;
   };
-  const readingLamp=(lite,standZ)=>{
-    const z=standZ/lampSpan,n=lite?24:48,parts=[];
-    const frame="#544842",edge="#bfaa83",opal="#f9e6bd",recess="#3c3431";
-    const turned=(profile,color,glow=0)=>oval(1,1,profile,color,n,glow);
-    const ring=(a,b,profile,color,glow=0)=>parts.push(oval(a,b,profile,color,n,glow));
-    const beam=(a,b,w,tone)=>parts.push(M.beam(...a,...b,w,tone));
-    const standard=turned([[0,.015],[.31,.015],[.34,.065],[.32,.115],[.24,.15],[.18,.25],
-      [.15,.30],[.15,.38],[.10,.44],[.095,3.54],[.14,3.60],[.14,3.74],[.095,3.80]],frame);
-    parts.push(M.moved(standard,0,0,z));
-    for(const y of [.12,.31,2.86,3.58,3.72])parts.push(M.moved(turned([[.15,y],[.158,y+.016],[.15,y+.038]],edge),0,0,z));
-    const point=(t,y)=>[0,y,z*(1-t)];
-    const crown=point(1,4.62);
-    const upper=[point(0,3.73),point(.08,4.12),point(.19,4.40),point(.34,4.56),point(.52,4.62),crown];
-    for(let i=1;i<upper.length;i++)beam(upper[i-1],upper[i],.103,frame);
-    const brace=[point(0,3.02),point(.08,3.39),point(.22,3.84),point(.43,4.18),point(.66,4.45),point(.84,4.62)];
-    for(let i=1;i<brace.length;i++)beam(brace[i-1],brace[i],.048,edge);
+  // A stained-glass pendant in the colours of the table's carpet. The swept
+  // arm reaches from behind the dealer on the open-air deck.
+  const readingLamp=(lite,standZ,which)=>{
+    const z=standZ/lampSpan,n=lite?16:32,parts=[],glass=M.geometry();
+    const ink="#302828",brass="#bf8643",gold="#f2c675",patina="#174443";
+    const enamel=lampEnamel[which];
+    const gems=(which===1?["#12705d","#47c7a0","#93e7c5","#259d81"]:
+      ["#81203b","#e45164","#ff9b89","#b12a50"]).map(BL.math.hexToRgb);
+    const turn=(x,z,profile,color,e=.48)=>parts.push(M.moved(M.lathe({profile,color,segments:lite?8:16,emissive:e}),x,0,z));
+    const beam=(a,b,w,color,e=.5)=>parts.push(M.beam(...a,...b,w,color,e));
+    // The shaft necks down inside the two-sided number plate.
+    turn(0,z,[[0,.015],[.31,.015],[.34,.053],[.34,.09],[.26,.13],[.17,.22],[.139,.32],
+      [.09,.42],[.065,2.22],[.043,2.27],[.043,2.63],[.065,2.68],[.079,3.57],[.12,3.66],[.12,3.75],[0,3.79]],patina);
+    for(const [y,r] of [[.075,.344],[.30,.16],[.41,.107],[2.21,.085],[2.65,.085],[3.61,.124],[3.73,.13]])
+      turn(0,z,[[r*.65,y],[r,y],[r,y+.026],[r*.65,y+.046]],gold,.65);
+    // Sweep in the x/y plane, then turn the arch towards the felt.
+    const arch=(y,bend,r,color,e)=>parts.push(M.turnedY(M.tube({
+      path:t=>({x:-z*(1-t*t),y:4.62-(4.62-y)*(1-t)**bend,z:0}),
+      radius:t=>r*(1-.28*t),rings:lite?8:16,segments:lite?6:10,colorFn:()=>color,emissive:e
+    }),Math.PI/2));
+    arch(3.72,3,.082,ink,.4);
+    arch(3.04,1.7,.038,gold,.67);
     for(const side of [-1,1]){
-      const end=[side*1.12,4.48,0];
-      beam(crown,end,.072,frame);
-      beam(end,[side*1.12,4.12,0],.043,edge);
-      parts.push(M.moved(turned([[.055,4.09],[.075,4.12],[.065,4.17],[.04,4.19]],edge),end[0],0,0));
+      const x=side*1.1;
+      beam([0,4.62,0],[x,4.46,0],.081,brass);
+      beam([0,4.52,0],[x,4.38,0],.032,gold,.7);
+      turn(x,0,[[.095,4.10],[.095,4.13],[.034,4.18],[.025,4.34],[.062,4.39],[.062,4.49],[0,4.53]],gold,.62);
     }
-    // Each baguette has its own bevel, a long face and a sloped toe. Recessed
-    // joints divide the glass even when the lamp is seen from the far railing.
-    const prisms=M.geometry(),count=lite?24:40;
-    const tier=(rx,rz,top,bottom)=>{
-      const glass=["#b8bfaf","#f8e5bd","#e4cc9f","#fff2d3"].map(BL.math.hexToRgb);
-      for(let i=0;i<count;i++){
-        const t=2*Math.PI*i/count,half=Math.PI/count;
-        const rows=[];
-        for(const [fraction,y] of [[.974,top],[1,top-.052],[1,bottom+.063],[.956,bottom]]){
-          const row=[];
-          for(const [offset,ridge] of [[-.96,0],[-.70,.012],[.22,.043],[.88,0]]){
-            const angle=t+offset*half;
-            row.push(M.pushVert(prisms,rx*(fraction+ridge)*Math.cos(angle),y,rz*(fraction+ridge)*Math.sin(angle)));
-          }
-          rows.push(row);
-        }
-        for(let j=0;j<3;j++)for(let k=0;k<3;k++)
-          M.face(prisms,[rows[j][k],rows[j][k+1],rows[j+1][k+1],rows[j+1][k]],glass[j===1?k:(j+k)%4],{emissive:j===1?.48:.34});
+    turn(0,0,[[0,4.43],[.073,4.51],[.079,4.65],[.044,4.70],[0,4.73]],gold,.66);
+
+    const rim=(profile,color,e)=>parts.push(oval(1.68,.86,profile,color,n,e));
+    rim([[.93,3.91],[.982,3.91],[1,3.946],[1,3.965]],gold,.72);
+    rim([[1,3.965],[1,4],[.94,4.025]],patina,.44);
+    rim([[.94,4.025],[.88,4.05]],brass,.65);
+    rim([[.88,4.05],[.76,4.10],[0,4.10]],patina,.44);
+    rim([[.73,3.43],[.86,3.43],[.90,3.47],[.90,3.52],[.86,3.54]],ink,.45);
+    rim([[.88,3.455],[.909,3.47],[.909,3.493],[.90,3.50]],gold,.74);
+    const point=(a,r,y)=>[1.68*r*Math.cos(a),y,.86*r*Math.sin(a)];
+    const vertex=(a,r,y)=>M.pushVert(glass,...point(a,r,y));
+    const rgb=BL.math.hexToRgb,honey=rgb("#ffc268"),opal=rgb("#ffe7b1"),lead=rgb(ink),gilt=rgb(gold);
+    const pane=(ids,color,emissive)=>M.face(glass,ids,color,{emissive});
+    // Each window is cut around a raised, gold-set jewel. The corners
+    // meet the next window at a bronze upright, right through both rims.
+    const step=2*Math.PI/n;
+    for(let i=0;i<n;i+=2){
+      const a=(i+1)*step;
+      const cut=(w,h,r)=>[vertex(a,r-.04*h,3.72-.21*h),vertex(a-step*w,r,3.72),
+        vertex(a,r+.04*h,3.72+.21*h),vertex(a+step*w,r,3.72)];
+      const edge=cut(1,1,.92),border=cut(.67,.93,.936),bezel=cut(.55,.79,.954),stone=cut(.42,.64,.962);
+      const tip=vertex(a,.998,3.72);
+      for(let k=0;k<4;k++){
+        const j=(k+1)%4,top=k===1 || k===2;
+        const corner=vertex(a+(k<2?-step:step),top?.96:.88,top?3.93:3.51);
+        pane([edge[k],corner,edge[j]],top?honey:opal,.91);
+        pane([edge[k],edge[j],border[j],border[k]],opal,.98);
+        pane([border[k],border[j],bezel[j],bezel[k]],lead,.42);
+        pane([bezel[k],bezel[j],stone[j],stone[k]],gilt,.76);
+        pane([stone[k],stone[j],tip],gems[k],.83);
       }
-    };
-    ring(1.68,.86,[[.96,3.93],[1,3.95],[1,4.00],[.91,4.06],[.76,4.10],[0,4.10]],frame);
-    ring(1.68,.86,[[.92,4.065],[.94,4.067],[.94,4.09],[.90,4.09]],edge);
-    ring(1.68,.86,[[.99,3.95],[1.01,3.956],[1.01,3.977],[.99,3.982]],edge);
-    tier(1.64,.84,3.94,3.59);
-    ring(1.64,.84,[[.88,3.52],[.99,3.54],[.99,3.57],[.97,3.59]],edge);
-    tier(1.40,.68,3.55,3.33);
-    ring(1.42,.69,[[.84,3.28],[.97,3.29],[1,3.315],[.99,3.34]],frame);
-    ring(1.40,.67,[[0,3.19],[.50,3.20],[.83,3.24],[.93,3.29],[.94,3.33]],opal,.68);
-    // Reticulated fan ribs catch the light below the lens; the dark rail gives
-    // each casting a crisp outline against the illuminated glass.
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
-      beam([.20*c,3.178,.098*s],[1.10*c,3.226,.53*s],.023,edge);
-      beam([1.10*c,3.226,.53*s],[1.38*c,3.313,.67*s],.024,frame);
-      beam([1.60*c,3.57,.82*s],[1.65*c,3.95,.85*s],.031,recess);
+      beam(point(a-step,.88,3.50),point(a-step,.96,3.94),.034,brass);
     }
-    parts.push(turned([[0,3.12],[.083,3.14],[.15,3.18],[.13,3.20],[0,3.21]],edge),prisms);
+    // From a seat the lens shows the eight-point compass woven into the rugs.
+    const lens=[],inlay=rgb(enamel);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,r=i%2?.31:.69,y=3.19+.19*r;
+      lens.push([vertex(a,.11,3.19),vertex(a,r-.06,y-.012),vertex(a,r,y),vertex(a,.82,3.44)]);
+      beam(point(a,r,y),point(a,.81,3.43),.018,brass);
+    }
+    for(let i=0;i<16;i++){
+      const a=lens[i],b=lens[(i+1)%16];
+      pane([a[0],a[1],b[1],b[0]],i%2?gilt:opal,.92);
+      pane([a[1],a[2],b[2],b[1]],inlay,.56);
+      pane([a[2],a[3],b[3],b[2]],i%2?opal:honey,.89);
+    }
+    rim([[0,3.12],[.068,3.139]],gold,.69);
+    rim([[.068,3.139],[.10,3.15],[.115,3.166]],enamel,.64);
+    rim([[.115,3.166],[.13,3.19],[.133,3.21]],gold,.69);
+    parts.push(glass);
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
   const build=(root,lite,prepare)=>{
+    const steps=buildSteps(root,lite,prepare,null);
+    let step;
+    do { step=steps.next(); } while(!step.done);
+    return step.value;
+  };
+  const buildSteps=function* (root,lite,prepare,slice){
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
       const n=S.createNode({geometry,position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
@@ -399,7 +428,7 @@
     const pokerTables=[];
     const rugs=[RUGS.poker,RUGS.blackjack].map((r,i)=>carpet(r.a,r.b,i===1,lite));
     const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
-    const lamps=standZ.map(z=>readingLamp(lite,z));
+    const lamps=standZ.map((z,i)=>readingLamp(lite,z,i));
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
     const bjApron=[];
     for(let i=0,n=lite?18:36;i<n;i++){
@@ -433,31 +462,35 @@
       add(deck,rugs[which],x,.030,z,yaw).rotation.x=-Math.PI/2;
       const lamp=add(deck,lamps[which],x,0,z,yaw);
       lamp.scale.x=lamp.scale.z=lampSpan;lamp.scale.y=lampRise;
+      if(q.kind==="poker")pokerTables[index].lamp=lamp;
       const mx=x+Math.sin(yaw)*standZ[which],mz=z+Math.cos(yaw)*standZ[which];
       block(mx,mz,.34*lampSpan,.34*lampSpan);
       // The enamel number faces the players on the same axis as the dealer.
-      box(mx,2.89,mz,poker?.90:.13,.42,poker?.13:.90,champagne);
-      box(mx,2.89,mz,poker?.84:.15,.36,poker?.15:.84,green);
+      box(mx,2.89,mz,poker?.90:.13,.42,poker?.13:.90,champagne,.56);
+      box(mx,2.89,mz,poker?.84:.15,.36,poker?.15:.84,lampEnamel[which],.42);
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
+    if(slice)yield* BL.buildTasks.pause(slice);
     const lampPosts=BL.highRollerIce.build(deck,lite);
     // Light the ice and carpet from the actual piers beside the car.
     const liftAt=BL.pokerVault.LIFT;
     for(const [x,z] of lampPosts)if(Math.abs(x-liftAt.x)<=liftAt.flat+liftAt.bend+.01 && z>liftAt.z)
       lights.push(x,deck.position.y+1.43,z,3.7,1.42,.81,.32,0);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
+    if(slice)yield* BL.buildTasks.pause(slice);
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite,carpet(3.14,2.48,false,lite,true));
+    if(slice)yield* BL.buildTasks.pause(slice);
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
     const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
     block(bar.x,bar.z-.35,bar.w,1.42);
-    block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
-    for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
-    for(const b of BL.pokerTreasuryLayout.outline.loungeSolids){
-      block(b.x,b.z,b.w,b.d);
-      if(b.oval)solids[solids.length-1].oval=true;
+    for(const b of [booth.table,...BL.pokerTreasuryLayout.outline.loungeSolids]){
+      const shape=b.turn || b;
+      block(b.x,b.z,shape.w,shape.d);
+      const solid=solids[solids.length-1];
+      solid.oval=b.oval;solid.turn=b.turn;
     }
     for(const seat of concert.visitors){
       if(seat.couch)continue; // One solid covers the entire couch.
@@ -467,15 +500,48 @@
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
-    add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
+    const floor=add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     // The tables stay live while the dealer models and concert staff are away.
     const tables=pokerTables.concat(blackjack);
+    // Queue the static set before adding the shift. The deck itself stays
+    // in the ordinary draw so a fast flyer always has a floor to land on.
+    let renderer=null;
+    const waiting=new Set();
+    const queueDeck=target=>{
+      if(lite)return;
+      renderer=target;
+    };
     function* buildStaff(slice){
+      // The first deal fills the chip racks after construction. Take the
+      // inventory when the approach starts, including shared texture owners
+      // which bindCanvasSurface would otherwise upload on their first use.
+      if(renderer){
+        const gather=node=>{
+          const g=node.geometry,owner=g?.imageSurface?.owner;
+          if(owner && !renderer.geometryReady(owner))waiting.add(owner);
+          if(g && g!==floor.geometry && !renderer.geometryReady(g))waiting.add(g);
+          for(const child of node.children)gather(child);
+        };
+        gather(deck);
+      }
+      for(const geometry of waiting){
+        yield* renderer.prepareGeometrySteps(geometry,slice);
+        // The ice bear's distance atlas is slow to paint: paint it on the way up, not as the bear comes into view.
+        if(geometry.imageSurface?.curve && geometry.imageSurface.atlasMin)geometry.imageSurface.canvas;
+        waiting.delete(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
       const surfaces=new Set();
+      const arrivals=[];
       const collect=node=>{
+        arrivals.push(node);
+        node.visible=false;
+        gather(node);
+      };
+      const gather=node=>{
         if(lite || !prepare)return;
         if(node.geometry)surfaces.add(node.geometry);
-        for(const child of node.children)collect(child);
+        for(const child of node.children)gather(child);
       };
       for(const table of tables){
         const z=table.deal?PM.DEALER_Z:BL.blackjackFloor.DEALER_Z;
@@ -487,13 +553,16 @@
       }
       yield* concert.setup(slice,collect);
       for(const geometry of surfaces){
-        prepare(geometry);
+        if(renderer)yield* renderer.prepareGeometrySteps(geometry,slice);
+        else prepare(geometry);
         yield* BL.buildTasks.pause(slice);
       }
+      for(const node of arrivals)node.visible=true;
     }
     const staff=BL.doorReady.create({code:"poker",scope:"poker",steps:buildStaff});
     const dispose=()=>{
       staff.reset();
+      waiting.clear();
       concert.dispose();
       for(const table of tables){
         if(!table.agent)continue;
@@ -505,15 +574,21 @@
     };
     let keepUntil=0;
     const showDeck=(visible,near,elapsed)=>{
-      // Finish before the first exposed frame, including a restored rooftop visit.
+      // The deck and tables stay usable while the next shift gets into place.
       // Keep a short return trip or a camera dipping below the ice from rebuilding.
       if(visible || near){
         keepUntil=elapsed+30;
-        if(!staff.ready)staff.step(visible?Infinity:2);
+        if(!staff.ready)staff.step(visible?4:2);
       }else if(staff.phase!=="idle" && elapsed>=keepUntil)dispose();
-      deck.visible=visible && staff.ready;
+      deck.visible=visible;
     };
-    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),showDeck,dispose};
+    const finishArrival=function* (slice){
+      while(deck.visible && !staff.ready){
+        yield* BL.buildTasks.pause(slice);
+        staff.step(slice?Math.max(0,slice.until-performance.now()):Infinity);
+      }
+    };
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),queueDeck,waiting,showDeck,finishArrival,get staffed(){return staff.ready;},dispose};
   };
   // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{
@@ -609,6 +684,18 @@
         [.09,.11,dark,.41],[.09,.139,gold,.54],[.06,.17,dark,.41],[0,.18,pale,.4]]);
     }
     return {ice:M.merge(g,...fringe),trim};
+  };
+  // Both banks use the guard's beveled button. Keep the cap and
+  // illuminated mark separate for the press and arrival animations.
+  const landingButton=(root,add,x,y,z,up=true,metal="#ab9675")=>{
+    const callButton=add(root,M.bevelBox({w:.32,h:.45,d:.065,color:metal,bevel:.025,emissive:.32}),x,y,z);
+    const push=add(callButton,M.bevelBox({w:.24,h:.32,d:.045,color:"#263640",bevel:.024,emissive:.32}),0,0,.048);
+    const dir=up?1:-1;
+    const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014*dir,0,0,.062*dir,0,.025,color,glow)));
+    add(push,chevron("#aec6c8",.42),0,0,.025);
+    const lit=add(push,chevron("#c5ffff",1),0,0,.029);
+    lit.visible=false;
+    return {callButton,push,lit};
   };
   const lift=(root,add,lite)=>{
     const {x,z,half,flat,cabinHalfAt,thickness,doorHalf,buttonX}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
@@ -915,12 +1002,7 @@
     lower.poseManaged(1,x,0,z,pressYaw,0,false,true);
     if(!lower.wear.fitted)lower.parts.armR.rotation.x=pressBend;
     S.updateWorld(lower.root);
-    const buttonY=gateHand.world[13],callButton=add(root,cut(.32,.45,.065,metal,0,0,0,.025),x-buttonX,buttonY,z+half+.037);
-    const push=add(callButton,cut(.24,.32,.045,"#263640",0,0,0,.024),0,0,.048);
-    const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014,0,0,.062,0,.025,color,glow)));
-    add(push,chevron("#aec6c8",.42),0,0,.025);
-    const lit=add(push,chevron("#c5ffff",1),0,0,.029);
-    lit.visible=false;
+    const {callButton,push,lit}=landingButton(root,add,x-buttonX,gateHand.world[13],z+half+.037);
     lower.wear.bend("R",0);lower.poseManaged(1,x+postX,0,z+half+.75,-.48,0,false,true);
     // `intercept` runs 0 (at his post) to 1 (across the door) at INTERCEPT_RATE a second, eased in and out, and `guardX`
     // follows the visitor along the door at no more than SIDESTEP m/s, so he steps across rather than lunging.
@@ -1044,5 +1126,5 @@
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
     return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={build,lift,near,places,RUGS,tableTop,furnitureTop};
+  BL.highRollers={build,buildSteps,lift,landingButton,near,places,RUGS,tableTop,furnitureTop};
 })();

@@ -4,7 +4,7 @@
     {
       "id": "bitcoin-bill-straw",
       "label": "Straw hat",
-      "creator": "Bitcoin-Bill",
+      "creator": "Bitclank-Bill",
       "current": "c6f85793cc6314e8e0ca023c21ebb925060400ed3b4bc499694c32daa050e8eb",
       "versions": [
         "c6f85793cc6314e8e0ca023c21ebb925060400ed3b4bc499694c32daa050e8eb"
@@ -24,7 +24,7 @@
     {
       "id": "bc1gui-green-beanie",
       "label": "Green Bitcoin beanie",
-      "creator": "bc1gui",
+      "creator": "ottoz0r",
       "current": "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c",
       "versions": [
         "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c"
@@ -44,7 +44,7 @@
     {
       "id": "itsliran-taproot-cap",
       "label": "Taproot cap",
-      "creator": "itsLiran",
+      "creator": "LiranCohen",
       "current": "bb887370398cee83f57bf29838698ea76be7cccefb0422b43148f589709292d6",
       "versions": [
         "bb887370398cee83f57bf29838698ea76be7cccefb0422b43148f589709292d6"
@@ -124,7 +124,7 @@
     {
       "id": "joecarlasare-red-trapper",
       "label": "Red plaid trapper hat",
-      "creator": "joecarlasare",
+      "creator": "jcarlasare2186",
       "parent": null,
       "current": "7c1a1abde8b7f6178fc1de5fe05235ebb0cd17a4df029bbb08cf62f40ba323c0",
       "versions": [
@@ -164,7 +164,7 @@
     {
       "id": "bitcoin-bill-mail-helm",
       "label": "Mail helm",
-      "creator": "Bitcoin-Bill",
+      "creator": "Bitclank-Bill",
       "parent": null,
       "current": "58af8c74fd3f797954c135ec34b0965a33a1da0885621031bd341f27aab49220",
       "versions": [

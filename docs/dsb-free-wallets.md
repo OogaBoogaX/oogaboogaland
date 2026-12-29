@@ -2,7 +2,7 @@
 
 Source checkpoint: `19080eb9d236733d262c8012468005027b04210e`.
 
-VAC 2 is now occupied by **Free Hardware Wallets**. Its historical geography identity is still `VACANT 20`, at x=26 m, z=60 m, yaw 0.1244, with the same 4 × 4 m exterior footprint. The existing facade plaque now reads `Free Hardware Wallets`; the house, its door, steps, terrain, collision, plants and routes are unchanged. VAC 3–6 and VAC 8–35 keep their original numbers, identities and signs, VAC 1 stays Free Puppies Rescue, and VAC 7 stays SVRN Society. There are 32 remaining vacant properties.
+VAC 2 is now occupied by **Free Hardware Wallets**. Its historical geography identity is still `VACANT 20`, at x=26 m, z=60 m, yaw 0.1244, with the same 4 × 4 m exterior footprint. The existing facade plaque now reads `Free Hardware Wallets`; the house, its door, steps, terrain, collision, plants and routes are unchanged. Farmer Bill’s occupies VAC 6. See the [vacancy map](dsb-vacancy-map.md) for the full list of occupied and available storefronts.
 
 The plaque is 3.7 × 0.42 m, centred 0.77 m above the address's original mounting height (3.55 m above the floor), clear of the facade's two lanterns at ±1.6 m and 2.6 m, with the same DSB sign glyphs in cream on the venue blue.
 

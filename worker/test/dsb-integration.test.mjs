@@ -6,6 +6,7 @@ import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { sfuClient, turnCredentials } from "../src/sfu.js";
 import { getPlayer } from "../src/db.js";
+import { socketHome } from "../src/socket-home.js";
 
 const zones = ["dsb-outside", "dsb-studio", "dsb-maxis", "dsb-without-rulers", "dsb-proof-of-ink", "dsb-big-bitcoin", "dsb-meme-factory", "dsb-stackchain", "dsb-svrn"];
 test("every DSB venue isolates voice from other venues, hub and Bifrost", () => {
@@ -21,6 +22,15 @@ test("every DSB venue isolates voice from other venues, hub and Bifrost", () => 
   }
 });
 
+test("the shop and ranch share voice with each other only", () => {
+  const players = ["dsb-farmer.shop", "dsb-farmer.ranch", ...zones].map((zone, id) =>
+    ({ id, zone, body: "visitor-" + id, voice: { sub: "receive", track: "mic" } }));
+  const peers = protocol.voicePeers(players);
+  assert.deepEqual(peers.get(0), [1]);
+  assert.deepEqual(peers.get(1), [0]);
+  for (let i = 2; i < players.length; i++) assert.deepEqual(peers.get(i), []);
+});
+
 // Execute the real room methods with a minimal Cloudflare host, sockets and SFU mocked.
 const roomClass = (extra = {}) => {
   const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
@@ -32,7 +42,7 @@ const roomClass = (extra = {}) => {
   // constructor gives one without INSPECTOR_IDS.
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, context.CAST_ROWS, protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex(context.CAST_ROWS);
   context.Room.prototype.env = {};
   return context.Room;
 };
@@ -337,8 +347,8 @@ test("TURN credentials require the active room token and return only a temporary
   } finally { globalThis.fetch = original; }
 });
 
-const studioRoom = () => {
-  const Room = roomClass(), room = Object.create(Room.prototype);
+const studioRoom = extra => {
+  const Room = roomClass(extra), room = Object.create(Room.prototype);
   room.sockets = new Map();
   room.hockeyTables = [null, null, null];
   room.players = new Map(); room.chatBuckets = new Map(); room.pinTries = new Map(); room.studio = studio.studioState(1000); room.env = { STUDIO_HOST_IDS: "1,3" }; room.cleanupJobs = [];
@@ -354,6 +364,53 @@ const studioRoom = () => {
   const call = (p, op, body) => room.voiceRequest(op, new Request(`https://example.test/voice/${op}`, { method: "POST", headers: { "x-player-id": String(p.id), "x-room-token": p.connectionToken }, body: JSON.stringify(body) }));
   return { room, add, call, pending, storage };
 };
+
+test("ON AIR belongs to Yellow's authenticated account, independently of hosting and voice", () => {
+  const { room, add } = studioRoom(), owner = add(328493845), host = add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  const audience = add(2, { studioSeat: 0 }), guest = add(4, { ...studio.studioSeats[37], studioSeat: 37 });
+  const outside = add(5, { zone: "dsb-maxis", x: 0, y: 0, z: -12 });
+  const air = on => studio.parseStudioCommand({ t: "studio", action: "air", on });
+  assert.equal(air(1), null);
+  room.scheduleFlush = () => {};
+  room.studioCommand(host, { action: "claim" });
+  room.studioCommand(host, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = "dsb-outside"; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = studio.STUDIO_ZONE; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, true);
+  assert.equal(owner.ws.sent.at(-1).state.stageOwner, true);
+  assert.equal(host.ws.sent.at(-1).state.stageOwner, false);
+  assert.equal(room.studio.hostId, 1);
+  assert.equal(room.studio.mode, "discussion");
+  assert.equal(studio.studioCanSpeak(room.studio, audience), true);
+  assert.equal(guest.studioSeat, undefined);
+  assert.ok(guest.z >= 16 && guest.y === 1.4);
+  assert.equal(outside.z, -12);
+  for (const seat of [36, 37, 38]) {
+    Object.assign(host, studio.studioSeats[seat]);
+    room.studioCommand(host, { action: "seat", seat });
+    assert.equal(host.studioSeat, undefined);
+  }
+  Object.assign(owner, studio.studioSeats[36]);
+  room.studioCommand(owner, { action: "seat", seat: 36 });
+  assert.equal(owner.studioSeat, 36);
+  const move = (p, y, z) => room.webSocketMessage(p.ws, JSON.stringify({ t: "pose", x: 0, y, z, yaw: 0 }));
+  guest.ws.deserializeAttachment = () => ({ id: guest.id });
+  room.sockets.set(guest.ws, guest);
+  move(guest, .6, -10);
+  assert.ok(guest.z >= 16);
+  move(guest, 8.1, -22);
+  assert.equal(guest.z, -22, "private loft remains open");
+  room.studioCommand(owner, air(false));
+  move(guest, .6, -12);
+  assert.equal(guest.z, -12);
+  room.studioCommand(owner, air(true));
+  assert.ok(guest.z >= 16);
+  room.leaveStudio(owner);
+  assert.equal(room.studio.onAir, false);
+  clearTimeout(room.poseTimer);
+});
 
 test("Studio host, seat, playback and transfer permissions remain separate from NPC host", () => {
   const { room, add } = studioRoom(), host = add(1), attendee = add(2), next = add(3);
@@ -830,33 +887,102 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
 
 test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{
   const Room=roomClass(),room=Object.create(Room.prototype),saved=[];
-  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};
-  room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
+  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};room.scheduleFlush=()=>{};
+  room.ctx={id:{name:"emberden-aquarium"},getWebSockets:()=>[...room.sockets.keys()],storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
   const add=id=>{
     const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
-    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    const p={ws,id,messages,voice:{},x:-17.5,z:0,y:-7.8,zone:"emberden-aquarium",body:"visitor"};
     room.players.set(id,p);room.sockets.set(ws,p);return p;
   };
   const host=add(1),visitor=add(2);
-  const view={index:0,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  const view={index:2,revision:2,generation:1,locked:true,opened:123,host:1,guests:[1],members:[1]};
   await room.suiteChanged(view);
+  assert.equal(host.messages[0].guest,true);
+  assert.deepEqual([visitor.messages[0].guest,visitor.messages[0].guests],[false,undefined]);
   assert.equal(visitor.messages[0].admitted,false);
   assert.equal(visitor.messages[0].members,undefined);
   assert.equal(visitor.messages[0].host,false);
   const door={x:-18.5,y:-7.8,z:0};
-  host.suiteEntry={index:0,generation:1};
+  let changes=0;
+  room.roster={changed:()=>changes++};
+  room.env={GAMES:{}};
+  room.changeSuite=async()=>({...view,ok:true});
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(host.suiteEntry?.generation,1);
+  assert.equal(changes,1);
+  room.releaseSuite(host,"leave");
+  assert.equal(changes,2);
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(changes,3);
+  room.roster=null;
   assert.equal(room.suitePose(visitor,door),false);
   assert.equal(room.suitePose(host,{...door,x:-27}),false);
   assert.equal(room.suitePose(host,{...door,j:1}),false);
-  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePresent(1,2,1),false);
   assert.equal(room.suitePose(host,door),true);
   Object.assign(host,door);
-  assert.equal(room.suitePresent(1,0,1),true);
-  assert.equal(room.suitePresent(1,0,2),false);
+  assert.equal(room.suitePresent(1,2,1),true);
+  assert.equal(room.suitePresent(1,2,2),false);
   await room.suiteChanged({...view,members:[],revision:3});
   await room.suiteChanged(view);
-  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePresent(1,2,1),false);
   assert.equal(saved.length,2);
+
+  // Six sessions, two physical table positions. Crossing a different
+  // threshold must never change which occupants are seen or heard.
+  room.aquarium=true;
+  const guests=[];
+  for(let index=0;index<6;index++){
+    const east=index%2,side=east?1:-1,dz=index<2?1:index<4?0:-1;
+    const x=east?14.9:-26.9;
+    const player=add(3+index);
+    guests.push(player);
+    Object.assign(player,{x:dz?x:x-side*9.4,z:-12.5*dz,suiteEntry:{index,generation:2}});
+    await room.suiteChanged({...view,index,revision:4,generation:2,host:player.id,members:[player.id]});
+    const inside={x:dz?x:x-side*8.4,z:-11.5*dz,y:-7.8};
+    assert.equal(room.suitePose(player,inside),true);
+    Object.assign(player,inside,{x,z:0,yaw:0,voice:{sub:"receive",track:"mic"}});
+    assert.equal(room.suitePresent(player.id,index,2),true);
+    assert.equal(room.suitePose(player,{x:dz?x-side*9.4:x,y:-7.8,z:dz?0:12.5}),false);
+  }
+  room.dirty=true;room.snapshot();
+  const peers=protocol.voicePeers(guests);
+  const links=new Map(guests.map(p=>[p.id,new Set(guests.map(q=>q.id))]));
+  const linked=protocol.voicePeers(guests,null,links);
+  const {zones}=room.worldView();
+  for(const [i,p] of guests.entries()){
+    const zone="emberden-p"+(i+1);
+    assert.equal(zones[zone].length,1);
+    assert.equal(room.view(p).zone,zone);
+    assert.ok(host.messages.some(m=>m.t==="zone" && m.id===p.id && m.name===zone));
+    assert.deepEqual(linked.get(p.id),guests.filter(q=>q!==p).map(q=>q.id),"a voice link passes every door");
+    const state=p.messages.at(-1);
+    assert.equal(state.t,"state");
+    assert.deepEqual(state.ps,[p.id,p.x,p.y,p.z,p.yaw]);
+    assert.deepEqual(peers.get(p.id),[]);
+  }
+  const mate=guests[2];
+  Object.assign(mate,{hand:true,handTone:2,muted:true,call:true});
+  visitor.suiteEntry={index:2,generation:2};
+  await room.suiteChanged({...view,generation:2,revision:5,host:mate.id,members:[mate.id,visitor.id]});
+  assert.equal(room.suitePose(visitor,door),true);
+  const restored=visitor.messages.findLast(m=>m.t==="body" && m.id===mate.id);
+  assert.deepEqual(restored.status,{voice:true,muted:true,hand:true,handTone:2,call:true});
+  Object.assign(visitor,door,{voice:{sub:"receive",track:"mic"}});
+  room.dirty=true;room.snapshot();
+  assert.equal(room.worldView().zones["emberden-p3"].length,2);
+  assert.equal(room.worldView().zones["emberden-aquarium"].length,1);
+  const together=protocol.voicePeers([...guests,visitor]);
+  assert.deepEqual(together.get(visitor.id),[mate.id]);
+  assert.deepEqual(together.get(mate.id),[visitor.id]);
+  assert.deepEqual(visitor.messages.at(-1).ps.filter((_,i)=>i%5===0),[visitor.id,mate.id]);
+  room.broadcast({t:"hand",id:visitor.id,on:true},visitor.ws);
+  assert.equal(mate.messages.at(-1).t,"hand");
+  assert.equal(guests[0].messages.at(-1).t,"state");
+  assert.equal(room.suitePose(visitor,{...door,x:-17.5}),true);
+  assert.equal(room.worldView().zones["emberden-p3"].length,1);
+  assert.equal(room.worldView().zones["emberden-aquarium"].length,2);
+  assert.ok(mate.messages.some(m=>m.t==="zone" && m.id===visitor.id && m.name==="emberden-aquarium"));
 });
 
 test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
@@ -1023,6 +1149,45 @@ test("the alarm wakes at the earliest of sweep, door expiry and cleanup retry, a
   assert.equal(alarms.at(-1), room.sweepAt);
 });
 
+test("regression: live traffic renews a home's seats once when the registered alarm stops firing", async t => {
+  let now = 100000, calls = 0;
+  t.mock.method(Date, "now", () => now);
+  const { room, add, pending } = studioRoom(), writes = [];
+  const p = add(1), q = add(2);
+  room.socketHome = socketHome(room);
+  for (const player of [p, q]) {
+    player.seat = { id: player.id, until: now + 45000 };
+    room.sockets.set(player.ws, player);
+    room.socketHome.changed(player);
+  }
+  room.env.MOVEMENT_CONTROL = { async command({ op, seats }) {
+    assert.equal(op, "socketRenew");
+    calls++;
+    return { ok: true, accepted: seats.map(s => s.id), expiresAt: now + 45000 };
+  } };
+  let registered = room.socketHome.deadline();
+  room.ctx.storage.getAlarm = async () => registered;
+  room.ctx.storage.setAlarm = async at => { writes.push(at); registered = at; };
+  const here = () => room.handleMessage(p.ws, '{"t":"here"}');
+  now = registered - 1;
+  here();
+  assert.equal(calls, 0);
+  now = registered + 3000;
+  here();
+  here();
+  await Promise.all(pending);
+  assert.equal(calls, 1);
+  assert.equal(p.seat.until, now + 45000);
+  assert.equal(q.seat.until, p.seat.until, "a quiet peer shares the batch");
+  assert.deepEqual(writes, [room.socketHome.deadline()], "repair the stuck alarm before the next renewal");
+  const evicted = [];
+  room.evict = (player, reason) => evicted.push([player.id, reason]);
+  now = p.seat.until;
+  here();
+  assert.deepEqual(evicted, [[1, "stale"]]);
+  assert.equal(calls, 1, "traffic cannot revive an expired seat");
+});
+
 test("a new cleanup repairs an overdue registered alarm without postponing a healthy earlier wake", async () => {
   const { room } = studioRoom(), writes = [];
   const now = Date.now();
@@ -1038,6 +1203,135 @@ test("a new cleanup repairs an overdue registered alarm without postponing a hea
   writes.length = 0;
   await room.scheduleAlarm();
   assert.equal(writes.length, 0, "an earlier pending wake is preserved");
+});
+
+test("rule: with HOME_TIMER an island home's passes keep their time from a timer, one at a time, and its alarm is only the backup", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1766430000000 });
+  const { room, add } = studioRoom(), passes = [], sets = [];
+  add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  let registered = null, due = Date.now(), hold = null;
+  room.ctx.storage.getAlarm = async () => registered;
+  room.ctx.storage.setAlarm = async at => { registered = at; sets.push(at); };
+  room.sweepAt = Date.now() + 1e6;
+  room.hubRelay = { deadline: () => due, tick() { passes.push(Date.now()); due = Date.now() + 3000; } };
+  room.retryCleanup = async () => { await hold; };
+  const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const run = async ms => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      t.mock.timers.tick(100);
+      if (registered && registered <= Date.now()) { registered = null; await room.alarm(); }
+      await settle();
+    }
+  };
+  const minute = async on => {
+    room.homeTimer = on;
+    passes.length = sets.length = 0;
+    await room.scheduleAlarm(true);
+    await run(60000);
+    return [passes.length, sets.length, Math.max(...passes.slice(1).map((at, i) => at - passes[i]))];
+  };
+  const [plain, plainSets] = await minute(false), [timed, timedSets, gap] = await minute(true);
+  assert.ok(plain >= 20 && plainSets >= 20);
+  assert.ok(timed >= 20 && gap <= 3100, `${timed} passes, ${gap} ms apart`);
+  assert.ok(timedSets <= 4, `${timedSets} alarms`);
+  // An object that lost its memory lost its timer, and the alarm brings the passes back.
+  const inTime = () => registered > Date.now() && registered <= Date.now() + 20000;
+  assert.ok(inTime());
+  clearTimeout(room.nextTimer);
+  passes.length = 0;
+  await run(20100);
+  assert.ok(passes.length >= 1);
+  // Named twice, the next pass still runs once.
+  await run(3000);
+  passes.length = 0;
+  due = Date.now() + 500;
+  await room.scheduleAlarm(true);
+  await room.scheduleAlarm(true);
+  await run(1000);
+  assert.equal(passes.length, 1);
+  // Without the setting even its own work goes by the alarm.
+  room.homeTimer = false;
+  registered = null;
+  due = Date.now() + 500;
+  await room.scheduleAlarm(true);
+  assert.equal(registered, due);
+  room.homeTimer = true;
+  // Set off by another object's call, a nearer deadline goes to the alarm.
+  registered = Date.now() + 15000;
+  due = Date.now() + 500;
+  await room.scheduleAlarm();
+  assert.equal(registered, due);
+  await run(1000);
+  // A pass that is still running holds back the timer's next and the platform's.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  await run(3000);
+  const before = passes.length;
+  due = Date.now();
+  await room.scheduleAlarm(true);
+  await run(5000);
+  registered = null;
+  await room.alarm();
+  assert.equal(passes.length, before);
+  assert.ok(inTime(), "A pass that never ends must not be the last");
+  hold = null;
+  release();
+  await settle();
+  await run(200);
+  assert.equal(passes.length, before + 1);
+  // Nobody left to keep it awake for: the alarm alone.
+  room.players.clear();
+  due = Date.now() + 2000;
+  await room.scheduleAlarm(true);
+  assert.equal(registered, due);
+});
+
+test("rule: with HOME_TIMER a slow character read holds a home's passes back no longer than it takes, and one that hangs ends", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1766430000000 });
+  for (const [slow, most] of [[200, 3100], [4000, 4200], [24000, 24200], [Infinity, 65100]]) {
+    let reads = 0;
+    const { room, add } = studioRoom({ sweepRepositories: () => reads++ ? null : new Promise(done => { if (slow < Infinity) setTimeout(done, slow); }) });
+    const passes = [];
+    add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+    let registered = null, due = Date.now() + 3000, running = false;
+    room.ctx.storage.getAlarm = async () => registered;
+    room.ctx.storage.setAlarm = async at => { registered = at; };
+    room.refreshHighscores = async () => {};
+    room.heardAt = () => Date.now();
+    room.retryCleanup = async () => {};
+    room.players.get(1).hereAt = Date.now() + 1e7;
+    room.sweepAt = Date.now() + 6000;
+    room.homeTimer = true;
+    room.hubRelay = { deadline: () => due, tick() { passes.push(Date.now()); due = Date.now() + 3000; } };
+    await room.scheduleAlarm(true);
+    for (const end = Date.now() + 90000; Date.now() < end;) {
+      t.mock.timers.tick(100);
+      if (!running && registered && registered <= Date.now()) {
+        registered = null;
+        running = true;
+        room.alarm().finally(() => { running = false; });
+      }
+      for (let i = 0; i < 60; i++) await Promise.resolve();
+    }
+    assert.ok(reads);
+    const gap = Math.max(...passes.map((at, i) => (passes[i + 1] ?? Date.now()) - at));
+    assert.ok(gap <= most, `${gap} ms between passes with a read of ${slow}`);
+    room.players.clear();
+    clearTimeout(room.nextTimer);
+  }
+  // One given up that ends after all lets no third pass in beside the second.
+  const { room } = studioRoom(), ends = [];
+  room.ctx.storage.setAlarm = async () => {};
+  room.homeTimer = true;
+  room.alarmPass = () => new Promise(done => { ends.push(done); });
+  const first = room.alarm();
+  t.mock.timers.tick(45000);
+  room.alarm();
+  assert.equal(ends.length, 2);
+  ends[0]();
+  await first;
+  room.alarm();
+  assert.equal(ends.length, 2);
 });
 
 test("a slow cleanup pass advances the sweep from completion instead of scheduling another overdue alarm", async t => {

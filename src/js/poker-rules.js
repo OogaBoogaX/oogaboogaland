@@ -33,7 +33,7 @@
   const BL = scope.BL = scope.BL || {};
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
   // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
-  const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  const TABLES = 8, SEATS = 9, SUITE_SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   // The blinds a hosted table's first player may choose (`setBlinds`, worker/src/games/poker.js); every other table
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
@@ -42,7 +42,11 @@
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
   const HIGH_MULTIPLIER = 50;
   const HIGH_BLINDS = Object.freeze(BLINDS.map(pair => Object.freeze(pair.map(n => n * HIGH_MULTIPLIER))));
-  const ALL_BLINDS = [...BLINDS, ...HIGH_BLINDS];
+  // A tournament's blinds, level by level: it starts at the one of BLINDS its host chose and goes up a level every
+  // LEVEL_MINUTES the host chose (worker/src/games/poker.js).
+  const LEVELS = Object.freeze([...BLINDS, ...[[100, 200], [200, 400], [500, 1000], [1000, 2000], [2500, 5000], [5000, 10000], [10000, 20000]].map(b => Object.freeze(b))]);
+  const LEVEL_MINUTES = Object.freeze([5, 10, 15, 20]);
+  const ALL_BLINDS = [...LEVELS, ...HIGH_BLINDS];
   const HIGH_STACKS = Object.freeze([50000, 100000, 250000, 500000]);
   // The times between hands a table's host may choose, seconds from a hand's end to the next deal: about what the dealer
   // takes to show the result, collect and shuffle, or longer.
@@ -95,9 +99,9 @@
   // landing face up) and DRAW_HOLD how long its cards then lie face up. GATHER_ARCH is the gathering of the deck spread in
   // its arch while a table waited for its game (poker-deal.js `spread`), which a shuffle follows before the draw.
   const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
-    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.5, DRAW_HOLD: 3, GATHER_ARCH: 1.2, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.16, DRAW_HOLD: 1.65, GATHER_ARCH: 1.2, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
     MUCK_SPREAD: 0.55, MUCK_WASH: 1.6, MUCK_SQUARE: 0.5, MUCK_LIFT: 0.35,
-    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
+    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.9, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "3 of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   // A seat's chip stacking style (poker-chips.js lays the stacks out by it), an index into STYLE_STACKS: how many stacks
@@ -859,6 +863,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
+  BL.pokerRules = { TABLES, SEATS, SUITE_SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, LEVELS, LEVEL_MINUTES, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

@@ -20,7 +20,7 @@ Solo by default. Signed-in Oogas can also play together: see Live rounds below.
 Shared files touched, each by the smallest change: `arcade-models.js`, `arcade-scene-models.js` and `scene-arcade.js` (the entry hall: `BLOCK_HALL`, its walk, sight and light, and its zipline off the ledge; the stage stays rock's four cabinets, and the Rally poster moved just beside the mouth),
 `game.js` (a `block` save slot: rounds, wins, fastest win, validated on load), `routes.js` (`/blockfrenzy`),
 `director.js` (`block` in the debug handle list; `runsBehindPanels`, an opt-in that keeps a live session stepping behind the controls panels with the player's Ooga idle), `src/index.html` (script tags, the nav, `#block` and its title
-card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in the global tier, a `block` scene) and
+card), `src/block.css` (the game's panels), `test/run.mjs` (rules in the global tier, a `block` scene) and
 `AGENTS.md` (the module and test rows).
 
 ## Rules
@@ -34,7 +34,7 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
   where it was. Where it can't lie as it fell (against a parapet, in a hut's window) it lies at the nearest spot on
   the same top where a body can stand. Only a top above the loose-block placement limit
   (`LOOSE_TOP`, still 7 m after the jetpack upgrade: the higher jungle canopies and the towers' rails) sends it
-  to the nearest open ground beside (`restSpot`), as does a carrier falling past the island's edge. A block on a crate falls when the crate goes.
+  to the nearest open ground beside (`restSpot`), as does a carrier falling past the island's edge, on foot or piggyback. A block on a crate falls when the crate goes.
   Bots fetch a block from a top (`fetchUp`): to the open ground beside it on their own side (`launchSpot`), a jump
   and the jetpack straight up from a full tank until their feet clear the top, then straight at the block.
   A carrier can't pick the same block up again until they have left its circle.
@@ -49,12 +49,13 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
   block, plays "doesn't need to be home" and any other count plays classic (`blockWire.ruleFor`); the pick leaves with
   whoever made it, however they stop being first in (the Worker keeps who picked, `picker`, and `pickOf` counts it only
   while they are `reg[0]`). The first in waiting through a round can pick for the next. The lobby's status line, the start of the round, the status strip and the help card all name the rule.
-  A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
+  A score sends the scorer's own block home as well, out of a
+  rival's hands if one has it. A throw scores too, by the same rule: their block coming down in your capture zone (within `STAND_R` of your stand, or
   `GOAL_R` of a map's own scoring spot, on the ground rather than a roof over it, including falling there off a wall) is
   a capture for whoever threw it, and wins the Golden AKs as a carried one does. Under classic, if your own block isn't
   home the same banner says so and the block lies where it landed. A side can't score by throwing its own block, and a
   block off a hook's rope is not a throw.
-- **Passing.** `Tab` (or `T`, or the Pass button) throws the carried block about 12 m ahead in an arc. Anyone who
+- **Passing.** `Tab` (or `T`, or the Throw button) throws the carried block about 12 m ahead in an arc. Anyone who
   could pick it up can catch it in the air, so a teammate can take a pass and a rival can intercept. Uncaught, it
   lands and lies as a dropped block, unless it comes down in the thrower's capture zone (Scoring, above); caught, it is
   carried as usual and scores nothing by the throw. Bots pass when a rival closes in and a free teammate stands nearer home.
@@ -65,7 +66,7 @@ card), `src/style.css` (the game's panels, appended), `test/run.mjs` (rules in t
 - **Crates.** Wooden crates anyone can push by walking into them, stand on, pick up (`F`), carry overhead, set down
   or stack three high (`F` again), or throw (click): a thrown crate that hits a rival stuns them as paint does (BONK!),
   then lands as a crate. Each fort starts with some, each Ooga
-  has three to place (`B`) on its own half, and a round opens with 20 s of fortifying with each side kept to its own
+  has three to place (`B`) on its own half, near the ground and never down from a tower, and a round opens with 20 s of fortifying with each side kept to its own
   half and the blocks locked: the bots plug their gates three deep and block their alleys, so getting in takes a push,
   a double jump over the wall, or the alley behind the fort. No crate lands on a stand.
 - **Quiz traps.** Eight green Matrix pads. Step on one and a bubble closes round you: you can't move, throw, pick up or
@@ -90,7 +91,7 @@ Each map has its own fixed time of day and sky (`MAP_HOUR`, `MAP_CLOUDS` in the 
   parapet, and a ladder up its inward side (a climb zone, not a block). A good perch for the sniper rifle, which no
   longer needs one; the rack on the platform is dressing.
 - **Ziplines.** Each tower's cable leaves from the platform's ladder side and runs down into the other end. `Space` (or the
-  Zip button) by the cable rides it at 15 m/s, hands on the cable; at its end, or on a jump, you let go and fall. From
+  Ride button) by the cable rides it at 15 m/s, hands on the cable; at its end, or on a jump, you let go and fall. From
   your own tower it is a raid into their fort; with their block in hand, their tower's line takes you home. Closed
   while fortifying and while holding a crate. Reaching the cable says which way it rides. The bar fits the modelled
   Ooga's shoulder width and its hanging pose uses its actual arm reach, restoring its hip when it lets go; the shared
@@ -107,6 +108,7 @@ Each map has its own fixed time of day and sky (`MAP_HOUR`, `MAP_CLOUDS` in the 
 - **Ammo caches.** Five on Fort Chaos (each stilt hut's floor and the centre deck; the other maps place their own).
   Walking onto one refills grenades, rockets, nets and the crate stock as your stand does, then it goes dark for 15 s
   (`CACHE_S`). A real Bitcoin block found while you play makes every cache and quiz pad ready again.
+  In a live round each guest's page names the block from its own feed; the frame carries no number it can use.
 
 ## The trophy's most valuable Ooga
 
@@ -339,7 +341,7 @@ other gate, the other porch.
 ## Controls
 
 The keys follow the island's (README, Controls) through the shared `controls.js`, and the sound follows the
-page-wide mute (`sound.js`: the banner speaker and M). Keys only Block Frenzy needs keep letters the island leaves free.
+page-wide mute (`sound.js`: Menu → Sound and M when voice is off). Keys only Block Frenzy needs keep letters the island leaves free.
 
 | Desktop | Action |
 |---|---|
@@ -365,13 +367,14 @@ page-wide mute (`sound.js`: the banner speaker and M). Keys only Block Frenzy ne
 | + / −, wheel | Zoom the sniper scope; elsewhere the wheel zooms the camera |
 | V | Chase camera, first person or the Island view |
 | Z (held) | Everyone's live tally, by side (your own counts are always under the map) |
-| P | Pause, or play on. While paused nothing acts (keys, the tool bar, touch Throw!, the act button); only play on, Sides (the board) and Sound respond, and no held key, stick or trigger carries through |
-| Escape | One step back at a time: the captured mouse, then the view, then a pause, then the board (the round is given up), then the Arcade |
+| P | Pause, or play on. A live round can't be held: it runs on, says so, and only your Ooga stands still. While paused nothing acts (keys, the tool bar, touch Fire, the act button); only play on, Sides (the board) and Sound respond, and no held key, stick or trigger carries through. The words are a small dark plate; on a phone it stands where the weapons bar was |
+| Escape | One step back at a time: Help if it is open (the menu over it first), the captured mouse, then the view, then a pause, then the board (the round is given up), then the Arcade |
+| ↑ ↓, Page Up, Page Down, Home, End, with Help open | Scroll Help |
 | Tab outside a round | The page's own: moves the focus. In a round Tab throws (a game choice; Escape or X frees the mouse) |
 
 R fires the grappling hook at the crosshair (or lets it go), when you have one; the Ooga AK reloads itself when its magazine runs dry, and no other tool reloads.
 
-Touch: the left stick moves, the right stick turns, Jump and Throw! buttons, a tool bar (its Ride button uses a
+Touch: the left stick moves, a drag turns, Jump and Fire buttons, a tool bar (its Ride button uses a
 zipline or catapult) and a View button; a tap on your tally under the map shows everyone's; Main menu goes back to the board. A gamepad drives the sticks and
 A jumps, through the shared controls.
 
@@ -387,10 +390,12 @@ Held weapons attach to the modelled forearms at the fists, including the second 
 scale accounted for. The first-person camera uses the Ooga's own head height. The trophy block rests on the MVP's
 raised hands using that body's hip, shoulders and arm length.
 
+With reduced motion the menu's camera, the fire and its dancers, and the blocks hold still.
+
 ## Checks
 
 The global tier plays the rules through the sim's own calls: pickup, a drop held until you step out, scoring only
-with your own block home, a splat dropping the carrier's block, which stays until its own side carries it home, a
+with your own block home, a splat dropping the carrier's block, which stays until its own side touches it home, a
 quiz trap holding and shielding, a net slowing and grounding, a crate pushed, a pass caught, a throw home (scoring and crediting the thrower at a stand and a map's own spot, with no score with
 your own block away, for a side's own block, just outside the zone, when caught, or off a hook; ending the round at
 its target), a crate lifted, stacked and thrown to stun, a seeded round on
@@ -409,8 +414,13 @@ The entry hall's Node checks cover the stage's four cabinets, the hall reaching 
 grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual fists, including letting go of the
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
-play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
-shared controls reference. Throw sits above the sticks and Jump, with the weapons bar above it.
+play and results at portrait, landscape and narrow sizes, including a real touch event on Fire and the
+shared controls reference. Jump and Fire sit together under the right thumb. Upright, the weapons bar is above them,
+the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
+bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally beside it. The
+feed, map and tally start under the lower of the two panels (`--block-strip-bottom`, set by `scene-block.js` as their
+size changes), so longer words push them down. A check measures it with a block held, in the "you can still score" state
+and with a power-up running.
 
 ## The trophy screen
 
@@ -462,7 +472,8 @@ drops the dressing (slogans, cables, the miners' fans, status LEDs and hot air, 
   block (on the mini-map too, while you're inside), with a faint scan-line flicker as the tell, which glitch away
   with an apology when shot or touched; phantom stacks of miners shimmering in and out; the mini-map drifting round
   and its own-stand marker jittering; and a pink-and-teal tint with slow scan lines and an edge ring (`#block-mirage`).
-  The keys are never touched. Reduced motion and Low detail keep the tint and the phantoms and drop the drift, the
+  A phantom uses the rival's current published Ooga without its pet. A new revision keeps the phantom's path
+  and the time left before it reappears. The keys are never touched. Reduced motion and Low detail keep the tint and the phantoms and drop the drift, the
   jitter and the moving lines. The shared sim only knows that a bot inside may chase a phantom for a moment, by its
   skill (`mirageBot`).
 
@@ -493,7 +504,7 @@ Clanktown extends the frame layout and event list to `WIRE` 7. The live tally ad
 
 - **Registry** (`worker/src/block.js`, contract in `block-wire.js`): one match a room. `reg`/`unreg`/`ready`/`opt` in the lobby; the first in picks the map, size and scoring rule (2v2 to 4v4, `MIN_SIDE` to `MAX_SIDE`; NPCs fill any empty seat, so there is never a 1v1); `reg` carries the map already picked on their board, and registered players' boards follow the match's map, grown if more have registered than it seats. With two or more registered, everyone ready starts a 3 s countdown. One person alone chooses: Start with NPCs (`alone`, at once with NPCs) or Wait for players (marks them ready, which starts nothing until someone else registers and readies). If the others leave, the choice comes back.
 - **Teams:** random and as even as can be (`split`); empty seats are NPCs.
-- **Host:** one seated page runs `block-sim.js`, chosen by the room (longest in the room, a visible page first). If it leaves, the next seated page continues from its last snapshot, and a block in the air at that handover lands without scoring, since frames don't say who threw it; if no seated human is left, the round ends. A leaver's seat goes to an NPC.
+- **Host:** one seated page runs `block-sim.js`, chosen by the room (longest in the room, a visible page first). A host whose page is hidden hands over to a seated page on show, at once or as soon as one comes back. If it leaves, the next seated page continues from its last snapshot, and a block in the air at that handover lands without scoring, since frames don't say who threw it, and a zipline rider slides on from where they hang; if no seated human is left, the round ends. A leaver's seat goes to an NPC, which drops a crate they held and answers a quiz they were in.
 - **No joining mid-round.** Late arrivals go to the viewing spot (`block-viewer.js`, `phase === "watch"`), a view across the field from its long side (blue's fort on the left, red's on the right; a phone held upright frames the two forts) in a blank white space, with no chairs or body of its own, as do visitors sent by `BL.blockLive.openWatchDeck(go)`. A viewer has no body, sends no input or position and is local to its page; it asks for the feed (`watch`) and receives every other frame, drawn smoothly between them, and only the match draws. The wheel, a pinch or the scope's +/- keys zoom the view (local only, stopping at the default view); a dark sports-style scoreboard in the corner, with a small table per player of blocks mined, stolen (counted on the viewer from who starts carrying the other side's block) and splats landed and the block-mined sound (once per capture, read from the score) come from the same match state. It has no voice in this version. It can register for the next round from there.
-- **Wire:** binary frames (`"BFZ1"`, round tag, host epoch, sequence, at most 2048 bytes, 12/s), JSON inputs (20/s, at most four actions a message). Nothing reaches storage: the match rides one socket attachment.
+- **Wire:** binary frames (`"BFZ1"`, round tag, host epoch, sequence, at most 2048 bytes, 12/s), JSON inputs (20/s, at most four actions a message). A `mined` event carries the block's height where other events carry a place; a guest names it only when its own feed has the same height, else it says `BLOCK FOUND!`. Nothing reaches storage: the match rides one socket attachment.
 - **Voice:** zone `block-frenzy`, its own voice group, blended in from the arcade down the zipline (`voice-blend.js`), isolated on arrival.

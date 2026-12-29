@@ -46,8 +46,9 @@ export const sessionGone = (err) => !!err && (err.status === 404 || err.status =
 // with those it never reached and slow failures at the head cannot keep the rest from ever being tried.
 export const CLEANUP_PARALLEL = 4;
 export const CLEANUP_BUDGET_MS = 20000;
-export const cleanupPass = async (queue, run, now = Date.now) => {
-  const jobs = [...queue], deadline = now() + CLEANUP_BUDGET_MS;
+export const cleanupPass = async (queue, run, now = Date.now, pending = null) => {
+  const jobs = pending ? queue.filter(job => pending.has(job)) : queue.slice();
+  const deadline = now() + CLEANUP_BUDGET_MS;
   let next = 0;
   const lane = async () => { while (next < jobs.length && now() < deadline) await run(jobs[next++]); };
   await Promise.all(Array.from({ length: Math.min(CLEANUP_PARALLEL, jobs.length) }, lane));

@@ -79,6 +79,10 @@
     { name: "mempool.space", url: "https://mempool.space/api/v1/prices", read: (d) => Number(d && d.USD) }
   ];
 
+  // Allow a silent socket, the next scheduled poll, and one full REST walk including the day's open.
+  // Prolonged outages and provider backoff must still age out the last observation.
+  const PRICE_STALE_MS = PRICE_STALL + PRICE_MS + (1 + PRICE_SOURCES.length) * TIMEOUT_MS;
+
   // The fee ladder, downsampled from an unbounded histogram into fixed rungs: sat/vB on a log scale
   // against the vsize waiting at or above that rate, normalized to the fullest rung.
   const ladder = new Float32Array(LADDER);
@@ -102,7 +106,7 @@
     // Chain
     headers: [], headerArrival:false, headerSeenAt:0, height: 0, tipHash: "", lastTxCount: 0, lastWeight: 0, lastSize: 0, lastBlockAt: 0, pace: TARGET_BLOCK,
     // Mining and market
-    progressPercent: 0, difficultyChange: 0, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
+    progressPercent: 0, difficultyChange: 0, retarget: null, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
     hashrate: 0, difficulty: 0, priceUsd: 0, priceOpenUsd: 0, priceSource: null,
     // The open of the current UTC day (`priceDayOpenAt` that day's midnight, UTC ms), from Coinbase's daily candle.
     priceDayOpenUsd: 0, priceDayOpenAt: 0,
@@ -139,8 +143,7 @@
   };
   const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
-  const getUrl = async (url) => {
-    const controller = new AbortController();
+  const getUrl = async (url, controller = new AbortController()) => {
     const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
@@ -158,6 +161,8 @@
     }
   };
   const get = (path) => getUrl(`${base}${path}`);
+  // Historical pages for the vault, through the same provider as the tip.
+  const blockPage = (height, controller) => getUrl(base + (base === MEMPOOL ? "/v1/blocks/" : "/blocks/") + height, controller);
   // Three consecutive failures on the preferred provider hand the session to Esplora; a pinned
   // provider never switches, it just keeps failing quietly and the island keeps its last numbers.
   // Every failure pushes the next poll of every kind further out, so a provider that is down or rate
@@ -275,16 +280,21 @@
     if (source==="rest" && BL.mempool?.state.connected && Date.now()-BL.mempool.state.lastAt<90000 &&
         old && head.height<=old.height && old.id===BL.mempool.state.tipHash && head.id!==old.id) return;
     const byId=new Map(previous.map(h=>[h.id,h]));
-    for (const b of valid) byId.set(b.id.toLowerCase(),{id:b.id.toLowerCase(),height:b.height,
-      parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    for (const b of valid) {
+      const id=b.id.toLowerCase();
+      const difficulty=Number.isFinite(b.difficulty) && b.difficulty>0 ? b.difficulty : byId.get(id)?.difficulty || 0;
+      byId.set(id,{id,height:b.height,difficulty,
+        parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    }
     const linked=[];
     let h=byId.get(head.id.toLowerCase());
-    while (h && linked.length<5) {
+    // Keep a bounded history for one archive page plus in-flight arrivals.
+    while (h && linked.length<153) {
       linked.push(h);
       const parent=byId.get(h.parent);
       h=parent && parent.height===h.height-1 ? parent : null;
     }
-    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id)) return;
+    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id && b.difficulty===previous[i].difficulty)) return;
     if (!old || linked[0].id!==old.id) {
       snapshot.headerArrival=source!=="baseline" && !!old && linked[0].parent===old.id && linked[0].height===old.height+1;
       snapshot.headerSeenAt=Date.now();
@@ -345,6 +355,12 @@
     if (!d || typeof d !== "object") return;
     snapshot.progressPercent = Number(d.progressPercent) || 0;
     snapshot.difficultyChange = Number(d.difficultyChange) || 0;
+    // Bind both percentages to their boundary. A zero change is a real
+    // reading, distinct from an incomplete socket message or a cold cache.
+    if (Number.isSafeInteger(d.nextRetargetHeight) && d.nextRetargetHeight > 0 &&
+        Number.isFinite(d.difficultyChange) && Number.isFinite(d.previousRetarget)) {
+      snapshot.retarget = { next: d.nextRetargetHeight, estimate: d.difficultyChange, previous: d.previousRetarget };
+    }
     snapshot.remainingBlocks = d.remainingBlocks | 0;
     snapshot.remainingTime = Number(d.remainingTime) || 0;
     const avg = Number(d.timeAvg);
@@ -730,8 +746,8 @@
 
   BL.chain = {
     MEMPOOL, ESPLORA, LADDER, TARGET_BLOCK, PAY_DRY, PAY_FULL, snapshot, start, setHidden, subscribe, dispose, derive,
-    paySoak, noteHeaders, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
+    paySoak, noteHeaders, blockPage, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
     get extended() { return extended(); }, get backoff() { return backoff; }, get base() { return base; }, recover,
-    PRICE_SOURCES, pollPrice, ingest: onFeedEvent
+    PRICE_SOURCES, PRICE_STALE_MS, pollPrice, ingest: onFeedEvent
   };
 })();

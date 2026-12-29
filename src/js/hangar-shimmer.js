@@ -171,9 +171,7 @@
       img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = Math.round(alpha * 255);
     }
     ctx.putImageData(img, 0, 0);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
-    return { image, w, h };
+    return canvas;
   };
   // White at the middle of a spark or a stroke, cyan toward its edges, `k` the share of the way out.
   const HOT = [226, 250, 255], COOL = [70, 196, 255];
@@ -198,9 +196,9 @@
   // A soft picture, one unit square centred on its own middle and facing +z, drawn additively (`bright` its share of
   // the glow).
   const softGeometry = (which, bright) => cached(() => {
-    const { image, w, h } = pictures()[which];
+    const canvas = pictures()[which];
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright };
     return geo;
   });
   const sparkGeometry = softGeometry("spark", 0.8), lineGeometry = softGeometry("line", 1), tearGeometry = softGeometry("tear", 0.9), glowGeometry = softGeometry("glow", 0.15);

@@ -71,7 +71,11 @@
   // The island is solid but its surface mesh has no interior faces: cap the solid/near-plane intersection.
   // Keeps the driven Ooga's silhouette; shared overlay uses the same world transforms in both renderers.
   const create = (overlay, interiorTextureAt = null) => {
-    const ctx = overlay.getContext("2d");
+    const screen = overlay.getContext("2d");
+    let ctx = screen;
+    // Route just the world cover (including prepareRock's clip path) through
+    // a transparent layer for My View. Never copy chat, names or HUD pixels.
+    const layer = target => { ctx = target || screen; };
     // The overlay's CSS size, read on resize rather than every frame: a per-frame read forces layout after the HUD writes.
     let cssW = overlay.clientWidth, cssH = overlay.clientHeight;
     const sizeObserver = new ResizeObserver(() => {
@@ -123,6 +127,13 @@
     const rockCorner = (index, x, y, solid) => {
       rockTriangle[index] = x; rockTriangle[index + 1] = y; rockTriangle[index + 2] = solid;
     };
+    // Bounds of the actual cap, including every bisected crossing. Only the rock-only pass clips
+    // outlines here. Keep the exact path for painting after the guides have been computed.
+    const cap = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+    const extendCap = (x, y) => {
+      cap.left = Math.min(cap.left, x); cap.right = Math.max(cap.right, x);
+      cap.top = Math.min(cap.top, y); cap.bottom = Math.max(cap.bottom, y);
+    };
     const capTriangle = () => {
       let count = 0;
       for (let i = 0; i < 3; i++) {
@@ -139,11 +150,13 @@
           else hi = t;
         }
         const t = (lo + hi) / 2, x = rockTriangle[a] + (rockTriangle[b] - rockTriangle[a]) * t, y = rockTriangle[a + 1] + (rockTriangle[b + 1] - rockTriangle[a + 1]) * t;
+        extendCap(x, y);
         if (count++) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       if (count) ctx.closePath();
     };
-    const updateStone = (materialAt) => {
+    let stoneTop = 0, stoneBottom = 0;
+    const updateStone = (materialAt, full = false) => {
       textureNext[0] = planeX; textureNext[1] = planeY; textureNext[2] = planeZ;
       textureNext[3] = view[0] * screenW * planeScale; textureNext[4] = view[4] * screenW * planeScale; textureNext[5] = view[8] * screenW * planeScale;
       textureNext[6] = view[1] * screenH * planeScale; textureNext[7] = view[5] * screenH * planeScale; textureNext[8] = view[9] * screenH * planeScale;
@@ -152,7 +165,13 @@
       const nextTick = Math.floor(glyphTime * GLYPH_RATE), tick = uniformGlyph || textureGlyph ? nextTick : -1, drift = nextTick / GLYPH_RATE * 0.1;
       let changed = glyphMaterial !== textureMaterial || revision !== textureRevision || interiorRevision !== textureInteriorRevision || uniformGlyph !== textureUniformGlyph || tick !== textureTick;
       for (let i = 0; i < 9; i++) if (!(Math.abs(textureNext[i] - textureTransform[i]) < 1e-5)) { changed = true; break; }
-      if (!changed) { state.glyphInterior = textureGlyph; return; }
+      // A partial plain stone cap only samples the rows it covers. Include the filter footprint and
+      // refresh newly exposed rows even if the camera stood still while the rock changed.
+      const crop = !full && !glyphMaterial && !uniformGlyph && !interiorTextureAt && state.partialRock && screenH >= TEXTURE_SIZE;
+      const first = crop ? Math.max(0, Math.floor(cap.top * TEXTURE_SIZE / screenH) - 3) : 0;
+      const end = crop ? Math.min(TEXTURE_SIZE, Math.ceil(cap.bottom * TEXTURE_SIZE / screenH) + 3) : TEXTURE_SIZE;
+      if (!changed && first >= stoneTop && end <= stoneBottom) { state.glyphInterior = textureGlyph; return; }
+      stoneTop = first; stoneBottom = end;
       textureTransform.set(textureNext); textureMaterial = glyphMaterial; textureRevision = revision; textureInteriorRevision = interiorRevision; textureUniformGlyph = uniformGlyph;
       let minimum = 1, maximum = 0;
       // Sample the real near-plane section; grain is a stationary 3D field, not a sliding screen-space wallpaper.
@@ -161,7 +180,7 @@
         textureColumns[n * 3] = textureNext[3] * right; textureColumns[n * 3 + 1] = textureNext[4] * right; textureColumns[n * 3 + 2] = textureNext[5] * right;
         textureRows[n * 3] = textureNext[6] * up; textureRows[n * 3 + 1] = textureNext[7] * up; textureRows[n * 3 + 2] = textureNext[8] * up;
       }
-      for (let y = 0; y < TEXTURE_SIZE; y++) for (let x = 0; x < TEXTURE_SIZE; x++) {
+      for (let y = first; y < end; y++) for (let x = 0; x < TEXTURE_SIZE; x++) {
         const wx = planeX + textureColumns[x * 3] + textureRows[y * 3];
         const wy = planeY + textureColumns[x * 3 + 1] + textureRows[y * 3 + 1];
         const wz = planeZ + textureColumns[x * 3 + 2] + textureRows[y * 3 + 2];
@@ -197,18 +216,32 @@
       state.textureUpdates++;
       if (textureGlyph) state.glyphTextureUpdates++;
     };
-    const drawRock = (camera, solidAt, materialAt) => {
-      rockAt = solidAt;
-      screenW = cssW; screenH = cssH;
+    const rockPlane = (camera, w, h) => {
+      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
+      screenW = w; screenH = h;
       planeX = camera.position.x - view[2] * camera.near;
       planeY = camera.position.y - view[6] * camera.near;
       planeZ = camera.position.z - view[10] * camera.near;
       planeScale = 2 * camera.near * Math.tan(camera.fov / 2) / screenH;
+    };
+    // A detached lens touching terrain gets opaque stone across the whole frame.
+    // Its caller copies the texture before the ordinary camera can reuse it.
+    const stoneFrame = (camera, materialAt, w, h) => {
+      rockPlane(camera, w, h);
+      glyphMaterial = null; cueContrast = 0;
+      updateStone(materialAt, true);
+      return stone;
+    };
+    const prepareRock = (camera, solidAt) => {
+      rockPlane(camera, cssW, cssH);
+      cap.left = cap.width = cssW; cap.top = cap.height = cssH; cap.bottom = cap.right = 0;
+      rockAt = solidAt;
       const cols = Math.max(1, Math.ceil(ROCK_GRID * Math.min(1, screenW / screenH))), rows = Math.max(1, Math.ceil(ROCK_GRID * Math.min(1, screenH / screenW)));
       const stride = cols + 1, dx = screenW / cols, dy = screenH / rows;
       let count = 0;
       for (let y = 0; y <= rows; y++) for (let x = 0; x <= cols; x++) {
         const solid = +sampleRock(x * dx, y * dy);
+        if (solid) extendCap(x * dx, y * dy);
         rockSamples[y * stride + x] = solid;
         count += solid;
       }
@@ -222,7 +255,13 @@
         // One combined path prevents seams between neighbouring mask triangles.
         for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
           const i = y * stride + x, a = rockSamples[i], b = rockSamples[i + 1], c = rockSamples[i + stride + 1], d = rockSamples[i + stride];
-          if (a && b && c && d) { ctx.rect(x * dx, y * dy, dx, dy); continue; }
+          if (a && b && c && d) {
+            // One rectangle per solid run leaves the same winding at the refined boundary.
+            const start = x;
+            while (x + 1 < cols && rockSamples[y * stride + x + 2] && rockSamples[(y + 1) * stride + x + 2]) x++;
+            ctx.rect(start * dx, y * dy, (x + 1 - start) * dx, dy);
+            continue;
+          }
           if (!(a || b || c || d)) continue;
           rockCorner(0, x * dx, y * dy, a); rockCorner(3, (x + 1) * dx, y * dy, b); rockCorner(6, (x + 1) * dx, (y + 1) * dy, c);
           capTriangle();
@@ -230,16 +269,29 @@
           capTriangle();
         }
       }
-      if (count) {
+      rockAt = null;
+      return cap;
+    };
+    const drawRock = (materialAt) => {
+      if (state.insideRock || state.partialRock) {
         updateStone(materialAt);
         ctx.save();
         ctx.clip();
         ctx.drawImage(stone, 0, 0, screenW, screenH);
         ctx.restore();
       }
-      rockAt = null;
+    };
+    // The full-size layers go after REST_S seconds with nothing to cover; the next use sizes them again.
+    const REST_S = 10;
+    let quiet = 0;
+    const dropBuffers = () => {
+      width = mask.width = rim.width = concealed.width = concealedRim.width = visible.width = apertureMask.width = wallLayer.width = 0;
+      height = mask.height = rim.height = concealed.height = concealedRim.height = visible.height = apertureMask.height = wallLayer.height = 0;
+      wallCached = false;
+      actorDepth = new Float32Array(0); actorColumns = new Int32Array(0);
     };
     const ensureBuffers = (w, h) => {
+      quiet = 0;
       const nextScale = Math.min(1, 1024 / Math.max(w, h));
       const nextW = Math.max(1, Math.ceil(w * nextScale)), nextH = Math.max(1, Math.ceil(h * nextScale));
       if (nextW !== width || nextH !== height) {
@@ -320,13 +372,21 @@
         target.drawImage(apertureMask, 0, 0, width, height, 0, 0, w, h);
       }
     };
+    // A partial rock cut clips the finished cues. Work in mask pixels, with room
+    // for the mitered stroke, dilation, contrast keyline and both bilinear filters.
+    // Leave full-screen masks and depth-tested or independently drawn actors alone.
+    let cutLeft, cutTop, cutRight, cutBottom, trimActor;
+    let wallLeft, wallTop, wallRight, wallBottom;
     const drawStructure = (camera, guides, w, h) => {
       if (guides.objectsEnabled === false) return;
       const structures = guides.structures, size = structures ? structures.length : guides.structure ? 1 : 0;
       if (!size) return;
       const rockOnly = guides.rockOnly === true;
       ensureBuffers(w, h);
-      let changed = !wallCached || wallCount !== size || wallContrast !== cueContrast || wallRockOnly !== rockOnly || wallView[16] !== camera.fov || wallView[17] !== camera.near;
+      // The rock can change without the camera moving. A cached wall must cover
+      // the newly exposed region before we can reuse it.
+      let changed = cutLeft !== wallLeft || cutTop !== wallTop || cutRight !== wallRight || cutBottom !== wallBottom ||
+        !wallCached || wallCount !== size || wallContrast !== cueContrast || wallRockOnly !== rockOnly || wallView[16] !== camera.fov || wallView[17] !== camera.near;
       for (let n = 0; n < 16; n++) if (wallView[n] !== view[n]) changed = true;
       let surfaceCapacity = 0;
       for (let item = 0; item < size; item++) {
@@ -348,6 +408,7 @@
         const capacity = Math.max(surfaceCapacity, surfaceCorners.length * 2, 4096);
         surfacePoints = new Float32Array(capacity * 8); surfaceCorners = new Uint8Array(capacity); surfaceNext = new Int32Array(capacity);
       }
+      wallLeft = cutLeft; wallTop = cutTop; wallRight = cutRight; wallBottom = cutBottom;
       wallCount = size; wallContrast = cueContrast; wallRockOnly = rockOnly; wallView.set(view); wallView[16] = camera.fov; wallView[17] = camera.near;
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
@@ -365,7 +426,7 @@
       maskCtx.fillStyle = maskCtx.strokeStyle = concealedCtx.fillStyle = visibleCtx.fillStyle = visibleCtx.strokeStyle = "#ffffff";
       maskCtx.lineWidth = visibleCtx.lineWidth = 0.6;
       maskCtx.beginPath(); visibleCtx.beginPath(); phaseHeads.fill(-1);
-      let opaqueBatch = 0, visibleBatch = 0;
+      let opaqueBatch = 0, visibleBatch = 0, phased = 0;
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
         if (!(structure.surfaceWholeActive || structure.surfaceActive)) continue;
@@ -401,10 +462,20 @@
             minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
           }
           if (maxX < -4 || minX > width + 4 || maxY < -4 || minY > height + 4) continue;
+          // Keep the original 16-face path boundaries in both masks. Rebatching
+          // the surviving faces changes antialiasing at shared edges.
+          if (maxX < cutLeft || minX > cutRight || maxY < cutTop || minY > cutBottom) {
+            if (++opaqueBatch === 16) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); opaqueBatch = 0; }
+            if (phase > 0) {
+              const level = Math.max(1, Math.min(255, Math.round(phase * 255)));
+              surfaceCorners[phased] = 0; surfaceNext[phased] = phaseHeads[level]; phaseHeads[level] = phased++;
+            }
+            continue;
+          }
           // Equal winding preserves the union where opposing slab faces overlap.
           // Keep each rasterized path small; one huge path makes the canvas resolve thousands of overlapping contours.
           const reverse = (clipped[3] - clipped[0]) * (clipped[7] - clipped[1]) - (clipped[4] - clipped[1]) * (clipped[6] - clipped[0]) < 0;
-          const corners = count / 3, start = wallFaces * 8, cameraVisible = !rockOnly && structure.surfaceHidden && !structure.surfaceHidden[group];
+          const corners = count / 3, start = phased * 8, cameraVisible = !rockOnly && structure.surfaceHidden && !structure.surfaceHidden[group];
           for (let corner = 0; corner < corners; corner++) {
             const n = (reverse ? corners - 1 - corner : corner) * 3, x = clipped[n], y = clipped[n + 1];
             if (corner) maskCtx.lineTo(x, y); else maskCtx.moveTo(x, y);
@@ -421,7 +492,8 @@
             // One alpha unit is below the overlay's 8-bit opacity.
             // Reusable buckets keep fades smooth without a path or canvas allocation per triangle per frame.
             const level = Math.max(1, Math.min(255, Math.round(phase * 255)));
-            surfaceCorners[wallFaces] = corners; surfaceNext[wallFaces] = phaseHeads[level]; phaseHeads[level] = wallFaces++;
+            surfaceCorners[phased] = corners; surfaceNext[phased] = phaseHeads[level]; phaseHeads[level] = phased++;
+            wallFaces++;
           }
         }
       }
@@ -465,7 +537,7 @@
             const at = start + corner * 2;
             if (corner) concealedCtx.lineTo(surfacePoints[at], surfacePoints[at + 1]); else concealedCtx.moveTo(surfacePoints[at], surfacePoints[at + 1]);
           }
-          concealedCtx.closePath();
+          if (surfaceCorners[face]) concealedCtx.closePath();
           if (++batch === 16) { concealedCtx.fill(); concealedCtx.beginPath(); batch = 0; }
         }
         if (batch) concealedCtx.fill();
@@ -487,11 +559,20 @@
       rimCtx.globalCompositeOperation = "source-over";
       concealedRimCtx.clearRect(0, 0, width, height);
       concealedRimCtx.drawImage(concealed, 0, 0);
+      // Clip the destination, keeping the original source and subpixel sampling
+      // for all sixteen dilation copies. Cropping the source changes rounding.
+      const partial = cutLeft > 0 || cutTop > 0 || cutRight < width || cutBottom < height;
+      if (partial) {
+        rimCtx.save(); concealedRimCtx.save();
+        rimCtx.beginPath(); rimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); rimCtx.clip();
+        concealedRimCtx.beginPath(); concealedRimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); concealedRimCtx.clip();
+      }
       const spread = Math.max(1.5, 2.25 * scale);
       for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) {
         rimCtx.drawImage(mask, x * spread, y * spread);
         concealedRimCtx.drawImage(concealed, x * spread, y * spread);
       }
+      if (partial) { rimCtx.restore(); concealedRimCtx.restore(); }
       rimCtx.globalCompositeOperation = "destination-out";
       rimCtx.drawImage(mask, 0, 0);
       rimCtx.globalCompositeOperation = "destination-in";
@@ -681,7 +762,11 @@
         }
       }
     };
-    let actorBatch = 0;
+    let actorBatch = 0, actorPaths = 0;
+    const flushActor = () => {
+      if (actorPaths) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); }
+      actorBatch = actorPaths = 0;
+    };
     const drawNode = (node) => {
       if (!node.visible || node.cameraHidden) return;
       const geometry = node.geometry, world = node.world;
@@ -719,14 +804,17 @@
           if (count < 9) continue;
           // The depth pass needs camera coordinates. Project in place only after it has read the clipped face.
           if (clipActor) rasterActorDepth(count);
+          let outside = trimActor ? 15 : 0;
           for (let n = 0; n < count; n += 3) {
             const x = width / 2 - clipped[n] * focal / clipped[n + 2], y = height / 2 + clipped[n + 1] * focal / clipped[n + 2];
             clipped[n] = x; clipped[n + 1] = y;
+            if (outside) outside &= (x < cutLeft ? 1 : x > cutRight ? 2 : 0) | (y < cutTop ? 4 : y > cutBottom ? 8 : 0);
             if (!clipActor) {
               actorMinX = Math.min(actorMinX, x); actorMaxX = Math.max(actorMaxX, x);
               actorMinY = Math.min(actorMinY, y); actorMaxY = Math.max(actorMaxY, y);
             }
           }
+          if (outside) { if (++actorBatch === 16) flushActor(); continue; }
           // As for walls, wind the faces alike so overlapping limbs add to the mask.
           const reverse = (clipped[3] - clipped[0]) * (clipped[7] - clipped[1]) - (clipped[4] - clipped[1]) * (clipped[6] - clipped[0]) < 0;
           for (let i = 0; i < count; i += 3) {
@@ -734,20 +822,22 @@
             if (i) maskCtx.lineTo(clipped[n], clipped[n + 1]); else maskCtx.moveTo(clipped[n], clipped[n + 1]);
           }
           maskCtx.closePath();
-          if (++actorBatch === 16) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); actorBatch = 0; }
+          actorPaths++;
+          if (++actorBatch === 16) flushActor();
           state.faces++;
         }
       }
       for (const child of node.children) drawNode(child);
     };
-    const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false) => {
+    const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false, preparedCap = null) => {
+      quiet += Math.max(0, dt);
+      if (width && quiet > REST_S) dropBuffers();
       state.contrast = cueContrast = Math.max(0, Math.min(1, contrast));
       glyphMaterial = effect;
       if (glyphMaterial) glyphTime = glyphMaterial.time;
       else if (cueContrast > 0) glyphTime += Math.max(0, dt);
       state.glyphInterior = false;
-      state.insideRock = state.partialRock = false;
-      state.rockCoverage = 0;
+      if (!touchesRock) { state.insideRock = state.partialRock = false; state.rockCoverage = 0; }
       state.outlined = false;
       state.faces = 0;
       state.guideLines = 0;
@@ -764,12 +854,24 @@
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
-      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
-      if (touchesRock) drawRock(camera, solidAt, materialAt);
+      if (touchesRock) {
+        if (!preparedCap) prepareRock(camera, solidAt);
+        drawRock(materialAt);
+      } else mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       const rockOnly = guides?.rockOnly === true;
       const drawCues = !rockOnly || state.insideRock || state.partialRock;
       // A near-plane rock cut re-enables cues only inside that cut; the clear part of the view stays clean.
       if (rockOnly && drawCues) { ctx.save(); ctx.clip(); }
+      const trim = rockOnly && state.partialRock && w > 0 && h > 0;
+      if (trim) {
+        ensureBuffers(w, h);
+        cutLeft = Math.floor(cap.left * width / w) - 10;
+        cutTop = Math.floor(cap.top * height / h) - 10;
+        cutRight = Math.ceil(cap.right * width / w) + 10;
+        cutBottom = Math.ceil(cap.bottom * height / h) + 10;
+      } else {
+        cutLeft = cutTop = -Infinity; cutRight = cutBottom = Infinity;
+      }
       if (guides && drawCues) drawStructure(camera, guides, w, h);
       // Guide occlusion is tested per segment against the camera, in open air too, independent of the rock cap.
       if (guides && drawCues && guides.objectsEnabled !== false) drawGuides(camera, guides, dt);
@@ -787,6 +889,7 @@
         maskCtx.fillStyle = maskCtx.strokeStyle = "#d9c9a9";
         maskCtx.lineWidth = 0.6;
         clipActor = !!actorVisibleAt;
+        trimActor = trim && !actorOutsideCover && !clipActor;
         if (clipActor) {
           if (actorDepth.length !== width * height) actorDepth = new Float32Array(width * height);
           else actorDepth.fill(0);
@@ -796,7 +899,7 @@
         actorBatch = 0;
         maskCtx.beginPath();
         drawNode(actor);
-        if (actorBatch) { maskCtx.fill(); maskCtx.stroke(); }
+        flushActor();
         rimCtx.clearRect(0, 0, width, height);
         rimCtx.globalCompositeOperation = "source-over";
         const spread = Math.max(1, 1.5 * scale);
@@ -827,7 +930,7 @@
       glyphMaterial = textureMaterial = null;
       actorDepth = new Float32Array(0); actorColumns = new Int32Array(0); clipActor = false;
     };
-    return { draw, dispose, state };
+    return { draw, prepareRock, stoneFrame, layer, dispose, state };
   };
   BL.cameraCover = { create };
 })();

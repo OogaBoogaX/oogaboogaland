@@ -15,6 +15,7 @@
 // Re-exported by protocol.js, as the audience glue is, so the Room's checks load it with the protocol.
 
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
+import { flooding } from "./protocol.js";
 import { getPlayer } from "./db.js";
 import { audienceRoom } from "./room-audience.js";
 import { duel } from "./duel.js";
@@ -85,6 +86,7 @@ export const commonsRoom = {
       // The display name the island knows for this account, so a line reads the same from either app.
       if (row && row.display) who.display = row.display;
     }
+    if (room.floods.has(who.id, now)) return new Response("Too many messages", { status: 429 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     room.ctx.acceptWebSocket(server, ["community", String(who.id)]);
@@ -132,10 +134,11 @@ export const commonsRoom = {
     return m && m.ws === ws ? m : null;
   },
 
-  /** A member's frame, already parsed by the Room: a chat line, or a voice link's ask, is all it may send. */
-  async message(room, ws, msg, now = Date.now()) {
+  /** A member's frame, `raw` and already parsed by the Room: a chat line, or a voice link's ask, is all it may send. */
+  async message(room, ws, msg, now = Date.now(), raw = "") {
     const m = commonsRoom.memberOf(room, ws);
     if (!m) return;
+    if (flooding(m, raw, now, 0.2)) { room.floods.add(m.id, now); commonsRoom.close(room, m, CLOSE.full, "flood"); return; }
     if (msg === false) { commonsRoom.close(room, m, CLOSE.bad, "unreadable message"); return; }
     m.seenAt = now;
     if (m.authUntil <= m.seenAt) { commonsRoom.close(room, m, CLOSE.auth, "auth_required"); return; }

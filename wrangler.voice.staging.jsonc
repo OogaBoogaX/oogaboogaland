@@ -1,0 +1,20 @@
+{
+  // Private staging only. There is no service binding from the public island.
+  "name": "oogaboogaland-voice-staging",
+  "main": "worker/src/voice-service.js",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "ENVIRONMENT": "staging", "VOICE_PILOT": "0" },
+  "services": [
+    { "binding": "MOVEMENT_CONTROL", "service": "oogaboogaland-movement-staging", "entrypoint": "MovementControl" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "VOICE_AUTHORITY", "class_name": "VoiceAuthority" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["VoiceAuthority"] }
+  ]
+}

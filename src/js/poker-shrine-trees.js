@@ -8,7 +8,7 @@
   // Shades of Bitcoin orange (#f7931a): darkened toward the inner leaves, tinted toward the sunlit tips.
   const leafTones=["#995b10","#b76d13","#d78017","#f7931a","#f8a23a","#f9b15a","#fac07a"].map(c=>BL.math.hexToRgb(c));
   const relicY=.425, plaqueY=.21, trunkGirth=1.65, branchGrowth=1.5;
-  // The bole uses a shared three-way bark atlas. Short broken ridges stand proud of the darker fissures.
+  // The bole uses a shared three-way bark atlas, painted for the first tree drawn. Short broken ridges stand proud of the darker fissures.
   const barkAtlas=M.cached(()=>{
     const tile=384,canvas=document.createElement("canvas");
     canvas.width=tile*3;canvas.height=tile;
@@ -301,12 +301,15 @@
     if(!lite && typeof document!=="undefined"){
       for(const g of [trunk,wood,cavity]){
         const bounds=BL.scene.boundsOf(g);
-        g.imageSurface={canvas:barkAtlas(),version:1,atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
+        g.imageSurface={get canvas(){return barkAtlas();},version:1,rests:true,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
       }
     }
     if(trunk.imageSurface)roots.imageSurface=trunk.imageSurface;
     for(const g of [trunk,wood,leaves])g.receiveProjection=true;
-    if(BL.compactGeometry?.enabled)for(const g of [leaves,roots,wood])BL.compactGeometry.pack(g,{immutable:true,renderOnly:true,precision:32});
+    if(BL.compactGeometry?.enabled)for(const g of [leaves,roots,wood]){
+      yield* BL.buildTasks.pause(slice);
+      BL.compactGeometry.pack(g,{immutable:true,renderOnly:true,precision:32});
+    }
     return {trunk,cavity,wood,leaves,roots,deep,plaqueFront,relicFront,perches};
   };
   BL.pokerShrineTrees={createSteps,grow,barkAtlas,relicY,plaqueY,trunkGirth};

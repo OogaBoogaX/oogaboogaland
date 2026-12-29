@@ -1,0 +1,66 @@
+{
+  "module": "460d1974a5f184b30c47f4364ee56cc586360cabd2963d5479784a59e5630bd6",
+  "legacy": {
+    "2140data": { "fit": { "signatureKey": "c" } },
+    "Bitclank-Bill": { "reviewedHead": true, "reviewedBody": true, "fit": { "hat": { "height": 9, "lift": 2, "except": "bitcoin-bill-mail-helm" } } },
+    "Global-DSB": { "reviewedHead": true },
+    "hodldee": { "fit": { "visor": "hood" } },
+    "hotpixelgroup": { "reviewedHead": true, "fit": { "visor": "integrated" } },
+    "johnstackton21m": { "reviewedHead": true, "fit": { "visor": "space-helmet" } },
+    "LiranCohen": { "reviewedHead": true },
+    "midy-machete": { "reviewedHead": true, "reviewedBody": true, "fit": { "hat": { "height": 5.8, "scale": 0.85, "neck": 0.7 } } },
+    "MrHodlX": { "fit": { "club": { "carry": 10, "upright": 13, "slingX": -0.29, "slingY": 0.21 } } },
+    "natalievarty": { "reviewedBody": true },
+    "ottoz0r": { "reviewedHead": true },
+    "reardencode": { "fit": { "visor": "hood" } },
+    "rules-without-rulers": { "reviewedHead": true, "reviewedBody": true, "fit": { "visor": "shell" } },
+    "tiffanyvarty": { "reviewedBody": true },
+    "timechainb": { "reviewedHead": true, "fit": { "tallIcon": true } },
+    "YellowBrokeIt": { "reviewedBody": true }
+  },
+  "archives": {
+    "Global-DSB": {
+      "ownerId": 340301849,
+      "repositoryId": 1490326898,
+      "repository": "Global-DSB/ooga",
+      "commit": "bdd264dba1cd000cb4e72e9449810b9509ef84ac",
+      "folder": "Global-DSB",
+      "compact": [],
+      "helpers": [],
+      "builder": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "expanded": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "voxel": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
+      "fit": null,
+      "portrait": "0d18eeb079c046e9fcaf19930a4b98d57d27c143592221079f24ed4e1bf8bd4e",
+      "tile": "be3db9343a25a81d21365abea6157e3c923eeb5a67c68dabc61f2cc890f44aca"
+    },
+    "MrHodlX": {
+      "ownerId": 289396684,
+      "repositoryId": 1489731291,
+      "repository": "MrHodlX/ooga",
+      "commit": "86f4c71fd8f8c98e2379ab00ec2de67450a2a5e2",
+      "folder": "MrHodlX",
+      "compact": [],
+      "helpers": [],
+      "builder": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "expanded": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "voxel": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
+      "fit": "0e8141198377887f7b07010ef7f3234179fb8673a91fc01e353352c5f9de7e7c",
+      "portrait": "97891f88740519b2e52276e054ba6efd5afbcd351c02f69aab96f51d5ffe14d9",
+      "tile": "e0e695cd7c897055619b4087a0833e73cc7f5fe2512dae1e13486f09a1d8a5a1"
+    }
+  },
+  "characters": {
+    "w-s-bitcoin": {
+      "ownerId": 95375789,
+      "repositoryId": 1487313291,
+      "reviewedBody": true,
+      "helmetMinimum": 100,
+      "digest": "f04cf7acac99d65a27aaa66159b8bc14cf30c47f643a19b8d0c0eeb41c09cf31",
+      "voxel": "06a22de97b06dfe08d939f08fc9fc265c61922299ec8c5a664c075169138a84b",
+      "portrait": "c6d446df85020dced15bb89e0b09d5d4d8845abda95c32996edf19bd97d2d52a",
+      "crown": "2875153080a75aaab4ae432f507f0aaca88515c341e4a2132ee2763fe2509f7f",
+      "shell": "9fc40db40457a257209d6a63f278945e8ee6019f1aa284b030ef99f369af4f5b"
+    }
+  }
+}

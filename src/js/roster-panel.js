@@ -1,5 +1,5 @@
 // Contributing Oogas, the island's (hud.js) and Ooga Chat's (#656) alike: `build(section, { ids })` writes the panel's
-// title, its Sorted by choice and its list into a panel section (ids only on the island's copy, which its tests and
+// title, its Sort by choice and its list into a panel section (ids only on the island's copy, which its tests and
 // labels name), and `create(section, hooks)` fills it. A row a contributor: the online dot with the host's dot behind it,
 // the name, which opens a darker strip of their stats under the row, the voice mark, how long ago they last contributed
 // and their state (clank, chill, sleep, away), every row in the chosen order (latest contribution by default, or most
@@ -72,20 +72,20 @@
     count.dataset.tone = "idle";
     count.dataset.roster = "count";
     const select = make("select", "");
-    for (const [value, text] of [["recent", "Most recent contributions"], ["most", "Most contributions"]]) {
+    for (const [value, text] of [["recent", "Most recent"], ["most", "Most contributions"]]) {
       const option = make("option", "", text);
       option.value = value;
       select.append(option);
     }
     select.dataset.roster = "sort";
-    const label = make("label", "roster-sort-label", "Sorted by");
+    const label = make("label", "roster-sort-label", "Sort by");
     const list = make("ul", "roster slab");
     list.setAttribute("aria-label", "Contributing Oogas");
     list.dataset.roster = "list";
     if (ids) {
       count.id = "roster-count"; select.id = "roster-sort"; list.id = "roster";
       label.htmlFor = "roster-sort";
-    } else select.setAttribute("aria-label", "Sorted by");
+    } else select.setAttribute("aria-label", "Sort by");
     section.prepend(make("header", "panel-title", make("h2", "", title), count), make("div", "roster-sort", label, select), list);
     return section;
   };
@@ -107,6 +107,15 @@
     }
     const listeners = new AbortController(), { signal } = listeners;
     const on = (target, type, fn) => target.addEventListener(type, fn, { signal });
+    // Share the spare height between whole rows as the window resizes or the voice footer moves.
+    // The first line keeps that height when a contributor opens their stats underneath it.
+    const touch = doc.defaultView.matchMedia("(pointer: coarse)");
+    const fitRows = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height, min = touch.matches ? 44 : 36;
+      const rows = Math.floor(height / min);
+      if (height) list.style.setProperty("--roster-row", `${rows ? height / rows : min}px`);
+    });
+    fitRows.observe(list);
     const rosterRank = (state) => own.sort === "recent" || state === "away" ? ROSTER_ORDER[state] : 0;
     // Every login's contributions in the newest reading, and the first time Oogatron saw them in
     // any org repository's history (`first_seen_at`, from before a repository joined the org too), worked out once a
@@ -146,7 +155,7 @@
     const names = new Set(roster.map(contributor => contributor.name));
     for (const [name, row] of rosterNodes) if (!names.has(name)) { row.li.remove(); rosterNodes.delete(name); }
     // countAway rescans on every roster state flip and online toggle; skip the writes until they change.
-    count.textContent = `${roster.length} Oogas`;
+    count.textContent = `${roster.length} total`;
     const updateAwayButton = () => {
       if (awayCount === awayShownCount && showAway === awayShownShow) return;
       awayShownCount = awayCount;
@@ -252,7 +261,25 @@
       if (BL.profileOpen) {
         const open = doc.createElement("button");
         open.type = "button"; open.className = "roster-stats-profile profile-open"; open.textContent = "View profile";
-        open.addEventListener("click", () => BL.profileOpen(row.contributor.name));
+        open.addEventListener("click", () => {
+          let player = 0;
+          if (BL.net && BL.net.remotes) {
+            const handle = row.contributor.name.toLowerCase();
+            let driver = 0;
+            for (const rec of BL.net.remotes.values()) {
+              const own = BL.net.characterOf && BL.net.characterOf(rec.login, rec.id);
+              if (own && own.handle.toLowerCase() === handle) { player = rec.id; break; }
+              if (!driver && rec.body && rec.body.toLowerCase() === handle) driver = rec.id;
+            }
+            if (!player && BL.net.state?.siteRoster?.rows) {
+              for (const rec of BL.net.state.siteRoster.rows.values()) {
+                if (rec.profile?.toLowerCase() === handle) { player = rec.id; break; }
+              }
+            }
+            if (!player) player = driver;
+          }
+          BL.profileOpen(row.contributor.name, player ? { player } : undefined);
+        });
         box.append(open);
       }
       const strip = row.nodes.stats = { box, face: faceCanvas, facts, total, since, kinds, repos, long: "", short: "", fitWidth: 0 };
@@ -271,7 +298,7 @@
       own.sinceResize.observe(facts);
       row.name.setAttribute("aria-controls", box.id);
     };
-    // The face is drawn once a page a contributor, when there is one to draw (the app's face sheet may still be coming:
+    // The face is drawn once per installed appearance, when there is one to draw (the app's face sheet may still be coming:
     // a face drawn later fills every open strip again through `faceChanged`).
     const paintFace = (row) => {
       const strip = row.nodes.stats, contributor = row.contributor;
@@ -362,7 +389,7 @@
       for (const row of rosterRows.values()) if (row.state.dataset.state === "away") row.li.hidden = !showAway && !row.online;
       updateAwayButton();
     });
-    // The Sorted by choice orders the roster; online presence never changes a row's rank.
+    // The Sort by choice orders the roster; online presence never changes a row's rank.
     const rankOf = (row) => rosterRank(row.state.dataset.state);
     const countAway = () => {
       awayCount = 0;
@@ -396,11 +423,18 @@
       if (!awayPlaced) place(awayRow);
     };
     select.value = own.sort;
+    // A native picker can leave :focus-visible on dismiss without firing change.
+    // Keep keyboard navigation (including switching to the arrows after a click) visible.
+    const clearPointer = () => select.removeAttribute("data-pointer");
+    on(select, "pointerdown", () => select.setAttribute("data-pointer", ""));
+    on(select, "keydown", clearPointer);
+    on(select, "blur", clearPointer);
     on(select, "change", () => {
       own.sort = select.value === "most" ? "most" : "recent";
       try { localStorage.setItem(sortKey, own.sort); } catch { /* Storage may be unavailable. */ }
-      select.blur();
+      if (select.hasAttribute("data-pointer")) select.blur();
       sortRoster();
+      list.scrollTop = 0;
     });
     // A change of presence repaints the dot without moving the row.
     const showOnline = (row) => {
@@ -449,11 +483,16 @@
       if (own.sort === "most") sortRoster();
     };
     // Faces that arrived after a strip opened.
-    const faceChanged = (reset = false) => {
+    const faceChanged = (reset = false, handle = null) => {
       if (reset) own.faces.clear();
-      for (const row of rosterRows.values()) if (row.open) paintFace(row);
+      const key = handle?.toLowerCase();
+      for (const row of rosterRows.values()) {
+        if (key && row.contributor.name.toLowerCase() !== key) continue;
+        if (key) own.faces.delete(row.contributor.name);
+        if (row.open) paintFace(row);
+      }
     };
-    const dispose = () => listeners.abort();
+    const dispose = () => { fitRows.disconnect(); clearPointer(); listeners.abort(); };
     return { rows: rosterRows, setRow, showOnline, statsChanged, faceChanged, contributionsOf, dispose };
   };
   BL.rosterPanel = { build, create, stateAt, ageAt, STATE_LABELS, ROSTER_ORDER, STAT_KINDS };

@@ -19,7 +19,10 @@ buffer when full while keeping the endpoints. Each pose has time plus 14 values 
 
 Metadata includes account ID, character key, recorded username, board, course version, duration, seed, departure
 drift and an appearance version. Appearance is the actual bounded node/geometry snapshot, including custom
-clothes, captured once at departure; playback does not look up today's character traits or execute dress code.
+clothes, captured once at departure without pets. Playback uses the winner's current Ooga when the account
+resolves in the cast. New publications update the ghost on the starting rim or mid-run. The snapshot supplies the
+original joint positions and scale for adapting the motion, and the full appearance if the winner is absent from the
+cast. Playback leaves the recording untouched.
 Its root appearance position uses the model's ground offset for pre-start staging, while motion samples retain
 world coordinates; cloud elevation is added only once. Its node parents must precede children, geometry indices
 must exist, and all values must be finite. Limits are
