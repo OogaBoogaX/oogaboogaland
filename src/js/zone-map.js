@@ -2,10 +2,11 @@
 // stands in (the Ooga Boogas roster's drop-down), its heading in Online Oogas, its name in Menu, and the way between them. Zones form a tree rooted at the island (`outside`): every other zone is reached through its
 // parent, so the first step from one zone toward another is down toward it when it lies beneath, else up toward the
 // island. `next` names that step as a zone; the scene the visitor is in knows where its door stands.
-// Plain data and pure functions, loaded in Node by the suite.
+// Plain data and pure functions, shared unchanged by the classic page and the Worker, and loaded in Node by the suite.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const ROOT = "outside";
   const LANDS = { outside: "The Island", repos: "Merge Rock", sphere: "Timechain Exterior", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", bifrost: "₿IFRÖST", lab: "EntropyLab", factory: "Lightning Factory", arcade: "Ooga Arcade", "block-frenzy": "Block Frenzy", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena", hq: "HQ", "hq-basement": "B1", disc: "Disc", emberden: "Ember Den", "emberden-aquarium": "Ember Den Aquarium", "ember-den": "Ember Den", "byzantine-keep": "Valhodl", between: "Between lands", none: "Between lands", "scene-transition": "Between lands" };
   const landOf = (zone) => {

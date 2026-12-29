@@ -30,7 +30,9 @@ Never include the test entrypoint in a deployment.
 An optional argument of `200`, `500` or `1000` runs a local socket ramp
 instead. It admits 200 players first and requires a density transfer before
 growing the crowd. Each observer checks every other identity appears on
-exactly one path. The rehearsal also forces an invalid step, drops one real
+exactly one path. The whole crowd then walks outdoors, in Valhodl and spread over
+the lands. Everyone must be sent the other homes' players of their own place and
+nobody else, and `lands` in the result compares the traffic. The rehearsal also forces an invalid step, drops one real
 motion frame and requires recovery and a clean drain. Socket homes remain
 separate from movement owners. The combined expanded policy defaults to
 48 movement owners and can use up to 64. Record the configured count and

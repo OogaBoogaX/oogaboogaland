@@ -2,15 +2,30 @@
 // parsed the pose and checked the body. No camera, bedroom, bed or chat data.
 // Numeric ASCII survives the JSON links unchanged. Omit zero visual channels
 // (most are timers), keeping their original sample time across a repair.
-import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, VISUAL_BODY, VISUAL_LIMITS, validRest, validVisual } from "./protocol.js";
-import { hqPrivate } from "./hq-fence.js";
+// A player off the main island has their zone in front, and a semicolon.
+import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, OUTSIDE, VISUAL_BODY, VISUAL_LIMITS, ZONE_NAME, validRest, validVisual } from "./protocol.js";
+import { fenced } from "./linked-zones.js";
 
 const JET = 1, WEAPON = 2, SIGNATURE = 4, PET = 8, REST = 16, VISUAL = 32, BODY = 64, GORILLA = 128, EXTRA = 256;
-const publicPet = a => !hqPrivate(a[0], a[1], a[2]);
+const publicPet = (zone, a) => !fenced(zone, a[0], a[1], a[2]);
+const MOST = 255;
 const milli = n => Math.round(n * 1000);
 const units = n => n / 1000;
 
-export function outsideLook(p) {
+/** The zone a look names. */
+export function lookZone(text) {
+  const at = text ? text.indexOf(";") : -1;
+  return at < 0 ? OUTSIDE : text.slice(0, at);
+}
+
+// The zone always fits. A look too long to go with it waits for the next pose.
+export function outsideLook(p, zone = OUTSIDE) {
+  const look = drawing(p, zone);
+  if (zone === OUTSIDE) return look;
+  return zone.length + 1 + look.length > MOST ? zone + ";" : zone + ";" + look;
+}
+
+function drawing(p, zone) {
   if (p.body.startsWith("gorilla:")) {
     if (!p.g) return "";
     const a = [GORILLA, p.g[0], ...p.g.slice(1).map(milli)];
@@ -23,7 +38,7 @@ export function outsideLook(p) {
   if (p.w) { a[0] |= WEAPON; a.push(p.w); }
   if (p.sg) { a[0] |= SIGNATURE; a.push(p.sg); }
   if (p.r) { a[0] |= REST; a.push(...p.r.slice(1)); }
-  else if (p.pet && publicPet(p.pet)) { a[0] |= PET; a.push(...p.pet.map(milli)); }
+  else if (p.pet && publicPet(zone, p.pet)) { a[0] |= PET; a.push(...p.pet.map(milli)); }
   if (p.v) {
     a[0] |= VISUAL | (p.v.length === VISUAL_BODY ? 0 : BODY);
     const at = a.push(p.va, 0) - 1;
@@ -37,10 +52,17 @@ export function outsideLook(p) {
 
 // Decode into a new allowlist before the regular Room state encoder sees it.
 export function readLook(text) {
-  if (typeof text !== "string" || text.length > 255 || !/^[0-9,-]+$/.test(text)) return null;
+  if (typeof text !== "string" || text.length > MOST) return null;
+  const zone = lookZone(text);
+  if (zone !== OUTSIDE) {
+    if (!ZONE_NAME.test(zone)) return null;
+    text = text.slice(zone.length + 1);
+    if (!text) return { zone };
+  }
+  if (!/^[0-9,-]+$/.test(text)) return null;
   const a = text.split(",").map(Number), mask = a[0];
   if (!a.every(Number.isSafeInteger) || a.join(",") !== text || mask <= 0 || mask >= 512) return null;
-  const p = {};
+  const p = zone === OUTSIDE ? {} : { zone };
   let i = 1;
   if (mask & GORILLA) {
     if (mask & ~(GORILLA | EXTRA)) return null;
@@ -71,7 +93,7 @@ export function readLook(text) {
     if (mask & PET) {
       const pet = p.pet = a.slice(i, i + 5).map(units);
       i += 5;
-      if (!publicPet(pet) || Math.abs(pet[0]) > BOUND_XZ || Math.abs(pet[2]) > BOUND_XZ ||
+      if (!publicPet(zone, pet) || Math.abs(pet[0]) > BOUND_XZ || Math.abs(pet[2]) > BOUND_XZ ||
           pet[1] < BOUND_Y_MIN || pet[1] > BOUND_Y_MAX || Math.abs(pet[3]) > 3.142 || Math.abs(pet[4]) > 1.571) return null;
     }
     if (mask & VISUAL) {

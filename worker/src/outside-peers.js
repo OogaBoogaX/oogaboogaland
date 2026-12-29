@@ -1,8 +1,9 @@
 // Remote bodies are a listener-specific view, never Room players. Only public
 // fields and committed poses go to browsers. Keep their independent cursors
 // through graph refreshes and clear them on a zone change or an ambiguous lease.
-import { hqPrivate } from "./hq-fence.js";
-import { readLook } from "./outside-look.js";
+import { fenced } from "./linked-zones.js";
+import { lookZone, readLook } from "./outside-look.js";
+import { seenTogether } from "./protocol.js";
 
 export function outsidePeers(room) {
   const profiles = new Map(), seen = new Map();
@@ -45,7 +46,9 @@ export function outsidePeers(room) {
         const actor = profiles.get(row.id);
         if (!actor || room.players.has(row.id) || actor.owner !== row.owner || actor.generation !== row.generation) continue;
         const { id, login, display, body } = actor;
-        if (hqPrivate(row.x, row.y, row.z)) {
+        // A player who has left for another place comes once more, with that place's name.
+        const zone = lookZone(row.look);
+        if (!seenTogether(p.zone, zone) || fenced(zone, row.x, row.y, row.z)) {
           if (known.delete(id)) remove.push(id);
           continue;
         }
@@ -55,7 +58,8 @@ export function outsidePeers(room) {
           let sample = looks.get(actor);
           if (sample?.look !== row.look) {
             const pose = readLook(row.look);
-            if (!pose || !!pose.g !== body.startsWith("gorilla:")) continue;
+            const bare = row.look.endsWith(";");
+            if (!pose || !bare && !!pose.g !== body.startsWith("gorilla:")) continue;
             pose.id = id;
             sample = { look: row.look, pose };
             looks.set(actor, sample);
@@ -63,11 +67,11 @@ export function outsidePeers(room) {
           (poses ||= []).push(sample.pose);
         }
         const prior = known.get(id);
-        if (!prior || prior.generation !== actor.generation || prior.body !== body ||
+        if (!prior || prior.generation !== actor.generation || prior.body !== body || prior.zone !== zone ||
             prior.display !== display || prior.login !== login) {
-          add.push({ id, login, display, body, generation: actor.generation, zone: "outside",
+          add.push({ id, login, display, body, generation: actor.generation, zone,
             x: row.x, y: row.y, z: row.z, yaw: row.yaw });
-          known.set(id, actor);
+          known.set(id, { generation: actor.generation, login, display, body, zone });
         }
         ps.push(id, row.x, row.y, row.z, row.yaw);
       }

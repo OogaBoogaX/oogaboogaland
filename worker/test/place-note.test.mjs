@@ -17,6 +17,7 @@ import { ground, arrival } from "../src/prop-ground.js";
 import { sweep, rockClear } from "../src/duel-sight.js";
 import { MOST } from "../src/partition-policy.js";
 import { placeNotes } from "../src/place-note.js";
+import { fenced } from "../src/linked-zones.js";
 import { homeName, routeUpgrade, socketHome, splitIsland, venueName } from "../src/socket-home.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { MovementControl, MovementDirectory } = await import("../src/movement-directory.js");
@@ -48,7 +49,7 @@ function world(t, island = {}) {
   const timers = new Map(), work = [];
   let timer = 0;
   const context = { ...protocol, ...studio, deliverHighscores, sfuClient, sha256Hex, getPlayer, CAST_ROWS: [], splitIsland, venueName, socketHome,
-    movementAuthority, MOST, placeNotes, multiplayerRuntime: () => true, islandMotion: () => ({ changed() {}, tick() {}, deadline: () => Infinity }),
+    movementAuthority, MOST, placeNotes, fenced, multiplayerRuntime: () => true, islandMotion: () => ({ changed() {}, tick() {}, deadline: () => Infinity }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
     Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },

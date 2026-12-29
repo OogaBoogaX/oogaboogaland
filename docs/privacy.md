@@ -496,7 +496,7 @@ The two private movement owners (up to 32 with automatic placement) keep the las
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
 With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
-A numbered home shares an accepted outdoor pose and its public drawing details
+A numbered home shares an accepted pose outdoors or in a public land, with its zone and public drawing details,
 only with the relevant movement services and observers. Owners keep the latest
 appearance for each live generation in memory and request it again on recovery.
 The pose path excludes private interiors, cameras, private pet positions, voice

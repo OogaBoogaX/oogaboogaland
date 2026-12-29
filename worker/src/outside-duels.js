@@ -68,9 +68,19 @@ function finish(p) {
   p.sharedFight = p.fightSample = p.duelShotIntent = p.duelWind = p.duelSwing = null;
 }
 
+// A fight can start as its fighter leaves the main island, where nobody can answer for it. They give up the membership
+// it was made under, as a fighter does who leaves later (island-motion.js), and the arena gives it to the other.
+function leftBefore(room, p, session) {
+  if (!p || p.held || p.zone === "outside" || !session || p.motionSession !== session) return false;
+  p.motionSession = null;
+  room.motion.changed(p);
+  return true;
+}
+
 export function duelDelivery(room, target, actor, rev, frames) {
   if (!enabled(room)) return;
   const p = room.players.get(target.id), lease = eligible(room, p);
+  if (frames.some(m => m.op === "start") && leftBefore(room, p, target.session)) return;
   if (!lease || lease.session !== target.session || lease.generation !== target.generation ||
       !sees(room, p, actor.id, actor.generation, frames.length === 1 && frames[0].op === "end" && frames[0].id) || rev < (p.fightRev || 0)) return;
   p.fightRev = rev;
@@ -126,6 +136,7 @@ export function restoreDuel(room, p, state, stage) {
   spectators(room, p, stage);
   p.challenging = state.challenge || 0;
   const d = state.start, other = d?.a === p.id ? d.b : d?.a;
+  if (d && leftBefore(room, p, p.motionSession)) return;
   // Renewal may precede the new visibility plan during a transfer. Wait for
   // a confirmed view instead of treating that gap as a terminal result.
   // The writer proves membership even if this home missed the start

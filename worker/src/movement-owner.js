@@ -43,7 +43,8 @@ export class MovementOwner extends DurableObject {
   // The renewed deadlines in the saved row.
   #stored = {};
   // A generation is present while we hold its live frame. Keep the public
-  // drawing sample here too. It never enters SQL or a transfer checkpoint.
+  // drawing sample here too: null before the first, undefined for one with nothing to say. It never enters SQL
+  // or a transfer checkpoint.
   #known = new Map();
 
   // A second freeze after rollback or install after retirement would silently
@@ -131,7 +132,7 @@ export class MovementOwner extends DurableObject {
       if (p) this.#forget([p]);
       sql.exec("insert or replace into pose values (?,?,?,?,?,?,?,?,?,?)", q.id, q.session, q.generation, q.expiresAt,
         q.awaiting ? 0 : 1, q.sequence, m?.x ?? null, m?.y ?? null, m?.z ?? null, m?.yaw ?? null);
-      this.#known.set(q.generation, undefined);
+      this.#known.set(q.generation, null);
     }
     await this.#schedule();
     return true;
@@ -247,7 +248,8 @@ export class MovementOwner extends DurableObject {
   }
 
   // Seed a new delivery epoch even if a transferred player has stopped moving. A pose lost to a restart is left
-  // out until its home sends it, like that of a player who has not sent one yet.
+  // out until its home sends it, like that of a player who has not sent one yet. A position without its drawing
+  // sample is marked `bare`: the sample names the player's land, so nobody can be shown it until the home sends both.
   baseline(owner, generations) {
     if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
     const frame = this.#frame();
@@ -259,7 +261,11 @@ export class MovementOwner extends DurableObject {
       .filter(p => (!wanted || wanted.has(p.generation)) && this.#until(p) > now &&
         (!resend(this.env) || this.#known.has(p.generation))).slice(0, SEATS);
     const accepted = [];
-    for (const p of poses) if (latest(p, frame).x !== null) accepted.push(this.#row(p, owner));
+    for (const p of poses) if (latest(p, frame).x !== null) {
+      const row = this.#row(p, owner);
+      if ((this.#known.has(p.generation) ? this.#known.get(p.generation) : null) === null) row.bare = true;
+      accepted.push(row);
+    }
     return { ok: true, accepted };
   }
 
