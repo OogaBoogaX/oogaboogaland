@@ -30614,8 +30614,8 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
   record("hub jumbotron: equal-time recent events use merge, PR, commit, review, issue, comment priority and stable event keys", r.stableOrder, JSON.stringify({ stableOrder: r.stableOrder }));
   record("hub jumbotron: a draft PR changes the stable canvas ticker and exact chrome cycles without GPU buffer churn, including after records are pruned", r.differs && r.stable && r.bufferCreates === 0 && r.bufferDeletes === 0 && r.cycleStable && r.rewarm, JSON.stringify({ differs: r.differs, stable: r.stable, bufferCreates: r.bufferCreates, bufferDeletes: r.bufferDeletes, cycleStable: r.cycleStable, rewarm: r.rewarm }));
 } };
-const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows keep their displays apart during mouse or touch drags and remember their independent controls and layout after reload", run: async (b) => {
-  const mobile = await b.evaluate("matchMedia('(pointer: coarse)').matches"), mode = mobile ? "phone" : "desktop";
+const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows keep their displays apart during drags, a phone holds one at a time, and they remember their controls and layout after reload", run: async (b) => {
+  const mobile = await b.evaluate("matchMedia('(pointer: coarse)').matches"), mode = mobile ? "phone" : "desktop", windows = mobile ? 1 : 2;
   const read = () => b.evaluate(`Array.from(document.querySelectorAll('.board-floating[open]'), node => {
     const screen = node.querySelector('.board-screen'), r = node.getBoundingClientRect(), s = screen.getBoundingClientRect(), style = getComputedStyle(node);
     const visible = selector => { const e = node.querySelector(selector); return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
@@ -30671,7 +30671,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await press(id, ".board-pause");
     return id;
   };
-  const stateIs = (rows, expected) => rows.length === 2 && new Set(rows.map(row => row.caption)).size === 2 && rows.every(row => {
+  const stateIs = (rows, expected) => rows.length === windows && new Set(rows.map(row => row.caption)).size === windows && rows.every(row => {
     const hidden = expected[row.caption];
     return typeof hidden === "boolean" && row.team === "Team Ooga Booga" && row.titled && row.head === !hidden && row.foot === !hidden && row.resize === !hidden
       && row.expanded === String(!hidden) && row.fits && (!hidden || row.transparent && row.through);
@@ -30709,7 +30709,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const before = await read();
     const saved = await untilPage(b, `(() => {
       const state = JSON.parse(localStorage.getItem('oogaboogaland.oogatron.windows.v1'));
-      return state?.windows.length === 2 && state.windows.every(row => row.paused && row.controlsHidden === (row.screen.name === ${JSON.stringify(pass === 0 ? "recent" : "totals")}));
+      return state?.windows.length === ${windows} && state.windows.every(row => row.paused && row.controlsHidden === (row.screen.name === ${JSON.stringify(pass === 0 ? "recent" : "totals")}));
     })()`);
     record(`Oogatron ${mode}: independent settings ${pass + 1} are visible and saved`, saved && stateIs(before, expected), JSON.stringify(before));
     await b.open(await b.evaluate("location.href"));
@@ -30731,23 +30731,21 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const shown = (await read()).find(entry => entry.id === row.id);
     record("Oogatron desktop: Enter and Space toggle the focused screen", !hidden.head && !hidden.foot && shown.head && shown.foot, JSON.stringify({ hidden, shown }));
   }
+  if (!mobile) {
   const neighbours = await read(), moving = neighbours.find(row => row.caption === "Recent"), fixed = neighbours.find(row => row.caption === "Org totals");
   const viewport = await b.evaluate("({ width: innerWidth, height: innerHeight })");
-  const stopped = await move(moving.id, mobile ? moving.x : viewport.width - moving.width, mobile ? viewport.height : moving.y, true);
+  const stopped = await move(moving.id, viewport.width - moving.width, moving.y, true);
   const separate = stopped.screenX + stopped.screenWidth <= fixed.screenX + 0.02 || fixed.screenX + fixed.screenWidth <= stopped.screenX + 0.02
     || stopped.screenY + stopped.screenHeight <= fixed.screenY + 0.02 || fixed.screenY + fixed.screenHeight <= stopped.screenY + 0.02;
-  const gap = mobile ? fixed.screenY - stopped.screenY - stopped.screenHeight : fixed.screenX - stopped.screenX - stopped.screenWidth;
-  record(`Oogatron ${mode}: a fast drag stops at the other display with transparent controls`, separate && Math.abs(gap) < 1 && !fixed.head, JSON.stringify({ stopped, fixed }));
-  if (!mobile) {
+  const gap = fixed.screenX - stopped.screenX - stopped.screenWidth;
+  record("Oogatron desktop: a fast drag stops at the other display with transparent controls", separate && Math.abs(gap) < 1 && !fixed.head, JSON.stringify({ stopped, fixed }));
     await b.evaluate(`document.getElementById(${JSON.stringify(stopped.id)}).querySelector('.board-resize').focus()`);
     await b.key("ArrowRight");
     const resized = (await read()).find(row => row.id === stopped.id);
     record("Oogatron desktop: resizing cannot grow the display into its neighbour", resized.width === stopped.width && resized.x === stopped.x && resized.y === stopped.y, JSON.stringify(resized));
-  }
   await move(moving.id, moving.x, moving.y);
   await press(fixed.id, ".board-screen");
   await press(fixed.id, "[data-action='board-close']");
-  if (!mobile) {
     const before = (await read())[0], from = await point(before.id, '.board-side[data-side="right"]');
     await b.drag(from, { x: from.x + 120, y: from.y }, 4);
     const wider = (await read())[0];
@@ -30762,7 +30760,9 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
         && Math.abs(smaller.x + smaller.width - wider.x - wider.width) < 1
         && Math.abs(smaller.y + smaller.height - wider.y - wider.height) < 1, JSON.stringify({ wider, smaller }));
   }
-  const edge = (await read()).find(row => row.caption === "Recent"), viewportHeight = await b.evaluate("innerHeight");
+  const last = mobile ? "Org totals" : "Recent";
+  for (const row of await read()) if (!row.head) await press(row.id, ".board-screen");
+  const edge = (await read()).find(row => row.caption === last), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");
   const docked = (await read()).find(row => row.caption === edge.caption);
@@ -30785,6 +30785,64 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   record(`Oogatron ${mode}: the bridge reader keeps its team name when paging`,
     bridge.team === "Team Bitcoin" && next.team === bridge.team && next.caption !== bridge.caption && bridge.titled && next.titled, JSON.stringify({ bridge, next }));
   await press(bridge.id, "[data-action='board-close']");
+} };
+// The board on a phone, under real thumbs: they slide as they tap, and one is usually on the stick.
+const oogatronThumbs = { name: "oogatron thumbs", why: "regression: on a phone every tap on the Oogatron stacked another window, and a tap on X that slid 6 px, or came with a thumb on the stick, closed none", run: async (b) => {
+  const count = () => b.evaluate("document.querySelectorAll('.board-floating[open]').length");
+  const open = () => b.evaluate("(() => { const D = BL.scenes.hub.debug; D.useProp(D.props.find(p => p.prop === 'jumbotron')); })()");
+  const at = (selector, y = 0.5) => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * ${y}, id: 1 }; })()`);
+  const touch = (type, ...touchPoints) => b.send("Input.dispatchTouchEvent", { type, touchPoints, timestamp: Date.now() / 1000 });
+  // One finger down on `p`, `slide` px along and up again, with `held` fingers down throughout.
+  const tap = async (p, slide = 0, ...held) => {
+    await touch("touchStart", ...held, p);
+    if (slide) for (const part of [0.5, 1]) await touch("touchMove", ...held, { ...p, y: p.y + slide * part });
+    // (a touch end names the fingers that leave)
+    await touch("touchEnd", { ...p, y: p.y + slide });
+    await b.sleep(100);
+  };
+  const close = ".board-floating[open] [data-action='board-close']", next = ".board-floating[open] [data-action='board-next']";
+  for (let i = 0; i < 4; i++) await open();
+  const stacked = await count(), left = {};
+  for (const [name, slide, y] of [["still", 0, 0.5], ["slid", 16, 0.5], ["top", 0, 0.06]]) {
+    if (!await count()) await open();
+    await tap(await at(close, y), slide);
+    left[name] = await count();
+    await b.evaluate("BL.scenes.hub.debug.hud.closeBoard()");
+  }
+  // A browser whose scripted click carries what a finger's own does.
+  await open();
+  await b.evaluate("(() => { const E = HTMLElement.prototype; window.__click = E.click; E.click = function () { this.dispatchEvent(new PointerEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 1, pointerType: 'touch' })); }; window.__clicks = 0; document.querySelector('.board-floating[open] [data-action=\"board-next\"]').addEventListener('click', () => { window.__clicks++; }); })()");
+  await tap(await at(next));
+  const clicks = await b.evaluate("window.__clicks");
+  await tap(await at(close));
+  left.labelled = await count();
+  await b.evaluate("(() => { HTMLElement.prototype.click = window.__click; delete window.__click; delete window.__clicks; BL.scenes.hub.debug.hud.closeBoard(); })()");
+  await open();
+  const thumb = { ...await at("#joy-move"), id: 7 }, page = () => b.evaluate("document.querySelector('.board-floating[open] .board-caption').textContent");
+  await touch("touchStart", thumb);
+  const before = await page();
+  await tap(await at(next), 0, thumb);
+  const after = await page();
+  await tap(await at(close), 0, thumb);
+  left.walking = await count();
+  await touch("touchEnd", thumb);
+  record("Oogatron phone: the board opens one window however often it is tapped, and X closes it when the thumb slides, lands on its top edge or the other thumb is on the stick, whatever the browser says of a scripted click, each tap acting once",
+    stacked === 1 && Object.values(left).every(n => n === 0) && clicks === 1 && before !== after, JSON.stringify({ stacked, left, clicks, before, after }));
+  // A stack an earlier build saved comes back as its front window alone.
+  await b.evaluate("BL.scenes.hub.debug.hud.closeBoard()");
+  await open();
+  await untilPage(b, "JSON.parse(localStorage.getItem('oogaboogaland.oogatron.windows.v1'))?.windows.length === 1");
+  const { identifier } = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const key = 'oogaboogaland.oogatron.windows.v1', state = JSON.parse(localStorage.getItem(key)), [w] = state.windows;
+    state.windows = [w, { ...w, screen: { name: 'recent', params: {} } }, { ...w, screen: { name: 'totals', params: {} } }]; state.lastUsed = 2;
+    localStorage.setItem(key, JSON.stringify(state));
+  })()` });
+  await b.open(await b.evaluate("location.href"));
+  await untilReady(b);
+  const restored = await count(), front = await page();
+  await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await tap(await at(close));
+  record("Oogatron phone: a saved stack comes back as its front window, and X closes it", restored === 1 && front === "Org totals" && await count() === 0, JSON.stringify({ restored, front }));
 } };
 // A stationary mesh with the real Ooga damage path keeps weapon regressions
 // independent of the hub's decoration. Its object classification preserves
@@ -50435,7 +50493,7 @@ scene("hub", { label: "observatory admission", query: "view=architect&character=
 scene("hub", { label: "observatory authored detail", query: "view=architect&character=w-s-bitcoin&combat=0&pos=0", steps: [hubObservatoryAuthored] });
 scene("hub", { label: "matrix", steps: [hubMatrix] });
 scene("hub", { label: "oogatron popups", url: hubPage(dist, "pos=0"), steps: [oogatronPopups] });
-scene("hub", { label: "oogatron popups phone", url: hubPage(dist, "pos=0"), opts: PHONE_SIZE, steps: [oogatronPopups] });
+scene("hub", { label: "oogatron popups phone", url: hubPage(dist, "pos=0"), opts: PHONE_SIZE, steps: [oogatronPopups, oogatronThumbs] });
 scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race", why: "regression: a page timer or pagehide storage write once survived the pooled browser reset and leaked state into the next task", run: async () => {
   const dir = mkdtempSync(join(tmpdir(), "ooga-reset-")), fixture = join(dir, "index.html");
   writeFileSync(fixture, "<!doctype html><title>Reset storage fixture</title>");
@@ -65080,7 +65138,16 @@ const raceRigChecks = async () => {
   // Both mesh programs changed on purpose: fewer values go down for each vertex (gl-renderer.js, above vParams).
   // Putting just those back must recover every previous byte.
   const restored = (text, swaps) => swaps.reduce((from, [now, was]) => from.split(now).length === 2 ? from.replace(now, () => was) : "", text);
-  const vertex = restored(context.window.__ordinaryRigProof[0], [
+  // Pin the opt-in room finishes and keep every earlier shader proof.
+  // Removing only the room code must recover the previous shader bytes.
+  const priorVertex = context.window.__ordinaryRigProof[0]
+    .replace(/\/\/ Personal room surfaces have no cave flags[^\n]*\n/, "")
+    .replace(/  \/\/ Room faces use a separate range[^\n]*\n[^\n]*\n  if \(aColor\.a <= -130\.0\) \{\n[\s\S]*?\n  \}\n/, "");
+  const priorFragment = context.window.__ordinaryRigProof[1]
+    .replace(/#ifndef PLAIN\n\/\/ Face-local grain[\s\S]*?\n#endif\n/, "")
+    .replace("  if (vMatrixMarks < 0.0) base = roomFinish(base, -vMatrixMarks, n);\n  float marks = max(vMatrixMarks, 0.0);\n", "")
+    .replace("floor(marks *", "floor(vMatrixMarks *").replaceAll("mod(marks,", "mod(vMatrixMarks,");
+  const vertex = restored(priorVertex, [
     [`// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
 // can work out, and a portal, which has no colour of its own, sends its view in vColor.
 flat out vec4 vParams;
@@ -65116,7 +65183,7 @@ flat out float vSmokeOpacity;
   vShadow = uLightViewProj * w;
 `],
     ["uniform float uCanvasSurface;\n", "uniform mat4 uLightViewProj;\nuniform float uCanvasSurface;\n"]]);
-  const wholeFragment = restored(context.window.__ordinaryRigProof[1], [
+  const wholeFragment = restored(priorFragment, [
     [`// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
 flat in vec4 vParams;
 uniform mat4 uLightViewProj;
@@ -65173,6 +65240,10 @@ uniform mat4 uLightViewProj;
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
+    ordinaryHashes[0] === "1349996a440ec72fa53c0380f7130c8f0bbc32b73636d95fbebcfe971363180d" &&
+    ordinaryHashes[1] === "8d28a8ef27d19f812d733c0f8f4d241efee16a482c2319cab0be267ef67385ff" &&
+    createHash("sha256").update(priorVertex).digest("hex") === "f71cf200395fc1410b2b3f39e262bb62db0adb54a334d79578b334ab69317288" &&
+    createHash("sha256").update(priorFragment).digest("hex") === "6a5c8615db559f8466dbe82c6e0f2c28fc7f5de15a6589de07320da1ced36229" &&
     affineVertex !== vertex && createHash("sha256").update(affineVertex).digest("hex") === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
     createHash("sha256").update(glassFragment).digest("hex") === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&

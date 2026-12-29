@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { islandShared } from "./island-shared.js";
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { parseLaptop } from "./bedroom-laptop.js";
 export { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
@@ -109,7 +110,8 @@ import "../../src/js/reaction-policy.js";
 //                 { t: "link", to, on }          ask player `to` for a voice link, or take this player's ask back (see Voice links below)
 //                 { t: "link-all" }              link with everyone here who has asked this player, or with nobody waiting take back all its asks
 //                 { t: "chalk", v, k, ... }     the EntropyLab chalkboard: `take` or `drop` the board, or an edit by
-//                                                whoever holds it, on board layout `v` (chalk-board.js VERSION; see
+//                                                whoever holds it, on board layout `v` (chalk-board.js VERSION) and the
+//                                                board numbered `b`, the `n` of the last one sent to this page (see
 //                                                CHALK_HZ below)
 //                 { t: "wallet", k, u, ... }   DSB Land: one of the driven Ooga's free hardware wallets taken, set
 //                                                down, picked up, thrown or blown (see WALLET_CAP below)
@@ -164,8 +166,8 @@ import "../../src/js/reaction-policy.js";
 //                                            declined { from, reason? }, withdrawn { from, reason? } (reason "left"
 //                                            when the other page left), closed { from, reason },
 //                                            data { from, d }, and to its sender ok { n, to } or refused { to, n?, reason }
-//                 chalk-board { marks, editor }  after welcome: the chalkboard as the room holds it, and who holds it
-//                 chalk-lock { id }          who holds the chalkboard now (0 for nobody), to everyone
+//                 chalk-board { marks, editor, n, from?, open? }  after welcome: the chalkboard as the room holds it, and who holds it
+//                 chalk-lock { id, from? }   who holds the chalkboard now (0 for nobody), to everyone
 //                 chalk { id, k, ... }       the holder's edit, to everyone else; chalk-refused { why, name? } to a
 //                                            page whose take was refused (`away`, `busy` with the holder's name)
 //                 wallet { k, w }            another player's wallet event, to their zone: `w` is the wallet as
@@ -374,7 +376,8 @@ export const CONTROL_BURST = 20;
 // moving off, changing zone or body, or leaving lets it go. A holder silent for CHALK_IDLE_MS can be taken over by the
 // next Ooga to ask, so nobody holds it for good, with no timer. Edits arrive batched (a line's points, typed
 // characters) at most CHALK_HZ a second. An edit over the rate is dropped unanswered; one that does not apply, or one
-// from a holder whose earlier edits were dropped, sends the holder the board as the room has it instead (CHALK_TELL_MS). The board goes to storage at most every CHALK_SAVE_MS while someone writes, at
+// from a holder whose earlier edits were dropped, sends the holder the board as the room has it instead (CHALK_TELL_MS),
+// and so does letting go after a drop. The board goes to storage at most every CHALK_SAVE_MS while someone writes, at
 // once on a wipe, and when the holder lets go, never for each point.
 export const CHALK_HZ = 30;
 export const CHALK_BURST = 30;
@@ -629,7 +632,7 @@ export const parseClientMessage = (text) => {
     if (msg.v !== CHALK.VERSION) return null;
     if (msg.k === "take" || msg.k === "drop") return { t: "chalk", k: msg.k };
     const op = CHALK.parse(msg);
-    return op ? { t: "chalk", ...op } : null;
+    return op ? { t: "chalk", ...op, ...(Number.isSafeInteger(msg.b) ? { b: msg.b } : {}) } : null;
   }
   if (msg.t === "door") {
     if (msg.op === "ask") return (msg.dir === "in" || msg.dir === "out") && sphereRoom(msg.room)

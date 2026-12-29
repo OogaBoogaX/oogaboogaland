@@ -1136,7 +1136,7 @@
     const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
     // Keep one island light and give the first burning fixture (the hearth first) a slot
     // before the room spends the rest. The fallback shares six lights across all of them.
-    const roomFire = (BL.bedroomInteriors?.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt?.(camera.target);
+    const roomFire = headquarters?.mainRooms?.fireAt?.(camera.target);
     const fireWanted = roomFire ? roomFire.wanted() : 0;
     const available = tierLimit - pickupReserved - 1;
     const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(eye, available - (fireWanted ? 1 : 0)) : 0;

@@ -100,7 +100,10 @@
     const fittings = design && BL.bedroomDesign.valid(design);
     const root = row.layout?.palette ? BL.mainRoom.dress(local, { ...row, portable: true, privatePreview: true }, pieces, camera, size) : createNode();
     const interior = row.layout?.interior && row.art;
-    if (interior) BL.roomArt.install(root, BL.roomData.publication(row.art));
+    if (interior) {
+      BL.roomArt.install(root, BL.roomData.forDisplay(row.art));
+      root.artLights?.preview(opts);
+    }
     root.visible = true;
     const parts = [], plank = (x, y, z, w, h, d, color, emissive = 0) =>
       parts.push(BL.models.box({ w, h, d, color, emissive, offset: { x, y, z } }));

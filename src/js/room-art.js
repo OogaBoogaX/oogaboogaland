@@ -4,9 +4,37 @@
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
   const vector = ([x, y, z]) => ({ x, y, z });
+  // Reuse the hub's room fire slots. Transform each lamp once, with the
+  // same yaw and floor as the artwork. Nothing registers outside this group.
+  const lightsFor = (root, lamps) => {
+    const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y), origin = root.position;
+    const sources = lamps.map(({ position: [x, y, z], color, reach, strength, flicker }) => {
+      const [r, g, b] = BL.math.hexToRgb(color), k = strength / 255;
+      return { x: origin.x + c * x + s * z, y: origin.y + y, z: origin.z - s * x + c * z,
+        reach, r: r * k, g: g * k, b: b * k, flicker };
+    });
+    let time = 0;
+    const sample = (now, reduced) => { time = reduced ? 0 : now; };
+    const light = (opts, count = sources.length) => {
+      const out = opts.lights;
+      for (let i = 0; i < count; i++) {
+        const lamp = sources[i], at = opts.lightCount++ * 8;
+        const k = lamp.flicker && time ? .94 + .04 * Math.sin(7 * time + i) + .02 * Math.sin(17 * time + 3 * i) : 1;
+        out[at] = lamp.x; out[at + 1] = lamp.y; out[at + 2] = lamp.z; out[at + 3] = lamp.reach;
+        out[at + 4] = lamp.r * k; out[at + 5] = lamp.g * k; out[at + 6] = lamp.b * k; out[at + 7] = 1;
+      }
+    };
+    const preview = opts => {
+      if (!opts.lights || opts.lights.length < sources.length * 8) opts.lights = new Float32Array(sources.length * 8);
+      opts.lightCount = 0;
+      light(opts);
+    };
+    return { sample, wanted: () => sources.length, light, preview };
+  };
   const install = (root, data, light = "day") => {
     const { createNode, addChild } = BL.scene;
     const decode = BL.roomData.array;
+    if (data.lights?.length) root.artLights = lightsFor(root, data.lights);
     const images = data.pictures.map(p => {
       const canvas = document.createElement("canvas");
       canvas.width = p.width;
@@ -25,12 +53,14 @@
     const meshes = data.geometries.map(g => {
       const sizes = decode(g.sizes, Uint8Array), indices = decode(g.index, Uint32Array);
       const colors = decode(g.colors, Uint8Array), glow = decode(g.emissive, Float64Array);
+      const materials = g.materials && decode(g.materials, Uint8Array);
       const mesh = { verts: Array.from(decode(g.verts, Float32Array)), faces: [], lines: [],
         smooth: g.smooth, castShadow: g.castShadow, glass: g.glass, lightBeam: g.beam };
       let cursor = 0;
       for (let i = 0; i < sizes.length; i++) {
         const face = { i: Array.from(indices.subarray(cursor, cursor + sizes[i])), color: Array.from(colors.subarray(i * 3, i * 3 + 3)) };
         if (glow[i] !== -1) face.emissive = glow[i];
+        if (materials?.[i]) face.roomMaterial = materials[i];
         mesh.faces.push(face);
         cursor += sizes[i];
       }
@@ -291,11 +321,12 @@
     const digest = await BL.roomData.digest(art);
     signal.throwIfAborted();
     if (digest !== site.layout.interior) throw new Error("Interior changed");
-    const sweeps = [], data = BL.roomData.publication(art, sweeps);
+    const sweeps = [], data = BL.roomData.forDisplay(art, sweeps);
     const group = BL.scene.createNode({ position: { x: room.x, y: room.floor, z: room.z },
       rotation: { x: 0, y: Math.PI - room.angle, z: 0 }, visible: false });
     const nodes = install(group, data);
-    const control = actionsFor(data, nodes, matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const control = actionsFor(data, nodes, motion.matches);
     if (data.interactions.length) group.artActions = visitor(room, group.rotation.y, data, control, sweeps,
       () => group.visible && site.group === group && allowed(), solo, site, walkable);
     let night = false;
@@ -307,6 +338,7 @@
           nodes.get(n.name).glow = dark ? n.night : n.day;
         }
       }
+      group.artLights?.sample(time, motion.matches);
       group.artActions?.step(time, actors, player, feet);
       control.sample(time, dark, group.artActions?.obstructed);
     };

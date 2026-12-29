@@ -10,12 +10,19 @@ import { inspectInterior, migrationReview } from "./room-geometry.mjs";
 
 // Run in the detached preview. Share a mesh across all instances and a
 // canvas across all uses of the same picture within this draw.
-const install = (root, data, light, frame, controller) => {
+const install = (root, opts, data, light, frame, controller) => {
   const { addChild } = BL.scene;
   const nodes = BL.roomArt.install(root, data, light);
   const state = controller(data, nodes, frame.reduced);
   for (const id of frame.ids) if (!state.use(id, 0, 0)) throw new Error("Unavailable preview action");
-  state.sample(frame.time);
+  const sample = time => {
+    state.sample(time);
+    if (root.artLights) {
+      root.artLights.sample(time, frame.reduced);
+      root.artLights.preview(opts);
+    }
+  };
+  sample(frame.time);
   if (state.seat) {
     const cave = BL.models.caveman(BL.characters.traitsFor("obl:room-preview", "Room preview", true));
     BL.crew.preparePresentation(cave);
@@ -25,7 +32,7 @@ const install = (root, data, light, frame, controller) => {
     cave.root.rotation.y = state.seat.yaw;
     addChild(root, cave.root);
   }
-  return state.sample;
+  return sample;
 };
 
 // Record only this detached WebGL canvas. No device capture, audio or
@@ -106,7 +113,8 @@ await withRoomPage(async page => {
     if (!pilot) process.exitCode = 1;
     return;
   }
-  const data = JSON.parse(text), frames = [];
+  const data = globalThis.BL.roomData.expand(JSON.parse(text)), frames = [];
+  const expanded = JSON.stringify(data);
   const add = (name, ids = [], time = 0) => frames.push({ name, ids, time, reduced });
   add("day");
   add("night");
@@ -123,7 +131,7 @@ await withRoomPage(async page => {
   for (const frame of frames) {
     const video = frame.name === "actions";
     const light = frame.name === "night" ? "night" : "day";
-    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
+    const hook = `(root, opts) => (${install})(root, opts, JSON.parse(${JSON.stringify(expanded)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
     const installFrame = cutaway === undefined ? hook : `Object.assign((${hook}), {viewHeight: ${cutaway}})`;
     const image = await page.evaluate(`(${draw})("preview", ${JSON.stringify(layout)}, ${installFrame}, ${video ? record : "null"})`);
     if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
