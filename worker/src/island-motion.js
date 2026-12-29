@@ -190,6 +190,8 @@ export function islandMotion(room) {
   }
   function changed(p) {
     const at = entries.get(p.id);
+    // A fighter off the main island has left the fight: under a new membership the arena gives it to the other.
+    if (at && p.sharedFight && p.zone !== OUTSIDE && at.zone === OUTSIDE) p.motionSession = null;
     // Nothing of a player who neither was nor is linked is in the plan.
     if (!at && !eligible(p)) {
       p.motionSession = null;

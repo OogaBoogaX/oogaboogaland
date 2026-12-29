@@ -75,6 +75,8 @@ export const motionView = (subscription, shared = null, table = null) => {
   // What this listener was last sent of each row, in columns: a plaza has a million such pairs.
   const sent = new Float64Array(at.length).fill(-1), sentAt = new Float64Array(at.length).fill(-Infinity);
   const rate = new Uint8Array(at.length).fill(30), chairs = new Map();
+  // Rows with no sample yet when a view was replayed whole: the first one each gets is still part of that replay.
+  const owed = new Uint8Array(at.length);
   function offer(slot, usual, tick, replay) {
     const i = at[slot], every = reduced[slot] && !important[slot] ? Math.max(usual, 6) : usual;
     const promoted = every < rate[slot];
@@ -132,11 +134,16 @@ export const motionView = (subscription, shared = null, table = null) => {
       let n = 0, all = 0;
       for (let slot = closed ? at.length : 0; slot < at.length; slot++) {
         const i = at[slot];
-        if (sequence[i] < 0) continue;
+        if (sequence[i] < 0) {
+          if (replay) owed[slot] = 1;
+          continue;
+        }
+        const late = owed[slot];
+        owed[slot] = 0;
         if (places[i] !== place) {
           // Once more to a listener who had them, so their page lets them go. A new view cannot know who that was.
           here[slot] = 0;
-          if (replay || sent[slot] >= 0) selected.push(rows[i]);
+          if (replay || late || sent[slot] >= 0) selected.push(rows[i]);
           sent[slot] = -1; sentAt[slot] = -Infinity; rate[slot] = 30;
           chairs.delete(slot);
           continue;

@@ -64,11 +64,13 @@ const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.i
   q.until > Date.now() && q.until <= Date.now() + 2500;
 
 // Leaving for a venue ends directory membership immediately. The old pose
-// may outlive it. Seed only the generations in this plan, also on a cold wake.
-function seed(env, owner, members) {
+// may outlive it. Seed only the generations in this plan, also on a cold wake. A bare position does not say which
+// land it is in. Its home sends both at the next renewal, or at once after a transfer.
+async function seed(env, owner, members) {
   const generations = [];
   for (const p of members) if (p.owner === owner) generations.push(p.generation);
-  return env.MOVEMENT_CONTROL.baseline(owner, generations);
+  const batch = await record(env.MOVEMENT_CONTROL.baseline(owner, generations));
+  return batch?.ok ? { ...batch, accepted: batch.accepted.filter(p => !p.bare) } : batch;
 }
 
 async function installGraph(env, snapshot, edges, retired, rotation, round) {

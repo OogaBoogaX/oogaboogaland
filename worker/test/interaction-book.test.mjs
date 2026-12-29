@@ -105,7 +105,8 @@ function arenaHost(t, authority = false) {
   const { a, b, storage, people, db } = fixture();
   let now = 10000, host, latest, lose;
   t.mock.method(Date, "now", () => now);
-  const directory = { storage, current: id => people.get(id) };
+  // A linked membership is always labelled `outside`, whichever land the player is in.
+  const directory = { storage, current: id => people.has(id) ? { ...people.get(id), zone: "outside" } : undefined };
   const env = { ENVIRONMENT: "staging", MOVEMENT_AUTHORITY: authority ? "1" : "0", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {},
     INTERACTION_PILOT: "1", DUEL_PILOT: "1", MOVEMENT_CONTROL: { command(q) {
       latest = q;
@@ -191,6 +192,26 @@ test("regression: the outside cylinder matches the playable body, and spectators
   assert.equal(view.flags, 16, "the new start takes the lingering flag");
   hear({ op: "unwatch", id: 18 });
   assert.equal(view.flags, 15);
+});
+
+test("regression: a fighter who leaves the main island as the fight starts loses it to the other at once (#2014)", async t => {
+  for (const lost of [false, true]) {
+    const f = arenaHost(t), { a, b, env, invoke } = f, home = env.ROOM.getByName("island:1"), pose = home.duelPose, deliver = home.duelDelivery;
+    a.motionSession = a.session;
+    home.motion.changed = p => { if (!p.motionSession) p.session = p.motionSession = "after-" + p.session; };
+    await invoke(a, { op: "challenge", to: b.id });
+    // Their home answers for them, then they step onto a bridge before the start comes, or the start never does.
+    home.duelPose = function (...args) { const at = pose.apply(this, args); a.zone = "between"; return at; };
+    if (lost) home.duelDelivery = () => {};
+    await invoke(b, { op: "accept", to: a.id });
+    assert.equal(b.ws.at(-1).op, "start");
+    home.duelDelivery = deliver;
+    await invoke(a);
+    await invoke(b);
+    const end = b.ws.find(m => m.op === "end");
+    assert.deepEqual([end?.winner, end?.reason], [b.id, "left"], lost ? "lost" : "late");
+    t.mock.restoreAll();
+  }
 });
 
 test("contract: outside authority ignores all hit claims and resolves the admitted attack, aim and head height once", async t => {
