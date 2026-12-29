@@ -1,7 +1,7 @@
 /* While the title card is up the panel waits behind it, and comes back when it closes. */
-.chess:has(> [data-intro]:not([hidden])) .chess-panel,
-.chess:has(> [data-intro]:not([hidden])) .panel-edge,
-body:has(#chess > [data-intro]:not([hidden])) #act {
+.chess:has([data-intro]:not([hidden])) .chess-panel,
+.chess:has([data-intro]:not([hidden])) .panel-edge,
+body:has([data-intro="chess"][data-shown="card"]) #act {
   visibility: hidden;
 }
 
@@ -64,6 +64,11 @@ body:has(#chess > [data-intro]:not([hidden])) #act {
     grid-template-columns: max-content minmax(0, 1fr);
     column-gap: 8px;
     align-items: baseline;
+  }
+
+  /* Its long go button keeps to one line beside the way out. */
+  [data-intro="chess"] .actions {
+    grid-template-columns: auto auto;
   }
 }
 

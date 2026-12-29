@@ -2350,7 +2350,7 @@
           <p class="chess-first" data-chess="first" hidden></p>
           <div class="chess-coach" data-chess="coach" hidden>
             <p class="slab" data-chess="coach-line" role="status">Your coach watches every move you make.</p>
-            <button type="button" data-chess-action="hint" data-chess="hint">Hint</button>
+            <button type="button" class="menu-button" data-chess-action="hint" data-chess="hint">Hint</button>
           </div>
           <p class="section-head">Taken</p>
           <p class="chess-taken"><small>Bone took</small><span data-chess="taken-w">nothing yet</span></p>
@@ -2358,10 +2358,10 @@
           <p class="section-head">Moves</p>
           <ol class="chess-moves" data-chess="moves" aria-label="Moves played. Choose one to see the board after it"></ol>
           <div class="chess-steps">
-            <button type="button" data-chess-action="step" data-chess-ply="-1" aria-label="One move back">‹</button>
-            <button type="button" data-chess-action="step" data-chess-ply="1" aria-label="One move on">›</button>
-            <button type="button" data-chess-action="live" data-chess="live" hidden>Now</button>
-            <button type="button" class="chess-resume" data-chess-action="resume" data-chess="resume" hidden>Play on from here</button>
+            <button type="button" class="menu-button" data-chess-action="step" data-chess-ply="-1" aria-label="One move back">‹</button>
+            <button type="button" class="menu-button" data-chess-action="step" data-chess-ply="1" aria-label="One move on">›</button>
+            <button type="button" class="menu-button" data-chess-action="live" data-chess="live" hidden>Now</button>
+            <button type="button" class="menu-button chess-resume" data-chess-action="resume" data-chess="resume" hidden>Play on from here</button>
           </div>
           <div class="actions" data-chess="controls">
             <button type="button" data-chess-action="view" data-chess="view">Board</button>
@@ -2415,8 +2415,10 @@
           <li><b>Leaders</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
           <li><b>Come back to it</b><small>Get up from a table, or leave, and your game waits for you.</small></li>
         </ul>
-        <button type="button" class="game-intro-go" data-action="intro-go">Enter Ooga's Gambit</button>
-        <button type="button" data-action="leave">Exit Game</button>
+        <div class="actions">
+          <button type="button" class="game-intro-go" data-action="intro-go">Enter Ooga's Gambit</button>
+          <button type="button" data-action="leave">Exit Game</button>
+        </div>
       </section>
     </div>
     <!-- The donation dialog (#donation-popup) is built here by donation-popup.js, shared with Ooga Chat. -->
