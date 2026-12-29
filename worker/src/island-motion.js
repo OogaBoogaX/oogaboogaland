@@ -620,6 +620,8 @@ export function islandMotion(room) {
       return !!(peers && !refresh && plan?.expiresAt > Date.now() && this.assignment(p) &&
         peers.sees(p, id, generation));
     },
+    // How many players of other homes `p` is being sent.
+    across: p => peers?.count(p) || 0,
     deadline() {
       // A pass in progress asks for its own alarm when it ends. Until then the
       // room keeps what is already named: the next probe and the next renewal,

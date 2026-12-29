@@ -321,6 +321,8 @@ function roomZones(room, t, current) {
         + (s.held ? ' <span class="pill warn">held</span>' : "")
         + '<div class="meta">' + esc((s.body || "no Ooga") + " · " + (s.hub ? "hub" : "away from hub") + (s.visible ? "" : " · tab hidden")
         + " · voice " + s.voice + (s.voice !== "off" && s.muted ? " (muted)" : "") + (s.pulled ? " · hears " + s.pulled : "")
+        + (s.home ? " · seated by " + s.home : "")
+        + (s.here === undefined ? "" : " · sent " + s.here + " here" + (s.linked ? " + " + s.across + " from other homes" : ""))
         + " · on for " + dur(room.lastSeen - s.since) + " at report · heard " + dur(heard) + " ago") + "</div></div>";
     }
     html += "</div>";
@@ -345,6 +347,8 @@ function describe(e) {
   var f = e.fields || {}, obj = label(e.key), who = (e.login || "") + (e.key.indexOf("Room:") === 0 || !e.login ? "" : " @ " + obj);
   switch (e.kind) {
     case "join": return ["join", "join", who + (f.replaced ? " · replaced their older tab" : "") + (f.zone ? " · in " + f.zone : "")];
+    case "move": return [f.result === "arrived" ? "zone" : "drop", "move", who + " · " + f.from + " → " + f.to + " · " + f.result + (f.why ? " (" + f.why + ")" : "")
+      + (f.ms !== undefined ? " · " + f.ms + " ms" : "") + (f.home ? " · home " + f.home : "")];
     case "full": return ["drop", "refused", who + " · room full"];
     case "leave": {
       var how = f.reason || "closed";

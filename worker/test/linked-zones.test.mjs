@@ -382,3 +382,30 @@ test("contract: two homes share actions, health, a raised hand and a hat in a la
   await until(() => heard(friend, well, "hp").length && heard(friend, well, "hand").length, "well, with the hand down");
   assert.deepEqual([heard(friend, well, "hp").at(-1).v, heard(friend, well, "hand").at(-1).on], [100, false]);
 });
+
+test("contract: each home counts who it sends a player, its own and the other homes', by the land they stand in", async t => {
+  const w = world(t), people = [];
+  for (let id = 1; id <= 6; id++) people.push(await w.join(id));
+  for (const p of people) { p.zone("byzantine-keep"); p.pose(p.id, 1, 1); }
+  const rows = () => new Map([...w.homes.values()].flatMap(({ room }) => room.inspectState(true).rows).map(r => [r.id, r]));
+  const others = (p, zone) => people.filter(q => q !== p && protocol.seenTogether(q.p.zone, zone));
+  const right = () => {
+    const now = rows();
+    return people.every(p => {
+      const near = others(p, p.p.zone), here = near.filter(q => q.home === p.home).length, r = now.get(p.id);
+      return r.home === p.home && r.linked && r.here === here && r.across === near.length - here;
+    });
+  };
+  await w.until(right, "all six in Valhodl");
+  assert.ok([...rows().values()].every(r => r.here + r.across === 5));
+  // A page that dropped is sent nothing while its place is held.
+  Object.assign(people[5].p, { held: true });
+  assert.deepEqual([rows().get(6).here, rows().get(6).across], [0, 0]);
+  Object.assign(people[5].p, { held: false });
+  // One leaves for another land: gone from everyone's count, and sent nobody.
+  people[0].zone("lab.hall"); people[0].pose(1, 1, 1);
+  await w.until(right, "one in the lab");
+  const alone = rows().get(1);
+  assert.deepEqual([alone.here, alone.across], [0, 0]);
+  assert.doesNotMatch(JSON.stringify(alone), new RegExp(people[0].p.seat.key));
+});

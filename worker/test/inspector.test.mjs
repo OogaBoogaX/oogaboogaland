@@ -766,3 +766,19 @@ test("the page and its feed are a 404 to everyone the allowlist does not name", 
   assert.equal((await worker.fetch(request("/api/inspect/ws", { ...ws, "x-viewer-id": "1" }), env)).status, 200);
   assert.equal(forwarded.headers.get("x-viewer-id"), "7", "the viewer is who the session says");
 });
+
+test("contract: an upgrade no island server could seat is one line from the Worker itself", async () => {
+  const SITE = "https://site.test", FAR = 4102444800;
+  const player = { id: 7, login: "ooga-dev", banned_at: null, created_at: 1, token_hash: "h", expires_at: FAR, last_used_at: FAR };
+  const DB = { prepare: () => ({ bind: () => ({ first: async () => player, run: async () => ({}) }) }), batch: async () => [] };
+  const { worker } = routeFixture(), INSPECTOR = binding();
+  const env = { SITE_ORIGIN: SITE, DB, INSPECTOR, INSPECTOR_IDS: "7", ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOTION_CONTROL: {},
+    MOVEMENT_CONTROL: { command: async () => ({ ok: false, code: "full" }) } };
+  const reply = await worker.fetch(new Request(SITE + "/room", { headers: { origin: SITE, upgrade: "websocket", cookie: "__Host-obl_session=held" } }), env, { waitUntil() {} });
+  assert.equal(await reply.text(), "Island full");
+  await flush();
+  const [r] = INSPECTOR.reports;
+  assert.equal(r.name, "edge");
+  assert.deepEqual(cleanReport(r).events.map(({ kind, id, login, fields }) => ({ kind, id, login, fields })),
+    [{ kind: "move", id: 7, login: "ooga-dev", fields: { from: "unknown", to: "island", result: "full" } }]);
+});
