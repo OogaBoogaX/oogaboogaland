@@ -65,6 +65,8 @@
     "X_CLIENT_ID": "SkNWYXRycmFpLWt4Z1hHSUl6RzM6MTpjaQ",
     // The production Realtime SFU app, for voice. Without it voice says unavailable.
     "REALTIME_APP_ID": "c7ad1d5bf43116572f082ebe18011061",
+    // A microphone that hears nothing sends almost nothing, on the island and in Ooga Chat (voice-quiet.js). "0" turns it off.
+    "VOICE_DTX": "1",
     // Where a hosted game's instance (GAMES, worker/src/game-host.js) is made: eastern North America. Only an object's
     // first making reads it, and it stays there; moving one takes a new version in worker/src/games.js.
     "GAME_LOCATION_HINT": "enam"

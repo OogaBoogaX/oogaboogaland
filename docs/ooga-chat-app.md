@@ -454,7 +454,7 @@ hear this zone.", and the next tap or key plays every voice. A receiver that fai
 **Speaking.** Join voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
 click, and turns its track off before anything can carry it; then asks the feed for a lease (`setRole: speaker`, whose
 `result` names the lease's generation, `you.lease`); then `publish/open`, `publish/offer` (one sendonly audio track)
-and, once connected, `publish/ready`. With `VOICE_DTX=1` on the Worker the offer's answer says `dtx: true`: the page asks Opus for its
+and, once connected, `publish/ready`. With `VOICE_DTX=1` on the island's Worker, as staging and production set it, the offer's answer says `dtx: true`: the page asks Opus for its
 silence mode and primes the encoder before `publish/ready` (`voice-quiet.js`; **Silence** in `docs/auth-and-presence.md`), so a
 quiet stage sends its listeners almost nothing. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
 microphone, a refusal (`speaker_capacity`, `source_in_use`, `capability_required`) or a failed connection returns to

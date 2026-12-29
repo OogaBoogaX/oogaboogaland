@@ -64,7 +64,9 @@
     // until the X_CLIENT_SECRET secret is set too.
     "X_CLIENT_ID": "SkNWYXRycmFpLWt4Z1hHSUl6RzM6MTpjaQ",
     // The staging Realtime SFU app, for voice. Without it voice says unavailable.
-    "REALTIME_APP_ID": "7a612c25157c668f433c6167adb3887e"
+    "REALTIME_APP_ID": "7a612c25157c668f433c6167adb3887e",
+    // A microphone that hears nothing sends almost nothing, on the island and in Ooga Chat (voice-quiet.js). "0" turns it off.
+    "VOICE_DTX": "1"
     // Secrets, never here: `wrangler secret put GITHUB_CLIENT_SECRET --config wrangler.staging.jsonc`, and REALTIME_SECRET.
     // Optional, for the games the Worker hosts (GAMES, worker/src/game-host.js): GAME_LOCATION_HINT, a region such as
     // "enam" an instance's object is made in (else near whoever first connects; it stays there), and GAME_DEBUG_IDS,
