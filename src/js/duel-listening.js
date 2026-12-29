@@ -43,7 +43,7 @@
       }
       return false;
     };
-    return { apply, clear, muted: (player, self) => player !== self && partners.has(player) && partners.get(player) !== self };
+    return { apply, clear, partner: (player, self) => partners.get(self) === player, muted: (player, self) => player !== self && partners.has(player) && partners.get(player) !== self };
   };
   BL.duelListening = { create };
 })();

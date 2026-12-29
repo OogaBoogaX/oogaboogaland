@@ -1140,8 +1140,10 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-Every HQ and B1 bedroom has **Room controls** at the top of the screen.
-Open it for sound levels and the actions available to you in that room.
+In HQ and B1, open **Room controls** at the top of the screen for available room actions.
+Use **Menu → Sound** for game audio and voices.
+Guests in a [screen sharing room](bedroom-laptop.md) can adjust their own volume and go fullscreen
+directly from the bar. The room button appears when they have a room or a door action.
 If you own a room, the card follows you throughout HQ and B1. At another
 door, choose **Nearby room** to see its actions and **My room** to return.
 Closing the card also returns it to your room. Holding the door open and

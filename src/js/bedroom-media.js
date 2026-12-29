@@ -43,7 +43,6 @@
     panel.className = "bedroom-media";
     panel.setAttribute("aria-label", "Room media");
     live.className = "bedroom-live";
-    const menu = { panel, live, room: site.room };
     const summary = element(live, "small"), heading = element(panel, "strong", "Laptop");
     heading.className = "sound-mixer-here";
     const body = element(panel, "div");
@@ -65,33 +64,66 @@
       input.type = "range"; input.min = min; input.max = max; input.value = initial;
       const paint = () => {
         value.textContent = input.value + "%";
+        input.setAttribute("aria-valuetext", value.textContent);
         input.style.setProperty("--fill", (input.valueAsNumber - min) * 100 / (max - min) + "%");
       };
       input.oninput = () => { paint(); change(input.valueAsNumber); };
       paint();
-      return { row, input, paint };
+      return { row, label, input, paint };
     };
-    const sound = element(body, "section");
-    const enable = button(sound, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
+    const sound = element(body, "section"), personal = element(sound, "div");
+    personal.className = "bedroom-personal";
+    const menu = { panel, live, sound, room: site.room };
+    const listen = () => tab?.listen().catch(() => BL.hud.toast("Could not resume shared audio."));
     const needsGesture = needed => {
       enable.hidden = !needed;
-      sound.hidden = !needed && !tab.monitor;
+      sound.hidden = !needed && !tab.monitor && expand.hidden;
     };
-    const volume = slider(sound, "Volume", 0, 100, 70, value => tab?.volume(value / 100));
+    // One personal level, including before the first frame and between shares.
+    // Only the local monitor hears this change. Never change the relay.
+    let resumeLevel = 70;
+    const adjust = value => {
+      if (value) resumeLevel = value;
+      mute.dataset.silent = String(!value);
+      mute.title = value ? "Mute screen share for me" : "Restore screen share volume";
+      mute.setAttribute("aria-label", mute.title);
+      tab?.volume(value / 100);
+      // Changing the level is also a playback gesture while the card is folded.
+      if (value && tab?.monitor && !enable.hidden) listen();
+    };
+    const volume = slider(personal, "Volume", 0, 100, resumeLevel, adjust);
+    volume.row.className = "sound-mixer-row bedroom-volume";
+    volume.label.textContent = "Screen";
+    volume.input.setAttribute("aria-label", "Screen share volume");
+    volume.input.title = "Screen share volume for me";
+    volume.input.onpointerup = () => volume.input.blur();
+    const mute = button(volume.row, "", e => {
+      volume.input.value = volume.input.valueAsNumber ? 0 : resumeLevel;
+      volume.paint();
+      adjust(volume.input.valueAsNumber);
+      if (e.detail) mute.blur();
+    });
+    mute.className = "poker-mute";
+    mute.append(document.querySelector("#poker-now .poker-mute svg").cloneNode(true));
+    const enable = button(personal, "Enable audio", listen);
+    enable.className = "menu-button";
+    enable.hidden = true;
+    adjust(resumeLevel);
     // The owner frames the picture sent to both room displays and guests.
     // Fullscreen fit below is a local choice and never changes that picture.
     const framing = element(body, "section");
     let fill = true;
-    const sizing = button(framing, "Fit entire picture", () => {
+    const sizing = button(framing, "", () => {
       fill = !fill;
       sizePicture();
     });
     const sizePicture = () => {
-      sizing.textContent = fill ? "Fit entire picture" : "Fill video";
+      sizing.textContent = fill ? "Fit picture for everyone" : "Fill screen for everyone";
       zoom.row.hidden = !fill;
       tab.crop.set(fill, fill ? zoom.input.valueAsNumber / 100 : 1);
     };
     const zoom = slider(framing, "Zoom", 100, 200, 100, sizePicture);
+    zoom.label.textContent = "Zoom for everyone";
     // The host can show the source directly, without baking the desk's
     // 16:9 padding into fullscreen. The video stays muted in both views.
     const viewer = element(stage, "div");
@@ -107,13 +139,17 @@
     };
     fit.className = "menu-button";
     button(bar, "Exit fullscreen", exit).className = "menu-button";
-    const full = button(body, "Fullscreen", () => {
+    const expand = button(volume.row, "", () => {
       const fitted = !tab.crop || !fill;
       viewer.classList.toggle("fitted", fitted);
       fit.textContent = fitted ? "Fill screen" : "Fit picture";
       if (tab?.video && !tab.video.isConnected) viewer.insertBefore(tab.video, bar);
-      viewer.requestFullscreen().catch(() => note("Fullscreen unavailable in this browser."));
+      viewer.requestFullscreen().catch(() => BL.hud.toast("Fullscreen unavailable in this browser."));
     });
+    expand.title = "Fullscreen for me";
+    expand.setAttribute("aria-label", expand.title);
+    expand.append(BL.nativeIcons.line(["M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5"]));
+    expand.hidden = true;
     const rejoin = button(body, "Sync to room", () => youtube?.join());
     const release = () => {
       clearTimeout(closeTimer);
@@ -218,11 +254,11 @@
         if (seek) seek.hidden = !youtube;
       }
       framing.hidden = !owner || !tab?.crop;
-      full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
-      sound.hidden = !tab || !media.audio || !tab.monitor && enable.hidden;
-      volume.row.hidden = !tab?.monitor;
+      expand.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
+      if (!tab || !media.audio) enable.hidden = true;
+      sound.hidden = expand.hidden && (!tab || !media.audio || !tab.monitor && enable.hidden);
       rejoin.hidden = !youtube;
-      showMedia(owner || media ? menu : null);
+      showMedia(owner || media ? menu : null, personal, !owner && !youtube);
     };
     const receive = msg => {
       if (msg.key !== site.key || disposed) return;
@@ -304,6 +340,7 @@
     };
     const refresh = setInterval(watch, 3000);
     window.addEventListener("pagehide", leave);
+    showMedia(null, personal, true);
     write("watch");
     const sharing = () => owner && audience.audio && tab && stream?.active && Date.now() - responseAt <= 12000;
     return { site, receive, step, dispose, sharing, packet: (data, magic) => {

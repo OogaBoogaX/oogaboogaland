@@ -5690,6 +5690,22 @@ const characterChecks = async () => {
   for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
+  // What a builder keeps for good is held packed, and what cuts or copies it again leaves no loose faces behind on it:
+  // loose, the island's fitted clothes, signs and walking shapes cost a phone about 14 MB.
+  {
+    const C = BL.compactGeometry, D = BL.clankerDress, H = BL.hubModels, kept = [];
+    for (const outfit of ["suit0", "suit1", "poker", "jazz", "quartet", "waiter"]) {
+      const walk = (node, rig) => { if (node.geometry?.outline?.faces.length === 0 && node.geometry.characterPart && node !== rig.sleeveNode) kept.push(["worn " + outfit, node.geometry]); for (const child of node.children) walk(child, rig); };
+      const rig = D.look("ape:" + outfit, () => {});
+      walk(rig.root, rig);
+    }
+    const clothes = kept.length, sign = H.caveSign("Ooga Drop"), board = H.postSign("Ooga Drop", 0.42, 0.5);
+    kept.push(["sign", sign], ["tree", H.tree(0).collisionGeometry]);
+    const loose = kept.filter(([, geo]) => !C.storageOf(geo) || C.storageOf(geo).legacy.size).map(([name]) => name);
+    const scaled = board.verts[0] === sign.verts[0] * 0.42 && !C.storageOf(board) && board.faces.length > sign.faces.length;
+    record("kept pieces: fitted clothes, signs and walking shapes stay packed, and a copy of a sign is its own loose mesh", clothes > 20 && !loose.length && scaled,
+      JSON.stringify({ clothes, loose, scaled }));
+  }
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
@@ -24996,6 +25012,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       media.receive({ key, owner: true, level: 0 });
       if (card.hidden) controls.click();
       const panel = card.querySelector(".bedroom-media");
+      const hostVolume = card.querySelector("#bedroom-volume")?.offsetWidth > 0;
       const hall = { x: 0, z: 0 };
       const inHall = (where, floor) => {
         net.zone = where;
@@ -25005,6 +25022,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const roaming = inHall("hq", room.floor) && inHall("hq-basement", H.basement.floor) && ops.join() === "watch";
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
+      const away = !document.querySelector(".hq-room-bar #bedroom-volume");
       controls.click();
       // Resting in a vacant bunk stops capture even without a furnished room.
       M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
@@ -25021,7 +25039,25 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
       }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
+      // A visitor can set their own level before playback, with no host actions or socket command.
+      rooms[0].owner = other;
+      account = {};
+      await visit(room);
+      media.receive({ key, owner: false, level: 0 });
+      const fader = document.querySelector(".hq-room-bar #bedroom-volume"), before = ops.length;
+      const expand = fader.parentNode.querySelector('[aria-label="Fullscreen for me"]');
+      const idle = fader.offsetWidth > 0 && fader.value === "70" && !expand.offsetWidth && !controls.offsetWidth;
+      fader.value = 36;
+      fader.dispatchEvent(new Event("input"));
+      const mute = fader.parentNode.querySelector("button");
+      mute.click();
+      const muted = fader.value === "0";
+      media.receive({ key, owner: false, level: 2, at: 1, media: { op: "tab", audio: false } });
+      mute.click();
+      const personalVolume = hostVolume && away && idle && muted && fader.value === "36" && expand.offsetWidth > 0 &&
+        !controls.offsetWidth && card.hidden && !card.querySelector(".bedroom-project") && ops.length === before;
       media.connect(null);
+      account = { home: key, offers: [] };
       rooms = [{ key, owner }];
       vacant = keys.filter(k => k !== dest);
       await visit(target);
@@ -25073,7 +25109,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest" &&
         canEdit && choice("Edit room")?.disabled;
       account = {}; rooms = []; await M.refresh();
-      return { roaming, basement, left, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
+      return { roaming, basement, left, personalVolume, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -35636,9 +35672,16 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       const join = box(note), returned = box(reopen), mapReturned = box(radar);
       reopen.click();
       BL.hud.placeMic();
-      const open = box(card);
-      return { alone, held, stacked, join, returned, open, rail, mapAlone, mapStacked, mapReturned,
-        fits: [alone, held, stacked, returned, open].every(clear),
+      BL.hud.showMic({ micWanted: true, publishing: true, muted: true }, true, true);
+      const covered = !note.offsetHeight && !card.hidden;
+      card.querySelector(".modal-close").click();
+      BL.hud.placeMic();
+      const restored = card.hidden && (${phone} ? !note.offsetHeight : note.offsetHeight > 0 && box(note).top >= box(reopen).bottom);
+      reopen.click();
+      BL.hud.showMic({ micWanted: true, held: true }, false, true);
+      const open = box(card), below = box(note);
+      return { alone, held, stacked, join, returned, open, below, covered, restored, rail, mapAlone, mapStacked, mapReturned,
+        fits: [alone, held, stacked, returned, open, below].every(clear),
         shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
           card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
     } finally {
@@ -35686,11 +35729,12 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
   }
   record("room banner: visible actions take the first free row, the card clears the controls and the touch radar fits below Menu on rotation",
-    result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
+    result.fits && result.shared && held.height > 0 && held.top >= stacked.bottom && open.top >= returned.top &&
+    result.covered && result.restored && result.below.top >= open.bottom && stacked.top === alone.top &&
     (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
-      result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&
+      result.mapStacked.top >= held.bottom && result.mapReturned.top === result.mapAlone.top &&
       result.portrait && result.range && result.landscape && result.short && result.drawer.shown && result.drawer.top >= result.drawer.button
-      : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+      : alone.top === rail.top && returned.top === rail.top && join.top >= returned.bottom),
     JSON.stringify(result));
 } });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
@@ -37873,9 +37917,12 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
       return h >>> 0;
     };
+    // A packed shape hashed as the plain lists it holds, so the baselines below stay those of the loose one.
+    const plain = g => { const u = BL.compactGeometry.storageOf(g) ? BL.compactGeometry.unpack(g) : g; return { ...u, verts: Array.from(u.verts) }; };
     let inward = 0, outward = 0, paired = true, winding = true, logoInner = 0, paintInner = Infinity;
     for (const node of site.outer.children) {
-      const g = node.geometry; if (!g) continue;
+      if (!node.geometry) continue;
+      const g = plain(node.geometry);
       const front = [], back = [];
       for (const f of g.faces) {
         const points = f.i.map(i => g.verts.slice(i * 3, i * 3 + 3)), normals = f.i.map(i => g.normals.slice(i * 3, i * 3 + 3));
@@ -37917,11 +37964,11 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       site.view({ x: T.worldX(x, z), y: T.place.y + y, z: T.worldZ(x, z) });
       views.push({ place, hidden: entrance.every(n => BL.scene.hiddenFromCamera(n) === hidden),
         visible: entrance.every((n, i) => n.visible === visible[i]), paintVisible: !BL.scene.hiddenFromCamera(site.outer) });
-      if (place === "hollow") hiddenCollisionHash = hash(site.shell.geometry.collisionGeometry);
+      if (place === "hollow") hiddenCollisionHash = hash(plain(site.shell.geometry.collisionGeometry));
     }
     site.view(__ooga.camera.position);
     return { inward, outward, paired, winding, logoInFront: logoInner > 0 && logoInner < paintInner,
-      exteriorHash: hash(exterior), collisionHash: hash(site.shell.geometry.collisionGeometry), masks, views, hiddenCollisionHash };
+      exteriorHash: hash(exterior), collisionHash: hash(plain(site.shell.geometry.collisionGeometry)), masks, views, hiddenCollisionHash };
   })()`);
   // Baselines from the previous one-sided shell, rounded only to avoid engine-specific last-bit trig differences.
   record("timechain inner surface: inward paint and logos face the eye with correct layer order, while exterior geometry and collision remain unchanged", result.inward === result.outward && result.inward > 0 && result.paired && result.winding && result.logoInFront && result.exteriorHash === 804869805 && result.collisionHash === 2719609463, JSON.stringify(result));
@@ -64651,10 +64698,20 @@ const keepSnapshotChecks = () => {
   }
   const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
   const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
-  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
-  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
-    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+  // A page's corners count up, a face wound the other way round having its points in that order instead.
+  const plain = (g) => { const { faces, legacy, offsets, indices, positions, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column and corner for corner what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.indices.every((i, n) => i === n) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
       && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
+  // The lab's repeated outfits and character parts alone cost a phone 27 MB while every mesh held its own.
+  const lists = ["positions", "offsets", "indices", "colors", "flags", "kinds"], twin = (move = 0) => { const g = P.unpack(saved, "many").next().value; g.verts[4000] += move; return C.pack(g, { immutable: true, renderOnly: true }); };
+  const first = twin(), second = twin(), moved = twin(0.35), of = (g, k) => C.storageOf(g)[k], cut = { lines: [], refilled: true };
+  const one = lists.filter((k) => of(first, k) !== of(second, k) && of(first, k).buffer !== of(second, k).buffer), apart = lists.filter((k) => of(first, k) !== of(moved, k) && of(first, k).buffer !== of(moved, k).buffer);
+  C.select(cut, first, [...many.faces.keys()]);
+  const before = JSON.stringify(Array.from(of(first, "colors"))); C.select(cut, first, [5, 4, 3, 2, 1]);
+  const own = lists.slice(1, 5).filter((k) => of(cut, k).buffer === of(first, k).buffer), whole = JSON.stringify(Array.from(of(first, "colors"))) === before;
+  record("packed meshes: lists that hold the same numbers are held once, one that differs keeps its own, and a mesh chosen again in place never writes into a shared one",
+    first !== second && !one.length && apart.join() === "positions" && !own.length && whole && of(direct, "indices").buffer.byteLength >= quads * 8, JSON.stringify({ one, apart, own, whole }));
 };
 
 const distributionAudioChecks = async () => {

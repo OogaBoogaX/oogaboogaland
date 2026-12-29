@@ -11,7 +11,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { hexToRgb, mulberry32 } = BL.math;
-  const { geometry, pushVert, face, box, bevelBox, lathe, glassVessel, ring, merge, cached, variants, characterGeometry, makeVox: vox, voxelGeometry: voxGeo, voxCoords, moved, turnedX, turnedY, turnedZ, along, prism } = BL.models;
+  const { geometry, pushVert, face, box, bevelBox, lathe, glassVessel, ring, merge, cached, packed, variants, characterGeometry, makeVox: vox, voxelGeometry: voxGeo, voxCoords, moved, turnedX, turnedY, turnedZ, along, prism } = BL.models;
   const blob = (v, { cx, cy, cz, rx, ry, rz, chip = 0, floor = -Infinity, rand, color }) => {
     for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
       for (let y = Math.max(floor, Math.floor(cy - ry)); y <= Math.ceil(cy + ry); y++) {
@@ -211,7 +211,7 @@
       geos.push(bevelBox({ w: 0.24 * plate, h: 0.22 * plate, d: 0.05, color: SIGN_IRON, bevel: 0.015, offset: { x, y, z: SIGN_FRONT + 0.02 } }));
       for (const dx of [-0.06, 0.06]) geos.push(box({ w: 0.045 * plate, h: 0.045 * plate, d: 0.03, color: SIGN_RIVET, offset: { x: x + dx * plate, y: y + sy * -0.03 * plate, z: SIGN_FRONT + 0.055 } }));
     }
-    const geo = merge(...geos);
+    const geo = packed(merge(...geos));
     geo.signWidth = width;
     geo.signHeight = CAVE_SIGN_HEIGHT;
     SIGN_CACHE.set(key, geo);
@@ -224,7 +224,7 @@
     const key = `${text}|${scale}|${peg}`;
     let geo = POST_SIGNS.get(key);
     if (geo) return geo;
-    const sign = caveSign(text), board = { verts: sign.verts.slice(), faces: sign.faces, lines: sign.lines };
+    const sign = caveSign(text), board = merge(sign);
     const lift = peg + sign.signHeight * scale * 0.5;
     for (let i = 0; i < board.verts.length; i += 3) {
       board.verts[i] *= scale;
@@ -565,7 +565,7 @@
         labScreenText(geometry, line[i], left + cell * (7 + i * 4), y, 0, cell, color);
       }
     }
-    return geometry;
+    return packed(geometry, 32);
   });
   const labScreenMarker = variants((color) => {
     const geometry = { verts: [], faces: [], lines: [], castShadow: false };
@@ -1190,7 +1190,7 @@
     const canopyStart = geo.faces.length, solid = collision ? null : { floor, parts: [] };
     for (const [cx, cy, cz, rx, ry, rz] of CROWNS[i]) clumped(geo, cx * QUARTER, cy * QUARTER, cz * QUARTER, rx * QUARTER, ry * QUARTER, rz * QUARTER, tones, rand, lod, null, solid);
     geo.normals = Float32Array.from(geo.normals);
-    geo.collisionGeometry = collision || merge(shell, ...solid.parts, canopySupport(geo, canopyStart));
+    geo.collisionGeometry = collision || packed(merge(shell, ...solid.parts, canopySupport(geo, canopyStart)));
     return geo;
   };
   // Tree is TREE_HEIGHT units tall.

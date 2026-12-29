@@ -157,14 +157,14 @@ button.ui-switch:focus-visible { outline: 2px solid var(--ui-highlight, var(--ac
 
 /* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
    track whose accent runs to --fill (set from script on every change) and a paper thumb. */
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -174,9 +174,9 @@ button.ui-switch:focus-visible { outline: 2px solid var(--ui-highlight, var(--ac
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,

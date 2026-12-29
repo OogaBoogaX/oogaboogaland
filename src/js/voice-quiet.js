@@ -1,4 +1,4 @@
-// A quiet microphone sends almost nothing (`VOICE_DTX` on the Worker, off by default): what the island's voice (voice.js)
+// A quiet microphone sends almost nothing (`VOICE_DTX=1` on the Worker): what the island's voice (voice.js)
 // and Ooga Chat's (src/ooga-chat/ooga-chat-media.js) both do when the server's answer to a published microphone says `dtx`.
 // `ask(answer)` is that answer with Opus's silence mode asked for: silence then goes out as a packet now and then instead
 // of fifty a second to everyone who hears it, and speech as before. Opus calls a sound silence by how far it stands under

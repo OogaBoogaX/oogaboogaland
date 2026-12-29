@@ -132,7 +132,9 @@
       if (8 + length > buffer.byteLength) return null;
       const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length)));
       if (header.v !== VERSION || key !== null && header.key !== key || !header.items || !Array.isArray(header.spans)) return null;
-      return { header, buffer, base: 8 + length + (8 - (8 + length) % 8) % 8 };
+      let most = 0;
+      for (const { parts } of Object.values(header.items)) for (const { count } of Object.values(parts)) most = Math.max(most, count);
+      return { header, buffer, base: 8 + length + (8 - (8 + length) % 8) % 8, most };
     } catch { return null; }
   };
   const unpackGeometry = function* (snap, d, quads, pause) {
@@ -162,7 +164,9 @@
     const geo = { lines: [], voxel: new Float32Array(d.voxel), ...d.extra };
     if (quads) {
       for (let n = 0; n < count; n++) if (kind[n] >= d.kinds.length) throw new Error("keep snapshot: bad kind");
-      return quads(geo, { positions: verts, kinds: d.kinds.map((entries) => Object.fromEntries(entries.map(([key, value]) => [key, value]))), kind, flip });
+      // A face wound the other way round has its second and fourth corners change places, so its corners still count up.
+      for (let n = 0; n < count; n++) if (flip[n]) for (let k = n * 12 + 3; k < n * 12 + 6; k++) { const v = verts[k]; verts[k] = verts[k + 6]; verts[k + 6] = v; }
+      return quads(geo, { positions: verts, most: snap.most, kinds: d.kinds.map((entries) => Object.fromEntries(entries.map(([key, value]) => [key, value]))), kind });
     }
     const faces = new Array(count);
     // A kind's fields, laid after `i` in their own order, the same object shape for every face of that kind.

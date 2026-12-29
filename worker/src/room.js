@@ -1949,6 +1949,8 @@ export class Room extends DurableObject {
       ...(this.aquarium || this.casino ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       ...(!this.copy && this.wideReceiver() ? { wideVoice: true } : {}),
+      // How many of the voices it may hear a page plays at once, the nearest (voice-nearest.js). Linked partners come on top.
+      ...(Number(this.env?.VOICE_NEAREST) > 0 ? { voiceNearest: Number(this.env.VOICE_NEAREST) } : {}),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(this.roster ? { siteRoster: this.roster.welcome(p) } : {}),
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}),

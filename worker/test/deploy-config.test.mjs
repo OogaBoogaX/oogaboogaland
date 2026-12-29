@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { takeInputs } from "../../scripts/deploy-inputs.mjs";
+import { releaseConfigs } from "../../scripts/multiplayer-release.mjs";
 import { stageHuntTrack } from "../../scripts/distribution-audio.mjs";
 
 test("staging and production move every Durable Object onto new code the moment a deploy lands", () => {
@@ -13,6 +14,21 @@ test("staging and production move every Durable Object onto new code the moment 
     const config = readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url));
     // Omitted, Cloudflare defers it up to 5 minutes, and a fix to the room waits for the room to hibernate.
     assert.deepEqual(config.durable_objects.code_update_strategy, { mode: "immediate" }, env);
+  }
+});
+
+test("rule: every release keeps the silence setting its config gives, on or off", () => {
+  const profiles = [{ mode: "roster" }, ...["partitioned", "drain"].map((mode) => ({ mode, siteLimit: 128, capacity: 128, venues: ["casino", "arcade", "studio", "sphere", "hq"] }))];
+  const sha = "a".repeat(40);
+  for (const env of ["staging", "production"]) {
+    const config = () => readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url));
+    // "0" has to pass too: turning it off is the way back from a voice problem.
+    assert.match(config().vars.VOICE_DTX ?? "missing", /^[01]$/, env);
+    for (const profile of profiles) for (const value of ["0", "1"]) {
+      const base = config();
+      base.vars.VOICE_DTX = value;
+      assert.equal(releaseConfigs(env, { ...profile, sha }, { sha, base }).island.vars.VOICE_DTX, value, `${env} ${profile.mode}`);
+    }
   }
 });
 

@@ -24,11 +24,14 @@ The game, the studio and browser regression checks use the same layout.
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it.
-- **Top centre** starts level with the rail, inside the safe area. Music, the microphone note, pet control,
-  the folded room action and duel controls take only the rows they show. Each line centres where it fits
+- **Top centre** starts level with the rail, inside the safe area. Music or Room controls comes first,
+  followed by the microphone note, pet control and duel controls. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
-  stays below the visible actions. The folded action leaves room for the drawer
-  and the expanded room panel scrolls below the controls.
+  stays below the visible actions. The folded action leaves room for the drawer.
+  Opening Room controls covers the muted reminder until the card folds again.
+  The rail still shows the mic state. Other voice notices stay visible below the card.
+  Inside a room with screen sharing, the personal volume slider stays visible in both views.
+  Hosts and guests can use fullscreen from the bar without opening a room card.
 - **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
   fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
@@ -161,7 +164,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 | Sound | Game sound switch, close button, labelled sliders, changing values and reset |
 | Controls | Selected mode, keyboard focus and touch targets |
 | Map | Selected tools, long labels and the narrow layout |
-| HQ room card | Fold and reopen on both floors, with and without a voice notice. Switch to a nearby door and back. Check the audience count and Stop sharing in both views. |
+| HQ room card | Fold and reopen above a voice notice and without one. Switch doors and floors. Check personal screen volume as a guest and owner, and the owner's audience count and Stop sharing in both views. |
 
 For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
 Try an isolated action, a second action appearing and disappearing,

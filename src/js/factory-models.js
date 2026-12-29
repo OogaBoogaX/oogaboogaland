@@ -21,7 +21,7 @@
 
   const BL = window.BL = window.BL || {};
   const { models, math } = BL;
-  const { cached, box, bevelBox, lathe, tube, merge, noShadow, geometry, pushVert, face, makeVox, voxelGeometry, moved, turnedX, turnedY, turnedZ, prism, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, stairParts, lanternParts, LANTERN_GLASS } = models;
+  const { cached, packed, box, bevelBox, lathe, tube, merge, noShadow, geometry, pushVert, face, makeVox, voxelGeometry, moved, turnedX, turnedY, turnedZ, prism, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, stairParts, lanternParts, LANTERN_GLASS } = models;
   const { mulberry32, hexToRgb } = math;
   const TAU = Math.PI * 2;
 
@@ -1682,7 +1682,7 @@
     // The sats: copies of the factory's gems of their own, so no record of theirs is shared with the factory's.
     const unlit = windowLights([]), gem = (geo) => bakeWindow({ verts: geo.verts.slice(), faces: geo.faces.map((g) => ({ ...g, i: g.i.slice() })), lines: [] }, unlit);
     return {
-      front: bakeWindow(merge(...front), hallLight), hall: still, chamber,
+      front: bakeWindow(merge(...front), hallLight), hall: packed(still, 32), chamber: packed(chamber, 32),
       tank: { blueDim: tankOf(CAP_BLUE, false), blueLit: tankOf(CAP_BLUE, true), orangeDim: tankOf(CAP_ORANGE, false), orangeLit: tankOf(CAP_ORANGE, true) },
       tanks, fire, sat: gem(sat()), satRed: gem(satFailed()), paths
     };

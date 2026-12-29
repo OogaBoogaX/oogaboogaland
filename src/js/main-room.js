@@ -526,7 +526,6 @@
         message("");
         actions.className = "room-tools";
         tool("Guests", "Manage guests", "M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9 4a3.5 3.5 0 1 0 .01 0M16 4a3.5 3.5 0 0 1 0 7M18 14q3 1 3 5", guests.onclick);
-        tool("Sound", "Sound levels", "M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 5q6 7 0 14", levels.onclick);
         tool("Edit room", "Edit room", "M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4", editRoom);
         tool("Copy prompt", "Copy design prompt", "M8 8h12v13H8zM15 5V3H3v13h2", () => act("design"));
       } else if (mine) {
@@ -600,14 +599,21 @@
       render();
     };
     // One room card for the door, the whole interior and nearby shared audio.
-    // Keep Stop and the audience visible even with the card folded.
-    let interior = null, media = null;
-    const showMedia = next => {
-      if (media === next) return;
+    // The personal fader follows the room we're standing in, even when the
+    // card is showing our own door. Only the host gets the live actions.
+    const strip = document.createElement("div");
+    strip.className = "bedroom-strip";
+    let interior = null, media = null, personal = null, viewer = false;
+    const showMedia = (next, row = null, guest = false) => {
+      if (media === next && personal === row && viewer === guest) return;
+      if (personal && personal !== row) personal.remove();
+      personal = row;
+      viewer = guest;
       if (media) { media.panel.remove(); media.live.remove(); }
       media = next;
       if (media) {
         if (!near && !interior) folded = true;
+        strip.append(media.live);
         note.parentNode.before(media.panel);
         doorActions.after(awayHint, actions);
       } else {
@@ -615,10 +621,6 @@
       }
       if (active) render();
     };
-    const sound = document.createElement("nav"), levels = document.createElement("button");
-    levels.type = "button"; levels.textContent = "Sound levels";
-    levels.onclick = () => { dismiss(); document.getElementById("environment-sound").click(); };
-    sound.append(levels); card.append(sound);
     const render = () => {
       if (editor) { card.hidden = bar.hidden = true; return; }
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
@@ -631,7 +633,12 @@
       actions.className = "";
       actions.hidden = !owner || hidden; count = 0;
       if (!owner || hidden || folded) review = null;
-      const available = !hidden || !!interior || !!media || !!homeRoom;
+      // Viewers can use the bar directly. Keep door actions and their own room reachable.
+      const inStudy = personal && interior && interior === laptop?.room;
+      const available = !hidden || !!inStudy || !!media || !!homeRoom;
+      const watching = inStudy && viewer && laptop.owner !== login;
+      reopen.hidden = !!watching && !homeRoom && !knockButton && !access?.mine;
+      if (reopen.hidden) folded = true;
       switchRoom.hidden = !otherRoom;
       switchRoom.disabled = busy;
       if (otherRoom) switchRoom.textContent = near === homeRoom ? "Nearby room · " + labelOf(otherRoom) : "My room · " + labelOf(homeRoom);
@@ -639,20 +646,22 @@
       card.hidden = !available || folded;
       bar.hidden = !available || !folded;
       reopen.setAttribute("aria-expanded", String(!card.hidden));
-      sound.hidden = !interior && !homeRoom;
       note.parentNode.hidden = hidden;
-      if (media) {
-        media.panel.hidden = media.room === homeRoom && near !== homeRoom;
+      if (media) media.panel.hidden = watching || media.room === homeRoom && near !== homeRoom;
+      // Hall listeners keep the level in the expanded playback controls.
+      if (personal && (inStudy || media)) {
+        const host = inStudy ? strip : media.sound;
+        if (personal.parentNode !== host) host.prepend(personal);
         const dock = folded ? bar : card;
-        if (media.live.parentNode !== dock) {
-          if (folded) bar.append(media.live);
-          else media.panel.before(media.live);
+        if (strip.parentNode !== dock) {
+          if (folded) bar.append(strip);
+          else title.parentNode.after(strip);
         }
-      }
+      } else strip.remove();
       if (hidden) {
         primary.parentNode.hidden = true;
         if (!available) return;
-        title.textContent = labelOf(near || interior || media.room) + " · Room controls";
+        title.textContent = labelOf(interior || near || media.room) + " · Room controls";
         timer.textContent = "";
         reopen.textContent = "Room controls";
         return;
@@ -672,11 +681,7 @@
         note.textContent = access.mine ? "Manage access from your profile." : "@" + access.login + "’s Room";
         return;
       }
-      if (owner) {
-        ownerCard(site, mine);
-        if (actions.className === "room-tools") sound.hidden = true;
-        return;
-      }
+      if (owner) return ownerCard(site, mine);
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
         unavailable ? "You already have a room, reservation or backup claim." :
@@ -1107,8 +1112,7 @@
         next = now + 20;
         refresh(false);
       }
-      // A local sound control is available even in an unclaimed or offline
-      // room. Only a recognised doorway can offer claims or private actions.
+      // Only a recognised doorway can offer claims or private actions.
       let closest = null, inside = null;
       if (feet < -4) for (let i = 0; i < hq.roomSigns.length; i++) {
         const room = hq.roomSigns[i].room;

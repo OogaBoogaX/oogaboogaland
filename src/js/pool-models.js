@@ -27,7 +27,7 @@
   const pause = function* (slice) { if (slice) yield* BL.buildTasks.pause(slice); };
   const { models, math } = BL;
   const { createNode, addChild } = BL.scene;
-  const { cached, box, bevelBox, lathe, merge, polyline, makeVox, voxelGeometry, noShadow, pushVert, face, turnedY } = models;
+  const { cached, packed, box, bevelBox, lathe, merge, polyline, makeVox, voxelGeometry, noShadow, pushVert, face, turnedY } = models;
   const { mulberry32, lerp, hexToRgb } = math;
   const { puff, clumped, leafy, canopySupport, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, rock, garland, sprig } = BL.hubModels;
   const L = BL.poolLayout;
@@ -436,11 +436,11 @@
     for (const f of geo.faces) f.lake = true;
     geo.glass = 0.55;
     geo.twoSided = true;
-    geo.collisionGeometry = merge(
+    geo.collisionGeometry = packed(merge(
       lathe({ profile: membraneProfile(0), segments: 64, color: WATER[0] }),
       lathe({ profile: membraneProfile(0.3).reverse(), segments: 64, color: WATER[0] }),
       lathe({ profile: [[L.LAKE_R, -0.3], [L.LAKE_R, 0]], segments: 64, color: WATER[0] })
-    );
+    ));
     return geo;
   });
   const membraneRock = cached(() => {
@@ -454,7 +454,7 @@
     // the chamber below as well as from the shore above when the lake recedes.
     const upper = geo.faces.slice();
     for (const face of upper) geo.faces.push({ ...face, i: [...face.i].reverse() });
-    return geo;
+    return packed(geo, 32);
   });
   const membraneRim = cached(() => {
     // The voxel shore's bevel ends just outside the round bowl. Bridge that joint with a
@@ -710,7 +710,7 @@
     // five limbs (from the trunk out to each lower crown), and a perch on top of every crown. `crowns` are the
     // clumps themselves (centre, then radius across and up), which the rain lands on.
     geo.climb = { lean: cx, height, branches, perches: crowns.map(([x, y, z, , ry]) => [x, y + ry * 0.9, z]), crowns };
-    geo.collisionGeometry = collision || merge(canopyShell(seed, height, spread), canopySupport(geo, canopyStart, canopyEnd));
+    geo.collisionGeometry = collision || packed(merge(canopyShell(seed, height, spread), canopySupport(geo, canopyStart, canopyEnd)));
     return geo;
   };
   const canopy = (seed, height, spread) => cached(() => {
