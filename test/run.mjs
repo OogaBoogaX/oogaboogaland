@@ -4822,7 +4822,12 @@ const contributorActivityChecks = async () => {
   const byLogin = new Map(live.jumbotronData.contributors.map((entry) => [entry.login.toLowerCase(), entry]));
   const matched = live.contributors.roster.map((entry) => ({ entry, source: byLogin.get((aliases[entry.name] || entry.name).toLowerCase()) })).filter((row) => row.source);
   const accepted = live.contributors.applySnapshot(live.jumbotronData, generatedAt);
-  const forkTimes = new Map((live.jumbotronData.obl_fork_activity || []).map(row => [row.login.toLowerCase(), Date.parse(row.last_seen_at)]));
+  const forkTimes = new Map(), projectTimes = new Map();
+  for (const row of [...(live.jumbotronData.obl_fork_activity || []), ...(live.jumbotronData.repo_fork_activity || [])]) {
+    const login = row.login.toLowerCase(), stamp = Date.parse(row.last_seen_at);
+    forkTimes.set(login, Math.max(forkTimes.get(login) || 0, stamp));
+    projectTimes.set(`${row.repo || "oogaboogaland"}/${login}`, stamp);
+  }
   const current = matched.every(({ entry, source }) =>
     entry.lastContributionAt === Math.max(Date.parse(source.last_seen_at), forkTimes.get(source.login.toLowerCase()) || 0));
   // Schema 3 fans activity onto each repository key: the island uses these to
@@ -4830,7 +4835,7 @@ const contributorActivityChecks = async () => {
   const loginOf = (entry) => (aliases[entry.name] || entry.name).toLowerCase();
   const perRepo = matched.every(({ entry }) => live.jumbotronData.repos.every((repo) => {
     const row = repo.contributors.find((c) => c.login.toLowerCase() === loginOf(entry));
-    const fork = repo.name === "oogaboogaland" && forkTimes.get(loginOf(entry));
+    const fork = projectTimes.get(`${repo.name}/${loginOf(entry)}`);
     return !row && !fork || entry.activity.get(live.activityRepos.keyOf(`oogaboogax/${repo.name}`)) === Math.max(row ? Date.parse(row.last_seen_at) : 0, fork || 0);
   }));
   // Data integrity of the committed bake itself: each repo's contributor rows
@@ -38262,9 +38267,11 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       };
       const before = strip();
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 },
-        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }] }, now);
+        obl_fork_activity: [{ login, last_seen_at: new Date(now - 60000).toISOString() }],
+        repo_fork_activity: [{ repo: "entropylab", login, last_seen_at: new Date(now - 120000).toISOString() }] }, now);
       const fork = !row.hidden && state.dataset.state === "working" && age.textContent === "1m ago" &&
-        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && before.includes("Contributions") && strip() === before;
+        C.hasRecentActivity(entry, "oogaboogax/oogaboogaland", now) && C.hasRecentActivity(entry, "oogaboogax/entropylab", now) &&
+        before.includes("Contributions") && strip() === before;
       entry.lastCommitAt = entry.lastContributionAt = now - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
@@ -51379,6 +51386,11 @@ scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phon
 // Focused component fixtures enter DSB directly with the selected Ooga.
 // The Bifrost entrance playthrough separately exercises the real travel windows.
 // A DSB re-entry can now span multiple construction tasks, including on an instant crossing.
+// The same holds for the way back: `go` refuses a trip while the last one is still finishing, so a check that turns
+// straight round waits here first, giving the page real tasks to build in.
+const bifrostArrived = async b => {
+  if (!await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 20000)) throw new Error("Bifrost arrival timed out");
+};
 const dsbArrived = async b => {
   if (!await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 20000)) throw new Error("DSB arrival timed out");
 };
@@ -64778,7 +64790,66 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   // Pin the whole shared fragment including DSB water. Removing exactly the
   // shared curtain function and the reflected ray must recover the old fragment.
-  const [vertex, wholeFragment] = context.window.__ordinaryRigProof;
+  // Both mesh programs changed on purpose: fewer values go down for each vertex (gl-renderer.js, above vParams).
+  // Putting just those back must recover every previous byte.
+  const restored = (text, swaps) => swaps.reduce((from, [now, was]) => from.split(now).length === 2 ? from.replace(now, () => was) : "", text);
+  const vertex = restored(context.window.__ordinaryRigProof[0], [
+    [`// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
+// can work out, and a portal, which has no colour of its own, sends its view in vColor.
+flat out vec4 vParams;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+`, `out vec4 vParams;
+out vec4 vShadow;
+out vec4 vWorldH;
+out vec3 vInstanceFacing;
+out vec2 vPortalUV;
+out vec4 vPortalView;
+`],
+    [`// The cave times four, plus two for the permanent fallback and one for a local surface.
+flat out float vMatrixMarks;
+`, `out float vMatrixSurface;
+flat out float vMatrixCave;
+flat out float vMatrixPermanentFallback;
+flat out float vSmokeOpacity;
+`],
+    ["  vec4 portalView = vec4(0.0);\n", "  vPortalUV = aPos.xz;\n  vPortalView = vec4(0.0);\n"],
+    ["    portalView = vec4(dot(", "    vPortalView = vec4(dot("],
+    ["  float permanentFallback = step(64.0, encoded);\n  encoded -= permanentFallback * 64.0;", "  vMatrixPermanentFallback = step(64.0, encoded);\n  encoded -= vMatrixPermanentFallback * 64.0;"],
+    [`  float localSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - permanentFallback) : 0.0;
+  float cave = floor(encoded * 0.5);
+  vMatrixMarks = cave * 4.0 + permanentFallback * 2.0 + localSurface;
+  vColor.a = aColor.a < 0.0 ? encoded - cave * 2.0 : aColor.a;
+`, `  vMatrixSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - vMatrixPermanentFallback) : 0.0;
+  vMatrixCave = floor(encoded * 0.5);
+  vColor.a = aColor.a < 0.0 ? encoded - vMatrixCave * 2.0 : aColor.a;
+`],
+    ["  if (aParams.z > 5.5) vColor = portalView;\n", `  vSmokeOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
+  vParams.z = max(0.0, aParams.z);
+  vShadow = uLightViewProj * w;
+`],
+    ["uniform float uCanvasSurface;\n", "uniform mat4 uLightViewProj;\nuniform float uCanvasSurface;\n"]]);
+  const wholeFragment = restored(context.window.__ordinaryRigProof[1], [
+    [`// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
+flat in vec4 vParams;
+uniform mat4 uLightViewProj;
+`, "in vec4 vParams;\nin vec4 vShadow;\n"],
+    ["in vec3 vInstanceFacing;\n", "in vec3 vInstanceFacing;\nin vec2 vPortalUV;\nin vec4 vPortalView;\n"],
+    ["flat in float vMatrixMarks;\n", "in float vMatrixSurface;\nflat in float vMatrixCave;\nflat in float vMatrixPermanentFallback;\nflat in float vSmokeOpacity;\n"],
+    ["vParams.z < 0.0 ? -vParams.z - 1.0 : 1.0", "vSmokeOpacity"],
+    ["portalDistance(vLocal.xz, step", "portalDistance(vPortalUV, step"],
+    ["    vec2 p = vLocal.xz;\n", "    vec2 p = vPortalUV;\n"],
+    ["(0.003 * vColor.w)", "(0.003 * vPortalView.w)"],
+    ["normalize(vColor.xyz)", "normalize(vPortalView.xyz)"],
+    ["max(floor(vMatrixMarks * 0.25), uMatrixCave)", "max(vMatrixCave, uMatrixCave)"],
+    ["mod(vMatrixMarks, 4.0) > 1.5 &&", "vMatrixPermanentFallback > 0.0 &&"],
+    ["max(mod(vMatrixMarks, 2.0), step", "max(vMatrixSurface, step"],
+    ["  vec4 lightPoint = uLightViewProj * vWorldH;\n", ""],
+    ["lightPoint.xyz / lightPoint.w : lightPoint.xyz", "vShadow.xyz / vShadow.w : vShadow.xyz"]]);
+  // Regression: a phone's GPU holds every value a mesh passes to its fragments, for each vertex in view. 38 of them,
+  // some sent twice or for a portal alone, held about 25 MB more than these 25 do, and drew slower.
+  const passed = [...context.window.__ordinaryRigProof[0].matchAll(/^(?:flat )?out (float|vec[234]) \w+;$/gm)].reduce((sum, [, type]) => sum + (Number(type.slice(3)) || 1), 0);
+  record("mesh shader: at most 25 values go down to the fragments for each vertex", passed > 0 && passed <= 25, String(passed));
   // Valhodl's brew (uWaterWarm) and the Citadel Dice's amber ice are opt-in: the whole fragment is pinned with them, and
   // taking just them out must recover every previous byte.
   const seaFragment = wholeFragment
@@ -64795,7 +64866,7 @@ const raceRigChecks = async () => {
   const glassFragment = seaFragment.replace(curtains + "\n", "")
     .replace(/  \/\/ Continue the sky pass across the FFT tile\.[^\n]*\n  \/\/ the same folds[^\n]*\n  if\(uBlockSky\.x>0\.0 && r\.y>0\.0 && r\.y<\.94\)reflection\+=blockCurtains\(r\)\*\.64;\n/, "");
   record("DSB sea reflects the same curtain shader as the sky", seaFragment.includes(curtains)
-    && ordinaryHashes[1] === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
+    && createHash("sha256").update(wholeFragment).digest("hex") === "e1536a12e3f57d456118c6d5d086f14e301484ea091a766411582fc8303eb868"
     && createHash("sha256").update(seaFragment).digest("hex") === "bebcc031db930c8dd9e1e1e443a540884483a785c32dd22f20f55094a6307b21");
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   // Pin the projective correction and recover the previous affine shader byte for byte.
@@ -72544,9 +72615,9 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
   const before=await b.evaluate('({nodes:__ooga.dsb.waterInteraction.group.children.length,records:__ooga.renderer.stats.records})');
   const visits=[];
   for(let i=0;i<2;i++){
-    const bifrost=await b.evaluate(`(()=>{window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;
-      __ooga.go("bifrost",null,true);__shoreline.until(()=>__ooga.scene==="bifrost"&&!__ooga.transitioning,2);
-      const from=__ooga.scene;__ooga.go("dsb",null,true);return from;})()`);
+    await b.evaluate('window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;__ooga.go("bifrost",null,true)');
+    await bifrostArrived(b);
+    const bifrost=await b.evaluate('(()=>{const from=__ooga.scene;__ooga.go("dsb",null,true);return from;})()');
     await dsbArrived(b);
     const tunnel=await b.evaluate(`(()=>{const D=__ooga.dsb;return {phase:D.entrance?.phase,progress:D.entrance?.progress,exterior:D.exterior.visible,textures:__ooga.renderer.stats.waterTextures};})()`);
     tunnel.bifrost=bifrost;
@@ -72777,9 +72848,9 @@ for(const fallback of [false,true])scene("dsb",{label:"Portara aperture "+(fallb
   let returned;
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});
   try{
-    returned=await b.evaluate(`(()=>{const B=__ooga,G=__portaraGate,rows=[],entered=__gateDormancy.enter;let ticks=0,last="",seconds=0;
+    returned=await b.evaluate(`(async()=>{const B=__ooga,G=__portaraGate,rows=[],entered=__gateDormancy.enter,t0=performance.now();let ticks=0,last="",seconds=0;
       const sample=()=>{const A=B.crew?.player,p=A?.root.position,key=B.scene+":"+B.transitioning; if(key!==last||ticks%60===0){rows.push({tick:ticks,scene:B.scene,transition:B.transitioning,gate:G.state,open:G.isOpen,input:B.pilot?.controls.read().y,player:A?.traits.name,x:p?.x,y:p?.y,z:p?.z});last=key;}ticks++;};
-      sample();while(!(B.scene==="bifrost"&&!B.transitioning)&&seconds<8){__shoreline.advance(1,sample);seconds++;}
+      sample();while(!(B.scene==="bifrost"&&!B.transitioning)&&(seconds<8||B.transitioning&&performance.now()-t0<20000)){__shoreline.advance(1,sample);seconds++;await new Promise(r=>setTimeout(r,0));}
       return {ready:B.scene==="bifrost"&&!B.transitioning,disposed:G.disposed&&!G.root.parent&&!G.horizon.visible,noDsbReentry:__gateDormancy.enter===entered,seconds,rows};})()`);
   }finally{await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});}
   record("Portara "+kind+": keyboard crosses the aperture to Bifrost and disposes the old gate",returned.ready&&returned.disposed&&returned.noDsbReentry,JSON.stringify(returned));
@@ -73037,6 +73108,7 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
   await b.evaluate('__dsbTvFixture.requested=true');
   record("DSB radio correction: scene disposal stops stream, fallback and TV timers",await b.evaluate('__correction.audio.stats.disposed&&__correction.audio.stats.sources===0&&__correction.audio.stats.timers===0&&__correction.audio.stats.fallbackSources===0&&__correction.tv.stats.disposed&&__correction.tv.stats.timers===0&&__correction.tv.stats.requests===0'));
+  await bifrostArrived(b);
   await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);await step();
   record("DSB radio correction: re-entry creates one fresh station",await b.evaluate('__ooga.dsb.noderunner.audio.stats.starts===1&&__ooga.dsb.noderunner.audio.stats.sources===1'));
@@ -73099,6 +73171,7 @@ const dsbHarborCheckpoint = { name:"dsb harbor checkpoint", why:"rule: normal wa
   for(let visit=0;visit<3;visit++){
     await b.evaluate('__harborTest.old=__ooga.dsb.noderunner;__ooga.go("bifrost",null,true);__ooga.advance(.05)');
     const released=await b.evaluate('({disposed:__harborTest.old.audio.stats.disposed,sources:__harborTest.old.audio.stats.sources,attached:!!__harborTest.old.group.parent,solids:__harborTest.old.solids.stats.nodes})');
+    await bifrostArrived(b);
     await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
     await dsbArrived(b);
     await step();
@@ -73580,7 +73653,9 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   }
   record("Studio: repeated cycles retain one listener set",await listeners()===startListeners);
   const seats=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.rooms.get("dsb-studio");return R.seats.every(s=>!s.sitter);})()`);record("Studio: every seat releases occupancy",seats);
-  await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05);__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
+  await bifrostArrived(b);
+  await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
   await dsbArrived(b);
   const fresh=await b.evaluate('({rooms:__ooga.dsb.interiors.rooms.size,seat:!!__ooga.dsb.avatar.camp.seat})');
   record("Studio: leaving DSB and reentering starts with no room built and no seat held",fresh.rooms===0&&!fresh.seat,JSON.stringify(fresh));
@@ -73729,6 +73804,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
   await b.evaluate('document.querySelector("#roster-panel .people-close").focus()');
   const returned=await resumeCanvas();
   record("DSB integration: the same canvas focus handoff restores WASD after returning to Bifrost",returned.focused&&returned.keys==='[[0,1],[-1,0],[0,-1],[1,0]]',JSON.stringify(returned));
+  await bifrostArrived(b);
   await b.evaluate('__ooga.go("dsb");__ooga.advance(.6,.3)');
   await dsbArrived(b);
   record("DSB integration: outbound Bifrost journey uses special tunnel without island voice",await b.evaluate('__ooga.dsb.entrance.phase==="tunnel"&&BL.net.state.zone==="dsb-transit"&&document.getElementById("sheet").dataset.open==="true"&&BL.outdoorScope.state.scope===null&&BL.outdoorScope.state.reason==="transit"'));

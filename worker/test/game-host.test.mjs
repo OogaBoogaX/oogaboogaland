@@ -537,6 +537,24 @@ test("the island's states and caves come from Oogatron's stats, as a page's crew
   assert.equal(cast.length, 5);
   applyActivity(sim, cast, now + 45 * 60e3);
   assert.equal(want("bob"), 1, "a stale refresh did not restart the hour");
+  const projects = { ...forks, repo_fork_activity: [
+    { repo: "entropylab", login: "BobGH", last_seen_at: iso(5 * 60e3) },
+    { repo: "bananapayserver", login: "cy", last_seen_at: iso(0) },
+    { repo: "bedrock", login: "dee", last_seen_at: iso(0) },
+    { repo: "lightningfoundry", login: "ann", last_seen_at: iso(3 * H) }
+  ] };
+  applyStats(cast, projects, now, readRepos);
+  applyStats(cast, forks, now, readRepos);
+  applyActivity(sim, cast, now);
+  const lab = 1 << at(s => s.repo === "oogaboogax/entropylab");
+  assert.equal(mask("bob"), lab | 1 << at(s => s.fallback), "both fork clocks can run together");
+  assert.equal(mask("cy"), 1 << at(s => s.repo === "oogaboogax/lightningfoundry"));
+  assert.equal(mask("dee"), 1 << at(s => s.fallback));
+  assert.equal(cast.find(c => c.name === "ann").activity.get("oogaboogax/lightningfoundry"), now - 10 * 60e3);
+  applyActivity(sim, cast, now + 45 * 60e3);
+  assert.equal(mask("bob"), lab, "the OBL hour ends first");
+  applyActivity(sim, cast, now + 55 * 60e3);
+  assert.equal(want("bob"), 1, "the lab hour ends at the original push time plus one hour");
 });
 
 test("a world that cannot read Oogatron starts from the stats every deploy bakes into the page, as a page does", async () => {

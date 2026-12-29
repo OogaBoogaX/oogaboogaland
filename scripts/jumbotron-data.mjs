@@ -57,6 +57,9 @@ const snapshot = {
   ...(Array.isArray(stats.obl_fork_activity) ? {
     obl_fork_activity: stats.obl_fork_activity.map(({ login, last_seen_at }) => ({ login, last_seen_at }))
   } : {}),
+  ...(Array.isArray(stats.repo_fork_activity) ? {
+    repo_fork_activity: stats.repo_fork_activity.map(({ repo, login, last_seen_at }) => ({ repo, login, last_seen_at }))
+  } : {}),
   repos: stats.repos.map((r) => ({
     name: r.name,
     totals: { contributors: r.totals.contributors, ...counts(r.totals) },

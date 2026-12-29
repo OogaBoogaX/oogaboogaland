@@ -80,8 +80,8 @@ and review rules for new work, including established contributors.
 lives on the island when you are away: clanking within an hour of your last
 activity, chilling within a day, asleep after that, and away after 30 days
 without any. When [fork activity](docs/activity-contract.md#activity-and-contribution-counts)
-is enabled, push a commit you authored to your personal public OBL fork
-to start clanking before a PR. Contribution counts and the rules for joining stay
+is enabled for a project, push a commit you authored to your personal public
+fork of that project to start clanking before a PR. Contribution counts and the rules for joining stay
 the same. Everyone else keeps their Ooga and can play, and is on the island
 while they do.
 

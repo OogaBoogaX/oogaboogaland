@@ -245,7 +245,6 @@ layout(location=7) in vec4 aParams;
 ${RIG_GLSL}
 uniform vec4 uVoxel;
 flat out vec4 vVoxel;
-uniform mat4 uLightViewProj;
 uniform float uCanvasSurface;
 ${VIEW_DIRECTION_GLSL}
 ${FROM_EYE_GLSL}
@@ -267,19 +266,16 @@ uniform vec4 uLakeBodyShape;
 uniform vec4 uLakeBodyBend;
 out vec3 vNormal;
 out vec4 vColor;
-out vec4 vParams;
-out vec4 vShadow;
+// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
+// can work out, and a portal, which has no colour of its own, sends its view in vColor.
+flat out vec4 vParams;
 out vec4 vWorldH;
 out vec3 vInstanceFacing;
-out vec2 vPortalUV;
-out vec4 vPortalView;
 ${PORTAL_LIQUID_GLSL}
 out vec3 vLocal;
 out vec3 vLocalNormal;
-out float vMatrixSurface;
-flat out float vMatrixCave;
-flat out float vMatrixPermanentFallback;
-flat out float vSmokeOpacity;
+// The cave times four, plus two for the permanent fallback and one for a local surface.
+flat out float vMatrixMarks;
 // Keep this warp in step with pool-water.js sampleBody for the Canvas renderer.
 vec3 lakeBodyWarp(vec3 p) {
   float time = uLakeBodyShape.x, amplitude = uLakeBodyShape.y;
@@ -304,14 +300,13 @@ void main() {
   vVoxel = uRigCount > 0 ? uRigVoxels[int(aJoint)] : uVoxel;
   bool waterBody = uLakeBodyShape.z > 0.0;
   vec3 pos = waterBody ? lakeBodyWarp(aPos) : aPos;
-  vPortalUV = aPos.xz;
-  vPortalView = vec4(0.0);
+  vec4 portalView = vec4(0.0);
   if (params.z > 5.5) pos.y += portalHeight(aPos.xz, params.x, params.y, step(6.5, params.z));
   vec4 w = m * vec4(pos, 1.0);
   vec3 rest = w.xyz;
   if (params.z > 5.5) {
     vec3 toward = viewTowardEye(w.xyz);
-    vPortalView = vec4(dot(toward, normalize(aM0.xyz)), dot(toward, normalize(aM1.xyz)),
+    portalView = vec4(dot(toward, normalize(aM0.xyz)), dot(toward, normalize(aM1.xyz)),
       dot(toward, normalize(aM2.xyz)), max(0.001, length(aM0.xyz)));
   }
   // Wind: a geometry with sway bends from its foot, each copy on its own phase from where it stands.
@@ -401,18 +396,17 @@ void main() {
   float encoded = max(0.0, -aColor.a - 1.0);
   // Sloping HQ floors keep cave-wave ownership, but their glyphs span the
   // mesh's tiny triangle seams through the same material as the deeper ramp.
-  vMatrixPermanentFallback = step(64.0, encoded);
-  encoded -= vMatrixPermanentFallback * 64.0;
+  float permanentFallback = step(64.0, encoded);
+  encoded -= permanentFallback * 64.0;
   float worldSurface = step(32.0, encoded);
   encoded -= worldSurface * 32.0;
-  vMatrixSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - vMatrixPermanentFallback) : 0.0;
-  vMatrixCave = floor(encoded * 0.5);
-  vColor.a = aColor.a < 0.0 ? encoded - vMatrixCave * 2.0 : aColor.a;
+  float localSurface = aColor.a < 0.0 ? (1.0 - worldSurface) * (1.0 - permanentFallback) : 0.0;
+  float cave = floor(encoded * 0.5);
+  vMatrixMarks = cave * 4.0 + permanentFallback * 2.0 + localSurface;
+  vColor.a = aColor.a < 0.0 ? encoded - cave * 2.0 : aColor.a;
   vParams = params;
   vParams.y = max(0.0, params.y);
-  vSmokeOpacity = params.z < 0.0 ? -params.z - 1.0 : 1.0;
-  vParams.z = max(0.0, params.z);
-  vShadow = uLightViewProj * w;
+  if (params.z > 5.5) vColor = portalView;
   vWorldH = w;
   vLocal = aPos;
   // Smooth body normals may oppose across a cap; interpolation must not change their material.
@@ -559,16 +553,15 @@ precision highp int;
 precision highp sampler2DShadow;
 in vec3 vNormal;
 in vec4 vColor;
-in vec4 vParams;
-in vec4 vShadow;
+// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
+flat in vec4 vParams;
+uniform mat4 uLightViewProj;
 // A projective geometry's matrices carry a last row, so its world position arrives homogeneous; main divides
 // it out under uProjective alone, and every affine draw keeps the position it always had.
 in vec4 vWorldH;
 uniform float uProjective;
 vec3 vWorld;
 in vec3 vInstanceFacing;
-in vec2 vPortalUV;
-in vec4 vPortalView;
 ${PORTAL_LIQUID_GLSL}
 in vec3 vLocal;
 // Revisioned canvases retain ordinary surface lighting, emission, fog and Matrix behavior.
@@ -646,10 +639,7 @@ vec4 canvasColor() {
   color.rgb = mix(uCanvasBackground, color.rgb, color.a);
   return color;
 }
-in float vMatrixSurface;
-flat in float vMatrixCave;
-flat in float vMatrixPermanentFallback;
-flat in float vSmokeOpacity;
+flat in float vMatrixMarks;
 uniform vec3 uLightDir;
 uniform vec3 uSky;
 uniform vec3 uGround;
@@ -888,7 +878,8 @@ float shadowAt(vec3 p, float bias) {
 vec3 lightFactorAt(vec3 n, out float sunlit) {
   float lam = dot(n, uLightDir);
   float ndl = max(max(lam, 0.0), uDiffuseFloor);
-  vec3 sp = (uProjective > 0.5 ? vShadow.xyz / vShadow.w : vShadow.xyz) * 0.5 + 0.5;
+  vec4 lightPoint = uLightViewProj * vWorldH;
+  vec3 sp = (uProjective > 0.5 ? lightPoint.xyz / lightPoint.w : lightPoint.xyz) * 0.5 + 0.5;
   float bias = max(uShadowBias * (1.0 - ndl), uShadowBias * 0.32);
   vec3 factor = max(mix(uGround, uSky, n.y * 0.5 + 0.5), vec3(uAmbientFloor));
   // Cartoon sun: part Lambert, part a soft two-tone ramp, so every side that sees the sun reads as one bright
@@ -1577,7 +1568,7 @@ bool clipped() {
   if (uCanvasSurface > 0.5 && uCanvasCurve.x == -3.0 && uRainLayout.w < 0.0 && canvasColor().g > 0.8) return true;
   if (uCanvasSurface > 0.5 && uCanvasCurve.x >= 0.0 && canvasColor().a <= (uCanvasAtlas > 0.5 ? 0.5 : 0.0)) return true;
   vWorld = uProjective > 0.5 ? vWorldH.xyz / vWorldH.w : vWorldH.xyz;
-  if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0 || abs(dot(uObjectSlab.xyz, vWorld) + uObjectSlab.w) > 1.0 || abs(dot(uObjectSlab2.xyz, vWorld) + uObjectSlab2.w) > 1.0 || cutaway(vWorld, vSmokeOpacity)) return true;
+  if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0 || abs(dot(uObjectSlab.xyz, vWorld) + uObjectSlab.w) > 1.0 || abs(dot(uObjectSlab2.xyz, vWorld) + uObjectSlab2.w) > 1.0 || cutaway(vWorld, vParams.z < 0.0 ? -vParams.z - 1.0 : 1.0)) return true;
   if (uLakeOcclude.w > 0.0 && uEye.y > uLakeOcclude.y && vWorld.y < uLakeOcclude.y) {
     vec3 towardEye = viewTowardEye(vWorld);
     if (towardEye.y > 0.0) {
@@ -1585,21 +1576,21 @@ bool clipped() {
       if (distance(crossing, uLakeOcclude.xz) < uLakeOcclude.w) return true;
     }
   }
-  if (vParams.z > 5.5) return portalDistance(vPortalUV, step(6.5, vParams.z)) > vParams.w;
+  if (vParams.z > 5.5) return portalDistance(vLocal.xz, step(6.5, vParams.z)) > vParams.w;
   return roadCut();
 }
 void main() {
   if (clipped()) discard;
 #ifndef PLAIN
   if (vParams.z > 5.5) {
-    vec2 p = vPortalUV;
+    vec2 p = vLocal.xz;
     float rectangular = step(6.5, vParams.z);
     float time = vParams.x, surge = vParams.y, radius = portalDistance(p, rectangular);
     float height = portalHeight(p, time, surge, rectangular);
     vec2 gradient = vec2(portalHeight(p + vec2(0.003, 0.0), time, surge, rectangular) - height,
-      portalHeight(p + vec2(0.0, 0.003), time, surge, rectangular) - height) / (0.003 * vPortalView.w);
+      portalHeight(p + vec2(0.0, 0.003), time, surge, rectangular) - height) / (0.003 * vColor.w);
     vec3 normal = normalize(vec3(-gradient.x, 1.0, -gradient.y));
-    vec3 eye = normalize(vPortalView.xyz);
+    vec3 eye = normalize(vColor.xyz);
     if (eye.y < 0.0) normal = -normal;
     float fresnel = pow(1.0 - abs(dot(normal, eye)), 3.0);
     // Interfering wave fronts and drifting caustic strands give the membrane
@@ -1679,12 +1670,12 @@ void main() {
   float wholeLiving = step(1.5, vParams.z) * (1.0 - step(2.5, vParams.z));
   float emissiveLiving = step(2.5, vParams.z) * (1.0 - cloud) * (1.0 - nativeMode) * step(0.001, vColor.a);
   float living = max(wholeLiving, emissiveLiving);
-  float caveIndex = max(vMatrixCave, uMatrixCave);
+  float caveIndex = max(floor(vMatrixMarks * 0.25), uMatrixCave);
   float flow = uMatrixParams.x > 0.0 ? matrixTravel(vWorld.xz, caveIndex) : 0.0;
   if (cloud > 0.0) flow = min(flow, 36.0);
   // Moving occupants have no static face ownership. Terrain also fills its
   // voxel-labelled entrance gaps, bounded to the one permanent cave.
-  bool permanentFallback = vMatrixPermanentFallback > 0.0 && uMatrixPermanentCave > 0.0;
+  bool permanentFallback = mod(vMatrixMarks, 4.0) > 1.5 && uMatrixPermanentCave > 0.0;
   if ((uMatrixParams.x > 0.0 || uMatrixPermanentCave > 0.0) && (living > 0.0 || permanentFallback) && caveIndex < 0.5 && length(vWorld.xz - uMatrixOrigin.xz) > uMatrixCaveNear) {
     for (int i = 0; i < 8; i++) {
       if (living < 0.5 && abs(float(i + 1) - uMatrixPermanentCave) > 0.5) continue;
@@ -1702,7 +1693,7 @@ void main() {
     }
   }
   if (living > 0.0 && caveIndex < 0.5) flow = min(flow, 36.0);
-  float localSurface = max(vMatrixSurface, step(1.5, uMatrixGlyph));
+  float localSurface = max(mod(vMatrixMarks, 2.0), step(1.5, uMatrixGlyph));
   float permanent = matrixPermanentAt(vWorld, caveIndex);
   // A contact pixel may straddle the glass: its centre can be behind the
   // plane while uncovered MSAA samples still see the ordinary front floor.
