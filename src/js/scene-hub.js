@@ -9315,7 +9315,7 @@
   const update = (dt, elapsed) => {
     if (rockGuidesSteps) advanceRockGuides();
     // Every system reads the real models; the ghosts are painted back once the frame's poses are final.
-    npcGhosts.restore();
+    npcGhosts.prepare(crew);
     cloudHopper?.preUpdate(dt);
     if (cloudPlaying()) {
       cloudMask();
@@ -12580,6 +12580,7 @@
     timechainIsland.gate.dispose();
     islandGuide.suspend();
     chalkboard.suspend();
+    npcGhosts.suspend();
     clankerPlay.dispose();
     duels.dispose();
     remotes.dispose();

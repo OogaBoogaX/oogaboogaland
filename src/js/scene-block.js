@@ -529,6 +529,7 @@
     liveCast = liveNames(m, map);
     const changed = sim.map !== selection.map;
     recast();
+    for (let i = 0; i < actors.length; i++) actors[i].playerId = m.seats[map.toSeat[i]];
     if (changed) { buildMap(); mapBase = null; }
     round.bind(sim);
   };
@@ -1878,6 +1879,11 @@
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i], p = a.pet;
       if (!p) continue;
+      // A live seat has the same follower on the field and on the watch deck.
+      if (a.playerId && BL.equipment.petAway(a.name, a.playerId)) {
+        p.node.visible = p.air = p.warm = false;
+        continue;
+      }
       const s = sim.actors[i], h = a.body.rotation.y;
       const under = SIM.groundAt(s.x, s.z, s.y + 0.1, 0.15);
       const flying = phase === "play" && !s.grounded && (s.jetting || s.flight || s.riding || s.y - under > 1.2);

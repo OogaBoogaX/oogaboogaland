@@ -44,12 +44,12 @@
       riser(x + unit, z + unit, x, z + unit, y, topAt(cx, cz + unit), 0, 1);
       riser(x, z, x + unit, z, y, topAt(cx, cz - unit), 0, -1);
     }
-    const count = centers.length / 3, order = new Uint16Array(count);
+    const count = centers.length / 3, order = new Uint16Array(count), coded = BL.rockGuides.codeSurface(new Float32Array(faces));
     for (let n = 0; n < count; n++) order[n] = n;
     return {
       kind: "hole", index: -1, basement: true, source: hole, sx: 0, sz: -1, floor: bottom, ceiling: hole.floor, height: hole.floor - bottom,
       windows: [], bounds, searchBounds: new Float64Array(bounds), count: 0, lines: new Float32Array(0), contains: () => false,
-      surface: new Float32Array(faces), surfaceCount: faces.length / 9, surfaceGroups: new Uint16Array(groups), surfaceGroupCount: count,
+      surfaceCodes: coded.codes, surfaceValues: coded.values, surfaceCount: faces.length / 9, surfaceGroups: new Uint16Array(groups), surfaceGroupCount: count,
       surfaceCenters: new Float32Array(centers), surfaceSamples: new Float32Array(samples), surfaceWallGroups: new Uint8Array(count),
       surfaceStations: new Float32Array(count), surfaceSections: new Float32Array(count), surfaceTerrainSeen: new Uint8Array(count),
       surfacePhases: new Float32Array(count), surfaceWholePhases: new Float32Array(count), surfaceTargets: new Float32Array(count), surfacePerceived: new Float32Array(count), surfaceHidden: new Uint8Array(count),

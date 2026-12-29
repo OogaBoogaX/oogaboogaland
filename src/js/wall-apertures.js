@@ -132,8 +132,8 @@
       }
       result.points = input; result.count = count; return result;
     };
-    const clip = (index, surface, at) => {
-      for (let n = 0; n < 9; n++) a[n] = surface[at + n];
+    const clip = (index, values, codes, at) => {
+      for (let n = 0; n < 9; n++) a[n] = values[codes[at + n]];
       return clipPrepared(entries[index], false);
     };
     const visitBlockers = (node, entry, append) => {

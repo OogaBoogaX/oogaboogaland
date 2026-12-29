@@ -367,12 +367,24 @@ test("contract: two homes share actions, health, a raised hand and a hat in a la
   await until(() => heard(friend, from, "outside-equipment").length, "a linked player's hat");
   assert.deepEqual(heard(friend, from, "outside-equipment").at(-1), { t: "outside-equipment", id: actor.id, revision: 7, selection: null, size: 100, wardrobe: null });
   assert.equal(reads, new Set(away.filter(p => p !== stranger).map(p => p.home)).size, "one read for each home that has them in view");
+  const toggle = trip => {
+    saved.revision = Math.abs(trip);
+    saved.pet_trip = trip;
+    actor.p.equipment = { revision: saved.revision, trip };
+    actor.room.motion.tick();
+  };
+  const follower = (p, at) => heard(p, at, "outside-equipment").at(-1)?.trip;
+  toggle(8);
+  await until(() => follower(friend, from) === 8, "the stationary player's follower disappears");
   for (const type of ["react", "swing", "shot", "hp", "hand", "outside-equipment"]) assert.equal(heard(stranger, before, type).length, 0, type + " reached another land");
   // Someone who arrives later is told how they already are.
   const late = stranger.ws.sent.length;
   stranger.zone("byzantine-keep"); stranger.pose(2, 1, 1);
   const added = () => stranger.ws.sent.slice(late).flatMap(m => m.outside?.add || []).find(a => a.id === actor.id);
   await until(() => added() && heard(stranger, late, "outside-equipment").length, "a late arrival sees them");
+  assert.equal(follower(stranger, late), 8);
+  toggle(-9);
+  await until(() => follower(friend, from) === -9 && follower(stranger, late) === -9, "both observers see the recall");
   assert.deepEqual([added().hp, added().ko, added().hand, added().handTone], [40, false, true, 2]);
   // Well again and with nothing on, their look is the land alone.
   actor.p.equipment = null;

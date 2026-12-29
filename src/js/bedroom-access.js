@@ -70,10 +70,11 @@
   const privacy = (key, atDoor, onChange, profile) => {
     const settings = () => BL.bedroomSession?.own || profile?.own;
     const node = make("div", "bedroom-switches");
+    // In the profile, Suspend guest access takes the last row vacated by Allow knocks during Do Not Disturb.
     const options = atDoor ? [["locked", "Lock door"], ["held", "Leave door open"],
       ["pane", "Leave window open"], ["dnd", "Do Not Disturb"]] :
       [["locked", "Lock door"], ["pane", "Leave window open"], ["dnd", "Do Not Disturb"],
-        ["suspend", "Suspend guest access"], ["away", "Allow guests while away"]];
+        ["away", "Allow guests while away"], ["suspend", "Suspend guest access"]];
     const switches = options.map(([op, title]) => {
       const control = button(title, () => {
         const own = settings();
@@ -129,14 +130,17 @@
     const account = active = net.state.me.id, epoch = generation;
     const current = () => generation === epoch && net.state.me?.id === account;
     const lookup = self ? {} : { login: BL.characters.ownerOf(name) };
-    const status = make("span", "profile-saved");
+    // Show short updates beside the room name and keep longer messages readable in full.
+    const status = make("span", "profile-saved"), progress = make("span", "profile-saved");
     status.setAttribute("role", "status");
+    progress.setAttribute("aria-live", "polite");
     const search = make("input", "profile-input");
     search.type = "search"; search.placeholder = "Search by name or GitHub login"; search.maxLength = 50;
     search.setAttribute("aria-label", "Search Oogas");
     const go = button("", async () => {
       const dialog = BL.profileIsland.dialog;
       if (busy || !current()) return;
+      status.textContent = progress.textContent = "";
       busy = go.disabled = true;
       try {
         const scene = hub();
@@ -159,11 +163,11 @@
     const details = make("details", "bedroom-guests"), summary = make("summary", "");
     const head = make("h3", "profile-section-head", "My Room");
     const place = make("strong", "");
-    head.append(place);
+    head.append(progress, place);
     details.append(summary, search, list);
     details.open = !!expanded;
     let serial = 0, busy = false, room = null;
-    const designs = make("div", "bedroom-list");
+    const designs = make("div", "bedroom-designs");
     let designsKey = "";
     const showDesigns = saved => {
       const key = JSON.stringify(saved || null);
@@ -172,23 +176,24 @@
       designs.replaceChildren();
       designs.hidden = !saved;
       if (!saved) return;
-      designs.append(make("strong", "", "Saved layouts"));
+      designs.append(make("strong", "", "Preview"));
       for (const [index, name] of saved.names.entries()) {
-        const item = make("div", "bedroom-row"), title = make("span", "", name);
-        if (index === saved.active) title.append(make("small", "", "Active"));
-        const preview = button("Preview", async () => {
+        const preview = button(name, async () => {
           if (!current() || busy) return;
           busy = preview.disabled = true;
-          status.textContent = "Opening layout…";
+          status.textContent = "";
+          progress.textContent = "Opening…";
           try {
             const opened = await BL.roomPlacement?.previewSaved?.(room, index, name, current,
               library => showDesigns({ names: library.slots.map(slot => slot.name), active: library.active }));
-            if (current()) status.textContent = opened ? "" : "Reopen My Room on the main island to refresh your layouts.";
-          } finally { busy = preview.disabled = false; }
+            if (current() && !opened) status.textContent = "Reopen My Room on the main island to refresh your layouts.";
+          } catch {
+            if (current()) status.textContent = "Couldn't open this layout. Try again.";
+          } finally { progress.textContent = ""; busy = preview.disabled = false; }
         });
-        preview.setAttribute("aria-label", "Preview " + name);
-        item.append(title, preview);
-        designs.append(item);
+        if (index === saved.active) preview.append(make("small", "", "Active"));
+        preview.setAttribute("aria-label", "Preview " + name + (index === saved.active ? " (active)" : ""));
+        designs.append(preview);
       }
     };
     const warning = make("span", "profile-saved");
@@ -199,6 +204,7 @@
       ++serial;
       clearTimeout(timer);
       busy = retry.disabled = search.disabled = knocks.disabled = true;
+      progress.textContent = "";
       status.textContent = "Checking every door…";
       try {
         await request(account, "privacy-sync", { key: room });
@@ -240,7 +246,8 @@
       const enabled = command ? command.on : row ? !row.granted : knocks.getAttribute("aria-pressed") !== "true";
       const action = command ? "privacy" : row ? enabled ? "grant" : "remove" : "knocks";
       busy = search.disabled = knocks.disabled = true;
-      status.textContent = "Saving…";
+      status.textContent = "";
+      progress.textContent = "Saving…";
       let failure = "";
       try {
         await request(account, action, command || (row ? { guest: row.id } : { enabled }), room);
@@ -255,9 +262,10 @@
       if (command || row || failure || !list.firstChild) {
         clearTimeout(timer);
         search.value = "";
-        status.textContent = "Checking room access…";
+        progress.textContent = "Checking…";
         const data = await load();
         if (!current()) return;
+        progress.textContent = "";
         if (!data) {
           // A second failure leaves no confirmed roster or switch to display.
           controls?.dispose(); controls = null;
@@ -273,8 +281,8 @@
         if (saved !== enabled && !failure) failure = "Room access changed. Check the current settings.";
         if (saved === enabled && !command && !row) failure = "";
       } else setKnocks(enabled);
-      status.textContent = failure || (command ? "Room access updated." : row ? "@" + row.login + (enabled ? " added to your guests." : " removed.") :
-        enabled ? "Visitors can knock." : "Knocks are off.");
+      if (failure) status.textContent = failure;
+      else progress.textContent = row ? (enabled ? "Guest added." : "Guest removed.") : "Saved.";
       busy = search.disabled = false;
       knocks.disabled = quiet;
       if (row) (self ? search : list.firstElementChild)?.focus({ preventScroll: true });
@@ -343,6 +351,7 @@
     };
     search.oninput = () => {
       clearTimeout(timer); ++serial;
+      progress.textContent = "";
       status.textContent = "";
       list.replaceChildren();
       timer = setTimeout(load, 300);

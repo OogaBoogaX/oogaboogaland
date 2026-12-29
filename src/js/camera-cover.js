@@ -430,7 +430,7 @@
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
         if (!(structure.surfaceWholeActive || structure.surfaceActive)) continue;
-        const surface = structure.surface;
+        const values = structure.surfaceValues, codes = structure.surfaceCodes;
         for (let at = 0; at < structure.surfaceCount * 9; at += 9) {
           const group = structure.surfaceGroups[at / 9];
           const whole = structure.surfaceWholePhases ? structure.surfaceWholePhases[group] : structure.surfacePhases[group];
@@ -438,7 +438,7 @@
           const phase = rockOnly ? whole * (structure.surfaceSections ? structure.surfaceSections[group] : 1) : structure.surfacePhases[group];
           if (whole <= 0) continue;
           for (let n = 0; n < 3; n++) {
-            const i = at + n * 3, x = surface[i], y = surface[i + 1], z = surface[i + 2];
+            const i = at + n * 3, x = values[codes[i]], y = values[codes[i + 1]], z = values[codes[i + 2]];
             triangle[n * 3] = view[0] * x + view[4] * y + view[8] * z + view[12];
             triangle[n * 3 + 1] = view[1] * x + view[5] * y + view[9] * z + view[13];
             triangle[n * 3 + 2] = view[2] * x + view[6] * y + view[10] * z + view[14];
@@ -513,7 +513,7 @@
           for (let at = 0; at < structure.surfaceCount * 9; at += 9) {
             const group = structure.surfaceGroups[at / 9], whole = structure.surfaceWholePhases ? structure.surfaceWholePhases[group] : structure.surfacePhases[group];
             if (!structure.surfaceAperture[group] || whole <= 0) continue;
-            const cut = structure.apertures.clip(aperture, structure.surface, at);
+            const cut = structure.apertures.clip(aperture, structure.surfaceValues, structure.surfaceCodes, at);
             if (cut.count) appendApertureMask(cut.points, cut.count);
           }
           if (apertureBatch) { apertureCtx.fill(); apertureCtx.stroke(); }

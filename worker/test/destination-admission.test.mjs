@@ -226,6 +226,12 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
   assert.equal(looks[0].id, 3);
   assert.equal(looks[0].declined, undefined);
   actor.suite = casino.players.get(6).suite = null;
+  actor.zone = "arcade.hall";
+  casino.players.get(6).zone = "ghost-arena.haunt";
+  actor.equipment.trip = 1;
+  protocol.equipmentRoom.changed(casino, actor);
+  casino.venueRoster.flush();
+  assert.equal(ws.sent.findLast(m => m.t === "equipment").rows[0].trip, 1);
   delete casino.env.EQUIPMENT_ENABLED;
   const drain = await host({ ...options, MOVEMENT_HOST: "drain", DESTINATION_CAPACITY: "33" });
   const smaller = await drain.start("emberden-casino", [...casino.players.values()].map(p => p.ws));

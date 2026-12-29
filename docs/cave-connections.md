@@ -119,8 +119,8 @@ Current physical entries, from `src/js/caves.js` and `bifrost-models.js`:
 | `c1`, 1 o'clock | OBL's Matrix mirror cave |
 | `c2`, 2 o'clock | Lightning Factory; Lightning Foundry and Banana Pay Server |
 | `c3`, 3 o'clock | Ooga Arcade; its repository link does not make it an NPC work site |
-| ₿IFRÖST `dsb`, `poker` windows | Integrated DSB Land and The Ember Den |
-| ₿IFRÖST `west`, `east` windows | Mirrors; no new destination is assigned here |
+| ₿IFRÖST `keep`, `dsb`, `poker` windows | Integrated Valhodl, DSB Land and The Ember Den |
+| Other ₿IFRÖST windows | Linked mirrors take walkers to the next mirror in the chamber until a world opens there |
 
 Independent lands appear under **Independent sites** in ₿IFRÖST's Map. Each
 listing shows its name and hostname or status. Selecting it shows a description,

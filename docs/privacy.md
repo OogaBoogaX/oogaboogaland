@@ -373,6 +373,9 @@ For public players the synchronized roster also carries their public profile han
 the current outfit revision. Held seats, transfer markers, private suites, pending suite entries and locked
 rooms omit both fields. The profile opens through the existing public endpoint. Neither the driven body,
 wardrobe contents nor coordinates enter the directory. The same restrictions apply to an opted-in release.
+For NPC ghosts the mainland keeps the match between an online account ID and its NPC in memory.
+The match can continue when the profile is hidden during travel or a private visit. It ends when the
+account leaves both lists or the viewer leaves the mainland. No new data travels over the network.
 The directory compares join times internally to resolve transfers. A reconnect hold flag stays internal for
 aggregate counts per owner in the private Inspector. It keeps player records in memory, including a
 display-only grace period of up to three seconds during travel. A disconnected client discards its directory.

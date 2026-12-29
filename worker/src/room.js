@@ -449,7 +449,7 @@ export class Room extends DurableObject {
       const a = ws.deserializeAttachment();
       // Ooga Chat's community members (room-commons.js) have no player record.
       if (a && a.community) { commonsRoom.restore(this, ws, a, Date.now()); continue; }
-      if (a) { const p = this.record(ws, a); this.players.set(a.id, p); this.sockets.set(ws, p); }
+      if (a) { const p = this.record(ws, a, true); this.players.set(a.id, p); this.sockets.set(ws, p); }
     }
     if (this.venueRoster) for (const p of this.players.values()) this.venueRoster.index(p);
     outlook.restore(this, Date.now());
@@ -501,8 +501,9 @@ export class Room extends DurableObject {
   // A synthetic Room can supply its own cast before any socket attachment is restored.
   static initialCast() { return CAST_ROWS; }
 
-  record(ws, a) {
-    if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
+  record(ws, a, restored = false) {
+    // Restored sockets already had their welcome, even if the first equipment read failed.
+    if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: restored };
     return { ws, linksPaused: !!(a.manualPause || a.bedroomPending), voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, hereAt: Date.now(), ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
   }
 
@@ -1444,7 +1445,8 @@ export class Room extends DurableObject {
     if (this.aquarium && p && this.env.EQUIPMENT_ENABLED === "1") await equipmentRoom.refresh(this, p, true, trip);
   }
   equipmentVisible(a, b, from = b.zone) {
-    return seenTogether(a.zone, from) && (!this.aquarium || pokerSuites.together(a, b));
+    // The Arcade hall, haunted hallway and arena also draw one another's players.
+    return (seenTogether(a.zone, from) || BLEND.sameFrame(a.zone, from)) && (!this.aquarium || pokerSuites.together(a, b));
   }
   equipmentRoster() {
     return this.rosterAccounts ||= JSON.stringify(CAST_ROWS.map(row => (row.github_login || row.handle).toLowerCase()));

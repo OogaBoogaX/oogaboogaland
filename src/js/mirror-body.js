@@ -11,14 +11,19 @@
   };
   // Scratch of one synchronous sample: every pane shares it.
   let vertices = new Float64Array(0);
+  const COUNT = SIZE * SIZE, mask = new Uint8Array(COUNT), union = new Uint8Array(COUNT);
+  const parity = new Uint8Array(COUNT), rowParity = new Uint8Array(SIZE), distance = new Float32Array(COUNT);
+  // The untouched field, which every pane shows until its first contact. Never written once filled.
+  const RESTING = new Uint8Array(COUNT * 4 * (CAPACITY + 1));
+  for (let i = 0; i < RESTING.length; i += 4) { RESTING[i] = 255; RESTING[i + 1] = RESTING[i + 2] = 128; }
   const create = (node, cavemen) => {
-    const count = SIZE * SIZE, layerBytes = count * 4, pixels = new Uint8Array(layerBytes * (CAPACITY + 1));
+    const count = COUNT, layerBytes = count * 4;
+    let pixels = RESTING;
     const waves = new Float32Array(CAPACITY * 4), inverse = mat4.create(), matrix = mat4.create();
     const bounds = BL.scene.boundsOf(node.geometry), point = new Float64Array(3);
     const minX = bounds.min[0], minY = bounds.min[1], plane = bounds.min[2];
     const dx = (bounds.max[0] - minX) / SIZE, dy = (bounds.max[1] - minY) / SIZE, diagonal = Math.hypot(dx, dy);
-    const mask = new Uint8Array(count), union = new Uint8Array(count), lastUnion = new Uint8Array(count);
-    const parity = new Uint8Array(count), rowParity = new Uint8Array(SIZE), distance = new Float32Array(count);
+    const lastUnion = new Uint8Array(count);
     const actors = [], records = new WeakMap(), faceCursors = new WeakMap();
     let alive = true, paused = false;
     // Registration follows the scene's bounded actor and object pools. Only
@@ -76,12 +81,12 @@
       contacts: 0, active: 0, hits: 0, waves, time: 0, track, untrack, refresh, pause, update, dispose,
       get tracked() { return actors.length; } };
     function clearLayer(layer) {
+      if (pixels === RESTING) return;
       const end = (layer + 1) * layerBytes;
       for (let i = layer * layerBytes; i < end; i += 4) {
         pixels[i] = 255; pixels[i + 1] = pixels[i + 2] = 128; pixels[i + 3] = 0;
       }
     }
-    for (let layer = 0; layer <= CAPACITY; layer++) clearLayer(layer);
     // Each polygon/plane section toggles scanline parity. The prefix fill is
     // bounded by atlas size and preserves gaps between legs, arms and fingers.
     function segment(ax, ay, bx, by) {
@@ -188,6 +193,7 @@
     // Two chamfer passes turn any union mask into a bounded signed field. The
     // renderers sample five texels rather than walking every limb per pixel.
     function field(source, layer) {
+      if (pixels === RESTING) state.pixels = pixels = RESTING.slice();
       for (let row = 0; row < SIZE; row++) for (let col = 0, i = row * SIZE; col < SIZE; col++, i++) {
         const inside = source[i];
         let d = RANGE;
