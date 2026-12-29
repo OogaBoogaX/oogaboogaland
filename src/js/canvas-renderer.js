@@ -676,8 +676,8 @@
     const FACE_BLOCK = 32, blockBounds = new WeakMap();
     const boundsForBlocks = packed => {
       let blocks = blockBounds.get(packed);
-      if (blocks) return blocks;
-      blocks = [];
+      if (blocks && blocks.fill === packed.fill) return blocks;
+      blocks = []; blocks.fill = packed.fill;
       const { indices, offsets, positions } = packed;
       for (let i = 0; i < packed.count; i += FACE_BLOCK) {
         const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

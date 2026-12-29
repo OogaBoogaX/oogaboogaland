@@ -55,7 +55,7 @@
       surfacePhases: new Float32Array(count), surfaceWholePhases: new Float32Array(count), surfaceTargets: new Float32Array(count), surfacePerceived: new Float32Array(count), surfaceHidden: new Uint8Array(count),
       surfaceEye: new Float64Array([NaN, NaN, NaN]), surfacePosition: new Float64Array([NaN, NaN, NaN]), surfaceCamera: new Float64Array([NaN, NaN, NaN]), surfaceView: new Float64Array([NaN, NaN, NaN, NaN]),
       surfaceActor: null, surfaceOcclusion: -1, surfaceVersion: 0, surfaceWholeActive: 0, surfaceActive: 0,
-      walls: [{ key: 0, bounds, distance: Infinity, target: 0, phase: 0, perceived: false, visibleMin: Infinity, visibleMax: -Infinity, surfaceOrder: order, surfaceTree: { bounds: sampleBounds, start: 0, end: count, left: null, right: null } }],
+      walls: [{ key: 0, bounds, distance: Infinity, target: 0, phase: 0, perceived: false, visibleMin: Infinity, visibleMax: -Infinity, surfaceOrder: order, surfaceTree: { boxes: sampleBounds, spans: new Uint16Array([0, count, 0, 0]) } }],
     };
   };
   BL.holeGuides = { create };

@@ -22,7 +22,8 @@
   };
   // A packed mesh's tree names its triangles by where they stand in the mesh's own corner list, one number each, in the
   // order the leaves read them: a corner's place, shifted past the steps back to the first corner of its fan. A plain
-  // mesh's faces are objects, so its tree keeps three `indices` a triangle and their `order`.
+  // mesh's faces are objects, so its tree keeps three `indices` a triangle and their `order`, as does the tree of a
+  // packed mesh that is `refilled` in place, whose corner list moves on under it.
   const treeOf = (geometry, trackSource = false) => {
     let mesh = meshes.get(geometry);
     // A direct bake can precede the first wrapper alias attempt. Record the
@@ -93,9 +94,11 @@
   // builder synchronously if it is needed before warming completes.
   const startMesh = geometry => {
     let pending = builds.get(geometry);
-    if (!pending) {
+    const fill = BL.compactGeometry?.storageOf(geometry)?.fill;
+    // A mesh refilled since the build began starts over.
+    if (!pending || pending.fill !== fill) {
       const slice = { until: Infinity };
-      pending = { slice, steps: buildMesh(geometry, slice) };
+      pending = { slice, fill, steps: buildMesh(geometry, slice) };
       builds.set(geometry, pending);
     }
     return pending;
@@ -229,8 +232,8 @@
       if (size > 2 && !(data ? data.flags[index] & 1 : face.visibility === false)) count += size - 2;
     }
     const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
-    const shift = data ? 32 - Math.clz32(Math.max(0, data.maxCorners - 3)) : 0, Fan = data && data.indices.length << shift <= 65536 ? Uint16Array : Uint32Array;
-    const fans = data ? new Fan(count) : null, indices = data ? null : new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
+    const fanned = data && !geometry.refilled, shift = fanned ? 32 - Math.clz32(Math.max(0, data.maxCorners - 3)) : 0, Fan = fanned && data.indices.length << shift <= 65536 ? Uint16Array : Uint32Array;
+    const fans = fanned ? new Fan(count) : null, indices = fanned ? null : new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
     for (let i = 0; i < faceCount;) {
@@ -298,7 +301,7 @@
       left[i] = node.left; right[i] = node.right;
       starts[i] = node.from; counts[i] = node.to - node.from;
     }
-    const leaves = data ? new Fan(count) : null;
+    const leaves = fanned ? new Fan(count) : null;
     if (leaves) for (let i = 0; i < count; i++) {
       if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
       leaves[i] = fans[order[i]];

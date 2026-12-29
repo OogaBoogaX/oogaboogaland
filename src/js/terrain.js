@@ -2291,8 +2291,14 @@
     const windows = readWindows(windowPieces), { first: firstPiece, minY: pieceMinY } = windows;
     const cellAt = grid.at, cellIndex = (gx, gy, gz) => (gx * SY + gy) * SZ + gz;
     const materialIdAt = (gx, gy, gz) => gx >= 0 && gy >= 0 && gz >= 0 && gx < SX && gy < SY && gz < SZ ? cellAt(cellIndex(gx, gy, gz)) : 0;
-    // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay whole.
-    const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, i) => BL.compactGeometry.copyFace(geometry, rampFaceOffset + i));
+    // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay records, of
+    // what they are asked for: corners, a colour shared by all that wear it, and which ramp they pave.
+    const rampFaceAt = BL.compactGeometry.reader(geometry, ["headquartersRamp", "headquartersBasementRamp"]), rampColors = new Map();
+    const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, n) => {
+      const { i, headquartersRamp, headquartersBasementRamp } = rampFaceAt(rampFaceOffset + n), color = BL.compactGeometry.colorOf(geometry, rampFaceOffset + n), key = color.join();
+      if (!rampColors.has(key)) rampColors.set(key, color);
+      return { i: i.slice(), color: rampColors.get(key), headquartersRamp, headquartersBasementRamp };
+    });
     const { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement } = ground;
     const { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
       cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaces);

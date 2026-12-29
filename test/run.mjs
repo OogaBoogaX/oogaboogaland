@@ -67154,6 +67154,67 @@ const speechHoldChecks = (BL) => {
   record("speech anchors: an answer held between exact checks follows the wall hiding or clearing a speaker within a quarter second, a speaker in plain view shows at once, and the anchor stays on the head",
     seen === 0 && hidden > 0 && hidden <= 15 && back <= 15 && cut <= 15 && drift < 1e-6, JSON.stringify({ seen, hidden, back, cut, drift }));
 };
+// regression: the ramp cutaway refills its packed roof pieces in place, and what readers had kept of the last fill (the
+// Canvas 2D face boxes, a speaker's sight tree, a tree half built while idle) was then read against other faces.
+const refilledMeshChecks = (BL) => {
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, wide = 40, high = 30;
+  // Two walls of quads facing the view, the second far off to the right.
+  const grid = { verts: [], faces: [], lines: [] };
+  for (const left of [-4, 60]) for (let n = 0; n < wide * high; n++) {
+    const x = left + n % wide * 0.2, y = -3 + Math.floor(n / wide) * 0.2, at = grid.verts.length / 3;
+    grid.verts.push(x, y, 0, x + 0.2, y, 0, x + 0.2, y + 0.2, 0, x, y + 0.2, 0);
+    grid.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [200, 90, 40], emissive: 1 });
+  }
+  const source = C.pack(grid, { immutable: true, renderOnly: true, precision: 64 }), all = wide * high;
+  const picks = (from, to) => Uint32Array.from({ length: to - from }, (_, n) => from + n);
+  const mesh = () => ({ lines: [], refilled: true });
+  const camera = S.createCamera({ fov: 60, near: 0.1, far: 200 }); camera.position = { x: 0, y: 0, z: 8 }; camera.target = { x: 0, y: 0, z: 0 };
+  let corners = 0;
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, globalAlpha: 1, fillStyle: "", save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, drawImage: noop, fillRect: noop, moveTo() { corners++; } };
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 640, height: 480 });
+  const drawn = (geometry) => { const root = S.createNode(); S.addChild(root, S.createNode({ geometry })); corners = 0; try { R.render(root, camera, { clear: [0, 0, 0] }); } catch (error) { return error.message; } return corners; };
+  // Off to the side first, then in view in the same arrays, then in view and longer than they are.
+  const kept = mesh(), canvas = [[all, all + 300], [0, 300], [0, all]].map(([from, to]) => {
+    C.select(kept, source, picks(from, to));
+    return [drawn(kept), drawn(C.select(mesh(), source, picks(from, to)))];
+  });
+  record("refilled packed meshes: Canvas 2D draws a mesh refilled in place, shorter or longer, as it draws one freshly made of the same faces",
+    canvas[1][1] >= 300 && canvas[2][1] > canvas[1][1] && canvas.every(([again, fresh]) => again === fresh), JSON.stringify({ canvas }));
+  // A speaker behind the wall: the packed piece hides it exactly as a piece of plain faces refilled alike does.
+  const head = S.createNode({ position: { x: 0, y: 0, z: -2 }, geometry: BL.models.box({ w: 0.4, h: 0.4, d: 0.4, color: "#ffffff" }) }), actor = S.createNode();
+  S.addChild(actor, head);
+  const plain = { verts: source.verts, faces: [], lines: [], refilled: true }, plainFaces = Array.from({ length: all * 2 }, (_, n) => C.copyFace(source, n));
+  const behind = (geometry, idle = null) => {
+    const root = S.createNode(), wall = S.createNode({ geometry }); S.addChild(root, actor, wall); S.updateWorld(root);
+    const view = BL.characterVisibility.create({ root, renderer: { size: { width: 800, height: 600 }, geometryReady: () => true }, camera });
+    idle?.(view); view.begin();
+    const shown = view.visible({ root: actor, parts: { head } }); view.dispose(); S.removeChild(root, actor);
+    return shown;
+  };
+  const part = mesh(), fill = (from, to) => { C.select(part, source, picks(from, to)); plain.faces.length = 0; for (let n = from; n < to; n++) plain.faces.push(plainFaces[n]); };
+  const sight = [[0, all], [all, all * 2], [0, all]].map(([from, to]) => { fill(from, to); return [behind(part), behind(plain)]; });
+  // Idle time ran out with a tree half built, and the mesh was refilled before the rest of it.
+  const idle = globalThis.requestIdleCallback, cancel = globalThis.cancelIdleCallback, resumed = [];
+  globalThis.cancelIdleCallback = noop;
+  try {
+    for (let slices = 1; slices <= 24; slices++) {
+      const half = mesh();
+      let slice = null, ran = 0;
+      globalThis.requestIdleCallback = (run) => { slice = run; return 1; };
+      C.select(half, source, picks(all, all * 2));
+      resumed.push([behind(half, (view) => {
+        view.warm();
+        for (; slice && ran < slices; ran++) { const run = slice; slice = null; run({ timeRemaining: () => 0.06 }); }
+        C.select(half, source, picks(0, all));
+      }), !!slice]);
+    }
+  } finally { globalThis.requestIdleCallback = idle; globalThis.cancelIdleCallback = cancel; }
+  const halted = resumed.filter(([, waiting]) => waiting), wrong = halted.filter(([shown]) => shown).length;
+  let refused = false;
+  try { C.select(C.select({ lines: [] }, source, picks(0, 9)), source, picks(0, 9)); } catch { refused = true; }
+  record("refilled packed meshes: a packed piece hides a speaker as its plain twin does before and after a refill, a tree half built at a refill starts over, and only a mesh marked for it is refilled",
+    !sight[0][1] && sight.every(([packed, faces]) => packed === faces) && halted.length > 0 && !wrong && refused, JSON.stringify({ sight, halted: halted.length, wrong, refused }));
+};
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
 // detail. The golden includes the shared name-board lettering, updated for the readable N and R.
@@ -71180,6 +71241,7 @@ const unitChecks = async () => {
   const island = BL.terrain.island({ seed: 1 });
   terrainParityChecks(BL, island);
   speechHoldChecks(BL);
+  refilledMeshChecks(BL);
   repoIslandChecks(BL, island);
   await terrainCacheChecks(); await terrainWaitChecks();
   {
@@ -72151,14 +72213,33 @@ const unitChecks = async () => {
   {
     // The ground stood as 367,000 face objects for as long as the island did, twice over while it was built.
     const C = BL.compactGeometry, geo = island.geometry, data = C.storageOf(geo), halls = [island.headquarters, island.headquarters.basement];
-    const parts = (geometry) => BL.terrainCutaway.createRampRoof(island.cutawaySource, geometry, () => {}, halls).partitionGeometries;
+    const roofOf = (geometry) => BL.terrainCutaway.createRampRoof(island.cutawaySource, geometry, () => {}, halls);
     const faceOf = (geometry, n) => { const { i, color, ...rest } = C.copyFace(geometry, n); return JSON.stringify([i, color, Object.entries(rest).filter(([, value]) => value !== undefined).sort()]); };
     const same = (a, b) => a.faces.length === b.faces.length && a.verts === b.verts && Array.from({ length: a.faces.length }, (_, n) => n).every(n => faceOf(a, n) === faceOf(b, n));
     // The drawn parts cut from the packed ground against those cut from plain faces, and the faces it left standing.
-    const plainGeo = data ? C.unpack(geo) : geo, packed = data ? parts(geo) : [], plain = data ? parts(plainGeo) : [];
+    const plainGeo = data ? C.unpack(geo) : geo, roof = data && roofOf(geo), plainRoof = data && roofOf(plainGeo);
+    const packed = data ? roof.partitionGeometries : [], plain = data ? plainRoof.partitionGeometries : [];
     const split = packed.length > 0 && packed.every((part, n) => same(part, plain[n])), stable = !!data && !!C.storageOf(packed[0]) && packed[0].faces.length > geo.faces.length / 2;
-    // Mutable ramp cutaway pieces must not inherit the canonical mesh's compact culling marker.
-    const mutable = packed.length >= 8 && packed.slice(1, 8).every(part => !part.compactGeometry);
+    // Mutable ramp cutaway pieces must not inherit the canonical mesh's compact culling marker: a marked one owns its
+    // faces. Cut anywhere, and whole again, they are the pieces a plain mesh is cut into, refilled in the same arrays.
+    const mutable = packed.length >= 8 && packed.slice(1, 8).every(part => !part.compactGeometry || !!C.storageOf(part) && C.storageOf(part) !== data);
+    const whole = data && C.storageOf(packed[1]), room = whole && [whole.indices, whole.offsets, whole.colors, whole.flags, whole.kinds], most = data && packed[1].faces.length;
+    const cuts = [{ lo: [1, 1, 1, 1], hi: [90, 140, 200, 60], mix: [0.5, 0.5, 1, 0.5] }, { lo: [40, 60, 30, 80], hi: [256, 256, 120, 256], mix: [1, 0, 0, 1] }, null].map(state => {
+      const at = state && { active: true, ...state };
+      if (data) { roof.update(at); plainRoof.update(at); }
+      return { same: packed.length > 0 && packed.every((part, n) => same(part, plain[n])), kept: packed[1]?.faces.length, moved: packed.slice(2, 6).reduce((sum, part) => sum + part.faces.length, 0) };
+    });
+    const recut = cuts.every(cut => cut.same) && cuts[0].moved > 1000 && cuts[1].moved > 1000 && cuts[0].moved !== cuts[1].moved && !cuts[2].moved && cuts[2].kept === most
+      && C.storageOf(packed[1]) === whole && [whole.indices, whole.offsets, whole.colors, whole.flags, whole.kinds].every((array, n) => array === room[n]);
+    // The ramps' own triangles say what the mesh says of them, in one array a colour.
+    const paved = island.rampFaces, shades = new Map();
+    let firstPaved = 0;
+    for (const { i } = paved[0]; data && firstPaved < data.count && !(data.offsets[firstPaved + 1] - data.offsets[firstPaved] === i.length && i.every((id, k) => data.indices[data.offsets[firstPaved] + k] === id));) firstPaved++;
+    const rampsMatch = !!data && paved.length > 10000 && paved.every((face, n) => {
+      const drawn = C.copyFace(geo, firstPaved + n), key = face.color.join();
+      if (!shades.has(key)) shades.set(key, face.color);
+      return shades.get(key) === face.color && isDeepStrictEqual([face.i, face.color, face.headquartersRamp, face.headquartersBasementRamp], [drawn.i, drawn.color, drawn.headquartersRamp, drawn.headquartersBasementRamp]);
+    });
     // The plain snapshot and fresh packed terrain must produce identical interior wall triangles,
     // including the HQ and basement landings whose ramp faces must be excluded from wall outlines.
     const walls = guides => guides.contexts.filter(c => ["common", "room", "ramp"].includes(c.kind));
@@ -72208,7 +72289,7 @@ const unitChecks = async () => {
       } catch { return false; } finally { rmSync(out, { recursive: true }); }
     })();
     record("terrain memory: the ground and the mesh drawn from it are packed, no reader leaves its faces standing as objects, the drawn parts match those cut from plain faces, and the background builder makes the same ground",
-      !!data && data.legacy.size === 0 && stable && split && mutable && wallsMatch && written && bundled && lean && road.fits, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, wallsMatch, wallDiff, written, bundled, lean, road, faces: geo.faces.length }));
+      !!data && data.legacy.size === 0 && stable && split && mutable && recut && rampsMatch && wallsMatch && written && bundled && lean && road.fits, JSON.stringify({ packed: !!data, standing: data?.legacy.size, stable, split, mutable, cuts, recut, rampsMatch, wallsMatch, wallDiff, written, bundled, lean, road, faces: geo.faces.length }));
   }
 
   const backends = ["webgl2"];

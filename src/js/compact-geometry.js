@@ -121,10 +121,14 @@
     }
     return face;
   };
-  const plainFace = (data, index) => {
+  const plainColor = (data, index) => {
     const extra = extraAt(data, index), { values } = data.colorExtras;
-    const face = { i: Array.from(data.indices.subarray(data.offsets[index], data.offsets[index + 1])),
-      color: extra ? Array.from(values.subarray(extra + 1, extra + 1 + values[extra])) : Array.from(data.colors.subarray(index * 3, index * 3 + 3)) };
+    return extra ? Array.from(values.subarray(extra + 1, extra + 1 + values[extra])) : Array.from(data.colors.subarray(index * 3, index * 3 + 3));
+  };
+  // The colour alone of any face of a mesh, packed or plain; `reader` leaves it out.
+  const colorOf = (geometry, index) => { const data = storageOf(geometry); return data ? plainColor(data, index) : geometry.faces[index].color; };
+  const plainFace = (data, index) => {
+    const face = { i: Array.from(data.indices.subarray(data.offsets[index], data.offsets[index + 1])), color: plainColor(data, index) };
     for (const column of data.columns) {
       const code = column.codes[data.kinds[index]];
       if (code) face[column.key] = column.values[code - 1];
@@ -145,16 +149,18 @@
   // Keep Array.isArray, numeric access and Array prototype readers during migration. Only an unsupported reader
   // asks for a persistent face view; each index materializes once, so repeated access creates nothing further.
   // Renderer and visibility readers use cursors and leave this bounded compatibility cache empty.
+  // The array behind it stays empty and its length is answered here: an array of that length holds a slot a face.
   const legacyFaces = (data) => {
     const target = [];
-    target.length = data.count;
     return new Proxy(target, {
       get: (array, key, receiver) => {
+        if (key === "length") return data.count;
         const index = indexOf(key);
         return index >= 0 ? index < data.count ? legacyFace(data, index) : undefined : Reflect.get(array, key, receiver);
       },
       has: (array, key) => { const index = indexOf(key); return index >= 0 ? index < data.count : Reflect.has(array, key); },
       getOwnPropertyDescriptor: (array, key) => {
+        if (key === "length") return { value: data.count, writable: true, enumerable: false, configurable: false };
         const index = indexOf(key);
         return index >= 0 && index < data.count ? { value: legacyFace(data, index), enumerable: true, configurable: true, writable: false } : Reflect.getOwnPropertyDescriptor(array, key);
       },
@@ -227,11 +233,15 @@
   };
   // Publish atomically after validation, releasing the source face objects and double arrays. Lines, normals,
   // and every geometry-level sidecar stay with their owner. No closure here captures the old arrays.
-  const publish = (geometry, { positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor }) => {
+  const bytesOf = ({ positions, offsets, indices, colors, flags, kinds, columns, colorExtras }) => {
     let byteLength = positions.byteLength + offsets.byteLength + indices.byteLength + colors.byteLength + flags.byteLength + kinds.byteLength;
     for (const column of columns) byteLength += column.codes.byteLength;
     if (colorExtras.at) byteLength += colorExtras.at.byteLength + colorExtras.values.byteLength;
-    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength, legacy: new Map() };
+    return byteLength;
+  };
+  const publish = (geometry, fields) => {
+    const { positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor } = fields;
+    const data = { version: 1, positions, offsets, indices, colors, flags, kinds, columns, colorExtras, count, maxCorners, maxColor, byteLength: bytesOf(fields), legacy: new Map(), fill: 0 };
     data.faces = legacyFaces(data);
     // Reassigning either throws (every module is strict); the typed positions themselves cannot refuse a write.
     Object.defineProperty(geometry, "verts", { value: positions, enumerable: true, writable: false, configurable: false });
@@ -260,27 +270,39 @@
       maxCorners: 4, maxColor: kinds.reduce((most, { color }) => Math.max(most, color.length), 3) });
   };
   // Faces of a packed mesh as a mesh of their own on the same vertices: `picks` are its face numbers in order, and
-  // `corners` holds the vertex list of any pick cut to another shape. No face stands as an object on the way, and the
-  // two meshes share one list of kinds.
-  const select = (geometry, source, picks, corners) => {
-    const from = storageOf(source), count = picks.length;
-    let total = 0, maxCorners = 0;
+  // `corners`, if any, holds the vertex list of any pick cut to another shape. No face stands as an object on the way,
+  // and the two meshes share one list of kinds. A mesh already chosen from `source` is chosen again in place,
+  // in the arrays it has while they are long enough, if it is marked `refilled`; its owner first releases what was read
+  // from it, and each `fill` counts one, for a reader that keeps anything of its faces.
+  const select = (geometry, source, picks, corners = null) => {
+    const from = storageOf(source), old = storageOf(geometry), count = picks.length;
+    if (old && !geometry.refilled) throw new TypeError("Compact geometry is immutable");
+    const { offsets: starts, indices: ids, colors: shades, flags: marks, kinds: sorts } = from;
+    // Without cuts the source's largest face bounds every choice, so a cursor made for one reads the next.
+    let total = 0, maxCorners = corners ? 0 : from.maxCorners;
     for (let n = 0; n < count; n++) {
-      const cut = corners.get(n), size = cut ? cut.length : from.offsets[picks[n] + 1] - from.offsets[picks[n]];
+      const cut = corners && corners.get(n), size = cut ? cut.length : starts[picks[n] + 1] - starts[picks[n]];
       total += size; maxCorners = Math.max(maxCorners, size);
     }
-    const offsets = new (indexType(total))(count + 1), indices = new from.indices.constructor(total);
-    const colors = new Uint8Array(count * 3), flags = new Uint8Array(count), kinds = new from.kinds.constructor(count), extras = extrasWriter();
+    const room = old && count < old.offsets.length && total <= old.indices.length ? old : null;
+    const offsets = room ? room.offsets : new (indexType(total))(count + 1), indices = room ? room.indices : new from.indices.constructor(total);
+    const colors = room ? room.colors : new Uint8Array(count * 3), flags = room ? room.flags : new Uint8Array(count);
+    const kinds = room ? room.kinds : new from.kinds.constructor(count), extras = extrasWriter();
     for (let n = 0, at = 0; n < count; n++) {
-      const face = picks[n], cut = corners.get(n), start = from.offsets[face], size = cut ? cut.length : from.offsets[face + 1] - start;
-      for (let k = 0; k < size; k++) indices[at++] = cut ? cut[k] : from.indices[start + k];
+      const face = picks[n], cut = corners && corners.get(n), start = starts[face], end = starts[face + 1];
+      if (cut) for (let k = 0; k < cut.length; k++) indices[at++] = cut[k];
+      else for (let k = start; k < end; k++) indices[at++] = ids[k];
       offsets[n + 1] = at;
-      for (let k = 0; k < 3; k++) colors[n * 3 + k] = from.colors[face * 3 + k];
-      flags[n] = from.flags[face]; kinds[n] = from.kinds[face];
+      colors[n * 3] = shades[face * 3]; colors[n * 3 + 1] = shades[face * 3 + 1]; colors[n * 3 + 2] = shades[face * 3 + 2];
+      flags[n] = marks[face]; kinds[n] = sorts[face];
       const extra = extraAt(from, face), { values } = from.colorExtras;
       if (extra) extras.set(n, values, extra + 1, values[extra]);
     }
-    return publish(geometry, { positions: from.positions, offsets, indices, colors, flags, kinds, columns: from.columns, colorExtras: extras.done(count), count, maxCorners, maxColor: from.maxColor });
+    const fields = { positions: from.positions, offsets, indices, colors, flags, kinds, columns: from.columns, colorExtras: extras.done(count), count, maxCorners, maxColor: from.maxColor };
+    if (!old) return publish(geometry, fields);
+    Object.assign(old, fields, { byteLength: bytesOf(fields), fill: old.fill + 1 });
+    old.legacy.clear();
+    return geometry;
   };
   // A mesh too large to stand as objects while it is built. `verts.push` and `faces.push` copy what they are given into
   // growing typed columns, so a face record lives only until it is written; `publish` leaves what `pack` would.
@@ -370,5 +392,5 @@
     return publish(geometry, { positions: precision === 64 ? Float64Array.from(verts) : Float32Array.from(verts), offsets, indices, colors, flags, kinds, columns: fields.done(), colorExtras: extras.done(count), count, maxCorners, maxColor });
   };
   const NEGATIVE_ZERO = Object.freeze({});
-  BL.compactGeometry = { enabled, pack, packQuads, unpack, select, createWriter, storageOf, createCursor, readFace, reader, createFields, readFields, copyFace };
+  BL.compactGeometry = { enabled, pack, packQuads, unpack, select, createWriter, storageOf, createCursor, readFace, reader, createFields, readFields, copyFace, colorOf };
 })();
