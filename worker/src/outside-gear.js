@@ -11,6 +11,8 @@ export function outsideGear(room, tell) {
   let busy = false, due = 0;
   async function read() {
     busy = true;
+    // Whoever else the same view asks for goes in the same query.
+    await null;
     try {
       const asked = [...wanted].slice(0, BATCH), found = new Map();
       for (const row of await readLooks(room.env.DB, asked.map(([id]) => id))) if (wanted.has(row.id)) found.set(row.id, row);
@@ -19,7 +21,8 @@ export function outsideGear(room, tell) {
         if (row.revision >= wanted.get(id)) wanted.delete(id);
       }
       // A choice cleared or not yet readable is asked for again with the rest, not in a loop.
-      due = asked.some(([id]) => wanted.has(id)) ? Date.now() + RETRY : 0;
+      // One changed again meanwhile is asked for at once.
+      due = asked.some(([id, revision]) => wanted.get(id) === revision) ? Date.now() + RETRY : 0;
       if (found.size) tell(found);
     } catch { due = Date.now() + RETRY; }
     finally {

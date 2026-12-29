@@ -1500,6 +1500,12 @@ valid one in R2 under its digest with a D1 row (account, handle, digest, body
 version, commit). An invalid file changes nothing: the last good revision stays, and
 the contributor sees the validator's message in the studio.
 
+An OBL admin or maintainer can also select a name in [Banned players](open-joining.md#moderation).
+This reads the current public repository on demand, verifies its owner by
+numeric GitHub ID and validates the character at the default branch head.
+The preview uses only the model from that commit. It creates no publication,
+saved copy or repository link.
+
 A plain repository webhook, which a contributor's agent adds with one `gh api` call, tells the Worker of a push at
 once. It carries no secret and is never believed: it only says which repository to read.
 

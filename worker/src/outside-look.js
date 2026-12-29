@@ -30,13 +30,15 @@ export function lookZone(text) {
   return at < 0 ? OUTSIDE : text.slice(0, at);
 }
 
-// The zone always fits. A look too long to go with it is sent without the hand's own emoji, or waits for the next pose.
+// The zone and what a player's look says beside their drawing always fit. One too long goes without the hand's own
+// emoji, then without the drawing, which waits for the next pose. A zone alone is a player with nothing to tell.
 export function outsideLook(p, zone = OUTSIDE) {
   const status = statusOf(p);
+  const plain = { ...status, handEmoji: "" }, long = text => zone.length + 1 + text.length > MOST;
   let look = drawing(p, zone, status);
-  if (status.handEmoji && zone.length + 1 + look.length > MOST) look = drawing(p, zone, { ...status, handEmoji: "" });
+  if (status.handEmoji && long(look)) look = drawing(p, zone, plain);
   if (zone === OUTSIDE) return look;
-  return zone.length + 1 + look.length > MOST ? zone + ";" : zone + ";" + look;
+  return zone + ";" + (long(look) ? told(say(cross([0], p), plain)) : look);
 }
 
 function say(a, s) {
@@ -54,17 +56,19 @@ function cross(a, p) {
   return a;
 }
 
+const told = a => a[0] ? a.join(",") : "";
+
 function drawing(p, zone, status) {
   if (p.body.startsWith("gorilla:")) {
     // A gorilla standing still since it arrived has no pose to draw, only the rest.
     const a = say(cross([p.g ? GORILLA : 0], p), status);
-    if (!p.g) return a[0] ? a.join(",") : "";
+    if (!p.g) return told(a);
     a.push(p.g[0], ...p.g.slice(1).map(milli));
     if (p.gx) { a[0] |= EXTRA; a.push(...p.gx); }
     return a.join(",");
   }
   const a = say(cross([0], p), status);
-  if (p.r && p.r[0] !== 0 || p.v?.[17] === 1004) return a[0] ? a.join(",") : "";
+  if (p.r && p.r[0] !== 0 || p.v?.[17] === 1004) return told(a);
   if (p.j) { a[0] |= JET; a.push(p.j, p.f ?? 100); }
   if (p.w) { a[0] |= WEAPON; a.push(p.w); }
   if (p.sg) { a[0] |= SIGNATURE; a.push(p.sg); }
@@ -78,7 +82,7 @@ function drawing(p, zone, status) {
       a.push(p.v[i]);
     }
   }
-  return a[0] ? a.join(",") : "";
+  return told(a);
 }
 
 // Decode into a new allowlist before the regular Room state encoder sees it.

@@ -19,12 +19,13 @@ export function outsidePeers(room) {
     frame.outside = { reset, add, remove };
     return room.send(p.ws, frame);
   };
-  // What an account wears, to each page here that has them in view and has not been told.
+  // What an account wears, to each page here that has them in view and has not been told. A message of its own: a page
+  // from before it keeps 32 hats, and these would leave no room for its own home's.
   const gear = outsideGear(room, dress => {
     for (const [p, known] of seen) if (!p.held && room.players.get(p.id) === p)
       for (const [id, row] of dress) {
         const peer = known.get(id);
-        if (peer && peer.gear < row.revision && !room.players.has(id) && room.send(p.ws, { t: "equipment", ...row }))
+        if (peer && peer.gear < row.revision && !room.players.has(id) && room.send(p.ws, { t: "outside-equipment", ...row }))
           peer.gear = row.revision;
       }
   });
@@ -67,8 +68,6 @@ export function outsidePeers(room) {
           if (known.delete(id)) remove.push(id);
           continue;
         }
-        // A look of only the zone says nothing of the rest.
-        const bare = !!row.look && row.look.endsWith(";");
         let status = WELL, blendTo = null, blendK = 0;
         if (row.look) {
           // Up to one decoded sample per approved profile, shared by all
@@ -82,14 +81,12 @@ export function outsidePeers(room) {
             looks.set(actor, sample);
           }
           (poses ||= []).push(sample.pose);
-          status = bare ? null : sample.pose.status || WELL;
+          status = sample.pose.status || WELL;
           if (sample.pose.blendTo) ({ blendTo, blendK } = sample.pose);
         }
         const prior = known.get(id);
-        if (bare && prior) ({ blendTo, blendK } = prior);
         if (!prior || prior.generation !== actor.generation || prior.body !== body || prior.zone !== zone ||
             prior.display !== display || prior.login !== login) {
-          status ||= prior?.status || WELL;
           const { gear: _, ...shown } = status;
           add.push({ id, login, display, body, generation: actor.generation, zone,
             x: row.x, y: row.y, z: row.z, yaw: row.yaw, ...(sameStatus(status, WELL) ? {} : shown), ...(blendTo ? { blendTo, blendK } : {}) });
@@ -99,7 +96,7 @@ export function outsidePeers(room) {
             after.push({ t: "blend", id, to: blendTo, k: blendK });
             prior.blendTo = blendTo; prior.blendK = blendK;
           }
-          if (status && status !== prior.status) {
+          if (status !== prior.status) {
             const { hp, ko, hand, handTone, handEmoji } = status, was = prior.status;
             if (hp !== was.hp || ko !== was.ko) after.push({ t: "hp", id, v: hp, ko });
             if (hand !== was.hand || handTone !== was.handTone || handEmoji !== was.handEmoji)
@@ -109,7 +106,7 @@ export function outsidePeers(room) {
         }
         const peer = known.get(id), dress = peer.gear < peer.status.gear && gear.get(id, peer.status.gear);
         if (dress) {
-          after.push({ t: "equipment", ...dress });
+          after.push({ t: "outside-equipment", ...dress });
           peer.gear = dress.revision;
         }
         ps.push(id, row.x, row.y, row.z, row.yaw);

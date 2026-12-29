@@ -1597,7 +1597,9 @@
     return true;
   };
 
-  const resumed = (mids, publishing) => {
+  // `held`: the room still has this account in voice. Turned off on the way here, the page's `leave` went to the room
+  // it left, so this one is told too, or everyone goes on seeing a speaker nobody can hear.
+  const resumed = (mids, publishing, held) => {
     const crossing = !!crossingTimer;
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
@@ -1606,6 +1608,7 @@
     const idle = subPc?.connectionState === "new" && !subPc.remoteDescription && !subs.size;
     if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
         !subPc || (!idle && !still(subPc)) || !still(pubPc) || stats.publishing && publishing === false) {
+      if (held && !up() && !recover && !stats.joining && !passiveOpening) cleanup = api("leave").catch(() => {});
       restart(true);
       return;
     }

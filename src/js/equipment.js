@@ -175,7 +175,7 @@
     };
   };
   const receive = (msg) => {
-    if (!state.supported || !msg || msg.t !== "equipment") return;
+    if (!state.supported || !msg || msg.t !== "equipment" && msg.t !== "outside-equipment") return;
     if (msg.kind === "home") { BL.petPresence.receive(msg); return; }
     if (msg.kind === "roster") {
       if (!Array.isArray(msg.away) || msg.away.length > 256 || msg.away.some(name => typeof name !== "string")) return;

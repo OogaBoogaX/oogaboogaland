@@ -16,9 +16,10 @@ test("rule: a linked player's saved hat is read once a revision, and a failed or
   const a = await equipmentAccount(db, 1);
   assert.equal((await writeEquipment(db, 1, a.session.token_hash, { revision: 0, selection: hat, size: 100 })).status, 200);
   const jobs = [], told = [];
-  let reads = 0, down = false;
+  let reads = 0, down = false, during = null;
   const room = { background: job => jobs.push(job), env: { EQUIPMENT_ENABLED: "1", DB: { prepare(sql) {
     reads++;
+    during?.();
     if (down) throw new Error("D1 is away");
     return db.prepare(sql);
   } } } };
@@ -44,11 +45,20 @@ test("rule: a linked player's saved hat is read once a revision, and a failed or
   gear.tick();
   await settle();
   assert.deepEqual([reads, gear.get(1, 2)?.revision, gear.get(1, 2)?.selection], [3, 2, null]);
+  // One who changes hats while a read is out is read again at once, not after the wait.
+  assert.equal((await writeEquipment(db, 1, a.session.token_hash, { revision: 2, selection: hat, size: 100 })).status, 200);
+  const before = reads;
+  during = () => { during = null; gear.get(1, 4); };
+  gear.get(1, 3);
+  await settle();
+  assert.equal(reads, before + 2);
   // Someone who has left the link is forgotten.
   gear.keep(new Map());
+  t.mock.timers.tick(5000);
   assert.equal(gear.get(1, 2), null);
+  assert.equal(gear.get(9, 1), null, "two asked for together are one read");
   await settle();
-  assert.equal(reads, 4);
+  assert.equal(reads, before + 3);
 });
 
 test("rule: a page dresses everyone on the site, and a Room's snapshot of its own players undresses no other home's", () => {
@@ -69,7 +79,7 @@ test("rule: a page dresses everyone on the site, and a Room's snapshot of its ow
   const row = id => ({ id, revision: 1, selection: none, size: 100, wardrobe: null });
   for (let id = 2; id <= 128; id++) {
     remotes.set(id, { id, outsidePeer: id > 32 });
-    BL.equipment.receive({ t: "equipment", ...row(id) });
+    BL.equipment.receive({ t: id > 32 ? "outside-equipment" : "equipment", ...row(id) });
   }
   assert.equal([...remotes.keys()].filter(look).length, 127);
   BL.equipment.receive({ t: "equipment", kind: "snapshot", rows: [row(2)] });

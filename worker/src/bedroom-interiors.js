@@ -25,6 +25,9 @@ const defaults = (1 << 11) | (1 << 12); // candle and torch
 const admitted = (room, p, key) => !privacy(room.env, room.ctx?.id?.name) ||
   !!room.bedrooms && p.bedroom?.key === key && room.bedrooms.rooms.get(key) === p.bedroom;
 const chair = i => i >= 16 && i < 20;
+const USE_MS = 20000;
+const lowerBed = seat => seat?.i === 20 || seat?.i === 18 && seat.bagSeat;
+export const expired = (seat, now) => seat?.until != null && seat.until <= now;
 const present = p => !p.cabinet && p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
 const nearby = (p, key) => {
   if (!present(p)) return false;
@@ -112,6 +115,7 @@ const query = (env, i) => {
       AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?3)`;
 };
 const read = (env, id, m) => env.DB.prepare(query(env, m.i)).bind(id, m.key, m.revision).first();
+const roomRevision = (row, key) => row && revisionOf({ ...row, subject: key, kind: "room" });
 const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors (owner,slot,bits,version)
   SELECT owner, slot, (bits & ~?4) | ?5, version + 1 FROM (${query(env)})
   WHERE operate AND version = ?6 AND slot = ?7 AND owner = ?8 AND token = ?9 AND layout = ?10
@@ -122,14 +126,14 @@ const write = (env, p, m, row) => env.DB.prepare(`INSERT INTO bedroom_interiors 
 const affected = (id, i) => !id || furniture(i) === id;
 export const usingMovedItem = (p, key, items) => {
   const seat = p.interior, pending = p.interiorBusy;
-  return seat?.key === key && seat.until > Date.now() && items.includes(furniture(seat.bagSeat ? 20 : seat.i)) ||
+  return seat?.key === key && !expired(seat, Date.now()) && items.includes(furniture(lowerBed(seat) ? 20 : seat.i)) ||
     pending?.key === key && pending.i >= 13 && (items.includes(furniture(pending.i)) || pending.i === 18 && items.includes("bed"));
 };
 export const occupied = (room, key, id) => {
   if ((!id || id === "bed") && atHome(room, key) !== false) return true;
   for (const p of room.players.values()) {
     const seat = p.interior, pending = p.interiorBusy;
-    if (seat?.key === key && seat.until > Date.now() && affected(id, seat.bagSeat ? 20 : seat.i)) return true;
+    if (seat?.key === key && !expired(seat, Date.now()) && affected(id, lowerBed(seat) ? 20 : seat.i)) return true;
     if (pending?.key === key && pending.i >= 13 && (affected(id, pending.i) || id === "bed" && pending.i === 18)) return true;
   }
   return false;
@@ -172,6 +176,47 @@ export const leave = (room, p) => {
   }
   if (p.ws.readyState === 1) room.saveAttachment(p);
   publish(room, seat.key, seat.revision);
+};
+// The hub stops stepping in a hidden tab. Pause only a live study seat's
+// renewal deadline until the page returns. The socket, admission and NPC
+// checks still own the seat, and no hidden page can request a new one.
+export const presence = (room, p) => {
+  const seat = p.interior;
+  if (p.visible && p.inHub) {
+    if (seat?.until === null) seat.until = Date.now() + USE_MS;
+  } else if (!p.visible && seat?.bagSeat && !expired(seat, Date.now())) {
+    p.interiorBusy = null;
+    seat.until = null;
+  } else leave(room, p);
+};
+// A renewal can beat the roster refresh when an earlier slot goes away.
+// Only the same public revision can carry a claim to the lower slot.
+const checkUse = (room, p, row, revision) => {
+  const seat = p.interior;
+  if (!row || seat.revision !== revision || !admitted(room, p, seat.key) ||
+      seat.slot < row.slot || !chair(seat.i) && !row.operate) leave(room, p);
+  else if (seat.slot > row.slot) {
+    seat.slot = row.slot;
+    room.saveAttachment(p);
+  }
+};
+// Use the renewal query for both the sitter and the publication, even on
+// wake. Batch the occupied bags only. A sweep can race a new reservation.
+export const refreshBags = async (room, hiddenOnly = false) => {
+  if (!enabled(room.env)) return;
+  const bags = [];
+  for (const p of room.players.values()) {
+    const seat = p.interior;
+    if (seat?.bagSeat && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
+  }
+  if (!bags.length) return;
+  const readSeat = room.env.DB.prepare(query(room.env, -1));
+  const rows = await room.env.DB.batch(bags.map(({ p, seat }) => readSeat.bind(p.id, seat.key, seat.revision)));
+  for (let i = 0; i < bags.length; i++) {
+    const { p, seat } = bags[i], row = rows[i].results[0];
+    const revision = await roomRevision(row, seat.key);
+    if (room.players.get(p.id) === p && p.interior === seat) checkUse(room, p, row, revision);
+  }
 };
 // Admission can survive a grant change at a public door. Release a book
 // or bunk at the roster refresh, before the next renewal or layout edit.
@@ -231,7 +276,7 @@ export const command = async (room, p, m) => {
     }
     for (const peer of room.players.values()) {
       const seat = peer.interior;
-      if ((seat?.i === 20 || seat?.bagSeat) && m.npc.includes(bedId(seat.key))) leave(room, peer);
+      if (lowerBed(seat) && m.npc.includes(bedId(seat.key))) leave(room, peer);
     }
     return;
   }
@@ -242,12 +287,12 @@ export const command = async (room, p, m) => {
   }
   const live = () => room.players.get(p.id) === p && nearby(p, m.key) && p.interiorBusy === m;
   if (p.interiorBusy || !nearby(p, m.key) || room.interiorEdits?.has(m.key) && m.i >= 0) return;
-  for (const peer of room.players.values()) if (peer.interior?.until <= Date.now()) leave(room, peer);
+  for (const peer of room.players.values()) if (expired(peer.interior, Date.now())) leave(room, peer);
   const reply = fields => room.send(p.ws, { t: "interior", key: m.key, revision: m.revision, seq: m.seq, ...fields });
   p.interiorBusy = m;
   try {
     const row = await read(room.env, p.id, m);
-    const revision = row && await revisionOf({ ...row, subject: m.key, kind: "room" });
+    const revision = await roomRevision(row, m.key);
     const i = m.i, layout = i >= 0 && row && JSON.parse(row.layout);
     let anchor = null;
     if (layout?.interior && revision === m.revision && row.slot === m.slot && admitted(room, p, m.key) &&
@@ -259,13 +304,10 @@ export const command = async (room, p, m) => {
     }
     if (!live()) return;
     const seat = p.interior;
-    // A renewal can beat the roster refresh when an earlier slot goes
-    // away. The same revision pins both the claim and the exact layout.
-    if (seat?.key === m.key && seat.revision === revision && seat.slot > row.slot) seat.slot = row.slot;
-    if (seat?.key === m.key && (!admitted(room, p, m.key) || seat.revision !== revision || seat.slot !== row?.slot || !chair(seat.i) && !row?.operate)) leave(room, p);
+    if (seat?.key === m.key) checkUse(room, p, row, revision);
     if (revision !== m.revision) return reply({ denied: true });
     if (p.interior?.key === m.key) {
-      seat.until = Date.now() + 20000;
+      seat.until = Date.now() + USE_MS;
       room.saveAttachment(p);
     }
     const laptop = i >= 0 && pilot(room.env, row.owner);
@@ -291,20 +333,20 @@ export const command = async (room, p, m) => {
       if (!live()) return;
     } else if (granted) {
       const rest = i === 21 ? upperId(m.key) : i === 20 ? bedId(m.key) : 0;
-      const bagSeat = bag && i === 18;
-      const shared = bag && (i === 20 || bagSeat);
-      const reserved = (i === 20 || bagSeat) && atHome(room, m.key) !== false;
+      const rust = bag && i === 18;
+      const shared = bag && (i === 20 || rust);
+      const reserved = (i === 20 || rust) && atHome(room, m.key) !== false;
       if (!reserved && !occupancy(room, m.key, revision).some(([index]) => index === i || shared && (index === 18 || index === 20))) {
         // No await between the vacancy check and this socket's reservation.
         const f = bedroomFrame(m.key);
         // Both beanbags settle the player behind the interaction point.
         // Pin the reservation to the furniture, not the approach position.
-        if (rest || bagSeat) anchor = placement(layout, m.key, "bed", bag);
+        if (rest || rust) anchor = placement(layout, m.key, "bed", bag);
         else if (bag && i === 17) anchor = placement(layout, m.key, "sofa", true);
         const x = anchor ? -anchor.x * f.cos + (f.radius + anchor.z) * f.sin : p.x;
         const z = anchor ? -anchor.x * f.sin - (f.radius + anchor.z) * f.cos : p.z;
-        p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + 20000 };
-        if (bagSeat) p.interior.bagSeat = true;
+        p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + USE_MS };
+        if (bag && chair(i)) p.interior.bagSeat = true;
         // Revoke immediately, including a start still awaiting publication.
         if (rest && p.id === row.owner && canHost(room.env, p.id, m.key)) room.laptop?.stop();
         room.saveAttachment(p);

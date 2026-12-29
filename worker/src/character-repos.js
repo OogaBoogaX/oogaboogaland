@@ -93,7 +93,7 @@ const fileWork = async (db, digest, token, removing) => {
 };
 const releaseFile = (db, digest, token) => db.prepare("DELETE FROM character_file_work WHERE digest = ? AND token = ?")
   .bind(digest, token);
-const dropUnnamed = async (env, digest) => {
+export const dropUnnamed = async (env, digest) => {
   const token = crypto.randomUUID();
   if (!await fileWork(env.DB, digest, token, true)) return;
   try { await dropFiles(env, [digest]); }
@@ -172,9 +172,9 @@ const moveToCast = async (env, player, guard, args) => {
   return changes;
 };
 
-// One character's file, checked: the validator, then whose it is. Returns the canonical JSON or throws a refusal.
+// One character's file, checked: the validator, then whose it is. Returns the parsed model or throws a refusal.
 // `open` (open joining) lets in an Ooga the cast does not have, under its owner's own login.
-export const checkCharacter = (text, handle, login, open = false) => {
+const validatedCharacter = (text, handle, login, open) => {
   if (new TextEncoder().encode(text).length > baked.LIMITS.bytes) throw refusal(`${handle}: larger than ${baked.LIMITS.bytes} bytes`);
   let data;
   try { data = JSON.parse(text); } catch { throw refusal(`${handle}: not JSON`); }
@@ -191,10 +191,15 @@ export const checkCharacter = (text, handle, login, open = false) => {
     if (new TextEncoder().encode(text).length > budget.bytes) throw refusal(`${handle}: larger than ${budget.bytes} bytes`);
     // Its name on the island is the account's, which the island's own rule checks, never the file's.
     if (c.display !== undefined && c.display.toLowerCase() !== handle) throw refusal(`${handle}: leave "display" out; set your display name on the island`);
-    return { text: JSON.stringify(data), body: data.body };
+    return data;
   }
   if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga joins with its joining pull request (docs/make-your-ooga.md, section 8)`);
   if (row.handle !== name || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
+  return data;
+};
+
+export const checkCharacter = (text, handle, login, open = false) => {
+  const data = validatedCharacter(text, handle, login, open);
   return { text: JSON.stringify(data), body: data.body };
 };
 
@@ -205,10 +210,11 @@ const tellRoom = (env, changes) => {
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
-export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
+// Account bans include these statements in the same transaction as the ban.
+export const withdrawalStatements = (env, playerId, guard = "1", args = []) => {
   const where = " WHERE player_id = ?1 AND " + guard;
   const statement = sql => env.DB.prepare(sql + where).bind(playerId, ...args);
-  const [gone] = await env.DB.batch([
+  return [
     statement("SELECT handle, digest FROM character_published"),
     statement("DELETE FROM main_room_backups"),
     statement(`UPDATE main_room_claims SET layout = CASE
@@ -219,7 +225,10 @@ export const withdrawAll = async (env, playerId, guard = "1", args = []) => {
     env.DB.prepare("DELETE FROM appearance_previous" + where + " AND kind = 'room'").bind(playerId, ...args),
     statement("UPDATE character_repos SET outfits = NULL, head = NULL"),
     statement("DELETE FROM character_published"),
-  ]);
+  ];
+};
+export const withdrawAll = async (env, playerId, guard, args) => {
+  const [gone] = await env.DB.batch(withdrawalStatements(env, playerId, guard, args));
   await Promise.all(gone.results.map(r => dropUnnamed(env, r.digest)));
   return gone.results.map(({ handle }) => ({ handle, digest: null }));
 };
@@ -289,12 +298,15 @@ const headOf = async (env, repoId, head) => {
   return { sha };
 };
 
+const publicRepoOf = (info, id) => info && !info.private && info.visibility === "public" &&
+  info.owner?.type === "User" && info.owner.id === id;
+
 // A repository called ooga might be unrelated. Require a valid manifest
 // before linking it. A linked repository is always followed by id instead.
 const discover = async (env, player) => {
   const found = await github(env, `repos/${player.login}/${REPO_NAME}`);
   const info = found.body;
-  if (info && !info.private && info.visibility === "public" && info.owner?.type === "User" && info.owner.id === player.id) {
+  if (publicRepoOf(info, player.id)) {
     try {
       const { sha } = await headOf(env, info.id, null);
       const manifest = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
@@ -307,6 +319,30 @@ const discover = async (env, player) => {
     }
   }
   return github(env, `repos/${player.login}/ooga-characters`);
+};
+
+// A moderator's explicit preview reads the current public head without starting a
+// sync, changing the link, or putting the banned player's files back on the island.
+export const previewRepositoryCharacter = async (env, player) => {
+  if (!characterReposEnabled(env)) return null;
+  let found = player.repo_id && await github(env, `repositories/${player.repo_id}`);
+  if (!publicRepoOf(found?.body, player.id)) {
+    // A banned player can rename on GitHub without signing in again.
+    const { body: owner } = await github(env, "user/" + player.id);
+    if (owner?.id !== player.id || owner.type !== "User" || typeof owner.login !== "string" || !NAME.test(owner.login)) return null;
+    found = await discover(env, owner);
+  }
+  const info = found.body;
+  if (!publicRepoOf(info, player.id)) return null;
+  const { sha } = found.sha ? found : await headOf(env, info.id, null);
+  if (!sha) return null;
+  const { standard, characters } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+  const login = info.owner.login, primary = castHandleOf(login) || login.toLowerCase();
+  const handle = characters.find(h => h === primary) || characters.find(h => castName(h, login) === primary)
+    || characters.find(h => (CAST.get(h.toLowerCase())?.github_login || h).toLowerCase() === login.toLowerCase());
+  if (!handle) return null;
+  const text = await file(info.full_name, sha, characterPath(standard, handle), baked.LIMITS.bytes);
+  return { repo: info.full_name, model: validatedCharacter(text, handle, login, openJoining(env)) };
 };
 
 // Reads an account's repository, finding it by name when none is known.
@@ -370,7 +406,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       const found = selected || (repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player));
       const info = found.body;
       if (found.missing) { await forget(); error = null; }
-      else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
+      else if (!publicRepoOf(info, playerId)) {
         await forget();
         error = `${info.full_name} must be public and belong to your own account`;
       } else {

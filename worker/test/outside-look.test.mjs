@@ -135,6 +135,10 @@ test("contract: health, a raised hand and a hat's revision round-trip beside any
   assert.ok(full.length <= 255);
   const read = readLook(full);
   assert.deepEqual([read.zone, read.w, read.status], ["byzantine-keep.hbeneath", 255, { ...said, handEmoji: "" }]);
+  // Nor for that. What is said of the player is never lost with it, since a zone alone says they are well.
+  const long = readLook(outsideLook(player(1, { ...most, v: VISUAL_LIMITS.map(() => 1e6) }), "z".repeat(24) + "." + "z".repeat(16)));
+  assert.deepEqual(long, { zone: "z".repeat(24) + "." + "z".repeat(16), status: { ...said, handEmoji: "" } });
+  assert.deepEqual(readLook(outsideLook(player(1), "lab.hall")), { zone: "lab.hall" });
   // A hat not yet confirmed to its owner's page is nobody's business, and a well, bare player costs nothing.
   assert.equal(outsideLook(player(1, { hp: 100, equipment: { revision: 3 } })), "");
   for (const bad of ["1024,101,0,0", "1024,50,24,0", "1024,50,1,1,65", "1024,50,2,33", "1024,50,2,1,1114112", "1024,100,0,0", "1024,50,8,0", "2048,0", "4096,1", "1024,50"])

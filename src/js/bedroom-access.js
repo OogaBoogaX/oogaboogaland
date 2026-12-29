@@ -327,8 +327,8 @@
               knocks.hidden = dnd;
               if (!busy) knocks.disabled = dnd;
             }, profile);
-            const switches = make("div", "bedroom-switches");
-            switches.append(make("h4", "profile-section-head", "Room access"), controls.node, knocks);
+            const switches = make("details", "bedroom-access");
+            switches.append(make("summary", "", "Room access"), controls.node, knocks);
             panel.replaceChildren(head, go, designs, switches, details, status, warning, retry);
           } else panel.replaceChildren(head, list, status, warning, retry);
           panel.hidden = false;

@@ -160,10 +160,12 @@ Voice follows [the same lands](voice-coordinator.md#voice-across-island-partitio
 
 - **Reactions, chat bubbles, shots and swings** go from home to home once (`outside-events.js`), marked with the zone
   they were made in. Only pages that have the player in view in that place are sent them.
+  With `SITE_COMMONS=1` island chat goes to everyone through the shared chat instead, and carries no zone.
 - **Health, a raised hand and the revision of a saved hat and wardrobe** ride in the appearance text, sent again when
   one changes on a player who stands still. A late arrival, a lost message or a restarted home needs nothing more.
 - **The hat and wardrobe themselves** are read from D1 by each home that shows the player, once a revision
-  (`outside-gear.js`), in one query for everyone it lacks. A failed read is tried again after five seconds.
+  (`outside-gear.js`), in one query for everyone it lacks, and sent as `outside-equipment`. A page from before
+  that message ignores it: it keeps only 32 hats, for its own home's players. A failed read is tried again after five seconds.
 
 ## Island socket lifecycle
 

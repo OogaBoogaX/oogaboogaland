@@ -25,6 +25,7 @@ import { announceRename } from "./renames.js";
 import { forgetGameAccounts, keptSeat } from "./game-summaries.js";
 import { announce, characterReposEnabled, dropFiles, forgetFiles, publishedDigests, syncOnVisit } from "./character-repos.js";
 import { openJoining } from "./open-joining.js";
+import { canBan } from "./character-moderation.js";
 import { teamMember } from "./poker-hosting.js";
 
 const BODY_MAX = 1024;
@@ -44,6 +45,7 @@ const me = async (request, env, ctx) => {
     ...(seat ? { seat } : {}),
     ...(openJoining(env) ? { openJoining: true } : {}),
     ...(found && teamMember(env, found.player.id) ? { moderator: true } : {}),
+    ...(found && await canBan(env, found.player.id).catch(() => false) ? { canBan: true } : {}),
     ...(found && env.DB && env.X_CLIENT_ID && env.X_CLIENT_SECRET ? { xLink: true } : {}),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
@@ -77,10 +79,15 @@ const me = async (request, env, ctx) => {
     }
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     // What a read under way published since is named by the rows still, which are read as they go.
-    const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
+    const repos = characterReposEnabled(env), first = repos ? [publishedDigests(env, found.player.id)] : [];
+    // If a ban preserves this account, leave Rescue usable after reinstatement.
+    if (env.GAMES) first.push(env.DB.prepare("UPDATE players SET rescue_deleting = 0 WHERE id = ?1 AND banned_at IS NOT NULL").bind(found.player.id));
+    const changes = await deletePlayer(env.DB, found.player.id, first);
+    if (changes.at(-1)?.meta.changes === 0) return json({ error: "Account unavailable" }, 403);
     // The account is already gone. An unavailable island must not stop the remaining cleanup.
     await refreshBedroomAccess(env).catch(() => {});
     if (repos) {
+      const [published] = changes;
       await dropFiles(env, published.results.map((r) => r.digest));
       await announce(env, published.results.map(({ handle }) => ({ handle, digest: null })));
     }

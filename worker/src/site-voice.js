@@ -187,15 +187,16 @@ export function siteVoice(room) {
   // Speakers whose own Room has just refused a listener that this Room still pairs them with, because the directory is
   // late with one of the two. Off the listener's list, the refusal costs only that voice, never the page's whole
   // receiver. For a moment alone: the refusal may itself have come of a late row that is about to be put right.
-  const REFUSED_MS = 2000, refused = new WeakMap();
-  function turnAway(p, turned) {
+  // A Room that did not answer at all is left longer: each try holds up the listener's other voices.
+  const REFUSED_MS = 2000, SILENT_MS = 8000, refused = new WeakMap();
+  function turnAway(p, turned, wait = REFUSED_MS) {
     const held = refused.get(p) || new Map();
     refused.set(p, held);
     for (const [id, route] of turned) held.set(id, route);
     setTimeout(() => {
       for (const [id, route] of turned) if (held.get(id) === route) held.delete(id);
       if (room.players.get(p.id) === p) room.updateVoice();
-    }, REFUSED_MS);
+    }, wait);
     room.updateVoice();
   }
   const turnedAway = (p, id) => {
@@ -344,7 +345,7 @@ export function siteVoice(room) {
   async function resolve(p, ids) {
     const results = new Map(), groups = new Map();
     if (!local(p) || !p.voice.sub) return results;
-    const turned = new Map();
+    const turned = new Map(), silent = new Map();
     const here = at(p);
     for (const id of ids) {
       const route = routes().get(id);
@@ -353,7 +354,15 @@ export function siteVoice(room) {
       groups.get(route.source).push({ id, gen: route.gen });
     }
     await Promise.allSettled([...groups].map(async ([source, list]) => {
-      const rows = await bounded(remote(source).sitePublications(p.id, name, list, here));
+      let rows;
+      try { rows = await bounded(remote(source).sitePublications(p.id, name, list, here)); } catch {
+        // Unless they have left it meanwhile, for a Room that may well answer.
+        for (const { id } of list) {
+          const route = routes().get(id);
+          if (route) (route.source === source ? silent : turned).set(id, route);
+        }
+        return;
+      }
       if (room.players.get(p.id) !== p || !local(p) || !p.voice.sub) return;
       // The answer says where the speaker is, which the directory may not know yet. The listener may have moved meanwhile.
       for (const row of rows) {
@@ -363,7 +372,10 @@ export function siteVoice(room) {
       }
       for (const { id } of list) if (!results.has(id) && routes().get(id)) turned.set(id, routes().get(id));
     }));
-    if (turned.size) turnAway(p, turned);
+    if (room.players.get(p.id) === p) {
+      if (turned.size) turnAway(p, turned);
+      if (silent.size) turnAway(p, silent, SILENT_MS);
+    }
     if (results.size) arm();
     return results;
   }
@@ -412,35 +424,68 @@ export function siteVoice(room) {
     return rows;
   }
 
-  let known, read = 0;
-  async function refresh(poll = false) {
-    if (name === "island" || !room.players.size) return;
-    const seq = ++read;
+  // The island's links as last read. A read that fails with no news of a change keeps them for KEEP_MS, so a slow
+  // island costs nobody a voice. One that fails after news (`told`) closes them at once: the news may be a withdrawal.
+  // Either way it is tried again until it succeeds, while anyone is here.
+  const KEEP_MS = 20000, RETRY_MS = 1000;
+  let known, read = 0, latest, told = false, failedAt = 0, tries = 0, retryTimer;
+  // `poll` only compares revisions. A read overtaken by a newer one ends with that one's result.
+  function refresh(poll = false) {
+    if (name === "island") return Promise.resolve();
+    if (!poll) told = true;
+    if (!room.players.size) { settled(); return Promise.resolve(); }
+    return latest = readLinks(++read);
+  }
+  async function readLinks(seq) {
     try {
       const version = await bounded(island().linkRevision());
-      if (seq !== read || poll && ready && known === version) return;
+      if (seq !== read) return latest;
+      if (!told && ready && known === version) return settled();
+      // The links have changed, whoever's notice was lost. Only reading them will do now.
+      told = true;
       // A Commons read shares linkRead. It can supersede the snapshot without
       // notifying the players. Retry once before treating the read as lost.
       for (let attempt = 0; ; attempt++) {
         const pending = room.refreshLinks(), revision = room.linkRead;
         await bounded(pending);
-        if (seq !== read) return;
+        if (seq !== read) return latest;
         if (revision === room.linkRead) break;
         if (attempt) throw new Error("Link refresh superseded");
       }
       known = version;
+      told = false;
+      settled();
       const first = !ready;
       ready = true;
       if (first) room.enforceStudio();
       admitTransfers();
     } catch {
-      if (seq !== read) return;
+      if (seq !== read) return latest;
+      failedAt ||= Date.now();
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => room.background(refresh(true)), RETRY_MS * (1 << Math.min(3, tries++)));
+      // A snapshot still on its way is dropped either way: it may be older than the next one read.
       room.linkRead++;
+      if (!told && ready && Date.now() - failedAt < KEEP_MS) return false;
       ready = false;
       room.links.clear();
       room.enforceStudio();
       return false;
     }
+  }
+  function settled() {
+    clearTimeout(retryTimer);
+    failedAt = tries = 0;
+  }
+  // Everyone arriving, resumed included, may have linked or unlinked in another Room since this one last read. Their
+  // welcome waits for the comparison, but never long. Without an answer their own links wait for the next good read.
+  async function arrive(p) {
+    let read = false;
+    try { read = await bounded(refresh(true)) !== false; } catch { /* Too slow to wait for. */ }
+    if (read || name === "island") return;
+    known = undefined;
+    room.linkRead++;
+    room.links.delete(p.id);
   }
   function invalidate() {
     if (room.env.ROSTER) {
@@ -461,7 +506,7 @@ export function siteVoice(room) {
     arm();
     if (ready) admitTransfers();
     if (!ready && !refreshing && room.players.size) {
-      refreshing = refresh().finally(() => { refreshing = null; });
+      refreshing = refresh(true).finally(() => { refreshing = null; });
       room.background(refreshing);
     }
   }
@@ -492,6 +537,6 @@ export function siteVoice(room) {
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer,
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, arrive, link, invalidate, allocated, prepareTransfer,
     turnedAway, holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
 }

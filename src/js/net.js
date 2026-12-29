@@ -841,7 +841,7 @@
       setRoom("live");
     } else if (msg.t === "bedrooms" || msg.t === "link-pause" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
-    } else if (msg.t === "equipment") {
+    } else if (msg.t === "equipment" || msg.t === "outside-equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "action-state" && state.room === "live") {
       state.interactions = msg.state;
@@ -1151,7 +1151,8 @@
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
       }
       sendZone();
-      blendSent = ""; blendAt = -Infinity; sendBlend();
+      // A held record still has the crossing it was in, so none is sent too.
+      blendSent = null; blendAt = -Infinity; sendBlend();
       sendPokerVoice();
       if (muted) sendMute();
       if (call) sendCall();
@@ -1163,8 +1164,8 @@
       sendHub();
       sendVisible();
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing);
-      else if (!crossing && resumed) BL.voice.resumed();
+      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing, true);
+      else if (!crossing && resumed) BL.voice.resumed(null, null, msg.you.voice === true);
       else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
@@ -1624,6 +1625,7 @@
       const seat = data.seat;
       state.seat = seat && typeof seat === "object" && typeof seat.kind === "string" && typeof seat.venue === "string" && Number.isFinite(seat.left) ? { kind: seat.kind, venue: seat.venue, until: Date.now() + seat.left } : null;
       state.moderator = data.moderator === true;
+      state.canBan = data.canBan === true;
       state.xLink = data.xLink === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
@@ -1810,15 +1812,16 @@
     // The wardrobe may share this account with an island tab; it owns no room or voice connection.
     if (new URLSearchParams(location.search).get("scene") === "studio") return;
     traceConnection("visibility");
+    // Tell the room the tab is hidden before withdrawing from hub duties.
+    // On return restore the hub first, so it can distinguish a scene exit.
+    if (document.hidden) sendVisible();
     sendHub();
-    sendVisible();
     if (document.hidden) {
       keepPlace();
-      // The director stops frames here. Drop the same holds as the island
-      // before another player can take the seat, book or bunk.
-      if (state.interiors) BL.bedroomUse.reset();
+      if (state.interiors) BL.bedroomUse.reset(true);
       return;
     }
+    sendVisible();
     touched();
     setIdle(false);
     if (state.room === "paused") rejoin();

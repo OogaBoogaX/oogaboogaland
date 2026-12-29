@@ -5,8 +5,8 @@
   const BL = window.BL, sessions = new Map(), homes = [];
   let serial = 0, host = 0, nextHome = 0;
   const receive = frame => sessions.get(frame.key)?.receive(frame);
-  const reset = () => {
-    for (const session of sessions.values()) session.clear();
+  const reset = (hidden = false) => {
+    for (const session of sessions.values()) session.clear(hidden);
     host = 0;
   };
   const reportHomes = (now, beds, revision) => {
@@ -28,7 +28,7 @@
     }
   };
 
-  const create = ({ key, revision }, apply, revoke, suspend) => {
+  const create = ({ key, revision }, apply, revoke, suspend, study = false) => {
     const taken = new Float64Array(22);
     let ready = false, operate = false, home = false, version = 0, slot = 0, pending = null, held = -1;
     let clock = 0, next = 0, until = 0, inside = false;
@@ -37,9 +37,13 @@
       if (held >= 0) taken[held] = 0;
       held = -1;
     };
-    const clear = () => {
-      release();
-      revoke();
+    const clear = (hidden = false) => {
+      // Keep only a confirmed beanbag. Forget even an in-flight renewal so
+      // the first visible step checks the seat against a fresh snapshot.
+      if (!hidden || !study || held !== 17 && held !== 18) {
+        release();
+        revoke();
+      }
       if (ready) suspend();
       pending = null;
       ready = operate = home = false;
@@ -109,8 +113,9 @@
         inside = within;
         next = 0;
       }
-      if (!near || !BL.net.state.interiors || document.hidden) {
-        if (ready || pending || held >= 0) clear();
+      const away = !near || !BL.net.state.interiors;
+      if (away || document.hidden) {
+        if (ready || pending || held >= 0) clear(!away);
         return;
       }
       if (pending && clock >= until) clear();

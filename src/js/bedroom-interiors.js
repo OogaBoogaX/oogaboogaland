@@ -209,6 +209,7 @@
         item.seat.lookUp = Math.PI / 6;
         item.seat.lookDown = 35 * Math.PI / 180;
         item.seat.beanbag = true;
+        item.seat.combatView = true;
         item.seat.neck = { x: 0, y: 0, z: 0 };
         item.seat.feet = { x: 0, y: 0, z: 0 };
         // Rest each palm on the side seam of the same ring that draws the cushion.
@@ -472,7 +473,7 @@
         cover.pose(1);
       }
     };
-    const session = readOnly || preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend);
+    const session = readOnly || preview || row.privatePreview ? null : BL.bedroomUse.create(row, apply, revoke, suspend, simple);
     if (session) suspend();
     const sleeping = () => !!(interior.homeBed?.sleeper || mattress?.sleeper || session?.home || session?.taken[20] || session?.taken[21]);
     // The reservation carries the island player ID. Either bunk may

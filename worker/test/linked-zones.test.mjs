@@ -194,6 +194,9 @@ test("regression: a page learns how far a player on another home is across a cro
   const row = () => a.ws.sent.slice(from).flatMap(m => m.outside?.add || []).find(p => p.id === 2);
   await w.until(row, "the next zone");
   assert.deepEqual([row().zone, row().blendTo, row().blendK], ["outside", "disc", 20]);
+  // In a zone with a name, their look is then that name alone.
+  b.zone("disc"); b.pose(2, 0, 42);
+  await w.until(() => a.others().get(2)?.zone === "disc" && spot(a.others().get(2), 2, 0, 42), "on Disc again");
   b.say({ t: "blend", to: null, k: 0 });
   await w.until(() => steps().length > 1, "back up");
   assert.deepEqual(steps().at(-1), [null, 0]);
@@ -361,14 +364,21 @@ test("contract: two homes share actions, health, a raised hand and a hat in a la
   assert.deepEqual(heard(friend, from, "hp").at(-1), { t: "hp", id: actor.id, v: 40, ko: false });
   assert.deepEqual(heard(friend, from, "hand").at(-1), { t: "hand", id: actor.id, on: true, tone: 2, e: "" });
   Object.assign(actor.p, { equipmentReady: true, equipment: { revision: 7 } });
-  await until(() => heard(friend, from, "equipment").length, "a linked player's hat");
-  assert.deepEqual(heard(friend, from, "equipment").at(-1), { t: "equipment", id: actor.id, revision: 7, selection: null, size: 100, wardrobe: null });
+  await until(() => heard(friend, from, "outside-equipment").length, "a linked player's hat");
+  assert.deepEqual(heard(friend, from, "outside-equipment").at(-1), { t: "outside-equipment", id: actor.id, revision: 7, selection: null, size: 100, wardrobe: null });
   assert.equal(reads, new Set(away.filter(p => p !== stranger).map(p => p.home)).size, "one read for each home that has them in view");
-  for (const type of ["react", "swing", "shot", "hp", "hand", "equipment"]) assert.equal(heard(stranger, before, type).length, 0, type + " reached another land");
+  for (const type of ["react", "swing", "shot", "hp", "hand", "outside-equipment"]) assert.equal(heard(stranger, before, type).length, 0, type + " reached another land");
   // Someone who arrives later is told how they already are.
   const late = stranger.ws.sent.length;
   stranger.zone("byzantine-keep"); stranger.pose(2, 1, 1);
   const added = () => stranger.ws.sent.slice(late).flatMap(m => m.outside?.add || []).find(a => a.id === actor.id);
-  await until(() => added() && heard(stranger, late, "equipment").length, "a late arrival sees them");
+  await until(() => added() && heard(stranger, late, "outside-equipment").length, "a late arrival sees them");
   assert.deepEqual([added().hp, added().ko, added().hand, added().handTone], [40, false, true, 2]);
+  // Well again and with nothing on, their look is the land alone.
+  actor.p.equipment = null;
+  const well = friend.ws.sent.length;
+  actor.say({ t: "hand", on: false, tone: 0 });
+  actor.say({ t: "hp", v: 100, ko: false });
+  await until(() => heard(friend, well, "hp").length && heard(friend, well, "hand").length, "well, with the hand down");
+  assert.deepEqual([heard(friend, well, "hp").at(-1).v, heard(friend, well, "hand").at(-1).on], [100, false]);
 });
