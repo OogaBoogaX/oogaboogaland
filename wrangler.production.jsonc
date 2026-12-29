@@ -33,6 +33,8 @@
     "BEDROOM_HQ2_MEDIA": "1",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
     "EQUIPMENT_ENABLED": "1",
+    // At most this many voices at once for each listener, the nearest, plus their voice links (voice-nearest.js). "0" plays all.
+    "VOICE_NEAREST": "24",
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
     // Anyone with a GitHub account may join, no pull request (docs/open-joining.md); "0" keeps it to contributors.
