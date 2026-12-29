@@ -29,6 +29,8 @@ function onPorch(p, site, reconnect) {
   return along >= site.radius && along <= (reconnect ? deck.approach : deck.end) && Math.abs(x * deck.cos - z * deck.sin) <= deck.half;
 }
 
+const isletOf = zone => zone === "rainforest-under" ? "rainforest" : Object.hasOwn(islets, zone) ? zone : null;
+
 function turn(a, target, now) {
   const elapsed = Math.max(0, now - (a.turned ?? a.at)) / 1000;
   a.turned = Math.max(now, a.turned || 0);
@@ -64,10 +66,32 @@ export function movementAuthority(room, surface) {
     const a = anchor(p);
     if (from) a.turnTarget = null;
     if (from && from !== "outside") {
-      if (from === "rainforest-under") from = "rainforest";
-      a.islet = p.zone === "between" && Object.hasOwn(islets, from) ? from : null;
+      const islet = p.zone === "between" ? isletOf(from) : null;
+      if (islet) ashore(p, islet);
+      else a.islet = null;
     }
     p.x = a.x; p.y = a.y; p.z = a.z; p.yaw = a.yaw;
+  }
+  // The page never reports menu travel to an islet, so the anchor may
+  // still be where that began. Whoever comes off the islet then starts
+  // from its public arrival, never from the page's own coordinates. The
+  // time away stays on the anchor's clock for the first return sample.
+  function ashore(p, islet) {
+    const a = p.outsideAnchor, site = islets[islet];
+    a.islet = islet;
+    if (nearIslet(a, site) || p.sharedFight || p.duelRec || p.cabinet || p.travel || p.held || p.ko) return;
+    const { x, y, z } = site.stop;
+    Object.assign(a, { x, y, z, ceiling: y + 3, airUntil: 0, airTop: y, burn: 0, hover: false, dynamic: false, armed: Date.now() + 500 });
+  }
+  // Nothing burns the pack while its pilot is elsewhere. Charge it to the
+  // moment they leave. A crossing onto an islet settles this on return.
+  function leave(p, zone) {
+    const a = anchor(p), islet = isletOf(zone), now = Date.now();
+    if (islet && nearIslet(a, islets[islet])) return;
+    a.fuel = Math.max(0, (a.fuel ?? 1) - (a.burn || 0) * Math.max(0, now - a.at) / (16000 * (a.tank ?? 1)));
+    a.burn = 0;
+    a.hover = false;
+    a.at = Math.max(a.at, now);
   }
   function matches(p) {
     const a = p.outsideAnchor;
@@ -445,5 +469,5 @@ export function movementAuthority(room, surface) {
       anchor: [x, y, z, yaw, fuel ?? 1, recovering ? 1 : 0, nextTravel || 0] });
     return result.ok === true;
   }
-  return { anchor, place, restore, pose, current, onDeck, weapon, depart, settle, finishTurn };
+  return { anchor, place, restore, ashore, leave, pose, current, onDeck, weapon, depart, settle, finishTurn };
 }

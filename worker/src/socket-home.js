@@ -129,7 +129,7 @@ export function socketHome(room) {
         Object.assign(a, { fuel, recovering: !!recovering, nextTravel });
         // The first cached pose precedes the zone message. Use the seat's
         // departure time for the same crossing check as an unsplit Sphere.
-        if (s.source === "timechain-sphere") { a.islet = "sphere"; a.at = saved; }
+        if (s.source === "timechain-sphere") { room.authority.ashore(who, "sphere"); a.at = saved; }
       }
       return true;
     },

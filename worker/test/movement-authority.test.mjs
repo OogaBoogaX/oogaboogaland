@@ -283,6 +283,25 @@ test("regression: coasting from the last powered sample clears the rim without a
   }
 });
 
+test("regression: time spent indoors burns no jetpack fuel, and leaving charges what was flown (#1993)", t => {
+  const { authority, p } = fixture(t);
+  authority.pose(p, { j: 5 });
+  t.mock.timers.tick(1600);
+  authority.pose(p, { j: 5 });
+  const before = p.outsideAnchor.fuel;
+  // The burn asked for by the last pose runs until the pilot goes in.
+  t.mock.timers.tick(800);
+  p.zone = "lab";
+  authority.leave(p, "lab");
+  const left = p.outsideAnchor.fuel;
+  assert.ok(Math.abs(before - left - .1) < 1e-9, "the flight up to the door is paid for");
+  t.mock.timers.tick(10000);
+  p.zone = "outside";
+  authority.restore(p, "lab");
+  authority.pose(p, { j: 1 });
+  assert.ok(p.outsideAnchor.fuel >= left);
+});
+
 test("rule: a bridge grants neither a teleport nor a landmark, and the next mainland pose is still checked", t => {
   const { authority, p, sent } = fixture(t);
   p.zone = "between";

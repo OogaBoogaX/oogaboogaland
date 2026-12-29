@@ -40,6 +40,15 @@ climb to the landing against the incoming fuel. Only time left after both legs c
 recharge the pack. The usual limits on saved allowances still apply. An islet pose
 never sets the anchor.
 
+Menu travel to an islet happens on the page alone, so the anchor may still be where it
+began. When a player comes off an islet their anchor is not near, the Room moves the
+anchor to that islet's public arrival and checks the first pose from there. It never
+uses the page's coordinates, and never does this for a player in a fight. Naming an islet
+therefore grants what the menu does. The separate Sphere's return does the same.
+
+Going into any other place charges the pack for the thrust up to that moment and stops
+the burn, so time indoors costs no fuel.
+
 The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
