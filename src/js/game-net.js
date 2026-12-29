@@ -4,7 +4,8 @@
 // net.js's backoff, lets go of the instance once net.js finds the tab idle, shown or hidden (not while `keep()` is
 // true, a player in a live game, asked again each minute) and comes back when it is looked at or touched again, keeps its own clock
 // from the server's stamps (the fastest trip's, as net.js does; `serverNow`, good once `synced`), hands each state
-// message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`) to `relay`, and
+// message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`, or several as
+// `{ t: "rs", a: [[id, m], ...] }`, which a page with a `relay` asks for by `?many=1`) to `relay`, and
 // each motion frame (game-wire.js) to `motion`, read into one frame it keeps, and sends JSON
 // text (`send`, false while not open). A kick (`replaced` by a newer tab, the instance `full`) stops it for good and
 // says why (`refused`). `close` lets it go, as the page being left does, so the server hears of it at once.
@@ -62,6 +63,7 @@
       const wait = Math.min(BACKOFF_MAX_MS, BACKOFF_MS * 1.7 ** retry++) * (0.75 + Math.random() * 0.5);
       retryTimer = setTimeout(() => { retryTimer = 0; connect(); }, wait);
     };
+    const relayed = (id, m) => { if (onRelay && Number.isSafeInteger(id) && m && typeof m === "object") onRelay(id, m); };
     const onMessage = (e) => {
       if (typeof e.data !== "string") {
         if (!W.decode(e.data, frame)) return;
@@ -82,7 +84,9 @@
         link.heardAt = Date.now();
         if (onState) onState(msg);
       } else if (msg.t === "r") {
-        if (onRelay && Number.isSafeInteger(msg.id) && msg.m && typeof msg.m === "object") onRelay(msg.id, msg.m);
+        relayed(msg.id, msg.m);
+      } else if (msg.t === "rs") {
+        if (Array.isArray(msg.a)) for (const q of msg.a) if (Array.isArray(q)) relayed(q[0], q[1]);
       } else if (msg.t === "kick") {
         // Put out for sending too much: back in a while, as after any lost socket, which the server may refuse till then.
         if (msg.reason === "flood") { teardown("connecting"); schedule(); return; }
@@ -95,7 +99,7 @@
       if (stopped || ws) return;
       synced = false;
       link.state = "connecting";
-      ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/game/${kind}/${venue}${rail ? "?rail=1" : ""}`);
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/game/${kind}/${venue}${rail ? "?rail=1" : onRelay ? "?many=1" : ""}`);
       ws.binaryType = "arraybuffer";
       ws.onopen = () => { pingTimer = setInterval(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("ping"); }, PING_MS); };
       ws.onmessage = onMessage;

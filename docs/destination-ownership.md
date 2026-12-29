@@ -277,7 +277,7 @@ the total. Eligible signed-in players can displace anonymous watchers at a full 
 | `slots/aquarium` | One B2 host for 18 machine positions, 64 sockets including up to 32 watchers. | Keep shared reels, pull clock, free-round ownership and idempotent debit and payout receipts. |
 | `island/crew` | Shared NPC simulation, 160 sockets. | Read-only page feed. Keep the existing donation source and Room-elected prop host separate from this simulation. |
 | `ghost-hunt/arena` | One arena, 32 sockets, 16 simulation players. | The host decides hits and rounds. No second arena ID is registered. |
-| `keep/keep` | One Keep host, 40 sockets. | Preserve ships, guns, enemies, party runs, ShipWars and progress. Never derive a game ID from a yard or hall suffix. |
+| `keep/keep` | One Keep host, 128 sockets. | Preserve ships, guns, enemies, party runs, ShipWars and progress. Never derive a game ID from a yard or hall suffix. |
 | `dsb-rescue/dsb` | One conditional host, 64 sockets. | Requires `DSB_RESCUE=1` and a fresh server-side session check. Never create this game as a side effect of a Studio move. |
 
 **Private reads.** [Game summaries](../worker/src/game-summaries.js) expose public

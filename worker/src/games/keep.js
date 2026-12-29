@@ -16,8 +16,8 @@
 // counting the level-ups seen since they came, so the other pages play the beams under them. Kept only while they are
 // here and never saved.
 //
-// And it hands on what each player does that the others must see (game-host.js's relay, `{ t: "r", id, m }`, to every
-// other page): `ship`, the player's own ship or rowboat (`k` its kind: `small`, `large`, `galleon` or `row`) and where
+// And it hands on what each player does that the others must see (game-host.js's relay, to every other
+// page that may be near enough to show it, `hears`): `ship`, the player's own ship or rowboat (`k` its kind: `small`, `large`, `galleon` or `row`) and where
 // she is, `helm` while they steer or row her, `use` while they stand aboard her, `{ k, off: 1 }` once she is gone (sunk, left, or
 // replaced by another taken from a stand); `gun`, the gun of someone's ship they man (`o` her owner, `k` her kind, `g`
 // the gun, `{ off: 1 }` as they let go, one player a gun, the first to claim it keeping it); `mend`, a point of
@@ -107,7 +107,13 @@ const STAND_MS = 3000;
 const SPAN = 2000, HALLS_X = 3600, KINDS = ["small", "large", "galleon", "row"], GUNS = 32, WEAPONS = ["sword", "axe", "wand", "die", "cdie"], LEVEL_MAX = 3;
 const MOVES = ["cut", "release", "cast", "charge", "blast", "cancel", "hold", "unhold", "portal", "portalshut"];
 // A ship unused this long goes; at most this many in the land at once (one ship and one rowboat a player).
-const TTL = 60 * 60000, SHIPS_MAX = 80;
+const PLAYERS = 128, TTL = 60 * 60000, SHIPS_MAX = 2 * PLAYERS;
+// A page draws another's ship within 400 m (scene-keep.js `SHOW`): a blow or a ball this far from where a player last
+// was is nothing they could see or hear, and a ship this far off can wait for the state's next `ROSTER_MS`.
+const HEAR = 800;
+// The state sent as the land ticks carries the ships, their guns, and everyone's weapon and level this often: a change
+// of them is handed on as it is made to all but those too far off (`hears`).
+const ROSTER_MS = 2000;
 // A ship whose owner's page is gone waits this long for it, past game-net.js's longest wait between tries.
 const GRACE = 30000;
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null;
@@ -258,7 +264,7 @@ const create = (at, env) => {
   const posted = new Set();
   // `unsaved`: a ship's row changed since the land last ran down. `shared`, `sharedCave` and `sharedBrief`: what every
   // page gets (the third those in the caves, the last a battle's word to those far from it), built once for the pages of one broadcast (`sharedAt`) and dropped by whatever may change it.
-  let last = 0, unsaved = false, shared = null, sharedCave = null, sharedBrief = null, sharedAt = -1;
+  let last = 0, unsaved = false, shared = null, sharedCave = null, sharedBrief = null, sharedAt = -1, lean = false, rosterAt = 0;
   // Every ship and rowboat somebody is out at sea on (at her helm or oars, or for a ship, `use`, on her deck or at one of
   // her guns), as the raiders hunt them: a ship's helm a little over the water, a rowboat's thwart lower.
   // One under a smoke screen its page laid (`sm` on its `ship`, seconds left) is hunted but not fired on.
@@ -334,17 +340,18 @@ const create = (at, env) => {
   };
   // A row each, in the state: `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`.
   const shipRows = () => [...ships.values()].map((s) => [s.owner, s.k, s.x, s.z, s.yaw, s.v, s.hp, s.sink, s.helm ? 1 : 0, s.name, s.max]);
-  const state = () => ({ lv: [...levels].map(([id, l]) => [id, l.lv, l.ups]),
+  const roster = () => ({ lv: [...levels].map(([id, l]) => [id, l.lv, l.ups]),
     ships: shipRows(), guns: [...guns].map(([key, by]) => { const [o, k, g] = key.split(":"); return [by, +o, k, +g]; }),
-    arms: [...arms].map(([id, a]) => [id, a.id, a.level]),
+    arms: [...arms].map(([id, a]) => [id, a.id, a.level]) });
+  const state = (brief = false) => ({ ...(brief ? {} : roster()),
     sea: { rows: sea.rows(), ev: sea.events.slice(-16) }, land: { rows: land.rows(), ev: land.events.slice(-24) },
     sw: sw.state(), swb: swBoard });
   return {
     // True when somebody here has no level (an object that slept forgot them): the state goes to everyone, and each page
     // it lacks says its own again.
-    join: (p, now = Date.now()) => { shared = null; here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
+    join: (p, now = Date.now()) => { shared = null; lean = false; here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
     leave: (p, now = Date.now()) => {
-      shared = null;
+      shared = null; lean = false;
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
       caveStands.delete(p.id); saves.delete(p.id); posted.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
@@ -358,7 +365,7 @@ const create = (at, env) => {
     message: (p, m, now = Date.now()) => {
       // Anyone heard from is in the land: an object woken from sleep has its sockets back but no `join` for them.
       here.add(p.id);
-      shared = null;
+      shared = null; lean = false;
       names.set(p.id, p.display || p.login || "");
       sw.back(p.id);
       if (m.t === "swjoin") { withSaved(p.id, now, () => true, () => {}); sw.join(p.id, m.f, names.get(p.id)); return false; }
@@ -418,15 +425,27 @@ const create = (at, env) => {
       if (!boardAsked && byDock()) loadBoard();
       // The last tick before it goes quiet saves what changed.
       if (unsaved && !live(now)) { unsaved = false; gone = true; }
+      lean = !gone && now - rosterAt < ROSTER_MS;
       return gone;
     },
     running: (now = Date.now()) => here.size > 0 && (unsaved || live(now)),
     /** The land as everyone gets it. */
-    state,
+    state: () => state(),
+    /** Whether player `id` may be near enough to see or hear what another did: only a blow, a ball, a ship's moving or
+     *  somebody on her deck (said again every second) is ever too far, and only from one who has said where they are. A
+     *  portal joins places far apart, and a ship gone or sinking is told to all. */
+    hears: (id, m, now = Date.now()) => {
+      const at = m.t === "deck" ? ships.get(m.o + ":" + m.k) : m;
+      if (!at || (m.t === "ship" ? m.off || m.sink >= 0 : m.t !== "atk" && m.t !== "shot" && m.t !== "deck" || m.k === "portal" || m.k === "portalshut")) return true;
+      const s = stands.get(id);
+      if (s && now - s.at <= STAND_MS) return Math.hypot(s.x - at.x, s.z - at.z) < HEAR;
+      for (const k of KINDS) { const q = ships.get(id + ":" + k); if (q && (q.helm || q.use)) return Math.hypot(q.x - at.x, q.z - at.z) < HEAR; }
+      return true;
+    },
     /** The land as one page gets it: the same, without the land's enemies until it has named them (`posted`), and the caves'
      *  enemies while they are down there, and what the last match of ShipWars owes its player until that is paid. */
     stateFor: (p, now = Date.now()) => {
-      if (!shared || now !== sharedAt) { shared = state(); sharedBrief = sw.brief(shared.sw); sharedCave = caveStands.size ? { rows: cave.rows(), ev: cave.events.slice(-24), boss: bossLook() } : null; sharedAt = now; }
+      if (!shared || now !== sharedAt) { shared = state(lean); if (!lean) rosterAt = now; sharedBrief = sw.brief(shared.sw); sharedCave = caveStands.size ? { rows: cave.rows(), ev: cave.events.slice(-24), boss: bossLook() } : null; sharedAt = now; }
       return { ...shared, ...(p && !posted.has(p.id) ? { land: undefined } : {}), ...(p && shared.sw.phase === SW.PHASE.battle && !watches(p.id) ? { sw: sharedBrief } : {}), ...(p && caveStands.has(p.id) ? { cave: sharedCave } : {}), ...(p && sw.due(p.id) ? { swdue: sw.due(p.id) } : {}) };
     },
     motion: () => false,
@@ -456,7 +475,7 @@ export const keep = {
   id: "keep", code: 2, version: 1, venues: ["keep"], tickMs: 100, stateEvery: 2,
   // A record outlasts its players this long, for the ships left lying about.
   keepMs: TTL,
-  limits: { sockets: 40, chars: 320 },
+  limits: { sockets: PLAYERS, chars: 320 },
   buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, deck: { rate: 12, burst: 16 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 }, cavepos: { rate: 6, burst: 8 }, cavehit: { rate: 20, burst: 30 }, cavedie: { rate: 2, burst: 4 }, swready: { rate: 2, burst: 6 }, swjoin: { rate: 1, burst: 4 }, swleave: { rate: 1, burst: 4 }, swhere: { rate: 0.5, burst: 3 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 }, swfit: { rate: 1, burst: 3 }, swact: { rate: 2, burst: 5 }, swram: { rate: 2, burst: 4 }, swpaid: { rate: 2, burst: 4 } },
   bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "deck" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "cavepos" || t === "cavehit" || t === "cavedie" || t === "swready" || t === "swjoin" || t === "swleave" || t === "swhere" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "swfit" || t === "swact" || t === "swram" || t === "swpaid" ? t : "here",
   parse, create

@@ -25,7 +25,7 @@ const blackjack = series("blackjack-", 4), roofBlackjack = series("hr-b", 2);
 // [socket limit, anonymous watcher sublimit, every allowed endpoint]. A socket never promises a chair.
 const games = {
   island: [160, 0, ["crew"]],
-  keep: [40, 0, ["keep"]],
+  keep: [128, 0, ["keep"]],
   "ghost-hunt": [32, 0, ["arena"]],
   poker: [48, 24, [...floor, ...privateTables, ...roof]],
   blackjack: [48, 24, [...series("blackjack-", 7), ...roofBlackjack]],
