@@ -78,6 +78,8 @@
     surface.version++;
     return geo;
   };
+  // How long a page waits to be given the shared board: the answer can be lost between Rooms.
+  const GRANT_MS = 8000;
   const create = ({ renderer, onOpen, onClose, onRefused }) => {
     const touch = window.matchMedia("(pointer: coarse)").matches;
     const dialog = document.getElementById("chalk-modal"), frame = document.getElementById("chalk-frame");
@@ -105,11 +107,14 @@
     const edit = (op) => shared() ? net.chalkEdit(op) : C.apply(local, op, localSession);
     const startingSegments = startingMarks.reduce((n, mark) => n + mark.p.length / 2 - 1, 0);
     // A stroke being drawn: its tool, its last point in thousandths, and whether its line has begun.
-    let node = null, tool = null, stroke = null, pending = false, pendingFocal = null, unheard = null;
+    let node = null, tool = null, stroke = null, pending = 0, pendingFocal = null, unheard = null;
     let turn = 1, lastMove = null;
     let changed = false, activePointer = -1, animation = null, liveTimer = 0, worldDirty = false;
     let cursorX = TEXT_MARGIN, cursorY = TEXT_MARGIN + TEXT_SIZE, textStartX = TEXT_MARGIN;
-    const typeHistory = [];
+    // What was typed, to go back over, and what Backspace has taken off the end of it since, last taken last.
+    const typeHistory = [], undone = [];
+    const typed = (x, y, mark) => { typeHistory.push({ x, y, mark }); undone.length = 0; };
+    const forgetTyping = () => { typeHistory.length = undone.length = 0; };
     const coords = (e) => {
       const r = canvas.getBoundingClientRect();
       return [clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height)];
@@ -241,7 +246,7 @@
         if (ch === "\n") {
           const x = cursorX, y = cursorY;
           if (!newTextLine()) break;
-          typeHistory.push({ x, y, mark: null });
+          typed(x, y, null);
           continue;
         }
         if (/[\x00-\x1f\x7f]/.test(ch)) continue;
@@ -253,7 +258,7 @@
         if (cursorX + advance > W - TEXT_MARGIN && !newTextLine()) break;
         if (edit({ k: "type", c: [[ch, Math.round(cursorX / W * 1000), Math.round(cursorY / H * 1000)]] })) break;
         const mark = lastMark();
-        typeHistory.push({ x, y, mark });
+        typed(x, y, mark);
         paintText(mark);
         cursorX += advance;
         placeCaret();
@@ -264,13 +269,53 @@
     const backspaceText = () => {
       const previous = typeHistory.pop();
       if (!previous) return;
+      undone.push({ ...previous, afterX: cursorX, afterY: cursorY });
       cursorX = previous.x;
       cursorY = previous.y;
       placeCaret();
-      if (!previous.mark || edit({ k: "back" })) return;
+      if (!previous.mark) return;
+      if (edit({ k: "back" })) {
+        // Still on the board, so the caret stays after it.
+        const kept = undone.pop();
+        typeHistory.push(previous);
+        cursorX = kept.afterX;
+        cursorY = kept.afterY;
+        placeCaret();
+        return;
+      }
       paint();
       changed = true;
       markWorld();
+    };
+    // A new board from the room may lack letters typed here, or still have some taken back. The caret goes to the end
+    // of what it does have of them, and the next letter never lands on another.
+    const followBoard = () => {
+      const all = [...typeHistory, ...undone.slice().reverse()], marks = board().marks;
+      if (!all.length) return;
+      const end = undone[0] || { afterX: cursorX, afterY: cursorY };
+      const stands = (n) => {
+        let at = marks.length;
+        for (let i = n - 1; i >= 0; i--) {
+          const m = all[i].mark;
+          if (!m) continue;
+          const k = marks[--at];
+          if (!k || k.t !== "t" || k.ch !== m.ch || k.p[0] !== m.p[0] || k.p[1] !== m.p[1]) return false;
+        }
+        return at < marks.length;
+      };
+      let n = all.length;
+      while (n && !stands(n)) n--;
+      // A line break taken back stays so, unless a letter after it came back.
+      while (n > typeHistory.length && !all[n - 1].mark) n--;
+      // None of them at its end: back to where they began, unless they are there with another's marks after them.
+      const next = n || !all.some(({ mark }) => mark && marks.some((k) => k.t === "t" && k.ch === mark.ch && k.p[0] === mark.p[0] && k.p[1] === mark.p[1])) ? all[n] : null;
+      cursorX = next ? next.x : end.afterX;
+      cursorY = next ? next.y : end.afterY;
+      forgetTyping();
+      typeHistory.push(...all.slice(0, n));
+      // One it lacks may still be on its way, and be on the next board.
+      for (let i = all.length - 1; i >= n; i--) undone.push({ ...all[i], afterX: all[i + 1] ? all[i + 1].x : end.afterX, afterY: all[i + 1] ? all[i + 1].y : end.afterY });
+      placeCaret();
     };
     const finishAnimation = () => {
       if (!animation) return;
@@ -335,7 +380,7 @@
       frame.classList.toggle("typing", tool === "k");
       caret.hidden = tool !== "k";
       if (tool === "k") { pointer.classList.remove("visible"); placeCaret(); typeInput.focus({ preventScroll: true }); }
-      else { typeInput.blur(); typeHistory.length = 0; }
+      else { typeInput.blur(); forgetTyping(); }
       if (tool === "e") hint.textContent = touch ? "Drag to erase · Tap Eraser again to turn it" : "Drag to erase · Click Eraser again or press R to turn it";
       else if (tool === "c") hint.textContent = touch ? "Drag on the board to write" : "Drag on the board to write · Esc to leave";
       else if (tool === "k") hint.textContent = touch ? "Tap the board to place the cursor, then type" : "Type to write · Click board to place cursor · Enter for a new line";
@@ -419,7 +464,7 @@
         cursorX = Math.max(TEXT_MARGIN, Math.min(W - TEXT_MARGIN - 48, x * W));
         textStartX = cursorX;
         cursorY = Math.max(TEXT_MARGIN + TEXT_SIZE, Math.min(H - TEXT_MARGIN, y * H + TEXT_SIZE));
-        typeHistory.length = 0;
+        forgetTyping();
         placeCaret();
         typeInput.focus({ preventScroll: true });
         return;
@@ -464,7 +509,7 @@
       if (e.key === "Enter") {
         e.preventDefault();
         const x = cursorX, y = cursorY;
-        if (newTextLine()) typeHistory.push({ x, y, mark: null });
+        if (newTextLine()) typed(x, y, null);
       } else if (e.key === "Backspace") { e.preventDefault(); backspaceText(); }
     }, { signal: listeners.signal });
     on(typeInput, "beforeinput", (e) => {
@@ -498,24 +543,35 @@
       if (kind === "op") paintOp(detail);
       else if (kind === "board") {
         if (stroke) stroke.line = false;
-        if (dialog.open && !holding()) { dialog.close(); return; }
+        if (dialog.open && !holding()) dialog.close();
+        // A wash or rewrite still playing was meant for the board before.
+        if (animation) {
+          cancelAnimationFrame(animation.raf);
+          animation = null;
+          clean.disabled = reset.disabled = eraser.disabled = chalk.disabled = keyboard.disabled = false;
+          select("c");
+          hint.textContent = "The board changed. Try again";
+        }
+        if (dialog.open) followBoard();
         paint();
       } else if (kind === "lock") {
         const c = shared(), mine = holding();
-        if (pending && (mine || net.state.room !== "live")) { pending = false; if (mine) show(pendingFocal); }
+        if (pending && (mine || net.state.room !== "live")) { waited(); if (mine) show(pendingFocal); }
         // Granted after the visitor gave up waiting: hand it straight back.
         else if (mine && !dialog.open) net.dropChalk();
         else if (dialog.open && !mine) { dialog.close(); onRefused(c && c.editor ? `${nameOf(c.editor)} has the chalkboard now.` : "The chalkboard was let go."); }
         return;
       } else if (kind === "refused") {
         if (!pending) return;
-        pending = false;
+        waited();
         onRefused(detail.why === "busy" ? `${detail.name || "Someone"} is writing on the chalkboard. Wait for them to finish.`
           : detail.why === "wait" ? "Wait a moment, then try the chalkboard again." : "Walk up to the chalkboard to write on it.");
         return;
       }
       markWorld();
     };
+    // `pending` is the timer of a take not yet answered.
+    const waited = () => { clearTimeout(pending); pending = 0; };
     const listen = () => { if (net && !unheard) unheard = net.subscribeChalk(heard); };
     const show = (focal) => {
       if (dialog.open) return;
@@ -532,7 +588,7 @@
     listen();
     const suspend = () => {
       if (unheard) { unheard(); unheard = null; }
-      pending = false;
+      waited();
       listeners.abort();
       if (animation) { cancelAnimationFrame(animation.raf); animation = null; }
       if (liveTimer) { clearTimeout(liveTimer); liveTimer = 0; }
@@ -559,10 +615,15 @@
         if (dialog.open || pending) return;
         const c = shared();
         if (c && net.state.room !== "live") { onRefused("Reconnecting to the island. Try the chalkboard again in a moment."); return; }
-        if (c && !holding()) { pending = true; pendingFocal = focal || null; net.takeChalk(); return; }
+        if (c && !holding()) {
+          pending = setTimeout(() => heard("refused", { why: "wait" }), GRANT_MS);
+          pendingFocal = focal || null;
+          net.takeChalk();
+          return;
+        }
         show(focal);
       },
-      close() { pending = false; if (dialog.open) dialog.close(); },
+      close() { waited(); if (dialog.open) dialog.close(); },
       dispose() {
         suspend();
         if (node) {
@@ -574,7 +635,7 @@
       },
       get openNow() { return dialog.open; },
       // Waiting for the room to grant the shared board.
-      get waiting() { return pending; },
+      get waiting() { return !!pending; },
       // Who else holds the shared board now, by name, or null.
       get writer() { const c = shared(); return c && c.editor && c.editor !== net.state.selfId ? nameOf(c.editor) : null; }
     };

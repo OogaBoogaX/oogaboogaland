@@ -77,7 +77,58 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   assert.equal(players.get(14).laptopLevel, 2);
   assert.equal(players.get(14).laptopWaiting, false);
   assert.equal(laptop.source.listeners, 0);
+  // The screen stays in HQ 2 when the host goes down the stairs. A zone
+  // message precedes the first accepted pose on the new floor.
+  const source = laptop.source, basement = bedroomFrame("B1-10");
+  Object.assign(owner, { bedroom: null, x: 0, z: 0 });
+  laptop.sync();
+  assert.equal(laptop.source, source);
+  const zone = name => {
+    owner.zone = name;
+    owner.bedroomPose = false;
+    laptop.zone(owner);
+    laptop.sync();
+  };
+  for (const name of ["hq-basement", "hq"]) {
+    zone(name);
+    assert.equal(laptop.source, source);
+    sent.length = 0;
+    laptop.nextPicture = 0;
+    laptop.frame(owner, picture, VIDEO);
+    assert.equal(sent.length, 0, "no delivery before the new pose");
+    owner.y = name === "hq" ? f.floor : basement.floor;
+    owner.bedroomPose = true;
+    laptop.sync();
+    assert.equal(laptop.source, source);
+    assert.equal(source.projecting, true);
+    laptop.frame(owner, picture, VIDEO);
+    assert.deepEqual(sent.filter(s => s.msg === picture).map(s => s.ws), [14, 11, 12, 13]);
+  }
+  for (const exit of ["outside", "disc", "rainforest"]) {
+    zone(exit);
+    assert.equal(laptop.source, null);
+    assert.equal(players.get(11).laptopLevel, 0);
+    owner.laptopStartAt = 0;
+    await laptop.command(owner, { op: "tab", key, audio: true });
+    assert.equal(laptop.source, null);
+    zone("hq-basement");
+    await laptop.command(owner, { op: "tab", key, audio: true });
+    assert.equal(laptop.source, null);
+    owner.y = basement.floor;
+    owner.bedroomPose = true;
+    await laptop.command(owner, { op: "tab", key, audio: true });
+    assert.equal(laptop.source.host, owner);
+  }
+  // A quick return cannot revive a start awaiting the publication read.
   laptop.stop();
+  owner.laptopStartAt = 0;
+  const pending = laptop.command(owner, { op: "tab", key, audio: true });
+  zone("outside");
+  zone("hq");
+  owner.bedroomPose = true;
+  owner.y = f.floor;
+  await pending;
+  assert.equal(laptop.source, null);
   await DB.batch(publishRoom(DB, id, 101, { ...layout, study: false }));
   assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
   owner.laptopStartAt = 0;
@@ -204,11 +255,12 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
   Object.assign(guest, player(2, gate.radius, gate));
   laptop.sync();
   assert.equal(guest.laptopLevel, 2);
-  // Either owner bunk cuts off packets even before the next sync, and
+  // Either bunk, even at another door, cuts off packets before the next sync, and
   // the host receives the same revocation that releases the capture.
   owner.inHub = true;
-  for (const i of [20, 21]) {
-    owner.interior = { key, i };
+  for (const seat of [{ key, i: 20 }, { key, i: 21 }, { key: "HQ-12", i: 20 }, null]) {
+    owner.interior = seat;
+    owner.r = seat ? 0 : [34, 2, 0, 0, 0, 0]; // A vacant bunk has no interior controller.
     sent.length = 0;
     laptop.nextSound = laptop.nextPicture = 0;
     laptop.frame(owner, picture, VIDEO);
@@ -222,6 +274,7 @@ test("contract: a guest cannot publish and each opening carries only nearby audi
     await command(owner, "tab", { audio: true });
     assert.equal(laptop.source, null);
     owner.interior = null;
+    owner.r = 0;
     await command(owner, "tab", { audio: true });
     assert.equal(laptop.source.host, owner);
   }

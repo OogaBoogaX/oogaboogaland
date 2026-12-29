@@ -159,7 +159,7 @@ receive shared audio within eight metres of an open door or window on the
 same floor. The entrance passage carries audio only. The owner sees counts for both
 audiences. No microphone access, recording, saved media links or playback
 history. The island holds the source, time, projector state and recipients in memory.
-Only an explicit local preview supports a video ID and start time and loads the [embedded player](external-sources.md). An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Stopping, leaving or the owner sleeping in either bunk or the sleeping beanbag ends delivery.
+Only an explicit local preview supports a video ID and start time and loads the [embedded player](external-sources.md). An active screen share defers the host’s ordinary ten-minute idle exit only while the room reports a viewer or listener. Voice keeps its own inactivity checks. Sharing continues when the owner walks away from the study within HQ or its basement. Stopping, leaving those zones, disconnecting or sleeping in any bedroom ends delivery.
 
 **Saved bedrooms.** With the [bedroom editor](character-repos.md#bedroom-editor)
 enabled, D1 stores a private library by numeric account ID. It includes layout
@@ -310,6 +310,14 @@ weapon animations directly to the homes of eligible observers outdoors or in the
 batch includes account IDs, movement generations and the zone of the action for routing. Rooms queue up to 64 events in memory and
 drop stale events after two seconds. Neither private messages nor block lists are sent on this
 path. There is no additional history or browser storage.
+
+The Room `island` keeps [one chalkboard, one Tess queue and one player a cabinet](auth-and-presence.md#one-of-each-shared-thing)
+for every numbered home. The homes send it the account ID, and for the chalk and a cabinet the shown name, of a player who uses one, and it
+passes these to the other occupied homes. It stores who sits at which outdoor cabinet (account ID, shown name and home) until they
+leave it, or until `island`, which asks their home once a minute, hears they are gone. No history of seats is kept.
+It also passes each hosted chat's title and counts to the occupied homes and venues, with the account IDs (GitHub or X) of everyone there
+through Ooga Chat's app, the usernames and shown names of up to 200 of them, and the account ID of whoever is publishing gameplay. Pages get the counts
+and those named people, never the publisher's ID. Those copies are in memory only. A home or venue stores just the chats' own ids. A free wallet's place and end time travel the same way and stay in memory.
 
 The disabled [interaction pilot](partition-interactions.md) uses the private staging movement identity. The movement writer can keep a last action and receipt for that session, a prop hold for ten seconds, an encounter with participant IDs and health through its deadline, and up to 32 pending deliveries per session for 30 seconds. Its alarm retires expired state. On activation the Room sends the participant's results, current held slot and encounter health to their own browser with a one-use batch number. The practice marker's holder ID and version are visible to other outside participants. A practice request sends the Room's latest accepted position to the writer. The page clears its in-memory snapshot on disconnect or assignment loss. No new browser storage or external service.
 

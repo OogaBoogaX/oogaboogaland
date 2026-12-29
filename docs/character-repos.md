@@ -1041,6 +1041,21 @@ its previous bake. Only use your own trusted JavaScript. Run the usual
 `npm run character:bake -- <handle> <out.json>` and finish with `npm run build`
 to restore the normal preview. CI cannot use the author command.
 
+### Rebuild an older custom rig
+
+In your own local builder, use `BL.characterAuthoringHelpers` only for
+parts your old design needs. In `dress.model(k, wear)`, call `wear()`
+first. Apply `roundedThreeDigitHands(k, body)` to that body with
+`Object.assign` to keep its grip and give each hand a pointing pose.
+The can and cigarette hooks go on `dress.club` and `dress.gear` respectively.
+
+If the model already stands lower, return `hipOverride` on the body.
+It must be finite, between 0.05 and the standard hip height, and match
+the standing root after the leg adjustment. It tells seated poses where
+the hip is. It leaves the joints and head offset alone. Omit it for
+the usual stance. [Compare a fresh bake with the saved one](#compare-two-bakes-before-replacing-one)
+before replacing anything.
+
 ## Personal movements
 
 Add `"movements": true` to the standard 2 manifest and commit one
@@ -1127,10 +1142,14 @@ With a default Ooga you can claim directly through GitHub without reserving.
 
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
+If you own a room, the card follows you throughout HQ and B1. At another
+door, choose **Nearby room** to see its actions and **My room** to return.
+Closing the card also returns it to your room. Holding the door open and
+rearranging furniture require being inside your room.
 Close the card with × or Escape. Only the holder sees
 **Release reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
+On your room card, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.

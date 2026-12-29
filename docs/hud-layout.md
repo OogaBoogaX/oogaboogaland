@@ -156,7 +156,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 | Sound | Game sound switch, close button, labelled sliders, changing values and reset |
 | Controls | Selected mode, keyboard focus and touch targets |
 | Map | Selected tools, long labels and the narrow layout |
-| HQ room card | Fold and reopen, with a voice notice and without it |
+| HQ room card | Fold and reopen on both floors, with and without a voice notice. Switch to a nearby door and back. Check the audience count and Stop sharing in both views. |
 
 For an authorized play-test use the built page at 1280px wide, 390×844 and in short landscape.
 Try an isolated action, a second action appearing and disappearing,

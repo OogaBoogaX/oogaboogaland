@@ -107,6 +107,8 @@
       }
       sideCount++;
     }
+    // Kept for the page: the island has far fewer sides than the scan's 32 bits allow for.
+    const sideOf = sideCount <= 32767 ? Int16Array.from(sides) : sides;
     const classify = (x, y, z, nx, ny, nz, out) => {
       let i, sector;
       if (ny > 0.9) {
@@ -121,7 +123,7 @@
           || heights[i] <= heights[neighbor] + EPS || y < heights[neighbor] - EPS || y > heights[i] + EPS) return false;
         sector = sectorAt(i, nx, nz);
       }
-      const side = sides[i * 8 + sector];
+      const side = sideOf[i * 8 + sector];
       if (side < 0) return false;
       out.side = side; out.sector = sector;
       out.x = ox + (Math.floor(i / depth) + 0.5) * unit; out.z = oz + (i % depth + 0.5) * unit;

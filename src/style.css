@@ -12164,6 +12164,11 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 :root body :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
 :root body :is(.sheet, .board-floating) .sheet-edge-n { top: -5px; }
 :root body :is(.sheet, .board-floating) .sheet-edge-s { bottom: -5px; }
+/* A finger near the Oogatron's X covers the grips beside it too, and the browser may give one the press. */
+@media (pointer: coarse) {
+  :root body .board-floating .sheet-edge-n { right: 60px; }
+  :root body .board-floating .sheet-corner-ne { display: none; }
+}
 :root body :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
 :root body :is(.sheet, .board-floating) .sheet-edge-w { left: -5px; }
 :root body :is(.sheet, .board-floating) .sheet-edge-e { right: -5px; }

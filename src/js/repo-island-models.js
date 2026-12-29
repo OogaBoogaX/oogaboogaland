@@ -1183,7 +1183,8 @@
           // Every face has eye fires; every detail puts them in the same sockets.
           const sockets = L.eyes;
           eyes.push(sockets.map(([x, y, z, size]) => [t.x + x * c + z * s, y, t.z - x * s + z * c, size]));
-          glyphs.push(place(TM.glyphsOf(L, t.word, true)));
+          const runes = place(TM.glyphsOf(L, t.word, true));
+          glyphs.push(BL.compactGeometry?.enabled ? BL.compactGeometry.pack(runes, { immutable: true, renderOnly: true }) : runes);
         }
         yield* pause(slice);
       }

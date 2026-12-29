@@ -2291,20 +2291,27 @@
     const windows = readWindows(windowPieces), { first: firstPiece, minY: pieceMinY } = windows;
     const cellAt = grid.at, cellIndex = (gx, gy, gz) => (gx * SY + gy) * SZ + gz;
     const materialIdAt = (gx, gy, gz) => gx >= 0 && gy >= 0 && gz >= 0 && gx < SX && gy < SY && gz < SZ ? cellAt(cellIndex(gx, gy, gz)) : 0;
-    // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay whole.
-    const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, i) => BL.compactGeometry.copyFace(geometry, rampFaceOffset + i));
+    // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay records, of
+    // what they are asked for: corners, a colour shared by all that wear it, and which ramp they pave.
+    const rampFaceAt = BL.compactGeometry.reader(geometry, ["headquartersRamp", "headquartersBasementRamp"]), rampColors = new Map();
+    const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, n) => {
+      const { i, headquartersRamp, headquartersBasementRamp } = rampFaceAt(rampFaceOffset + n), color = BL.compactGeometry.colorOf(geometry, rampFaceOffset + n), key = color.join();
+      if (!rampColors.has(key)) rampColors.set(key, color);
+      return { i: i.slice(), color: rampColors.get(key), headquartersRamp, headquartersBasementRamp };
+    });
     const { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement } = ground;
     const { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
       cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaces);
-    const pathData = new Float32Array(PATH_CAPACITY * 20);
+    // The road's cells, then the quads they join into: a quarter as many on the open meadow, so those grow by need.
+    const pathCells = new Int32Array(PATH_CAPACITY);
+    let pathData = new Float32Array(8192 * 20);
     let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
     let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
     const tileInnerRadius = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - PATH_UNIT / 2), Math.max(0, Math.abs(z) - PATH_UNIT / 2));
-    // Stage cell indices in the future x slots. The packed output never overtakes the input.
     const markPathTile = (i) => {
       if (pathCount >= PATH_CAPACITY) throw new Error("Dynamic path instance capacity exceeded");
       paths[i] = 1;
-      pathData[pathCount++ * 20 + 12] = i;
+      pathCells[pathCount++] = i;
     };
     const at = (x, z) => x >= 0 && z >= 0 && x < PX && z < PZ && paths[x * PZ + z] === 1;
     // The ring scans only its own square of cells; the spokes only their master list.
@@ -2353,7 +2360,7 @@
       pathCount = 0;
       let last = -2, lastHeight = 0;
       for (let t = 0; t < cells; t++) {
-        const i = pathData[t * 20 + 12], gx = Math.floor(i / PZ), gz = i % PZ;
+        const i = pathCells[t], gx = Math.floor(i / PZ), gz = i % PZ;
         const x = (gx + 0.5) * PATH_UNIT + ORIGIN.x, z = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
         const y = surfaceAt(x, z) + PATH_LIFT;
         const mask = (at(gx + 1, gz) ? 1 : 0) + (at(gx - 1, gz) ? 2 : 0) + (at(gx, gz + 1) ? 4 : 0) + (at(gx, gz - 1) ? 8 : 0)
@@ -2363,6 +2370,7 @@
           pathData[o - 20 + 10]++;
           pathData[o - 20 + 14] += PATH_UNIT / 2;
         } else {
+          if (o === pathData.length) { const grown = new Float32Array(o + o / 2); grown.set(pathData); pathData = grown; }
           pathData[o] = pathData[o + 5] = pathData[o + 10] = pathData[o + 15] = 1;
           pathData[o + 12] = x;
           pathData[o + 13] = y;
@@ -2418,12 +2426,13 @@
     };
     const path = {
       geometry: PATH_TILE,
-      instanceData: pathData,
+      get instanceData() { return pathData; },
       centerlines,
       get version() { return pathVersion; },
       setRadius: setPathRadius,
       overlaps: overlapsPath,
       apply(node) {
+        node.instanceData = pathData;
         node.instanceCount = pathCount;
         node.instanceVersion = pathVersion;
         node.visible = pathCount > 0;

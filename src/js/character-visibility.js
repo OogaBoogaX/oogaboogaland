@@ -20,7 +20,11 @@
     if (!cursor) { cursor = BL.compactGeometry.createCursor(geometry); cursors.set(geometry, cursor); }
     return BL.compactGeometry.readFace(geometry, index, cursor);
   };
-  const meshOf = (geometry, trackSource = false) => {
+  // A packed mesh's tree names its triangles by where they stand in the mesh's own corner list, one number each, in the
+  // order the leaves read them: a corner's place, shifted past the steps back to the first corner of its fan. A plain
+  // mesh's faces are objects, so its tree keeps three `indices` a triangle and their `order`, as does the tree of a
+  // packed mesh that is `refilled` in place, whose corner list moves on under it.
+  const treeOf = (geometry, trackSource = false) => {
     let mesh = meshes.get(geometry);
     // A direct bake can precede the first wrapper alias attempt. Record the
     // snapshot lazily so a later wrapper can still share this source's bake.
@@ -39,13 +43,15 @@
         if (original.i !== wrapped.i || original.visibility !== wrapped.visibility) { same = false; break; }
       }
       if (same) {
-        mesh = meshOf(source, true);
+        mesh = treeOf(source, true);
         const snapshot = sourceVertices.get(source);
         same = !!snapshot && snapshot.length === source.verts.length;
         for (let i = 0; same && i < snapshot.length; i++) if (snapshot[i] !== source.verts[i]) same = false;
         // A source's faces can be replaced between visits. Do not alias an old
         // bake merely because the new wrapper agrees with the new source.
         let at = 0;
+        // Packed faces never change: the storage the tree was baked from says it all.
+        if (mesh.fans) { if (same && mesh.data === compact) { meshes.set(geometry, mesh); return mesh; } same = false; }
         for (let f = 0; same && f < source.faces.length; f++) {
           const face = readFace(source, f);
           if (face.visibility === false) continue;
@@ -55,7 +61,7 @@
               && mesh.indices[at++] === indices[i] * 3 && mesh.indices[at++] === indices[i + 1] * 3;
           }
         }
-        if (same && at === mesh.indices.length && mesh.vertices === source.verts) { meshes.set(geometry, mesh); return mesh; }
+        if (same && !mesh.fans && at === mesh.indices.length && mesh.vertices === source.verts) { meshes.set(geometry, mesh); return mesh; }
       }
     }
     const pending = startMesh(geometry);
@@ -67,20 +73,39 @@
     if (trackSource) sourceVertices.set(geometry, new Float64Array(mesh.vertices));
     meshes.set(geometry, mesh); return mesh;
   };
+  // The tree with its `indices` and `order` written out, as the outlines read it (object-guides.js).
+  const meshOf = (geometry) => {
+    const mesh = treeOf(geometry), { fans, data, shift } = mesh;
+    if (!fans) return mesh;
+    const count = fans.length, { offsets, indices: ids, flags } = data;
+    const indices = new (offsetsFor(mesh.vertices.length))(count * 3), order = new (rangesFor(count))(count), slots = new Uint32Array(ids.length << shift);
+    for (let f = 0, n = 0; f < data.count; f++) {
+      if (flags[f] & 1) continue;
+      for (let first = offsets[f], i = first + 1; i + 1 < offsets[f + 1]; i++) {
+        slots[i << shift | i - first - 1] = n;
+        indices[n * 3] = ids[first] * 3; indices[n * 3 + 1] = ids[i] * 3; indices[n * 3 + 2] = ids[i + 1] * 3; n++;
+      }
+    }
+    for (let k = 0; k < count; k++) order[k] = slots[fans[k]];
+    mesh.indices = indices; mesh.order = order; mesh.fans = null;
+    return mesh;
+  };
   // Idle warming can pause a large bake; a query finishes that same exact
   // builder synchronously if it is needed before warming completes.
   const startMesh = geometry => {
     let pending = builds.get(geometry);
-    if (!pending) {
+    const fill = BL.compactGeometry?.storageOf(geometry)?.fill;
+    // A mesh refilled since the build began starts over.
+    if (!pending || pending.fill !== fill) {
       const slice = { until: Infinity };
-      pending = { slice, steps: buildMesh(geometry, slice) };
+      pending = { slice, fill, steps: buildMesh(geometry, slice) };
       builds.set(geometry, pending);
     }
     return pending;
   };
   // Keep the long loops in ordinary functions. Only the outer traversal needs
   // to suspend when an idle callback runs out of time.
-  const fillTriangles = (geometry, from, to, n, indices, boxes, order, keys) => {
+  const fillTriangles = (geometry, from, to, n, indices, fans, shift, boxes, order, keys) => {
     const vertices = geometry.verts, data = BL.compactGeometry?.storageOf(geometry);
     for (let index = from; index < to; index++) {
       const face = data ? null : geometry.faces[index];
@@ -89,7 +114,9 @@
       const ids = data ? data.indices : face.i, first = data ? data.offsets[index] : 0, end = data ? data.offsets[index + 1] : ids.length;
       for (let i = first + 1; i + 1 < end; i++) {
         const a = ids[first] * 3, b = ids[i] * 3, c = ids[i + 1] * 3;
-        indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; order[n] = n;
+        if (fans) fans[n] = i << shift | i - first - 1;
+        else { indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; }
+        order[n] = n;
         for (let axis = 0; axis < 3; axis++) {
           const va = vertices[a + axis], vb = vertices[b + axis], vc = vertices[c + axis];
           const low = Math.min(va, vb, vc), high = Math.max(va, vb, vc);
@@ -205,13 +232,14 @@
       if (size > 2 && !(data ? data.flags[index] & 1 : face.visibility === false)) count += size - 2;
     }
     const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
-    const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
+    const fanned = data && !geometry.refilled, shift = fanned ? 32 - Math.clz32(Math.max(0, data.maxCorners - 3)) : 0, Fan = fanned && data.indices.length << shift <= 65536 ? Uint16Array : Uint32Array;
+    const fans = fanned ? new Fan(count) : null, indices = fanned ? null : new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
     for (let i = 0; i < faceCount;) {
       if (slice.until !== Infinity && performance.now() >= slice.until) yield;
       const end = chunkEnd(i, faceCount);
-      n = fillTriangles(geometry, i, end, n, indices, boxes, order, keys);
+      n = fillTriangles(geometry, i, end, n, indices, fans, shift, boxes, order, keys);
       i = end;
     }
     const ordered = !keys.includes(NaN);
@@ -273,7 +301,12 @@
       left[i] = node.left; right[i] = node.right;
       starts[i] = node.from; counts[i] = node.to - node.from;
     }
-    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
+    const leaves = fanned ? new Fan(count) : null;
+    if (leaves) for (let i = 0; i < count; i++) {
+      if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      leaves[i] = fans[order[i]];
+    }
+    return { vertices, indices, order: leaves ? null : order, fans: leaves, data, shift, bounds: outwardBoxes(bounds), left, right, starts, counts };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
     let records = new WeakMap(), memo = new WeakMap();
@@ -286,7 +319,7 @@
     let orthoMix = 0, perspective = 1, projectionOffset = 0;
     const ray = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
     const projectionDepth = depth => perspective * depth + projectionOffset;
-    let planeA = 0, planeB = 0, planeC = 0, witnessX = 0, witnessY = 0, hitEntry = null, hitTriangle = 0, hitDepth = 0;
+    let planeA = 0, planeB = 0, planeC = 0, witnessX = 0, witnessY = 0, hitEntry = null, hitA = 0, hitB = 0, hitC = 0, hitDepth = 0;
     let hitX = 0, hitY = 0, hitZ = 0;
     const retained = (geometry, x, y, z) => {
       if (!renderOpts || geometry.cutawayPreserve) return true;
@@ -513,14 +546,16 @@
         const x = m[0] * ray.ox + m[4] * ray.oy + m[8] * ray.oz + m[12], y = m[1] * ray.ox + m[5] * ray.oy + m[9] * ray.oz + m[13], z = m[2] * ray.ox + m[6] * ray.oy + m[10] * ray.oz + m[14];
         const ux = m[0] * dx + m[4] * dy + m[8] * dz, uy = m[1] * dx + m[5] * dy + m[9] * dz, uz = m[2] * dx + m[6] * dy + m[10] * dz;
         if (!rayBox(entry.bounds, x, y, z, ux, uy, uz, hitDepth)) continue;
-        const mesh = meshOf(entry.geometry), v = mesh.vertices, indices = mesh.indices;
+        const mesh = treeOf(entry.geometry), v = mesh.vertices, { indices, order, fans, shift } = mesh, ids = fans && mesh.data.indices, steps = (1 << shift) - 1;
         let top = mesh.counts.length ? 1 : 0; stack[0] = 0;
         while (top) {
           const id = stack[--top];
           if (!rayBox(mesh.bounds, x, y, z, ux, uy, uz, hitDepth, id * 6)) continue;
           if (mesh.left[id] >= 0) { stack[top++] = mesh.left[id]; stack[top++] = mesh.right[id]; continue; }
           for (let i = mesh.starts[id], end = i + mesh.counts[id]; i < end; i++) {
-            const at = mesh.order[i] * 3, a = indices[at], b = indices[at + 1], c = indices[at + 2];
+            let a, b, c;
+            if (fans) { const fan = fans[i], at = fan >>> shift; a = ids[at - (fan & steps) - 1] * 3; b = ids[at] * 3; c = ids[at + 1] * 3; }
+            else { const at = order[i] * 3; a = indices[at]; b = indices[at + 1]; c = indices[at + 2]; }
             const abx = v[b] - v[a], aby = v[b + 1] - v[a + 1], abz = v[b + 2] - v[a + 2], acx = v[c] - v[a], acy = v[c + 1] - v[a + 1], acz = v[c + 2] - v[a + 2];
             const px = uy * acz - uz * acy, py = uz * acx - ux * acz, pz = ux * acy - uy * acx, determinant = abx * px + aby * py + abz * pz;
             if (determinant * entry.orientation <= 1e-12) continue;
@@ -532,7 +567,7 @@
             if (t <= near || t >= hitDepth || y + uy * t < entry.localMinY || worldY < (entry.geometry.clipMinY ?? -Infinity) || worldY > (entry.geometry.clipMaxY ?? Infinity)) continue;
             const worldX = ray.ox + dx * t, worldZ = ray.oz + dz * t;
             if (!retained(entry.geometry, worldX, worldY, worldZ)) continue;
-            hitEntry = entry; hitTriangle = at; hitDepth = t;
+            hitEntry = entry; hitA = a; hitB = b; hitC = c; hitDepth = t;
             hitX = worldX; hitY = worldY; hitZ = worldZ;
           }
         }
@@ -624,8 +659,7 @@
         x /= count; y /= count;
         const metric = targetA * x + targetB * y + targetC, depth = (1 - projectionOffset * metric) / (perspective * metric + orthoMix);
         if (!nearest(x, y, depth, owner)) { witnessX = x; witnessY = y; return true; }
-        const mesh = meshOf(hitEntry.geometry), indices = mesh.indices;
-        const covered = projectTriangle(hitEntry, indices[hitTriangle], indices[hitTriangle + 1], indices[hitTriangle + 2], true);
+        const covered = projectTriangle(hitEntry, hitA, hitB, hitC, true);
         if (covered < 3) { witnessX = x; witnessY = y; return true; }
         let src = insideA, dst = insideB, remainingArea = 0;
         // Subtract the blocker only where its plane lies in front of this
@@ -797,7 +831,7 @@
           }
           const estimated = triangles * msPerTriangle + 1;
           if (estimated > remaining || existing) {
-            // Ownership wrappers retain meshOf's exact source-sharing checks.
+            // Ownership wrappers retain treeOf's exact source-sharing checks.
             if (geometry.matrixSourceGeometry) { pending.delete(geometry); continue; }
             const work = startMesh(geometry);
             work.triangles = triangles;
@@ -808,7 +842,7 @@
             continue;
           }
           const start = performance.now();
-          meshOf(geometry);
+          treeOf(geometry);
           pending.delete(geometry);
           if (triangles) { const rate = (performance.now() - start) / triangles; msPerTriangle = msPerTriangle ? msPerTriangle * 0.8 + rate * 0.2 : rate; }
         }

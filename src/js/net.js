@@ -1337,13 +1337,13 @@
       if (!marks) return;
       const board = BL.chalkBoard.board(marks);
       chalkOut.length = 0;
-      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board) };
+      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board, msg.from, msg.open), n: msg.n };
       chalkEmit("board");
     } else if (msg.t === "chalk-lock") {
       const c = state.chalk;
       if (!c) return;
       c.editor = Number.isSafeInteger(msg.id) ? msg.id : 0;
-      c.session = BL.chalkBoard.session(c.board);
+      c.session = BL.chalkBoard.session(c.board, msg.from);
       chalkEmit("lock");
     } else if (msg.t === "chalk") {
       const c = state.chalk, op = BL.chalkBoard.parse(msg);
@@ -2362,7 +2362,8 @@
     return true;
   };
   const flushChalk = () => {
-    for (const op of chalkOut) send(JSON.stringify({ t: "chalk", v: BL.chalkBoard.VERSION, ...op }));
+    // `b`: the board they were made on. The room drops one made before a newer board it has sent.
+    for (const op of chalkOut) send(JSON.stringify({ t: "chalk", v: BL.chalkBoard.VERSION, b: state.chalk?.n, ...op }));
     chalkOut.length = 0;
   };
   const dropChalk = () => {

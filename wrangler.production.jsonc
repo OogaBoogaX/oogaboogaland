@@ -28,7 +28,7 @@
     // Ownership, admission, lighting, interiors and editing share one release switch.
     "PERSONAL_BEDROOMS": "1",
     // One shared, validated personal-interior publishing path for every owned bedroom.
-    "PERSONAL_ROOM_ART": "0",
+    "PERSONAL_ROOM_ART": "1",
     // #1796. The island also checks the numeric owner, door and active study.
     "BEDROOM_HQ2_MEDIA": "1",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
