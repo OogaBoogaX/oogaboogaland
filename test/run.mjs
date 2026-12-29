@@ -24779,7 +24779,10 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       };
       await access.show("tester", true);
       const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
-      const visible = !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
+      const settings = lock.closest("details"), guests = access.panel.querySelector(".bedroom-guests");
+      const folded = !settings.open && settings.contains(knocks) && !guests.open;
+      settings.querySelector("summary").click();
+      const visible = folded && settings.open && !guests.open && !access.panel.hidden && !lock.closest("[hidden]") && !pane.hidden && !away.hidden && !knocks.hidden;
       const settle = () => new Promise(resolve => setTimeout(resolve, 0));
       hold = true;
       window.dispatchEvent(new Event("bedroom-update"));
@@ -24798,7 +24801,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       retry.click();
       await settle();
       const repaired = sync === 1 && retry.hidden && warn.textContent.includes("refreshed");
-      const quiet = visible && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
+      const quiet = visible && settings.open && sent.length === 1 && sent[0].account === 1 && sent[0].key === key &&
         sent[0].op === "dnd" && sent[0].on && dnd.getAttribute("aria-pressed") === "true" &&
         lock.disabled && pane.disabled && !suspend.hidden && knocks.hidden;
       away.click();
@@ -50690,6 +50693,74 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     await shut();
     await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
     const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
+    const care = await b.evaluate(`(async () => {
+      const dialog = BL.profileIsland.dialog, state = BL.net.state, calls = [], saved = window.fetch;
+      const button = label => [...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === label);
+      const click = async selector => { document.querySelector(selector).click(); await new Promise(resolve => setTimeout(resolve, 0)); };
+      const target = { id: 2, login: "peer2" }, bannedAt = 123456;
+      const { canBan, characterRepos } = state;
+      window.fetch = async (url, init) => {
+        if (url !== "/api/characters/moderation") return saved(url, init);
+        const body = JSON.parse(init.body);
+        calls.push(body);
+        const answer = body.action === "account" ? target
+          : body.action === "bans" ? { bans: [{ ...target, bannedAt, bannedBy: { id: 71, login: "listener" } },
+              { id: 21, login: "peer21", bannedAt: bannedAt + 1 }] }
+          : body.action === "banPreview" ? { repo: "peer2/ooga", model: BL.characterBaked.bake(BL.models.templateFor(BL.characters.traitsFor("peer2")),
+              null, { handle: "peer2", joined: 1, lastCommit: 1 }, {}) } : { ok: true };
+        return { ok: true, json: async () => answer };
+      };
+      try {
+        state.characterRepos = true;
+        await BL.profileOpen("peer2", { player: 2 });
+        const local = !/Report this player|Report room décor|Ban account/.test(dialog.node.textContent);
+        button("Hide custom look & actions").click();
+        const hidden = BL.characters.visibility.hidden("peer2");
+        button("Restore custom look & actions").click();
+        const restored = !BL.characters.visibility.hidden("peer2") && !calls.length;
+        state.canBan = true;
+        await BL.profileOpen("peer2", { player: 2 });
+        await click(".profile-look .profile-care .menu-button");
+        await click(".profile-decision .panel-primary");
+        await click(".profile-look .profile-care .menu-button");
+        await click(".profile-decision .profile-cancel");
+        await BL.profileOpen("listener");
+        const privateList = !!button("Banned players") && !button("Ban account") && calls.length === 3;
+        await click('.profile-look .profile-care [aria-haspopup="dialog"]');
+        const panel = dialog.node.querySelector(".profile-bans[open]");
+        panel.querySelector("input").value = "@peer2";
+        await click(".profile-ban-search button");
+        const attributed = panel.textContent.includes("Banned by @listener") && Date.parse(panel.querySelector("time").dateTime) === bannedAt * 1000;
+        const live = BL.characters.get("peer2");
+        await BL.deferred.load("character-preview");
+        await click(".profile-ban-name");
+        const view = panel.querySelector(".profile-ban-preview[open]");
+        const preview = !!view.querySelector('[data-state="ready"] canvas') && view.textContent.includes("peer2/ooga") && BL.characters.get("peer2") === live;
+        await click(".profile-ban-preview .profile-close");
+        const returned = !view.open && panel.open && panel.querySelector("input").value === "peer2";
+        await click(".profile-ban-name");
+        const previewAction = '.profile-ban-preview[open] [aria-label="Reinstate @peer2"]';
+        await click(previewAction);
+        await click(".profile-decision .menu-button");
+        const cancelled = !!panel.querySelector(previewAction) && !calls.some(c => c.action === "unban");
+        await click(previewAction);
+        await click(".profile-decision .panel-primary");
+        const updated = !panel.querySelector(".profile-ban-preview[open]") && panel.open && panel.querySelector("input").value === "peer2" &&
+          panel.querySelectorAll(".profile-ban").length === 1 && panel.textContent.includes("@peer2 can sign in again.");
+        await click('.profile-bans .profile-ban [aria-label="Reinstate @peer21"]');
+        await click(".profile-decision .panel-primary");
+        const empty = !panel.querySelector(".profile-ban") && panel.textContent.includes("@peer21 can sign in again.");
+        await click(".profile-bans .profile-close");
+        return { local, hidden, restored, privateList, attributed, preview, returned, cancelled, updated, empty, back: !panel.open && dialog.node.open, calls };
+      } finally {
+        dialog.close(); window.fetch = saved; Object.assign(state, { canBan, characterRepos });
+      }
+    })()`);
+    record("player preferences: local hiding is separate from confirmed account bans and reinstatement on the moderator's own profile",
+      care.local && care.hidden && care.restored && care.privateList && care.attributed && care.preview && care.returned && care.cancelled && care.updated && care.empty && care.back &&
+      care.calls.map(c => c.action).join() === "account,account,ban,bans,bans,banPreview,banPreview,unban,unban" && care.calls[2].id === 2 &&
+      care.calls[4].search === "peer2" && care.calls.slice(5, 8).every(c => c.id === 2 && c.bannedAt === 123456) &&
+      care.calls[8].id === 21 && care.calls[8].bannedAt === 123457, JSON.stringify(care));
     record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && open.player === "@peer2" && !open.viewer && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved && (!back.mobile || back.activations.every(a => a.hit)), JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);

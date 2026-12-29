@@ -5,7 +5,7 @@
 // its top or under its feet; the wheel or a pinch moves the view in and out; the arrow keys turn and tip it and + and -
 // zoom while the canvas has focus. Once let go, the view eases back to the Ooga face on at its own distance.
 // The canvas keeps its events to itself so the player and the world camera stay put. It draws only while something changes.
-// `create(canvas)` returns `{ show(handle, display, equipment, again), resize(), dispose() }`. Needs gl-renderer.js, scene.js,
+// `create(canvas)` returns `{ show(handle, display, equipment, again), showBaked(data), resize(), dispose() }`. Needs gl-renderer.js, scene.js,
 // models.js, characters.js and portrait-outfit.js loaded (Ooga Chat's `live` chunk).
 (() => {
   "use strict";
@@ -61,7 +61,7 @@
     const n = Math.hypot(opts.light.x, opts.light.y, opts.light.z);
     opts.light.x /= n; opts.light.y /= n; opts.light.z /= n;
 
-    let cave = null, shown = "", look = null, frame = 0, disposed = false, token = 0;
+    let cave = null, shown = "", frame = 0, disposed = false, token = 0;
     let yaw = REST_YAW, pitch = REST_PITCH, zoom = REST_ZOOM, holds = 0, wheelAt = -1, freeAt = 0, last = 0;
     const box = { minY: 0, maxY: 0, reach: 0, fit: 1, mid: 1 };
     const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -168,12 +168,22 @@
       const body = filtered ? "stock" : character?.digest || "local";
       const key = `${handle}\n${body}\n${JSON.stringify(outfit || null)}`;
       if (key === shown && !again) { redraw(); return; }
-      const keepView = again && shown?.startsWith(handle + "\n");
-      shown = key; look = outfit; token++;
-      if (cave) { removeChild(centre, cave.root); cave = null; }
-      cave = BL.models.caveman(BL.characters.traitsFor(handle, display || ""));
+      present(BL.models.caveman(BL.characters.traitsFor(handle, display || "")), outfit, again && shown.startsWith(handle + "\n"));
+      shown = key;
+    };
+    // Restore a private, one-off model directly. Never register it as a live
+    // Ooga, consult the public handle cache, or apply an island outfit over it.
+    const showBaked = (data) => {
+      if (BL.characterBaked.validate(data)) throw new Error("Invalid Ooga");
+      const traits = { name: data.character.handle, ...BL.characterBaked.visualLook(data) };
+      present(BL.characterBaked.restore(data, traits), null, false);
+      shown = "";
+    };
+    const present = (model, outfit, keepView) => {
+      if (cave) removeChild(centre, cave.root);
+      cave = model;
       addChild(centre, cave.root);
-      dress(cave, look, token);
+      dress(cave, outfit, ++token);
       if (!keepView) {
         yaw = REST_YAW; pitch = REST_PITCH; zoom = REST_ZOOM;
       }
@@ -288,7 +298,7 @@
       renderer.dispose();
     };
     return {
-      show, resize, dispose,
+      show, showBaked, resize, dispose,
       get yaw() { return yaw; }, get pitch() { return pitch; }, get zoom() { return zoom; },
       get ready() { return !!cave; }
     };

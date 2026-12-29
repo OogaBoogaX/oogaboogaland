@@ -122,7 +122,7 @@ One system keeps what players earn, for every land, game and lesson (`worker/src
 - `POST /api/achievements` with `{ achievement, step, parts }`: signed in, same site, rate limited (`EQUIPMENT_LIMITER`, `<id>:achievements`), 512 bytes at most. `parts` is a bit for each part seen, only ever added to. The Worker counts the steps and awards in the same transaction, once an account (the table's key), so two devices or a repeated report cannot award twice.
 - **What the server can't see.** A page reports what was opened, so a report is held to what opening it takes: a step starts with its first part alone (409 `start`), and each further part costs the achievement's `pace` since that step's last report (409 `early`, with how long to wait). That refuses a single forged report, not someone who scripts a whole visit, so nothing of value may hang on one earned this way. An achievement for a result the server decides itself has no `steps`; its code calls `award(db, player, id)` and no page can report toward it.
 - **Online only.** `achievement-sync.js` counts a part only after the Worker has answered the step's opening. It keeps nothing in the browser and never sends a missed report later, so what was opened offline or signed out is never awarded on reconnecting. Something done in one go, such as a sweep of the hall (`cleanroom-sweep.js`), is opened with `begin` and reported once, whole; losing the connection, the sign-in or a report on the way ends its count for good.
-- **On a profile.** `readProfile` answers `collection`, a list for each section that holds something (`badges`, `items`, `weapons`, `gear`), each entry an id and when it was earned. The dialog shows a section for each under the 3D preview, and hides the empty ones. New kinds of things a player holds go in these sections, not in a system of their own.
+- **On a profile.** `readProfile` answers `collection`, a list for each section that holds something (`badges`, `items`, `weapons`, `gear`), each entry an id and when it was earned. The dialog shows the collection in the preview column and hides empty sections. On narrow screens the profile or editor follows the 3D preview, then the pet and room controls, collection and moderation. New kinds of things a player holds go in these sections, not in a system of their own.
 
 **To add one:** an entry in `LIST` in `src/js/achievements.js`, then reports with `BL.achievementSync` from the page, or `award` from the Worker.
 
@@ -306,8 +306,10 @@ current occupant IDs, `relocateBedroom(key, ids)` moves affected occupants
 out before structural changes and omitting the IDs clears the room.
 After a transfer, await `refreshBedrooms()` before sending the new layout.
 
-Players use **My Room** and the door card without a debug URL. The
-island sends the owner settings and grants secured chat membership.
+Players use **My Room** and the door card without a debug URL. In the
+owner's profile, expand **Room access** for the switches. It starts closed
+and opens independently of **Guests**. The island sends the owner settings
+and grants secured chat membership.
 From a numbered home the signed-in owner's profile reads and changes
 the five persistent switches through HQ. No public gate opens, no visit
 token is issued and the owner must be inside to hold the door open.
@@ -435,7 +437,7 @@ end of each conversation or invitation. A replacement page receives nothing.
 * A public row carries the authenticated owner's `profile` handle and optional `outfit` revision. Selecting it loads the existing public profile with its current appearance. Both Online Oogas and Contributing Oogas use this reference. The crosshair can point to the next public door. Direct aim and distance still require a matching visible pose in shared coordinates. Controls recheck the account generation and zone at activation. Private, locked, held and transferring rows omit the reference. Older display-only rows still work.
 * Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. The directory echoes each Room’s private sample number so a delayed pre-departure update cannot cancel a newer hold. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
 * The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
-* An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
+* An unavailable source goes local-only by itself, with bounded retries. The other Rooms keep its last rows for up to 20 seconds, then drop them as departures at the next batch, and their own changes keep their usual pace. While it is suspect each batch waits one second for it, not three. A directory that has just woken has no last rows, so its first miss sends nothing and leaves every Room with the list it had. A Room left without a list asks again at its minute sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
 
 Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
 snapshot counts as a failed relay. If the destination reports a newer arrival first, the directory discards the
@@ -444,12 +446,12 @@ previous owner's cached row so a subsequent departure cannot restore it. The pri
 times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
 A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
 
-Each internal RPC waits at most three seconds. The caller can stop waiting before the peer finishes. A private
+Each internal RPC waits at most three seconds, or one for a Room that has just failed. The caller can stop waiting before the peer finishes. A private
 batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
 change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
 relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
-After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
-source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
+After three automatic retries, and one last when the 20 seconds end, the next ordinary change or sweep rechecks every suspect source. A failed
+source read counts as a departure only once the 20 seconds are over. A missed acknowledgement cannot generate a duplicate notification.
 
 After a minute without a roster update, the next ordinary directory read has the Room send
 `{t:"site-roster", verify:true, revision}` to its connected players. This catches a missed last delta even
@@ -864,7 +866,19 @@ The vending machine's exploding parody wallets (`src/js/wallet-bombs.js`, `worke
 
 ## Banning
 
-A ban refuses the next sign-in and the next room connection. The existing once-a-minute room alarm also checks each connected account in D1 and kicks a banned or deleted account with `revoked`; active chat, presence and room voice eligibility end at the next successful sweep (normally within a minute). A failed D1 read leaves that account connected and retries on the next sweep, so an outage can extend that interval. The check uses the operator D1 ban below, which Team Ooga Booga can also set from a player's profile, putting them out at once ([open-joining.md](open-joining.md), Moderation). It adds at most one player read per connected account per sweep and no new timer.
+A ban refuses the next sign-in and the next room connection. The existing once-a-minute room alarm also checks each connected account in D1 and kicks a banned or deleted account with `revoked`; active chat, presence and room voice eligibility end at the next successful sweep (normally within a minute). A failed D1 read leaves that account connected and retries on the next sweep, so an outage can extend that interval. The check uses the same D1 ban as the [profile controls](open-joining.md#moderation). It adds at most one player read per connected account per sweep and no new timer.
+
+Only synced OBL admins and maintainers get `canBan` from `/api/me`. The
+Worker checks the current grant again when reading or changing bans.
+The profile resolves the player before confirmation. A ban matches the
+confirmed GitHub ID and login. The Worker records the ban, deletes sessions
+and withdraws published characters and room décor in one transaction. It then
+asks the rooms and hosted chats to disconnect the player. The ban follows the ID through
+renames. **Banned players** on the moderator's own profile reads active
+bans in ID order, with the time and moderator when known. Selecting a login
+opens a private [current repository preview](open-joining.md#moderation).
+Reinstatement checks the ID and ban time and requires
+a fresh sign-in. The separate `moderator` flag covers manual team tools.
 
 This is account-level revocation, not per-session revocation: deleting session rows alone (including signing out all sessions) refuses subsequent HTTP requests and reconnects but does not end another already-open socket. An already-established SFU connection is not forcibly closed by the ban check; the room drops the player and removes its voice eligibility from peers, whose clients stop receiving it. Revoking SFU credentials or immediately terminating media independently of cooperating clients would need a separate service-supported design.
 

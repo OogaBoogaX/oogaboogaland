@@ -59,7 +59,7 @@ export const deleteChatOnlyPlayer = (db, id) =>
   db.batch([
     db.prepare(`DELETE FROM player_profiles WHERE player_id = ?1
       AND EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at = 0)`).bind(id),
-    db.prepare(`DELETE FROM players WHERE id = ?1 AND last_login_at = 0
+    db.prepare(`DELETE FROM players WHERE id = ?1 AND last_login_at = 0 AND banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)
       AND NOT EXISTS (SELECT 1 FROM character_installations WHERE player_id = ?1)`).bind(id),
     // A player who also published through the App still owns their files.
@@ -118,10 +118,11 @@ export const deleteAllSessions = (db, playerId) =>
 
 /** Sessions go first: D1 enforces the foreign key, but the explicit order keeps the delete obvious. */
 // `first` runs in the same transaction, before the account's rows go.
+// A deletion already in flight when a ban lands must preserve the banned id.
 export const deletePlayer = (db, id, first = []) => db.batch([
   ...first,
   db.prepare("DELETE FROM sessions WHERE player_id = ?1").bind(id),
-  db.prepare("DELETE FROM players WHERE id = ?1").bind(id),
+  db.prepare("DELETE FROM players WHERE id = ?1 AND banned_at IS NULL").bind(id),
 ]);
 
 export const purgeExpiredSessions = (db) =>

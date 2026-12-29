@@ -1784,6 +1784,10 @@ export class Room extends DurableObject {
           return upgrade;
         }
       }
+      if (this.siteBridge()) {
+        await this.siteBridge().arrive(older);
+        if (this.players.get(who.id) !== older) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
+      }
       // A held body keeps its accepted position or its pending pose.
       // A drop before body selection has no such position to resume.
       if (flags) this.restoreLinkPause(older, older.body ? flags & 3 : flags);
@@ -1846,6 +1850,13 @@ export class Room extends DurableObject {
         server.close(CLOSE_KICK, "replaced");
         return upgrade;
       }
+    }
+    if (this.siteBridge()) {
+      const waiting = p.awaitingWelcome;
+      p.awaitingWelcome = true;
+      await this.siteBridge().arrive(p);
+      p.awaitingWelcome = waiting;
+      if (this.players.get(p.id) !== p || p.ws !== server) { server.close(CLOSE_KICK, "replaced"); return upgrade; }
     }
     if (arrival && source && source !== this.ctx.id.name && this.acceptVoiceTransfer) {
       await this.acceptVoiceTransfer(p, arrival, source);
@@ -3307,7 +3318,8 @@ export class Room extends DurableObject {
     for (const [from, asks] of this.links) for (const to of asks) {
       if (incoming.has(to) && !this.links.get(to)?.has(from)) incoming.get(to).push(from);
     }
-    for (const player of this.players.values()) this.sendLinks(player, null, null, 0, incoming.get(player.id));
+    // Someone still being admitted hears them with their welcome.
+    for (const player of this.players.values()) if (!player.awaitingWelcome) this.sendLinks(player, null, null, 0, incoming.get(player.id));
   }
 
   saveLinks(p) {
@@ -3946,7 +3958,11 @@ export class Room extends DurableObject {
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
         // Named, so the page does not take a refused voice for a failure of the whole receiver.
-        const refused = () => { const gone = bridge ? [...ids].filter(id => bridge.turnedAway(p, id)) : []; return gone.length ? { refused: gone } : {}; };
+        // Noted as they happen, since the provider's answer can outlast the short hold on them.
+        const gone = new Set();
+        const note = () => { if (bridge) for (const id of ids) if (bridge.turnedAway(p, id)) gone.add(id); };
+        const refused = () => { note(); return gone.size ? { refused: [...gone] } : {}; };
+        note();
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false, ...refused() });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
@@ -3970,6 +3986,7 @@ export class Room extends DurableObject {
           p.ws.serializeAttachment(this.attachment(p));
         }
         const confirmed = remote?.size ? await bridge.resolve(p, new Set(remote.keys())) : null;
+        note();
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
@@ -4697,6 +4714,7 @@ export class Room extends DurableObject {
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
       this.inspect.meter?.sweep();
+      this.roster?.check();
       // A block or room quarantine need not publish a character change.
       // The hidden page has stopped sending its own renewal reads.
       try { await interiors.refreshBags(this, true); } catch { /* Retry with the next account sweep. */ }
