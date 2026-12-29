@@ -9,7 +9,7 @@
   let interiorView = null, interiorFocused = false;
   const OVERVIEW={yaw:-0.08,pitch:1.22,dist:207,target:{x:-2,y:10,z:-1}};
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const VIEW_NAMES={overview:"Overview",portara:"Portara","evening-gate":"Portara sunset",fishers:"Fishing berth",panigyri:"Harbor festival","sea-rose":"Sea rose trail","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
+  const VIEW_NAMES={overview:"Overview",portara:"Portara","evening-gate":"Portara sunset",fishers:"Fishing berth",panigyri:"Harbor festival","sea-rose":"Sea rose trail","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","olympus-slide":"Olympus Slide","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
   const JETPACK_HUD_STATE={owned:false,equipped:false,fuel:1,blocked:false};
   // Same mutable sampling surface as the hub; geography and camera stay fixed.
   const renderOpts={
@@ -143,7 +143,8 @@
   const drawExtra=(ctx2d,project)=>{
     remotes?.drawNames(ctx2d,project);rescue?.drawOverlay(ctx2d,project);wallets?.drawOverlay(ctx2d,project);snacks?.draw(ctx2d,project);
     const overlay=overlayCanvas.getContext("2d");entrance?.overlay(overlay,overlayCanvas.clientWidth,overlayCanvas.clientHeight);
-    if(interiors?.fade){overlay.save();overlay.fillStyle=`rgba(0,0,0,${interiors.fade})`;overlay.fillRect(0,0,overlayCanvas.clientWidth,overlayCanvas.clientHeight);overlay.restore();}
+    const fade=interiors?.fade||slide?.fade;
+    if(fade){overlay.save();overlay.fillStyle=`rgba(0,0,0,${fade})`;overlay.fillRect(0,0,overlayCanvas.clientWidth,overlayCanvas.clientHeight);overlay.restore();}
     if(!DEBUG||params.get("pos")==="0"||slide?.active||!weather||show||program?.visible||context?.classList.contains("maxis-entry")||context?.classList.contains("farmer-entry"))return;
     const c=overlayCanvas.getContext("2d"),s=weather.state;
     c.save();c.font="12px monospace";c.fillStyle="rgba(5,20,30,.8)";c.fillRect(12,160,350,78);c.fillStyle="#e7f3fa";
@@ -401,7 +402,7 @@
     }
     e.preventDefault();e.stopImmediatePropagation();
   };
-  const nearSlide=()=>!pilot.looking&&!avatar.camp.seat&&slide.near();
+  const nearSlide=()=>!pilot.looking&&!avatar.camp.seat&&slide.atDock();
   const startSlide=()=>{
     if(!canSlide())return;
     pilot.endLook();
@@ -606,7 +607,7 @@
     olympus=BL.dsbOlympus.create({root:exterior,land,nature,detail,enrichment,renderer:ctx.renderer});
     vacancies=BL.dsbVacancies.create({root:exterior,land,olympus});
     const cove=BL.dsbBeach.build({root:exterior,land,enrichment,nature,structures});
-    const slideModels=BL.dsbSlideModels.create({root:exterior,land,sheet:olympus.sheets[1],structures});
+    const slideModels=BL.dsbSlideModels.create({root:exterior,land,structures});
     const dock=slideModels.lift;
     nature.rehome((x,z,r)=>Math.hypot(x-dock.x,z-dock.z)<3.1+r,(x,z,r)=>!enrichment.reserved(x,z,r));
     waterInteraction=BL.dsbWaterInteraction.create({root:exterior,land,water,olympus,enrichment,renderer:ctx.renderer,camera,fx});
@@ -617,7 +618,7 @@
     yield* BL.buildTasks.pause(slice);
     islandLife=BL.dsbIslandLife.create({root:exterior,land,structures,nature,enrichment,waterInteraction,hud,renderer:ctx.renderer});
     yield* BL.buildTasks.pause(slice);
-    slide=BL.dsbSlide.create({models:slideModels,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
+    slide=BL.dsbSlide.create({models:slideModels,land,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer:ctx.renderer});
     collision=BL.dsbCollision.create({land,nature,detail,enrichment,town,olympus,noderunner,vacancies,structures});
     shared.shoulderObstacleActive=collision.solids.isActive;
     shared.shoulderObstacle=(cave,fx,fz,reach,out)=>{
@@ -782,7 +783,7 @@
     // still there to walk on from; a venue whose floor is not is entered at its door. A venue's own address (routes.js,
     // its id as the place) opens inside it, at the spot its door lets a visitor in.
     const stood=ctx.from===null?BL.visitSpot.take("dsb",ctx.place||""):null;
-    if(DEBUG&&params.get("view")==="slide")pilot.navigate(slide.topView);
+    if(DEBUG&&params.get("view")==="slide")pilot.navigate(slide.padView);
     else if(ctx.place==="farmer-bills"&&params.get("view")==="farmer-door")interiors.review("farmer-bills",false);
     else if(stood&&(!stood.place||interiors.restore(stood.place))&&Math.abs(groundAt(stood.x,stood.z,stood.y,stood.y,avatar)-stood.y)<.05&&BL.visitSpot.holds(stood,walkable,avatar))
       pilot.navigate({position:stood,yaw:stood.yaw-Math.PI,pitch:.22,dist:interiors.active?interiors.active.room.followDistance:7});
@@ -962,7 +963,7 @@
     if(!available&&slide.offered)slide.dismiss();
     context.classList.toggle("slide-board",atSlide);
     document.body.classList.toggle("dsb-boarding",available&&!pilot.looking&&slide.atDock(7));
-    const label=atSlide?slide.label():studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
+    const label=atSlide?slide.label:studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
     if(context.textContent!==label){
       context.textContent=label;
       context.classList.toggle("sea-rose-action",!here&&label===outsideLabel);
@@ -1053,6 +1054,7 @@
     panigyri:[-57.47,35.82,"Join the dance at the booth"],
     "sea-rose":[74.7,15.4,"Read the sea rose"],
     portara:[-43,-43,"Use the dialer beside the gate"],
+    "olympus-slide":[-52.8,-49.1,"Step onto the pad to ride"],
     "coastal-beach":[0,0,"Play keep-ups on the sand"],
     "coastal-chora":[22,41,"Follow the lanes to the shops"],
     "coastal-harbor":[-43,42,"Walk out to the beacon"],

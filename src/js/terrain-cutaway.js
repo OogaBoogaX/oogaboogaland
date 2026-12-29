@@ -21,10 +21,8 @@
     let index = COLUMNS.get(source);
     if (index) return index;
     const windowColumns = [], rampColumns = [];
-    if (source.windows) for (let column = 0; column < source.windows.length; column++) {
-      const pieces = source.windows[column];
-      if (pieces && pieces.length) windowColumns.push({ column, pieces });
-    }
+    const first = source.windows?.first;
+    if (first) for (let column = 0; column + 1 < first.length; column++) if (first[column + 1] > first[column]) windowColumns.push(column);
     if (source.rampLayers) for (let layer = 0; layer < source.rampLayers.length; layer++) {
       const info = source.rampLayers[layer], columns = [];
       for (let column = 0; column < info.ranges.length; column++) if (info.ranges[column]) columns.push(column);
@@ -144,17 +142,16 @@
       // Window cuts retain convex fragments in otherwise empty voxels. Their
       // triangle edges yield a convex cross-section, including slanted reveals.
       for (let entry = 0; entry < windowColumns.length; entry++) {
-        const { column, pieces } = windowColumns[entry];
+        const column = windowColumns[entry], { first, minY } = source.windows;
         const bottom = source.cutawayPaths?.bottoms[column];
         // Only a section through removable rock above the authored tunnel
         // ceiling follows the path fade. Sills and side reveals at or below
         // that ceiling remain physical base geometry.
         const channel = !region && Number.isFinite(bottom) && y > bottom + EPS
           ? pathChannel(source.cutawayPaths?.keys[column] || 0, pathState) : -1;
-        for (let p = 0; p < pieces.length; p++) {
-          const piece = pieces[p];
-          if (y < piece.minY || y >= piece.maxY) continue;
-          const verts = piece.vertices, indices = piece.triangles.i;
+        for (let piece = first[column], end = first[column + 1]; piece < end; piece++) {
+          if (y < minY[piece] || y >= minY[piece] + unit) continue;
+          const verts = source.windows.vertices(piece), indices = source.windows.triangles(piece).i;
           let count = 0;
           for (let t = 0; t < indices.length; t += 3) for (let edge = 0; edge < 3; edge++) {
             const a = indices[t + edge] * 3, b = indices[t + (edge + 1) % 3] * 3, ay = verts[a + 1], by = verts[b + 1];
@@ -180,7 +177,7 @@
             }
             length--;
           }
-          emit(channel < 0 ? geometry : paths[channel], hull, length, piece.color, region);
+          emit(channel < 0 ? geometry : paths[channel], hull, length, source.windows.color(piece), region);
         }
       }
       // Smooth stair/ramp tops bridge carved voxel steps. Cap the exact part of

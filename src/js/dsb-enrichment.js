@@ -12,6 +12,7 @@
     "sea-watch":{yaw:Math.PI,pitch:.1,dist:42,target:{x:-38.5,y:3,z:93}},
     "coastal-beach":{yaw:.25,pitch:.34,dist:40,target:{x:24,y:2,z:66}},
     "coastal-ruins":{yaw:.65,pitch:.36,dist:27,target:{x:75,y:5,z:8}},
+    "olympus-slide":{yaw:.75,pitch:.16,dist:19,target:{x:-57,y:45,z:-52}},
     "coastal-trail":{yaw:-.25,pitch:.47,dist:48,target:{x:-18,y:7,z:9}}
   };
   const create=({root,land,nature,detail,renderer,camera})=>{

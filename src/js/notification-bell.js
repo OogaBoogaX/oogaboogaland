@@ -6,7 +6,8 @@
 // which reads them all (signed out, which has none of them, the list says what signing in brings, with Sign in where
 // the page has a backend): the reviews are marked seen and each counted tab is told it was looked at
 // (`sheet.acknowledge`), as opening it would. An island row opens its tab; a review row opens the review on GitHub in a
-// new tab; × removes a review and Clear all removes every review. A new review rings the bell, chimes softly at the
+// new tab. × removes a review. Clear all clears reviews, read island lines and any optional backup reminder.
+// Publishing problems stay pinned. A new review rings the bell, chimes softly at the
 // game sounds' level and is read out politely; the island's own notices already toast. Other tabs of this browser
 // follow the reviews over a BroadcastChannel. Nothing runs on a timer: reviews are read on sign-in, on each room welcome
 // (a page back from a dropped socket picks up what it missed) and when a tab shown again has not read them for a minute.
@@ -97,7 +98,7 @@
     const popped = [];
     let hovering = false, popSeq = 0;
     const stats = { reads: 0, pushes: 0, chimes: 0 };
-    // The notice that stays until the visitor's Ooga has moved to their own repository (character-move.js): one node, in
+    // The owner's migration notice (character-move.js): one node, in
     // the open list or, while that is closed and × has not put it away this visit, under the rail with the cards.
     let move = null, moveAway = false, moveTold = false;
     const placeMove = () => {
@@ -286,7 +287,7 @@
       for (const row of knocks.values()) reviewList.prepend(row.node);
       islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length && !knocks.size && !showGuide();
       empty.hidden = shown.length + reviews.length + knocks.size > 0 || !!move?.needed || !!showGuide();
-      clear.disabled = !reviews.length;
+      clear.disabled = !reviews.length && !move?.dismissible;
     };
     const unpop = (card) => {
       window.clearTimeout(card.timer);
@@ -473,10 +474,15 @@
       if (e.target.closest("a.notification-link")) window.setTimeout(() => close(false), 0);
     };
     const onClear = () => {
-      reviews = []; island = []; unpopAll();
-      paintButton(); render();
-      channel?.postMessage({ account, cleared: true });
-      if (!fixture) api("/api/reviews", { method: "DELETE" }).catch(() => {});
+      island = []; unpopAll();
+      // A backup reminder alone is local. Only request deletion when the list includes reviews.
+      if (reviews.length) {
+        reviews = [];
+        channel?.postMessage({ account, cleared: true });
+        if (!fixture) api("/api/reviews", { method: "DELETE" }).catch(() => {});
+      }
+      if (move.dismissible) move.dismiss(); // onChange repaints the bell and list.
+      else { paintButton(); render(); }
       panel.focus({ preventScroll: true });
     };
     // Another tab of this browser, on the same account: a review it heard, saw or removed.
@@ -559,6 +565,7 @@
         if (guide?.repair) clearGuide();
         readGuide();
       }
+      if (!move?.needed && moveList.contains(document.activeElement)) panel.focus({ preventScroll: true });
       if (move?.needed && !moveTold && !popsUp()) { moveTold = true; BL.hud?.toast?.(move.title + ". Open the bell to see how.", "move"); }
       paintButton(); render();
     } });

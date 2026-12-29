@@ -297,11 +297,11 @@ On the beach in the Chora's lower row, **Free Hardware Wallets** (VAC 2) gives a
 
 ### Olympus Bellyflop Classic
 
-Follow the river up Olympus to the spring. Tap the water at its source and choose **Ride Slide**, or press **Space** beside the spring to dive straight in. You can see the whole slide from the island even between rides. Watch friends race down the chute, launch over the harbour and land in the sea. The ambulance brings them back to the DJ booth.
+Walk out of the Portara and turn right. The turquoise **Olympus Slide** sign stands over the boarding pad beside the gate, with the tower behind it. The slide is also on the map. Step onto the pad and press **Space** or tap **Ride Slide**. Your Ooga walks onto the lift, which rises straight to the top. The last dive drops between two harbour houses and launches you over the quay. Tapping the sign from further away points you to the pad.
 
-For a lift to the top, look for the turquoise **Olympus Slide** sign on the waterfront path east of the harbour. Tap the sign and confirm **Ride Slide**. On foot, press **Space** or tap **Ride Slide** near the platform or the second waterfall. Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically.
+Tap **Skip lift** or press **Enter** to go straight to the plunge. Reduced motion skips the lift automatically. Leaving the lift puts you back at the pad. Watch friends race down the chute, launch over the harbour and splash down. The ambulance brings them round to the DJ booth.
 
-Hold **W**, **↑** or push the left stick forward for turbo. The 437-metre ride takes about 12 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
+Hold **W**, **↑** or push the left stick forward for turbo. The 495-metre ride takes about 13 seconds at full turbo, starting with a first-person plunge from 94 metres above the bay.
 
 The camera pulls back at launch. You have ten seconds to do tricks. Hold forward or back to flip, left or right to twist, or a diagonal for a corkscrew. Every completed move earns points. Mix directions and combine axes for a 10/10.
 

@@ -307,7 +307,11 @@ and whether the account and repository match a reviewed offline backup. It store
 the hint nor the file. No other player receives the checklist. The optional comparison
 and file verification report remain on the computer that runs the local tool.
 
-After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion or a publishing hold and ignored after two days. It is never sent.
+After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to recheck migration progress on reload. It is removed on completion, dismissal or a publishing hold and ignored after two days.
+
+**Dismiss backup reminders** and **Clear all** while an optional backup reminder is visible
+save `off` under `oogaboogaland.move-backups.<id>` in localStorage. This preference lasts
+until you clear site data in this browser. Neither the copy time nor the preference is sent.
 
 A Go Live chat named in Ooga Chat keeps that name in the island tab's sessionStorage (`ooga-go-live-title`) until Start a chat opens with it, then removes it. It arrives in the address's fragment, which no server receives.
 

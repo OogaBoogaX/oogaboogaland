@@ -66801,6 +66801,20 @@ const terrainParityChecks = (BL, island) => {
   });
   record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
     grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
+  // Each piece the windows cut stands inside its own voxel with its triangles on its own points, and all of them together
+  // are a few columns: a record apiece, with a view of its points, took 27 MB.
+  const { UNIT, SX, SZ, ORIGIN } = clone.constants, columnsOf = clone.windowPieces || {};
+  const pieceBytes = Object.values(columnsOf).reduce((sum, of) => sum + (ArrayBuffer.isView(of) ? of.byteLength : 0), 0);
+  const cut = [island, restored].map(({ cutawaySource: { windows }, headquarters }) => {
+    let astray = 0;
+    if (windows.first) for (let at = 0; at < SX * SZ; at++) for (let n = windows.first[at]; n < windows.first[at + 1]; n++) {
+      const v = windows.vertices(n), low = [ORIGIN.x + Math.floor(at / SZ) * UNIT, windows.minY[n], ORIGIN.z + at % SZ * UNIT];
+      if (v.length < 12 || !v.every((value, k) => value >= low[k % 3] - 1e-9 && value <= low[k % 3] + UNIT + 1e-9) || !windows.triangles(n).i.every((k) => k * 3 < v.length)) astray++;
+    }
+    return { pieces: windows.first ? windows.first[SX * SZ] : 0, of: headquarters.windowFragments, astray };
+  });
+  record("terrain: the pieces the windows cut keep their own points in at most 4 MB, built or restored",
+    pieceBytes > 0 && pieceBytes <= 4 * 1024 * 1024 && cut.every(({ pieces, of, astray }) => pieces === of && pieces > 0 && !astray), JSON.stringify({ pieceBytes, cut }));
   const color = packed.faces.columns.findIndex(([key]) => key === "color"), values = packed.faces.columns[color][1].values;
   const refused = [
     [() => ({ ...packed, rest: { ...packed.rest, extra: { deep: [() => {}] } } }), "Executable terrain snapshot"],
@@ -72615,18 +72629,17 @@ scene("dsb",{label:"shoreline beach service",query:"&weather=clear&time=1200",op
       const stood=!!A.jet&&!A.camp.seat,second=sit(free[free.length-1]);step(.3);B.pilot.action();step(.3);
       const canceled=!C.order&&!A.camp.seat&&!C.hand.visible&&!!A.jet;
       const seated=sit(free[0]);
-      D.slide.invite("lift");
-      document.querySelector('[data-action="dsb-board"]').click();step(.3);
-      const boarded=seated&&D.slide.active&&!A.camp.seat&&!C.order&&!A.jet;
-      document.querySelector('[data-action="dsb-stop-slide"]').click();step(.2);
+      D.slide.invite(true);step(.3);
+      const pointed=D.slide.offered&&document.querySelector('[data-action="dsb-board"]').hidden&&!D.slide.active&&A.camp.seat===free[0].seat;
+      D.slide.dismiss();
       return {samples,early,cue,best:C.ball.best,chairs:free.length,guests:C.beds.length-free.length,ordered,carrying,served,stood,second,
-        canceled,restored:boarded&&!D.slide.active&&!A.camp.seat&&!!A.jet};
+        canceled,pointed:seated&&pointed};
     })()`);
     record("DSB beach: both carts and both bars put their order in the player's hand",visit.samples.length===4&&visit.samples.every(Boolean),JSON.stringify(visit));
     record("DSB beach: a timed return counts and the sand ends the rally",visit.early===1&&visit.cue==="Hit now!"&&visit.best===2,JSON.stringify(visit));
     record("DSB beach: a server brings the seated player a drink, standing cancels a pending order and restores flight",
       visit.chairs===4&&visit.guests===4&&visit.ordered&&visit.carrying&&visit.served&&visit.stood&&visit.second&&visit.canceled,JSON.stringify(visit));
-    record("DSB beach: riding from a lounger releases the order and restores flight on exit",visit.restored,JSON.stringify(visit));
+    record("DSB beach: from a lounger the slide only points to its pad and the player keeps their seat",visit.pointed,JSON.stringify(visit));
     await shorelineFinish(b,"beach-service",visit);
   }
 }]});
@@ -72696,27 +72709,32 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
 }}]});
 
 scene("dsb",{label:"shoreline slide phone",query:"&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{
-  name:"dsb shoreline slide phone",why:"playthrough: tap the sign, confirm boarding and bypass the lift with reduced motion",run:async b=>{
+  name:"dsb shoreline slide phone",why:"playthrough: the sign points to its pad from across the summit, then takes a tap there, and reduced motion bypasses the lift",run:async b=>{
     const tap=async p=>{
       await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:p.x,y:p.y}]});
       await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     };
-    const spring=await b.evaluate(`(()=>{
-      const B=__ooga,D=B.dsb,p=D.olympus.stream[0];
-      B.pilot.look({target:p,yaw:.4,pitch:1.15,dist:8});__shoreline.advance(.6);
-      return B.project(p.x,p.ground+.1,p.z,{});
+    const far=await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift;
+      B.pilot.navigate({position:{x:-45,y:D.land.heightAt(-45,-43),z:-43},yaw:.8,pitch:.14,dist:5});
+      __shoreline.advance(.6);
+      return B.project(L.x-1.16*Math.sin(L.yaw),L.y+3.31,L.z-1.16*Math.cos(L.yaw),{});
     })()`);
-    await tap(spring);
-    record("DSB slide: tapping the spring offers the plunge while the course stays visible",await b.evaluate(
-      '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.active&&__ooga.dsb.slide.rideRoot.visible&&document.querySelector("#dsb-ticket p").textContent.includes("spring")'),JSON.stringify(spring));
-    const sign=await b.evaluate(`(()=>{
-      const B=__ooga,D=B.dsb,L=D.slide.lift,s=Math.sin(L.yaw),c=Math.cos(L.yaw),x=L.x+6*s,z=L.z+6*c;
+    await tap(far);
+    record("DSB slide: tapping the sign from the gate points to the pad without boarding",await b.evaluate(
+      '__ooga.dsb.slide.offered&&!__ooga.dsb.slide.active&&document.querySelector("#dsb-ticket p").textContent.includes("pad")&&!document.querySelector(\'[data-action="dsb-board"]\').offsetWidth'),JSON.stringify(far));
+    await b.evaluate(`(()=>{
+      const B=__ooga,D=B.dsb,L=D.slide.lift,x=L.x+6*Math.sin(L.yaw),z=L.z+6*Math.cos(L.yaw);
       B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:L.yaw,pitch:.14,dist:5});
       __shoreline.advance(.6);
-      return B.project(L.x-1.16*s,L.y+3.31,L.z-1.16*c,{});
     })()`);
     record("DSB slide: leaving an entrance clears the offer and the outdoor shortcut",await b.evaluate(
       '!__ooga.dsb.slide.offered&&!document.querySelector("#dsb-slide:not([hidden]),#dsb-context.slide-board:not([hidden])")'));
+    const sign=await b.evaluate(`(()=>{
+      const B=__ooga,S=B.dsb.slide,L=S.lift;
+      B.pilot.navigate(S.padView);__shoreline.advance(.6);
+      return B.project(L.x-1.16*Math.sin(L.yaw),L.y+3.31,L.z-1.16*Math.cos(L.yaw),{});
+    })()`);
     await tap(sign);
     const offer=await b.evaluate(`(()=>{
       const S=__ooga.dsb.slide,b=document.querySelector('[data-action="dsb-board"]'),r=b.getBoundingClientRect();
@@ -72741,12 +72759,41 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const distance=()=>Math.hypot(eye.x-p.x,eye.y-p.y,eye.z-p.z);
       const sprayCount=side=>S.spray.visible?S.spray.children.filter(n=>n.visible&&n.position.x*side>0&&n.position.y>0&&n.scale.y>0).length:0;
       const skipButton=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
-      const dock=S.lift,offset=3.4,x=dock.x+offset*Math.sin(dock.yaw),z=dock.z+offset*Math.cos(dock.yaw);
-      B.pilot.navigate({position:{x,y:D.land.heightAt(x,z),z},yaw:dock.yaw,pitch:.18,dist:5});
+      const dock=S.lift;
+      // The visitor stands where the Portara leaves them. Inside the widest usual window the hill must hide all of the ride.
+      const look=Math.atan2(B.camera.target.x-eye.x,B.camera.target.z-eye.z);
+      const unseen=q=>{
+        const dx=q.x-eye.x,dy=q.y+1.3-eye.y,dz=q.z-eye.z,turn=Math.atan2(dx,dz)-look;
+        if(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))>.87)return true;
+        for(let k=1;k<100;k++)if(D.land.heightAt(eye.x+dx*k/100,eye.z+dz*k/100)>eye.y+dy*k/100)return true;
+        return false;
+      };
+      const beside=S.rideRoot.visible&&S.track.rows.concat(dock).every(unseen);
+      // The last dive drops between the two harbour houses, below their eaves and off their walls, before the lip.
+      const houses=["Harbor store","Harbor workshop"].map(n=>D.land.buildings.find(q=>q.name===n));
+      const within=(q,h,side)=>{
+        const x=q.x+side*2.52*q.width*Math.cos(q.yaw)-h.x,z=q.z-side*2.52*q.width*Math.sin(q.yaw)-h.z;
+        return Math.abs(x*h.cosYaw-z*h.sinYaw)<h.w/2+.15&&Math.abs(x*h.sinYaw+z*h.cosYaw)<h.d/2+.15;
+      };
+      const between=S.track.rows.filter(q=>q.x>houses[0].x&&q.x<houses[1].x&&q.z>24&&q.z<27.5);
+      const threads=between.length>3&&between.every(q=>houses.every(h=>q.y+1.2<h.floor+h.h))&&S.track.end.z>32&&
+        S.track.rows.every(q=>D.land.buildings.every(h=>q.y-.4>h.floor+h.h||![-1,0,1].some(side=>within(q,h,side))));
+      const fishing=D.islandLife.port.boat.position;
+      const strides=run=>{
+        let moved=0,panned=0,hidden=true,q={...p},v={...eye};
+        run(()=>{
+          const d=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+          if(d>1&&S.fade<.9)hidden=false;
+          moved=Math.max(moved,d);panned=Math.max(panned,Math.hypot(eye.x-v.x,eye.y-v.y,eye.z-v.z));
+          Object.assign(q,p);Object.assign(v,eye);
+        });
+        return {moved,panned,hidden};
+      };
+      B.pilot.navigate(S.padView);
       P.advance(.3);
       const context=document.getElementById("dsb-context"),boarding=!context.hidden&&context.textContent.includes("Ride Slide");
       BL.crew.poseGait(A,BL.crew.GAIT.walk,1.2);
-      context.click();P.advance(1.2);
+      const stepOn=strides(f=>{context.click();f();P.advance(.7,f);});P.advance(1.25);
       const liftPose=sample();
       const rising=S.rideRoot.visible&&S.state.phase==="lift"&&!skipButton.hidden&&p.y>dock.y+20&&dock.jet.visible&&!head.cameraHidden;
       skipButton.click();P.advance(1.5);
@@ -72756,25 +72803,36 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const dryExit=!S.spray.visible;
       P.advance(.1);
       const restored=!S.active&&S.rideRoot.visible&&!head.cameraHidden&&B.pilot.player===A&&!context.classList.contains("slide-board");
-      const fall=D.olympus.sheets[1];
-      B.pilot.navigate({position:{x:fall.x,y:fall.top-1.8,z:fall.z},yaw:Math.PI,pitch:.3,dist:5});
-      key(" ",true);key(" ",false);P.advance(2.7);
+      // The falls and the spring once carried the visitor off to a lift they were nowhere near.
+      const strays=[D.olympus.sheets[1],D.olympus.stream[0]].map(q=>{
+        B.pilot.navigate({position:{x:q.x,y:q.top===undefined?q.ground:q.top-1.8,z:q.z},yaw:Math.PI,pitch:.3,dist:5});P.advance(.2);
+        const at={...p};key(" ",true);key(" ",false);P.advance(.1);
+        return !S.active&&!context.textContent.includes("Ride Slide")&&Math.hypot(p.x-at.x,p.z-at.z)<3;
+      });
+      // Boarding from beside the pad goes round the sign's posts.
+      const sx=dock.x+3.2*Math.cos(dock.yaw),sz=dock.z-3.2*Math.sin(dock.yaw);
+      P.advance(1);B.pilot.navigate({position:{x:sx,y:D.land.heightAt(sx,sz),z:sz},yaw:dock.yaw,pitch:.18,dist:5});P.advance(.3);
+      const posts=BL.solidProps.create();posts.add(dock.shell);posts.sync();
+      let clear=true;
+      key(" ",true);key(" ",false);
+      P.advance(1,()=>{clear&&=S.active&&posts.clearAt(p.x,p.y-.1,p.z,.1,.3);});P.advance(3.1);
       const arrival=S.state.phase==="slide"&&skipButton.hidden&&!dock.jet.visible&&Math.abs(p.y-S.track.start.y)<3;
       const coast=P.until(()=>S.state.phase==="splash",30);
-      let obstruction=null;
+      let obstruction=null,berth=99;
       const checkHull=()=>{
         if(!S.boat.visible||obstruction)return;
         const {x,z}=S.boat.position,c=Math.cos(S.boat.rotation.y),s=Math.sin(S.boat.rotation.y);
         for(const a of [-1.56,0,1.56])for(const b of [-4,0,4]){
           const hx=x+a*c+b*s,hz=z-a*s+b*c;
           if(D.land.groundAt(hx,hz)>=BL.dsbCoast.LEVEL)obstruction={hx,hz,range:S.state.range};
+          berth=Math.min(berth,Math.hypot(hx-fishing.x,hz-fishing.z));
         }
       };
       const idle={...S.state};P.advance(9.5,checkHull);key("Escape",true);key("Escape",false);
       const stopped=!S.active&&panel.hidden&&!S.boat.visible&&B.pilot.player===A;
-      B.pilot.navigate(S.topView);P.advance(.3);
-      const spring=!context.hidden&&context.textContent.includes("Ride Slide")&&S.rideRoot.visible;
-      key(" ",true);key(" ",false);key("w",true);
+      B.pilot.navigate(S.padView);P.advance(.3);
+      const pad=!context.hidden&&context.textContent.includes("Ride Slide")&&S.rideRoot.visible;
+      key(" ",true);key(" ",false);skipButton.click();key("w",true);
       let lastSlide=false,firstAir=null,takeoff=null,rideFrames=0,steepFrames=0;
       const watch=()=>{
         if(S.state.phase==="slide"){
@@ -72825,10 +72883,10 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const returned=!S.active&&S.rideRoot.visible&&panel.hidden&&!S.boat.visible&&!A.root.quaternion&&B.pilot.player===A&&jet===!!A.jet&&D.noderunner.near(p)&&Math.abs(p.y-A.baseY-D.land.groundAt(p.x,p.z))<.05;
       const replay=ticket.querySelector("button");
       const results=!ticket.hidden&&ticket.textContent.includes(flying.score+"/10")&&ticket.textContent.includes(impact.range+" m")&&replay.textContent==="Ride Again";
-      replay.click();P.advance(.4);
+      const crossing=strides(f=>{replay.click();f();P.advance(.6,f);});
       const again=S.rideRoot.visible&&S.state.phase==="lift"&&ticket.hidden&&!S.state.moves&&S.state.score===1;
       key("Escape",true);key("Escape",false);P.advance(.1);
-      const canceled=!S.active&&S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A;
+      const canceled=!S.active&&S.rideRoot.visible&&panel.hidden&&ticket.hidden&&!dock.jet.visible&&jet===!!A.jet&&B.pilot.player===A&&!S.fade&&Math.hypot(p.x-dock.x,p.z-dock.z)<4;
       const peer=(id,body,pose)=>BL.net.remotes.set(id,{id,body,bodyKind:"ooga",login:body,display:body,poseZone:"dsb-outside",visualBody:true,visualAt:BL.net.serverNow(),...pose});
       peer(81,"portlandhodl",chutePose);peer(82,"w-s-bitcoin",liftPose);P.advance(.2);
       const guest=D.remotes.body(81).root;
@@ -72846,21 +72904,26 @@ scene("dsb",{label:"shoreline slide",query:"&weather=clear&time=1200",opts:{w:64
       const normal=!guest.quaternion&&S.rideRoot.visible;
       peer(81,"portlandhodl",chutePose);P.advance(.1);BL.net.remotes.delete(81);P.advance(.1);
       const gone=S.rideRoot.visible&&!guest.quaternion&&!D.remotes.body(81)&&!S.active&&B.pilot.player===A;
-      return {together,atLip,launch,rescue,normal,gone,spring,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
+      return {beside,threads,berth,stepOn,strays,clear,crossing,together,atLip,launch,rescue,normal,gone,pad,boarding,rising,arrival,results,again,canceled,approach,skip,lifted,peak,sand,idle,stopped,launched,flying,impact,aboard,returned,obstruction,riding,restored,lastSlide,firstAir,rideFrames,steepFrames,coast,slow,fast,dryExit,dryLaunch};
     })()`);
     const {idle,stopped,launched,flying,impact,aboard,returned,obstruction}=ride;
     record("DSB slide: spectators see simultaneous riders, launch and rescue, then keep the course on exit or disconnect",
       ride.together&&ride.atLip&&ride.launch&&ride.rescue&&ride.normal&&ride.gone,JSON.stringify(ride));
-    record("DSB slide: waterfront prompt, skippable ascent and full lift from the waterfall",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
-    record("DSB slide: results match, replay resets tricks and canceling the lift restores control",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
+    record("DSB slide: the pad, tower and course stay out of the view the Portara arrives on",ride.beside,JSON.stringify(ride));
+    record("DSB slide: the last dive threads the gap between the harbour houses without touching a building",ride.threads,JSON.stringify(ride));
+    record("DSB slide: the player walks onto the lift under a camera that eases round, and only the pad boards",
+      ride.stepOn.moved>.02&&ride.stepOn.moved<.3&&ride.stepOn.panned<.5&&ride.clear&&ride.strays.every(Boolean),JSON.stringify(ride));
+    record("DSB slide: a replay from the booth crosses the island only while the view is dark",ride.crossing.moved>50&&ride.crossing.hidden,JSON.stringify(ride));
+    record("DSB slide: summit prompt, skippable ascent and a full lift to the plunge",ride.boarding&&ride.rising&&ride.arrival,JSON.stringify(ride));
+    record("DSB slide: results match, replay resets tricks and canceling the lift restores control at the pad",ride.results&&ride.again&&ride.canceled,JSON.stringify(ride));
     record("DSB slide: ride at eye level through the ramp and reveal the rider on launch or early exit",ride.riding&&ride.restored&&ride.lastSlide&&ride.firstAir,JSON.stringify(ride));
     record("DSB slide: turbo still gives a sustained first-person plunge and ten seconds on the chute",ride.rideFrames>=600&&ride.steepFrames>=90&&ride.coast>ride.rideFrames/60+10,JSON.stringify(ride));
     record("DSB slide: both sides throw more spray at speed and clear on launch or exit",ride.slow.every((n,i)=>n>0&&ride.fast[i]>n)&&ride.dryExit&&ride.dryLaunch,JSON.stringify(ride));
-    record("DSB slide: a hands-off dive scores one, cancellation restores control and the spring relaunches faster with turbo",ride.spring&&idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
+    record("DSB slide: a hands-off dive scores one, cancellation restores control and the pad relaunches faster with turbo",ride.pad&&idle.score===1&&!idle.moves&&stopped&&launched&&impact.range>idle.range&&impact.range>=200,JSON.stringify(ride));
     record("DSB slide: varied tricks score in the air, lock at ten seconds and trigger a deep water rescue",flying.phase==="air"&&flying.moves>=8&&impact.phase==="splash"&&impact.airTicks===1200&&impact.score===10&&impact.shown.includes("10/10")&&impact.boat&&impact.depth>4,JSON.stringify(ride));
     record("DSB slide: camera pulls back on a thirty-metre splash that clears before the ambulance leaves",!flying.plume&&impact.crest>=30&&impact.wide>35&&impact.settled,JSON.stringify(impact));
     record("DSB slide: the boat jumps its wake, scoops the swimmer and catapults them onto sand",ride.approach>55&&ride.skip>1&&ride.lifted&&ride.peak>10&&ride.sand,JSON.stringify(ride));
-    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner",!obstruction&&aboard&&returned,JSON.stringify(ride));
+    record("DSB slide: the ambulance carries the rider back and releases them on dry ground at Noderunner, clear of the fishing boat",!obstruction&&ride.berth>4&&aboard&&returned,JSON.stringify(ride));
   }
 }]});
 

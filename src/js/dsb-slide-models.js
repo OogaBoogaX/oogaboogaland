@@ -1,7 +1,7 @@
 // Olympus spillway. The flume, running foam and rider all use the same arc-length samples.
 (() => {
   "use strict";
-  const BL=window.BL,S=BL.scene,M=BL.models,{hexToRgb,lerp}=BL.math;
+  const BL=window.BL,S=BL.scene,M=BL.models,{clamp,hexToRgb,lerp}=BL.math;
   const TAU=2*Math.PI;
   const blue="#165288",white="#fffae6",gold="#ffb02e",red="#eb4337",navy="#123655",aqua="#63ece8";
   const add=(parent,geometry,x=0,y=0,z=0)=>{
@@ -9,24 +9,30 @@
   };
   const box=(color,x,y,z,w,h,d,emissive=0)=>M.box({color,w,h,d,offset:{x,y,z},emissive});
   const spline=(a,b,c,d,u)=>b+.5*u*(c-a+u*(2*a-5*b+4*c-d+u*(3*(b-c)+d-a)));
-  const course=sheet=>{
-    // The second curtain feeds the header tank. Roll over the brink, dive down
-    // the west face and spiral down to the water outside the harbour.
+  // Beside and a little behind the Portara, facing whoever walks out of it. Only a turn to the right
+  // shows the pad, the tower and the course, never the arrival's own view south over the island.
+  const PAD={x:-55.5,z:-50.5,yaw:1.1};
+  // The harbour houses stand 4.3 metres apart, less than the full channel's width.
+  const GAP=[-42,9.4,24.5],SQUEEZE=.68;
+  const course=()=>{
+    // Roll over the brink, dive down the west face and spiral over the open sea.
     const upper=[
-      [sheet.x,94,sheet.z],[-46.8,94,1.8],[-48.45,93.5,4.3],[-50,91.5,6.6],
-      [-51.55,86,8.95],[-53.6,73,12],[-55.9,57,15.45],[-58.1,43,18.75],
-      [-60.3,35,22.05],[-63.5,30,27],[-68,28,35],[-69,29,46],
-      [-70,33,57],[-76,38,67],[-86,40,72],[-97,38,71],[-106,32,64],
-      [-111,26,54],[-110,22,43],[-104,22,34],[-94,26,29],[-83,24,31],
-      [-75,19,39],[-73,15,49],[-76,10,58],[-84,6,63],[-93,4,62],
-      [-100,3,56],[-102,3,47],[-98,7,37],[-89,17,27],[-78,27,20],
-      [-65,32,14],[-56,31,8],[-49,28,6]
+      [-64,94,-57],[-67.7,94,-58.6],[-70.5,93.5,-59.8],[-73,91.5,-60.9],
+      [-75.6,86,-62],[-79,73,-63.5],[-82.8,57,-65.2],[-86.4,43,-66.8],
+      [-90,35,-68.4],[-95.4,30,-70.6],[-104.1,28,-73.7],[-115.1,29,-72.8],
+      [-126.1,33,-71.8],[-137,38,-76],[-143.7,40,-85],[-144.6,38,-96],
+      [-139.3,32,-106.1],[-130.3,26,-112.7],[-119.3,22,-113.7],[-109.4,22,-109.3],
+      [-102.7,26,-100.3],[-102.8,24,-89.2],[-109.3,19,-79.9],[-118.8,15,-76.2],
+      [-128.1,10,-77.6],[-134.5,6,-84.6],[-135,4,-93.6],[-130.3,3,-101.6],
+      [-121.8,3,-105.1],[-111.3,7,-102.9],[-99.9,17,-95.8]
     ];
-    // A second dive threads the roofs and rejoins the original diagonal kick.
+    // Climb back under the plunge and round the hill's shoulder. The last dive threads the gap
+    // between the Harbor store and the Harbor workshop, then kicks
+    // off over the quay, turned east so the ambulance comes home past the fishing boat's patch.
     const path=upper.concat([
-      [-45,24,7],[-43,19,10],[-42,16.7,13],[-41,15.6,18],
-      [-42,14.8,25],[-41,12.8,31],[-39.4,8.2,37],[-38,6.5,42],
-      [-35,6.4,47],[-30,8.1,51],[-27,12.8,52.7]
+      [-90,26,-86],[-85,31,-75],[-85,32,-63],[-88,31.3,-51],[-90,30,-39],
+      [-88,28.8,-27],[-82,27.6,-16],[-73.5,26.4,-7.5],[-64,24.8,-1.5],[-55,22,3.5],
+      [-47.5,17.5,9.5],[-43,13,17],GAP,[-41.8,8,30],[-40.9,7.8,34.5],[-39.2,9.6,38.2],[-37.3,13.4,41]
     ]);
     const rows=[],marks=[];
     let length=0;
@@ -40,8 +46,11 @@
         rows.push({x,y,z,s:length});
       }
     }
+    const gap=rows[marks[path.indexOf(GAP)]].s;
     for(let i=0;i<rows.length;i++){
       const a=rows[Math.max(0,i-1)],b=rows[Math.min(rows.length-1,i+1)],p=rows[i];
+      const near=clamp((13-Math.abs(p.s-gap))/7,0,1);
+      p.width=lerp(1,SQUEEZE,near*near*(3-2*near));
       const yaw=Math.atan2(b.x-a.x,b.z-a.z);
       // Unwrap both laps before interpolation so crossing south never spins the rider.
       p.yaw=yaw+(i?Math.round((a.yaw-yaw)/TAU)*TAU:0);
@@ -52,7 +61,7 @@
       while(hi-lo>1){const mid=(lo+hi)>>1;if(rows[mid].s<s)lo=mid;else hi=mid;}
       const a=rows[lo],b=rows[hi],u=(s-a.s)/(b.s-a.s);
       out.x=lerp(a.x,b.x,u);out.y=lerp(a.y,b.y,u);out.z=lerp(a.z,b.z,u);
-      out.yaw=lerp(a.yaw,b.yaw,u);out.pitch=lerp(a.pitch,b.pitch,u);
+      out.yaw=lerp(a.yaw,b.yaw,u);out.pitch=lerp(a.pitch,b.pitch,u);out.width=lerp(a.width,b.width,u);
     };
     return {rows,marks,length,sample,start:rows[0],end:rows.at(-1)};
   };
@@ -67,7 +76,7 @@
       const p=track.rows[i],c=Math.cos(p.yaw),s=Math.sin(p.yaw),base=i*n;
       for(const [x,y] of profile){
         const z=y*Math.sin(p.pitch);
-        M.pushVert(g,p.x+x*c+z*s,p.y+y*Math.cos(p.pitch),p.z-x*s+z*c);
+        M.pushVert(g,p.x+x*p.width*c+z*s,p.y+y*Math.cos(p.pitch),p.z-x*p.width*s+z*c);
       }
       if(!i)continue;
       // Fixed spacing gives the rider a speed reference on the long drop.
@@ -86,8 +95,7 @@
     }
     return g;
   };
-  // The rock shelf projects beyond the original sheet. Carry its water over the edge
-  // into the channel, leaving both the natural plunge pool and river below intact.
+  // Water from the header tank rolls over the brink into the channel.
   const spill=sheet=>{
     const g=M.geometry();
     for(let i=0;i<=12;i++){
@@ -104,10 +112,9 @@
     for(const f of g.faces)f.water="aegean";
     g.castShadow=false;return g;
   };
-  // Twin copper risers lift water from the falls to the tank. Leave the
-  // original curtain open between the legs, with a fresh cascade at the top.
-  const tower=(start,sheet)=>{
-    const h=start.y-sheet.bottom+1,parts=[],copper="#b46436";
+  // Twin copper risers lift water out of the rock to the tank, with a cascade at the top.
+  const tower=(start,ground)=>{
+    const h=start.y-ground+1,parts=[],copper="#b46436";
     for(const side of [-1,1]){
       const x=side*2.25;
       parts.push(box(white,x,-h/2,0,1.06,h,1.12),
@@ -124,31 +131,23 @@
       box(blue,0,2.41,-.7,4.36,.26,1.35),box(aqua,0,1.7,-.09,2.4,.19,.14,.65));
     return M.moved(M.turnedY(M.merge(...parts),start.yaw),start.x,start.y,start.z);
   };
-  const trestles=(track,land)=>{
-    const {marks,rows}=track,quay=marks.at(-3),kick=marks.at(-1)+3;
-    const parts=[];
-    // Place the outer piers clear of the inner spiral and both sides of the underpass.
-    // Move the west return support three samples seaward to clear the existing dog trail.
-    const supports=[7,12,14,16,18,19,21,23,25,27,29,31,34,37,38,39].map(i=>marks[i]+(i===23?3:0));
-    supports.push(quay,kick);
+  const trestles=(track,land,footings)=>{
+    const {marks,rows}=track,parts=[];
+    // Place the piers clear of the inner spiral, the underpass, the stream and the dogs' trails.
+    const supports=[7,9,12,14,16,18,19,21,23,25,27,29,31,33,35,37,39,41,44].map(i=>marks[i]);
     for(const i of supports){
       const p=rows[i],base=land.heightAt(p.x,p.z)-.75,y=p.y-.52-Math.abs(Math.tan(p.pitch))*.82;
-      // Span the quay from its shoulders. A centre column here blocks the harbor approach and its camera.
-      if(i===quay){
-        parts.push(box("#6b3823",-38.5,y-.09,p.z,16.8,.52,.58),box(gold,-38.5,y-.23,p.z,16.84,.055,.6));
-        for(const side of [-1,1]){
-          const x=-38.5+side*8.1;
-          parts.push(box("#804529",x,(base+y)/2,p.z,.52,y-base,.52),box("#b67539",x,y-.53,p.z,.61,.22,.61),
-            M.beam(x,y-1.85,p.z,x-side*2,y-.19,p.z,.28,"#794326"));
-        }
-        continue;
-      }
       parts.push(box(white,p.x,(base+y)/2,p.z,.75,y-base,.75),box(blue,p.x,y-.45,p.z,1,.38,1),
         box(gold,p.x,y-.68,p.z,.9,.12,.9),box(navy,p.x,y,p.z,1.25,.3,1.25));
+      if(base>0)add(footings,box(white,p.x,base+2,p.z,.75,4,.75));
       // Seat each brace in the rolled underside, including on the steep launch lip.
       const c=Math.cos(p.yaw),s=Math.sin(p.yaw),back=-.14*Math.sin(p.pitch);
-      for(const side of [-1,1])parts.push(M.beam(p.x,y-2.2,p.z,p.x+side*1.95*c+back*s,p.y-.14*Math.cos(p.pitch),p.z-side*1.95*s+back*c,.32,blue));
+      for(const side of [-1,1])parts.push(M.beam(p.x,y-2.2,p.z,p.x+side*1.95*p.width*c+back*s,p.y-.14*Math.cos(p.pitch),p.z-side*1.95*p.width*s+back*c,.32,blue));
     }
+    // Rake struts from the foot of the last pier to a crossbeam under the belly of the kick.
+    const p=rows[supports.at(-1)],q=rows[marks.at(-1)],c=1.3*Math.cos(q.yaw),s=1.3*Math.sin(q.yaw),y=q.y-1;
+    for(const side of [-1,1])parts.push(M.beam(p.x,p.y-3,p.z,q.x+side*c,y,q.z-side*s,.32,blue));
+    parts.push(M.beam(q.x-1.2*c,y+.1,q.z+1.2*s,q.x+1.2*c,y+.1,q.z-1.2*s,.42,navy));
     return M.merge(...parts);
   };
   const launch=M.cached(()=>{
@@ -371,7 +370,7 @@
     };
     return {root,update,burst};
   };
-  // Pressure dock on the seaward side of the promenade. Local +z faces uphill.
+  // Pressure dock on the summit beside the Portara. Local +z faces the gate.
   const copper="#bd6838",brass="#ffc969",teal="#086369",oak="#663820";
   const drum=(r,lo,hi,color,emissive=0)=>M.lathe({segments:16,profile:[[0,lo],[r,lo],[r,hi],[0,hi]],color,emissive});
   const dockMesh=M.cached(()=>{
@@ -428,7 +427,7 @@
   });
   const station=(group,land,structures)=>{
     // Keep both ends of the platform clear of the existing roaming dogs’ routes.
-    const x=-24.9,z=43.7,yaw=2.1,y=land.heightAt(x+1.86*Math.sin(yaw),z+1.86*Math.cos(yaw))+.12;
+    const {x,z,yaw}=PAD,y=land.heightAt(x+1.86*Math.sin(yaw),z+1.86*Math.cos(yaw))+.12;
     const dock=add(group,dockMesh(),x,y,z);dock.rotation.y=yaw;
     for(const d of [-1,1]){
       BL.dsbModels.sign(dock,"OLYMPUS",.04*d,3.54,-1.42+d*.29,.5,brass).rotation.y=d<0?Math.PI:0;
@@ -467,13 +466,17 @@
     reset();
     return {x,y:y+.23,z,yaw,dock,wheel,pod,jet,exhaust,reset,shell};
   };
-  const create=({root,land,sheet,structures})=>{
-    const track=course(sheet),group=add(root,null),start=track.start;
-    // The course belongs to the exterior even between rides. Only the dock has a footprint.
+  const create=({root,land,structures})=>{
+    const track=course(),group=add(root,null),start=track.start;
+    // The course belongs to the exterior even between rides. Only the dock, the tower's legs and the piers on land have a footprint.
     const lift=station(group,land,structures),ride=add(group,null);
-    add(ride,spill(sheet));
     add(ride,spill({x:start.x,z:start.z,top:start.y+1.8,dx:Math.sin(start.yaw),dz:Math.cos(start.yaw),nx:-Math.cos(start.yaw),nz:Math.sin(start.yaw)}));
-    add(ride,tower(start,sheet));add(ride,channel(track));add(ride,trestles(track,land));
+    const ground=land.heightAt(start.x,start.z)-1;
+    const legs=S.createNode({position:{x:start.x,y:ground,z:start.z},rotation:{x:0,y:start.yaw,z:0}});
+    for(const side of [-1,1])add(legs,box(white,side*2.25,3,-.4,1.34,8,1.96));
+    const footings=S.createNode({});
+    structures.push(legs,footings);
+    add(ride,tower(start,ground));add(ride,channel(track));add(ride,trestles(track,land,footings));
     const streaks=Array.from({length:84},()=>add(ride,foam())),p={};
     const flow=(time,low)=>{
       lift.wheel.rotation.z=time*1.45;
@@ -481,7 +484,7 @@
         const n=streaks[i];n.visible=!low||i%3!==0;if(!n.visible)continue;
         const s=(time*(i%3+6)+i*track.length/streaks.length)%track.length;
         track.sample(s,p);
-        const x=(i%2?1:-1)*(i%5===0?.55:1.38+.1*Math.sin(i*13+s*.7));
+        const x=(i%2?1:-1)*(i%5===0?.55:1.38+.1*Math.sin(i*13+s*.7))*p.width;
         n.position.x=p.x+x*Math.cos(p.yaw);n.position.y=p.y+.056;n.position.z=p.z-x*Math.sin(p.yaw);
         n.rotation.y=p.yaw;n.rotation.x=p.pitch;n.scale.x=.09+.04*(i%3);n.scale.z=Math.min(s,track.length-s,.5+(i%4)*.25);
       }
