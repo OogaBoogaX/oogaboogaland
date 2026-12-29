@@ -59326,7 +59326,7 @@ const pokerPresenceChecks = () => {
 // (lowpass tone filters left out), so the lounge's tunes can be heard as data; every param keeps the times scheduled on
 // it, so a cancel that deletes a note already scheduled is counted (`lost`), and every oscillator type set is counted.
 // Listeners are kept by target, type, function and capture flag, as the browser keeps them.
-const pokerAudioChecks = (BL) => {
+const pokerAudioChecks = async (BL) => {
   const RETIRED = ["roar", "murmur", "laugh", "heel", "clink", "glass", "ratchet", "breath", "dial", "tube", "ice", "bolt"];
   const ctxs = [], entries = [], held = [], timers = new Map();
   let nodes = 0, closed = 0, released = 0, toDestination = 0, soundFn = null, log = null, watch = null, timerId = 0, lost = 0, typeSets = 0;
@@ -59666,6 +59666,30 @@ const pokerAudioChecks = (BL) => {
     JSON.stringify({ bedAtBar, bedAtMirror, clubBed }));
   record("poker room sound: a minute of play with the room's own chips steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
     minute.steals === 0 && minute.lost === 0 && minute.nodes === 0 && minute.retyped === 0 && minute.cues > minute.dropped && minute.busy === 0 && minute.scheduled > 0, JSON.stringify(minute));
+  // An old hosted tab can hold a score URL that no longer exists after a deployment. A missing immutable file must
+  // not generate requests for the rest of the visit; a transient failure must still be retried and recover.
+  let clock = 0, requests = 0, status = 404;
+  context.performance = { now: () => clock };
+  context.AbortController = AbortController;
+  context.fetch = async () => { requests++; return { ok: status === 200, status, json: async () => ({ fixture: true }) }; };
+  window.BL.pokerMusicSpace = { recordings: {}, quartet: [], score: "/audio/quartet-fixture/score-fixture.json",
+    spatial(_ear, mix) { mix.strings = 1; mix.jazz = 0; } };
+  window.BL.pokerMusicStream = { create: () => ({ start() {}, update() {}, dispose() {} }) };
+  const deck = { ...ear, place: "club" }, settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const missing = fresh();
+  missing.I.update(0, deck); await settle();
+  for (const at of [6000, 12000, 18000]) { clock = at; missing.I.update(0, deck); await settle(); }
+  const absentRequests = requests; missing.I.dispose();
+  requests = 0; clock = 0; status = 503;
+  const temporary = fresh();
+  temporary.I.update(0, deck); await settle();
+  clock = 4999; temporary.I.update(0, deck); await settle();
+  const beforeRetry = requests; clock = 5000; status = 200;
+  temporary.I.update(0, deck); await settle();
+  clock = 11000; temporary.I.update(0, deck); await settle();
+  const recovered = requests; temporary.I.dispose();
+  record("regression: the hosted quartet stops asking for an absent immutable score but retries a temporary failure",
+    absentRequests === 1 && beforeRetry === 1 && recovered === 2, JSON.stringify({ absentRequests, beforeRetry, recovered }));
 };
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
@@ -70478,7 +70502,7 @@ const pokerPlayChecks = async (BL) => {
   pokerDealChecks(BL);
   pokerTellChecks();
   pokerSeatedChecks();
-  pokerAudioChecks(BL);
+  await pokerAudioChecks(BL);
   await pokerFoleyChecks();
   await pokerPortableChecks();
 };
