@@ -33,6 +33,7 @@ test("rule: only a blow, a ball or a ship's moving far off is kept from a player
   assert.equal(g.hears(1, ship("large", 1500, 0, { sink: 0 }), NOW), true);
   assert.equal(g.hears(1, { t: "ship", k: "large", off: true }, NOW), true);
   assert.equal(g.hears(1, { t: "atk", k: "portal", x: 1500, z: 0 }, NOW), true);
+  for (const k of ["unhold", "cancel", "blast"]) assert.equal(g.hears(1, { t: "atk", k, x: 1500, z: 0 }, NOW), true, k + " ends what a page may be showing");
   assert.equal(g.hears(1, { t: "arm", id: "sword", level: 1 }, NOW), true);
   assert.equal(g.hears(1, { t: "deck", o: 2, k: "large", a: 0, c: 0, y: 1, ry: 0 }, NOW), false, "somebody on a ship far off");
   assert.equal(g.hears(1, { t: "deck", off: true }, NOW), true);
@@ -40,6 +41,28 @@ test("rule: only a blow, a ball or a ship's moving far off is kept from a player
   assert.equal(g.hears(2, cut(0), NOW), false);
   assert.equal(g.hears(3, cut(1500), NOW), true, "one who has not said where they are misses nothing");
   assert.equal(g.hears(1, cut(1500), NOW + 4000), true, "nor one who said it too long ago");
+});
+
+test("regression: every page still counts the crew of a ship far off, by one word a second of each of them (#2033)", () => {
+  const { g, say } = land();
+  for (const id of [1, 2, 3]) g.join({ id }, NOW);
+  say(1, { t: "pos", x: 0, y: 0, z: 0 });
+  say(2, ship("large", 1500, 0));
+  let heard = 0;
+  for (let t = 0; t < 3000; t += 100) if (g.hears(1, say(3, { t: "deck", o: 2, k: "large", a: t / 1000, c: 0, y: 1, ry: 0 }, NOW + t).relay, NOW)) heard++;
+  assert.equal(heard, 3);
+});
+
+test("regression: a gun let go is off the list with the very next state (#2033)", () => {
+  const { g, say } = land();
+  g.join({ id: 1 }, NOW);
+  say(1, ship("large", 0, 0));
+  say(1, { t: "gun", o: 1, k: "large", g: 0 });
+  g.step(NOW + 200);
+  assert.equal(g.stateFor({ id: 1 }, NOW + 200).guns.length, 1);
+  say(1, { t: "gun", off: true }, NOW + 300);
+  g.step(NOW + 400);
+  assert.deepEqual(g.stateFor({ id: 1 }, NOW + 400).guns, []);
 });
 
 test("rule: a ticking land lists its ships, guns, weapons and levels every two seconds, and at once on a change", () => {

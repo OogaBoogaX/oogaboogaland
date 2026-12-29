@@ -219,10 +219,11 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   clamped, are handed on to the other pages (`{ relay }`). The state carries every ship (`ships`, a row each,
   `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`, `max` her hull as fitted), every manned gun (`guns`, `[gunner, owner, kind, gun]`, one
   gunner a gun, the first claim keeping it) and each player's weapon (`arms`), so a page coming in sees them at once.
-- **A crowd.** The land takes 128 pages, every signed-in player there can be. A blow, a ball, a ship's moving and a
-  player on her deck are handed only to those who may be within 800 m (`hears`; ships are drawn within 400 m), a page
-  that has not said where it is getting them all. The state of a ticking land carries `ships`, `guns`, `arms` and `lv`
-  every 2 s, and at once on a change. Past 24 ships and rowboats a page tells of its own five times a second instead of
+- **A crowd.** The land takes 128 pages, every signed-in player there can be. The start of a blow, a ball, a ship's
+  moving and a player on her deck are handed only to those who may be within 800 m (`hears`; ships are drawn within
+  400 m), a page that has not said where it is getting them all. What ends a held strike goes to everyone, as does one
+  word a second of each player aboard, by which every page counts a ship's crew. The state of a ticking land carries `ships`, `guns`, `arms` and `lv`
+  every 2 s, at once on a change, and in the next state after a gun is manned or let go. Past 24 ships and rowboats a page tells of its own five times a second instead of
   ten. A page refused for want of room says so once and runs the land's ships and enemies itself.
   `node scripts/keep-load.mjs` measures what a crowd costs, offline.
 - **The ships kept.** One ship and one rowboat a player, at most 256 in all, kept by `owner:kind`. A ship goes as

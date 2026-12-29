@@ -302,6 +302,48 @@ test("regression: time spent indoors burns no jetpack fuel, and leaving charges 
   assert.ok(p.outsideAnchor.fuel >= left);
 });
 
+test("regression: flying into a cave and back out in the air neither drops the pilot nor lends them height (#2034)", t => {
+  const { authority, p, sent } = fixture(t);
+  p.outsideAnchor.y = p.y = 2;
+  for (let i = 0; i < 4; i++) { t.mock.timers.tick(100); p.y = 2 + i * .3; authority.pose(p, { j: 5 }); }
+  const y = p.y, left = p.outsideAnchor.airUntil - Date.now();
+  assert.ok(left > 0);
+  p.zone = "lab";
+  authority.leave(p, "lab");
+  t.mock.timers.tick(5000);
+  p.zone = "outside";
+  authority.restore(p, "lab");
+  authority.pose(p, { j: 5 });
+  t.mock.timers.tick(100);
+  p.y = y + .3;
+  authority.pose(p, { j: 5 });
+  assert.equal(authority.settle(p, Date.now()), false);
+  assert.equal(p.y, y + .3);
+  assert.equal(sent.length, 0);
+  // With the jet off the coast that was left runs out, as it would have at the door.
+  t.mock.timers.tick(100);
+  authority.pose(p, { j: 1 });
+  t.mock.timers.tick(5000);
+  assert.ok(authority.settle(p, Date.now()));
+  assert.ok(p.y < y);
+});
+
+test("regression: Map travel off an islet charges the jet only up to the shore it was entered on (#2034)", t => {
+  const { room, p } = fixture(t), authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  authority.place(p, { x: 0, y: 6, z: 62.542, yaw: 0 }, {});
+  authority.restore(p);
+  p.zone = "between";
+  authority.pose(p, { j: 5 });
+  assert.ok(p.outsideAnchor.burn);
+  t.mock.timers.tick(160);
+  authority.leave(p, "repos");
+  t.mock.timers.tick(6000);
+  p.zone = "outside";
+  authority.restore(p, "repos");
+  assert.ok(p.outsideAnchor.fuel > .95, String(p.outsideAnchor.fuel));
+  assert.equal(p.outsideAnchor.burn, 0);
+});
+
 test("rule: a bridge grants neither a teleport nor a landmark, and the next mainland pose is still checked", t => {
   const { authority, p, sent } = fixture(t);
   p.zone = "between";

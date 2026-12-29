@@ -114,6 +114,12 @@ const HEAR = 800;
 // The state sent as the land ticks carries the ships, their guns, and everyone's weapon and level this often: a change
 // of them is handed on as it is made to all but those too far off (`hears`).
 const ROSTER_MS = 2000;
+// The attacks one too far off to see is not told of: the ones that only begin something. What ends a held strike or a
+// spell (`unhold`, `cancel`, `blast`) goes to all, or one heard near and ended far away would never end.
+const BEGINS = ["cut", "cast", "charge", "hold"];
+// Where somebody stands aboard goes to all this often, as every page counts each ship's crew by it (scene-keep.js
+// `crewOf`, which forgets one unheard for 3 s).
+const CREW_MS = 1000;
 // A ship whose owner's page is gone waits this long for it, past game-net.js's longest wait between tries.
 const GRACE = 30000;
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v * 100) / 100)) : null;
@@ -265,6 +271,8 @@ const create = (at, env) => {
   // `unsaved`: a ship's row changed since the land last ran down. `shared`, `sharedCave` and `sharedBrief`: what every
   // page gets (the third those in the caves, the last a battle's word to those far from it), built once for the pages of one broadcast (`sharedAt`) and dropped by whatever may change it.
   let last = 0, unsaved = false, shared = null, sharedCave = null, sharedBrief = null, sharedAt = -1, lean = false, rosterAt = 0;
+  // When each player's place aboard last went to everyone, and the messages that do.
+  const deckAt = new Map(), toAll = new WeakSet();
   // Every ship and rowboat somebody is out at sea on (at her helm or oars, or for a ship, `use`, on her deck or at one of
   // her guns), as the raiders hunt them: a ship's helm a little over the water, a rowboat's thwart lower.
   // One under a smoke screen its page laid (`sm` on its `ship`, seconds left) is hunted but not fired on.
@@ -351,7 +359,7 @@ const create = (at, env) => {
     // it lacks says its own again.
     join: (p, now = Date.now()) => { shared = null; lean = false; here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
     leave: (p, now = Date.now()) => {
-      shared = null; lean = false;
+      shared = null; lean = false; rosterAt = 0; deckAt.delete(p.id);
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
       caveStands.delete(p.id); saves.delete(p.id); posted.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
@@ -381,10 +389,15 @@ const create = (at, env) => {
       if (m.t === "swram") { sw.ram(p.id, m.s, m.o); settle(); return false; }
       if (m.t === "swgun") { if (m.off) sw.ungun(p.id); else sw.gun(p.id, m.s, m.g); return false; }
       if (m.t === "ship") return ship(p, m, now);
-      if (m.t === "gun") return gun(p, m);
+      // The next state lists the guns: only it tells a page of its own (a relay skips whoever said it).
+      if (m.t === "gun") { rosterAt = 0; return gun(p, m); }
       if (m.t === "mend") return mend(m);
       if (m.t === "shot") return relay(m);
-      if (m.t === "deck") return relay(m);
+      if (m.t === "deck") {
+        const told = relay(m);
+        if (now - (deckAt.get(p.id) || 0) >= CREW_MS) { deckAt.set(p.id, now); toAll.add(told.relay); }
+        return told;
+      }
       if (m.t === "arm") { arms.set(p.id, m); return relay(m); }
       if (m.t === "atk") return relay(m);
       if (m.t === "pos") { if (m.off) stands.delete(p.id); else stands.set(p.id, { id: p.id, x: m.x, y: m.y, z: m.z, at: Date.now() }); return false; }
@@ -431,12 +444,14 @@ const create = (at, env) => {
     running: (now = Date.now()) => here.size > 0 && (unsaved || live(now)),
     /** The land as everyone gets it. */
     state: () => state(),
-    /** Whether player `id` may be near enough to see or hear what another did: only a blow, a ball, a ship's moving or
-     *  somebody on her deck (said again every second) is ever too far, and only from one who has said where they are. A
-     *  portal joins places far apart, and a ship gone or sinking is told to all. */
+    /** Whether player `id` may be near enough to see or hear what another did: only the start of a blow
+     *  (`BEGINS`), a ball, a ship's moving or somebody on her deck (but for one a second, `CREW_MS`) is ever too far, and
+     *  only from one who has said where they are. A portal joins places far apart, and a ship gone or sinking is told
+     *  to all. */
     hears: (id, m, now = Date.now()) => {
       const at = m.t === "deck" ? ships.get(m.o + ":" + m.k) : m;
-      if (!at || (m.t === "ship" ? m.off || m.sink >= 0 : m.t !== "atk" && m.t !== "shot" && m.t !== "deck" || m.k === "portal" || m.k === "portalshut")) return true;
+      if (!at || toAll.has(m)) return true;
+      if (m.t === "ship" ? m.off || m.sink >= 0 : m.t === "atk" ? !BEGINS.includes(m.k) : m.t !== "shot" && m.t !== "deck") return true;
       const s = stands.get(id);
       if (s && now - s.at <= STAND_MS) return Math.hypot(s.x - at.x, s.z - at.z) < HEAR;
       for (const k of KINDS) { const q = ships.get(id + ":" + k); if (q && (q.helm || q.use)) return Math.hypot(q.x - at.x, q.z - at.z) < HEAR; }

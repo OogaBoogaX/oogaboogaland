@@ -196,6 +196,17 @@ test("rule: a page that reads several at once gets what the others said in one m
   assert.equal(said(b).length, 3, "nothing is sent twice");
 });
 
+test("regression: a newcomer is not told again what the state they come in to already counts (#2033)", async () => {
+  const h = harness(), many = { "x-game-many": "1" };
+  const a = (await h.join(1, "echo:here:v1", many)).ws, b = (await h.join(2, "echo:here:v1", many)).ws;
+  await h.send(a, { t: "tell", said: 1 });
+  await h.send(a, { t: "tell", said: 2 });
+  const c = (await h.join(3, "echo:here:v1", many)).ws;
+  assert.deepEqual(b.sent.filter((m) => m.t === "rs").at(-1).a, [[1, { said: 2 }]], "those here have it");
+  h.run(1000);
+  assert.equal(c.sent.filter((m) => m.t === "rs").length, 0);
+});
+
 test("rule: an object woken from sleep still knows which pages read several at once", async () => {
   const accepted = [], first = harness({ accepted });
   const a = (await first.join(1, "echo:here:v1", { "x-game-many": "1" })).ws, b = (await first.join(2, "echo:here:v1", { "x-game-many": "1" })).ws;

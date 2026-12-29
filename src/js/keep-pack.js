@@ -5,6 +5,7 @@
 // short timeout in Safari, which has no idle callback), after keep-snapshot.js has read what it stores. The halls pack
 // sooner, so a phone never holds their faces and their GPU uploads at once: each piece as it is made (`built`), and the
 // rest of the graph before the director uploads it (`steps`); both leave it to `start` while the snapshot is storing.
+// The island packs its own graph with `steps` too, as it enters (scene-hub.js), which is why this file is not deferred.
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
@@ -16,16 +17,19 @@
   const stop = () => { run++; };
   // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
   const heavy = (g) => g.faces.length > LEAST && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
-  const gather = (node, seen) => {
+  const gather = (node, seen, skip) => {
+    if (skip && skip.includes(node)) return seen;
     const g = node.geometry;
     if (g && g.faces && heavy(g)) seen.add(g);
-    for (const c of node.children) gather(c, seen);
+    for (const c of node.children) gather(c, seen, skip);
     return seen;
   };
-  const steps = function* (root, slice) {
+  // `skip`: branches left as they are, their meshes edited in place or their points wanted exact (packed ones are
+  // single precision).
+  const steps = function* (root, slice, skip = null) {
     const C = BL.compactGeometry;
-    if (!C || !C.enabled || BL.keepSnapshot.busy) return;
-    for (const g of gather(root, new Set())) {
+    if (!C || !C.enabled || BL.keepSnapshot?.busy) return;
+    for (const g of gather(root, new Set(), skip)) {
       yield* BL.buildTasks.pause(slice);
       C.pack(g, { immutable: true, renderOnly: true });
     }

@@ -13,7 +13,7 @@ const SECONDS = 20, STEP = 50, NAME = "keep:keep:v1", OUTPOST = { x: -846, z: 47
 export async function keepLoad(players, { seconds = SECONDS, older = false } = {}) {
   const real = { now: Date.now, set: globalThis.setTimeout, clear: globalThis.clearTimeout, Response: globalThis.Response, limit: keep.limits.sockets };
   const timers = [], stored = new Map(), sockets = [];
-  let clock = 1.8e12, seed = 7, messages = 0, bytes = 0, counting = false;
+  let clock = 1.8e12, seed = 7, timerId = 0, messages = 0, bytes = 0, counting = false;
   const chance = p => (seed = seed * 16807 % 2147483647) / 2147483647 < p;
   const socket = () => ({ store: null, kicked: null, send(m) { if (counting) { messages++; bytes += m.length ?? m.byteLength; } if (m.includes?.('"t":"kick"')) this.kicked = JSON.parse(m).reason; },
     close() { this.closed = true; }, serializeAttachment(v) { this.store = v; }, deserializeAttachment() { return this.store; } });
@@ -31,8 +31,8 @@ export async function keepLoad(players, { seconds = SECONDS, older = false } = {
       storage: { get: async k => stored.get(k), put: async (k, v) => { stored.set(k, v); }, delete: async k => { stored.delete(k); }, list: async () => new Map(), getAlarm: async () => null, setAlarm: async () => {} } }, {});
     await ready;
     for (let id = 1; id <= players; id++) await host.fetch({ headers: new Headers({ upgrade: "websocket", "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1", "x-game-name": NAME, "x-game-many": older ? "0" : "1" }) });
-    globalThis.setTimeout = (fn, ms) => { timers.push({ fn, at: clock + ms }); return timers.length; };
-    globalThis.clearTimeout = () => {};
+    globalThis.setTimeout = (fn, ms) => { timers.push({ fn, at: clock + ms, id: ++timerId }); return timerId; };
+    globalThis.clearTimeout = id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); };
     const say = (i, m) => host.webSocketMessage(sockets[i], JSON.stringify(m));
     for (let i = 0; i < players; i++) { say(i, { t: "lv", lv: 3, posts: globalThis.BL.keepFoesSim.posts().length }); say(i, { t: "arm", id: "sword", level: 1 }); }
     host.schedule();

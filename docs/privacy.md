@@ -459,6 +459,8 @@ In connected mode the Worker sends Shopify the buyer IP for Storefront requests,
 
 When movement authority is enabled, a numbered Room retains the last accepted position on the mainland,
 on a bridge or in the air off the rim, the islet being left until the next movement check,
+the islet whose landing the player was put on until an accepted step takes them off it,
+any coasting time left when they went into another place until they come back out,
 yaw and any unfinished turn, aim elevation, movement and fuel allowances, hover state,
 jump peak and deadline, travel cooldown, correction counter and update times in the same
 private socket attachment. Corrections go to that socket alone. The attachment expires with the player

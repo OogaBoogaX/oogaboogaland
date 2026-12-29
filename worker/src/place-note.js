@@ -31,7 +31,7 @@ export function placeNotes(room) {
     // Called as the Room saves a pose, once a second at most and once more when the player stops.
     async give(p) {
       const a = p.outsideAnchor;
-      if (!a || hqPrivate(a.x, a.y, a.z) || p.zone !== "outside" && !room.authority.onDeck(p)) return;
+      if (!a || a.ashore || hqPrivate(a.x, a.y, a.z) || p.zone !== "outside" && !room.authority.onDeck(p)) return;
       const at = [a.x, a.y, a.z, a.yaw, a.fuel ?? 1].map(round).concat(a.recovering ? 1 : 0, a.nextTravel || 0).join("_");
       if (p.placeNoted === at || !key && Date.now() < resume) return;
       p.placeNoted = at;

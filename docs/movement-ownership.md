@@ -44,10 +44,15 @@ Menu travel to an islet happens on the page alone, so the anchor may still be wh
 began. When a player comes off an islet their anchor is not near, the Room moves the
 anchor to that islet's public arrival and checks the first pose from there. It never
 uses the page's coordinates, and never does this for a player in a fight. Naming an islet
-therefore grants what the menu does. The separate Sphere's return does the same.
+therefore grants what the menu does. The separate Sphere's return does the same. Until the
+player's own accepted steps have taken them off the islet they cannot fire or fight, and
+get no note of the place for a reconnect. A trip to a shared venue does not lift this: its
+return seat keeps the position alone, so one on an islet counts as a landing again.
 
-Going into any other place charges the pack for the thrust up to that moment and stops
-the burn, so time indoors costs no fuel.
+Going into any other place charges the pack for the thrust up to that moment, stops
+the burn and holds what is left of the coast for the return. Time indoors costs no fuel
+and drops nobody who comes back out in the air. Map travel off an islet charges the thrust
+up to the moment the player reached it.
 
 The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,

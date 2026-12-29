@@ -315,6 +315,8 @@ export class GameHost extends DurableObject {
     if (request.headers.get("x-game-many") === "1") a.many = true;
     server.serializeAttachment(a);
     const p = this.record(server, a), now = Date.now();
+    // What was said before they came is in the state they are about to get.
+    this.tellSaid(now);
     this.sockets.set(id, p);
     if (hunt) this.watchHunt();
     this.inspect.event("join", p, { replaced: !!older });
@@ -646,10 +648,12 @@ export class GameHost extends DurableObject {
     if (this.sayTimer) return;
     const now = Date.now(), wait = this.saidAt + SAY_MS - now;
     if (wait <= 0) this.tellSaid(now);
-    else this.sayTimer = setTimeout(() => { this.sayTimer = 0; this.tellSaid(Date.now()); }, wait);
+    else this.sayTimer = setTimeout(() => this.tellSaid(Date.now()), wait);
   }
 
   tellSaid(now) {
+    clearTimeout(this.sayTimer);
+    this.sayTimer = 0;
     if (!this.said.length) return;
     const said = this.said;
     this.said = [];
