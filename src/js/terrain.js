@@ -65,6 +65,37 @@
       has: (x, y, z) => inside(x, y, z) && data[index(x, y, z)] !== 0
     };
   };
+  // A finished grid, for reading only: its cells in runs of 32, each different run kept once. The island is mostly air
+  // and whole rock, so its 22 MB of cells stand in about 2, and `at` answers for the same flat index.
+  const RUN_BITS = 5, RUN = 1 << RUN_BITS;
+  const readGrid = (length, runs, cells) => ({ length, runs, cells, bytes: runs.byteLength + cells.byteLength,
+    at: i => cells[runs[i >> RUN_BITS] << RUN_BITS | i & RUN - 1] });
+  const packGridSteps = function* (data, slice) {
+    const count = Math.ceil(data.length / RUN), runs = new Uint32Array(count), found = new Map();
+    let cells = new Uint8Array(RUN * 4096), used = 0;
+    const same = (run, from) => {
+      for (let k = 0; k < RUN; k++) if (cells[run * RUN + k] !== (data[from + k] || 0)) return false;
+      return true;
+    };
+    for (let n = 0; n < count; n++) {
+      if (due(slice, 4095)) yield* pause(slice);
+      const from = n * RUN;
+      if (n && same(runs[n - 1], from)) { runs[n] = runs[n - 1]; continue; }
+      let hash = 2166136261;
+      for (let k = 0; k < RUN; k++) hash = Math.imul(hash ^ data[from + k], 16777619);
+      let alike = found.get(hash), run = -1;
+      if (!alike) found.set(hash, alike = []);
+      for (let k = 0; run < 0 && k < alike.length; k++) if (same(alike[k], from)) run = alike[k];
+      if (run < 0) {
+        run = used++;
+        if (used * RUN > cells.length) { const wider = new Uint8Array(cells.length * 2); wider.set(cells); cells = wider; }
+        cells.set(data.subarray(from, from + RUN), run * RUN);
+        alike.push(run);
+      }
+      runs[n] = run;
+    }
+    return readGrid(data.length, used <= 65536 ? Uint16Array.from(runs) : runs, cells.slice(0, used * RUN));
+  };
   // A compact read-only rendering source for cached sparse islets. Material 0
   // remains air; sparse voxel palettes start at 0, so their indices shift by one.
   const cutawaySourceFromVox = (vox, { unit, palette, origin = { x: 0, y: 0, z: 0 } }) => {
@@ -80,7 +111,7 @@
       BL.models.voxCoords(key, cell);
       data[((cell[0] - min[0]) * sy + cell[1] - min[1]) * sz + cell[2] - min[2]] = material + 1;
     }
-    return { data, sx, sy, sz, unit, origin: { x: origin.x + min[0] * unit, y: origin.y + min[1] * unit, z: origin.z + min[2] * unit }, palette: [null, ...palette.map((c) => typeof c === "string" ? hexToRgb(c) : c)] };
+    return { grid: { at: i => data[i] }, sx, sy, sz, unit, origin: { x: origin.x + min[0] * unit, y: origin.y + min[1] * unit, z: origin.z + min[2] * unit }, palette: [null, ...palette.map((c) => typeof c === "string" ? hexToRgb(c) : c)] };
   };
   // Only the entrances and their chambers need ownership labels. Allocate short
   // runs of the same flat grid on first write instead of duplicating the whole cap.
@@ -514,7 +545,7 @@
   const hallInterval = (floor, ceiling) => (SURFACE + Math.round(floor / UNIT)) | ((SURFACE + Math.round(ceiling / UNIT)) << 8);
   // Fresh and cached islands use the same ground and collision queries. Cutting the roof needs the ground
   // height before the mesh exists. Bind the collision queries once its final ramp faces are known.
-  const islandQueries = ({ gridData: data, land, surface, height, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells,
+  const islandQueries = ({ grid: { at: cellAt }, land, surface, height, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells,
     basementHeights, basementCollision, basement: source, rampCells, rampHeights, rampCollision, frontageCells,
     headquartersRamps, windowColumns }) => {
     const paths = new Uint8Array(PX * PZ);
@@ -563,10 +594,10 @@
         if (y >= surface[i] - maxStep) return surfaceAt(x, z);
         const gx = Math.floor(i / SZ), gz = i % SZ, base = gx * SY * SZ + gz;
         let gy = clamp(Math.floor((y + maxStep - ORIGIN.y) / UNIT), 0, SY - 1);
-        if (data[base + gy * SZ]) {
-          while (gy < SY && data[base + gy * SZ]) gy++;
+        if (cellAt(base + gy * SZ)) {
+          while (gy < SY && cellAt(base + gy * SZ)) gy++;
         } else {
-          while (gy >= 0 && !data[base + gy * SZ]) gy--;
+          while (gy >= 0 && !cellAt(base + gy * SZ)) gy--;
           if (gy < 0 && emptyFloor !== null) return emptyFloor;
           gy++;
         }
@@ -657,7 +688,7 @@
         for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
           if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
           const base = gx * SY * SZ + gz, i = gx * SZ + gz;
-          for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) return false;
+          for (let gy = gy0; gy <= gy1; gy++) if (cellAt(base + gy * SZ)) return false;
           const pieces = windowColumns[i];
           if (pieces) for (const piece of pieces) {
             if (y >= piece.maxY - epsilon || y + bodyHeight <= piece.minY + epsilon) continue;
@@ -688,7 +719,7 @@
         for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
           const base = gx * SY * SZ + gz, minX = gx * UNIT + ORIGIN.x, minZ = gz * UNIT + ORIGIN.z;
           for (let gy = gy0; gy <= gy1; gy++) {
-            if (!data[base + gy * SZ]) continue;
+            if (!cellAt(base + gy * SZ)) continue;
             const minY = gy * UNIT + ORIGIN.y;
             boxQuery[8] = minX; boxQuery[9] = minY; boxQuery[10] = minZ; boxQuery[11] = minX + UNIT; boxQuery[12] = minY + UNIT; boxQuery[13] = minZ + UNIT;
             if (!segmentBoxQueryClear(boxQuery)) return false;
@@ -714,7 +745,7 @@
         const gy0 = Math.max(0, Math.floor((minY - ORIGIN.y) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((maxY - ORIGIN.y) / UNIT));
         for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
           const cell = gx * SZ + gz, base = gx * SY * SZ + gz;
-          for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) {
+          for (let gy = gy0; gy <= gy1; gy++) if (cellAt(base + gy * SZ)) {
             for (let corner = 0; corner < 8; corner++) {
               const at = corner * 3;
               hullBox[at] = (gx + (corner & 1)) * UNIT + ORIGIN.x;
@@ -754,8 +785,8 @@
           const base = gx * SY * SZ + gz;
           let gy = Math.max(0, Math.floor((y - ORIGIN.y + 1e-7) / UNIT));
           // The initial solid run is the floor at a slope's uphill edge.
-          while (gy < SY && data[base + gy * SZ]) gy++;
-          while (gy < SY && !data[base + gy * SZ]) gy++;
+          while (gy < SY && cellAt(base + gy * SZ)) gy++;
+          while (gy < SY && !cellAt(base + gy * SZ)) gy++;
           if (gy < SY) ceiling = Math.min(ceiling, (gy - SURFACE) * UNIT);
           const pieces = windowColumns[gx * SZ + gz];
           if (pieces) for (const piece of pieces) {
@@ -853,7 +884,7 @@
         const i = column(x, z);
         if (i < 0 || !land[i] || isPath(x, z) || Math.abs(y - surfaceAt(x, z)) > UNIT + 1e-7) return false;
         const gy = Math.round((surface[i] - ORIGIN.y) / UNIT) - 1;
-        const material = data[(Math.floor(i / SZ) * SY + gy) * SZ + i % SZ];
+        const material = cellAt((Math.floor(i / SZ) * SY + gy) * SZ + i % SZ);
         return material === P.grass || material === P.grassLight || material === P.grassDark;
       };
       const onLand = (x, z) => {
@@ -1897,8 +1928,10 @@
       for (let gz = 0; gz < SZ; gz++) if (run[gz] === 1) height[at + gz] = (SY - SURFACE) * UNIT;
     };
     for (let gx = 0; gx < SX; gx++) { if (due(slice)) yield* pause(slice); scanSlab(gx); }
+    // Nothing below changes a cell, so the queries and the finished island read the packed grid.
+    const packedGrid = yield* packGridSteps(data, slice);
     const ground = islandQueries({
-      gridData: data, land, surface, height, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells,
+      grid: packedGrid, land, surface, height, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells,
       basementHeights, basementCollision, basement, rampCells, rampHeights, rampCollision, frontageCells,
       headquartersRamps, windowColumns
     });
@@ -2194,7 +2227,7 @@
     // A snapshot, and a page that asked for classic meshes, take the faces as plain records.
     if (snapshotOnly || !BL.compactGeometry.enabled) state.geometry = BL.compactGeometry.unpack(geometry);
     if (snapshotOnly) return state;
-    return rememberIsland(cacheKey, finishIsland(state, ground));
+    return rememberIsland(cacheKey, finishIsland(state, packedGrid, ground));
   };
   // Drop and Orbit use an unperforated island. The hub has the Factory roof opening.
   const rememberIsland = (cacheKey, built) => {
@@ -2205,14 +2238,15 @@
   };
   // Fresh rock and validated snapshots become playable through the same code.
   // The builder already has ground queries because it needed them to cut the roof.
-  const finishIsland = (state, ground = islandQueries(state)) => {
+  const finishIsland = (state, grid = finishBuild(packGridSteps(state.gridData, null)), ground = islandQueries({ ...state, grid })) => {
     const { PALETTE, PATH_TILE, HEADQUARTERS_ROOM } = state.constants;
-    const { gridData: data, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCollision, rampCells, rampCollision,
+    const { cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCollision, rampCells, rampCollision,
       surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms,
       headquartersWindows, headquartersOutlooks, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
       birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, windowFaceCount, rockCaves, rampSight, sightColumnWork,
       masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount } = state;
-    const grid = makeGrid(SX, SY, SZ, data);
+    const cellAt = grid.at, cellIndex = (gx, gy, gz) => (gx * SY + gy) * SZ + gz;
+    const materialIdAt = (gx, gy, gz) => gx >= 0 && gy >= 0 && gz >= 0 && gx < SX && gy < SY && gz < SZ ? cellAt(cellIndex(gx, gy, gz)) : 0;
     // Collision, the camera and the cutaway ask for single ramp triangles all the time, so those few stay whole.
     const rampFaces = Array.from({ length: geometry.faces.length - windowFaceCount - rampFaceOffset }, (_, i) => BL.compactGeometry.copyFace(geometry, rampFaceOffset + i));
     const { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement } = ground;
@@ -2390,7 +2424,7 @@
       return null;
     };
     const voxelMaterialAt = (x, y, z) => {
-      const material = grid.get(Math.floor((x - ORIGIN.x) / UNIT), Math.floor((y - ORIGIN.y) / UNIT), Math.floor((z - ORIGIN.z) / UNIT));
+      const material = materialIdAt(Math.floor((x - ORIGIN.x) / UNIT), Math.floor((y - ORIGIN.y) / UNIT), Math.floor((z - ORIGIN.z) / UNIT));
       if (material) return PALETTE[material];
       const piece = windowPieceAt(x, y, z);
       return piece ? piece.color : null;
@@ -2413,20 +2447,20 @@
       const px = (x - ORIGIN.x) / UNIT, py = (y - ORIGIN.y) / UNIT, pz = (z - ORIGIN.z) / UNIT;
       const gx = Math.floor(px), gy = Math.floor(py), gz = Math.floor(pz);
       if (gx < 0 || gy < 0 || gz < 0 || gx >= SX || gy >= SY || gz >= SZ) return 0;
-      if (!grid.has(gx, gy, gz)) {
+      if (!materialIdAt(gx, gy, gz)) {
         // Window cuts leave solid convex pieces in empty cells; ownership matches that of their rendered faces.
         const piece = windowPieceAt(x, y, z);
         return piece ? piece.matrixCave : rockCaveCell(gx, gy, gz);
       }
       // A stone texture samples one voxel many times in a row; its open sides and owners never change, so cache
       // them for the last voxel.
-      const cell = grid.index(gx, gy, gz);
+      const cell = cellIndex(gx, gy, gz);
       if (cell !== caveCell) {
         caveCell = cell;
         for (let side = 0; side < 6; side++) {
           const axis = side >> 1, step = side & 1 ? 1 : -1;
           const nx = gx + (axis === 0 ? step : 0), ny = gy + (axis === 1 ? step : 0), nz = gz + (axis === 2 ? step : 0);
-          caveOpen[side] = grid.has(nx, ny, nz) ? 0 : 1;
+          caveOpen[side] = materialIdAt(nx, ny, nz) ? 0 : 1;
           caveOwner[side] = caveOpen[side] ? rockCaveCell(nx, ny, nz) : 0;
         }
       }
@@ -2495,7 +2529,7 @@
         // Only actual, still-occupied voxels certify a hit. Shrink the cell and require a positive
         // interval well above the DDA tolerance: tangencies, tiny spans and partial rock fall through.
         // Rechecking occupancy and the current segment makes this independent of camera/terrain epochs.
-        if (at >= 0 && at < data.length && data[at]) {
+        if (at >= 0 && at < grid.length && cellAt(at)) {
           const gz = at % SZ, gy = Math.floor(at / SZ) % SY, gx = Math.floor(at / (SY * SZ));
           let enter = 0, exit = 1;
           for (let axis = 0; axis < 3 && enter < exit; axis++) {
@@ -2528,7 +2562,7 @@
       for (let step = 0; step < SX + SY + SZ + 3; step++) {
         const end = Math.min(tx, ty, tz, hi), column = gx * SZ + gz;
         if (end > t + 1e-12) {
-          if (data[(gx * SY + gy) * SZ + gz]) {
+          if (cellAt((gx * SY + gy) * SZ + gz)) {
             if (witness) witness[slot] = (gx * SY + gy) * SZ + gz;
             return false;
           }
@@ -2571,7 +2605,7 @@
       if (x0 > x1 || y0 > y1 || z0 > z1) return true;
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
         const column = x * SZ + z;
-        for (let y = y0; y <= y1; y++) if (data[(x * SY + y) * SZ + z]) return false;
+        for (let y = y0; y <= y1; y++) if (cellAt((x * SY + y) * SZ + z)) return false;
         const pieces = windowColumns[column];
         if (pieces) for (let n = 0; n < pieces.length; n++) if (minY <= pieces[n].maxY && maxY >= pieces[n].minY) return false;
         for (let layer = 0; layer < 2; layer++) {
@@ -2612,7 +2646,7 @@
       const z0 = Math.floor((minZ - ORIGIN.z) / UNIT), z1 = Math.floor((maxZ - ORIGIN.z) / UNIT);
       if (x0 < 0 || y0 < 0 || z0 < 0 || x1 >= SX || y1 >= SY || z1 >= SZ) return false;
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
-        if (data[(x * SY + y) * SZ + z]) continue;
+        if (cellAt((x * SY + y) * SZ + z)) continue;
         const pieces = windowColumns[x * SZ + z];
         if (!pieces) return false;
         const ax = Math.max(minX, ORIGIN.x + x * UNIT), ay = Math.max(minY, ORIGIN.y + y * UNIT), az = Math.max(minZ, ORIGIN.z + z * UNIT);
@@ -2636,7 +2670,7 @@
       roofOpening,
       // Shared construction data is read-only to rendering. The cap builder
       // fills only actual solid cells and the continuous window/ramp remnants.
-      cutawaySource: { data, sx: SX, sy: SY, sz: SZ, unit: UNIT, origin: ORIGIN, palette: PALETTE, windows: windowColumns, cutawayPaths,
+      cutawaySource: { grid, sx: SX, sy: SY, sz: SZ, unit: UNIT, origin: ORIGIN, palette: PALETTE, windows: windowColumns, cutawayPaths,
         birdseyeWindows: { mask: birdseyeWindowMask, tops: birdseyeWindowTops, ceilings: birdseyeWindowCeilings, levels: 4 },
         rampGeometry: geometry, rampFaces, rampLayers: [{ ranges: rampCollision, cavities: lowerCavities }, { ranges: basementCollision, cavities: basementCavities }] },
       path,

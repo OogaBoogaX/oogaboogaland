@@ -354,25 +354,25 @@
     // about the eye. Reject it only if rock fills every voxel in that slice.
     // Sampling fewer slices can miss an obstruction but cannot invent one.
     const blocked = (dx, dy, dz, rx, ry, rz) => {
-      const { data, sx, sy, sz, unit } = grid;
+      const { grid: { at }, sx, sy, sz, unit } = grid;
       const span = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
       if (span < 4 || Math.max(rx, ry, rz) > 4) return false;
       const step = Math.max(1.5 / span, 1 / 48);
       for (let t = step; t < 1; t += step) {
         const k = t / unit, x = gx + dx * k, y = gy + dy * k, z = gz + dz * k;
         if (x < 0 || x >= sx || y < 0 || y >= sy || z < 0 || z >= sz) break;
-        if (!data[((x | 0) * sy + (y | 0)) * sz + (z | 0)]) continue;
+        if (!at(((x | 0) * sy + (y | 0)) * sz + (z | 0))) continue;
         // Pad the box in grid units so a boundary face cannot hide itself.
         const a = rx * k + .05, b = ry * k + .05, c = rz * k + .05;
         if (x < a || x + a >= sx || y < b || y + b >= sy || z < c || z + c >= sz) continue;
-        if (filled(data, sy, sz, x - a, x + a, y - b, y + b, z - c, z + c)) return true;
+        if (filled(at, sy, sz, x - a, x + a, y - b, y + b, z - c, z + c)) return true;
       }
       return false;
     };
-    const filled = (data, sy, sz, x0, x1, y0, y1, z0, z1) => {
+    const filled = (at, sy, sz, x0, x1, y0, y1, z0, z1) => {
       for (let x = x0 | 0; x <= x1; x++) for (let y = y0 | 0; y <= y1; y++) {
         const start = (x * sy + y) * sz;
-        for (let z = z0 | 0; z <= z1; z++) if (!data[start + z]) return false;
+        for (let z = z0 | 0; z <= z1; z++) if (!at(start + z)) return false;
       }
       return true;
     };

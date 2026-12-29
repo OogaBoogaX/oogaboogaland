@@ -154,7 +154,7 @@
       }
     }
     yield* BL.terrain.compactVerticesSteps(geometry, slice);
-    geometry.cutawaySource = { data: grid.data, sx: grid.sx, sy: grid.sy, sz: grid.sz, unit: L.UNIT, origin: L.ORIGIN, palette };
+    geometry.cutawaySource = { grid: { at: i => grid.data[i] }, sx: grid.sx, sy: grid.sy, sz: grid.sz, unit: L.UNIT, origin: L.ORIGIN, palette };
     return geometry;
   });
   // The smooth floors: the descent from its mouth to the chamber, the ledge beside it down the outside of the

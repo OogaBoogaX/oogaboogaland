@@ -7177,11 +7177,12 @@ void main() {
           }
         }
         // Surface overlays stay above their backing at distant zooms in both color passes; shadow depth and later
-        // ordinary meshes stay unchanged.
+        // ordinary meshes stay unchanged. `depthSlope` adds that many pixels of the surface's own slope, for a skin
+        // over long, thin faces whose depth some phones interpolate a little out.
         const offset = kind === "mesh" && meshPass && g.depthOffset;
         if (offset) {
           gl.enable(gl.POLYGON_OFFSET_FILL);
-          gl.polygonOffset(0, -4);
+          gl.polygonOffset(-(g.depthSlope || 0), -4);
         }
         if (room && part.page && program.u.uCrowd && !cameraFeedCapture) {
           const consumed = drawCrowd(drawRecords, i, program, floorCapture);

@@ -17,7 +17,7 @@ let result = build.next();
 while (!result.done) result = build.next();
 const snapshot = result.value;
 const island = window.BL.terrain.finishIsland(snapshot);
-const { cutawaySource: grid, mouths } = island;
+const { cutawaySource: { grid: { at }, ...grid }, mouths } = island;
 
 // Only the main island ends of bridgeDoor() belong to this authority. Ask
 // the builders where they put them, retaining no islet meshes in Room.
@@ -128,7 +128,7 @@ for (let x = 0; x < grid.sx; x++) for (let z = 0; z < grid.sz; z++) {
   const spans = [];
   let filled = false;
   for (let y = 0; y <= grid.sy; y++) {
-    const rock = y < grid.sy && !!grid.data[(x * grid.sy + y) * grid.sz + z];
+    const rock = y < grid.sy && !!at((x * grid.sy + y) * grid.sz + z);
     if (rock !== filled) { spans.push(y); filled = rock; }
   }
   const next = spans.join(",");

@@ -39,7 +39,7 @@
     const pathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     const detailPathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     addChild(node, solid, detail, ...pathNodes, ...detailPathNodes);
-    const { data, sx, sy, sz, unit, origin, palette } = source;
+    const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
     const detailStride = Math.ceil(sy * unit / DETAIL_STEP) + 1;
     const mask = new Uint8Array(sx * sz), polygon = new Float64Array(512), clipped = new Float64Array(512), hull = new Float64Array(1024);
     const { windowColumns, rampColumns } = columnsOf(source);
@@ -116,7 +116,7 @@
         z0 = Math.max(0, Math.floor((region.z - rz - origin.z) / unit)); z1 = Math.min(sz, Math.ceil((region.z + rz - origin.z) / unit));
       }
       mask.fill(0);
-      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = data[(x * sy + layer) * sz + z];
+      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = cellAt((x * sy + layer) * sz + z);
       for (let x = x0; x < x1; x++) for (let z = z0; z < z1;) {
         const at = x * sz + z, material = mask[at];
         if (!material) { z++; continue; }
@@ -454,7 +454,7 @@
           const part = pathOwners[i], channel = part >>> 8;
           if (selected(channel, part & 255)) activeCells[pathCells[i]] = channel + 1;
         }
-        const { data, sx, sy, sz, unit, origin, palette } = source;
+        const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
         // Removed rock is the solid part of an active authored column at or
         // above its recorded cave ceiling. Add a wall only where that removal
         // exposes an actual solid voxel in the adjacent, retained column.
@@ -473,8 +473,8 @@
             let runStart = -1, runMaterial = 0;
             for (let y = firstLayer; y <= sy; y++) {
               let material = 0;
-              if (y < sy && data[(x * sy + y) * sz + z]) {
-                const adjacent = data[(nx * sy + y) * sz + nz];
+              if (y < sy && cellAt((x * sy + y) * sz + z)) {
+                const adjacent = cellAt((nx * sy + y) * sz + nz);
                 const adjacentRemoved = activeCells[neighbor] && Number.isFinite(neighborBottom)
                   && origin.y + y * unit >= neighborBottom - EPS;
                 if (adjacent && !adjacentRemoved) material = adjacent;

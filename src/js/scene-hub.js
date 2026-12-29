@@ -3613,7 +3613,7 @@
       const j = Math.floor((wy - place.y - L.ORIGIN.y) / L.UNIT);
       const k = Math.floor((localZ(wx, wz) - L.ORIGIN.z) / L.UNIT);
       return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? 0
-        : rockSource.data[(i * L.SY + j) * L.SZ + k];
+        : rockSource.grid.at((i * L.SY + j) * L.SZ + k);
     };
     const rockMaterialAt = (wx, wy, wz) => rockSource.palette[materialIdAt(wx, wy, wz)] || null;
     const footSurface = (wx, feet, wz) => {
