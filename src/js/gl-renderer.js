@@ -8760,6 +8760,8 @@ void main() {
     // Drop unreferenced buffers; they are rebuilt on demand.
     const releaseUnused = (live) => {
       BL.models.addLods(live);
+      // The upload scratch (over 5 MB) serves a scene's first meshes; the next one to go up makes what it needs.
+      spareMesh = spareCorners = sparePositions = null;
       let released = 0;
       if(dsbGPU && !live.has(dsbGPU.state.geometry)){dsbGPU.dispose();dsbGPU=null;}
       if (mirror.geometry && !live.has(mirror.geometry)) destroyMirror();

@@ -8259,7 +8259,7 @@
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
     const seat = player.camp?.seat;
     if (hqSeat(seat)) return Math.max(seat.floor, feet);
-    return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
+    return bed?.privateRoom ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
     if (architectCave?.active) { caveEntryPlayer = null; playerCaveIndex = 0; return; }
