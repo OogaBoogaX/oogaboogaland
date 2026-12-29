@@ -211,8 +211,9 @@ to its recorded compatible revision or resume the same reviewed release.
 The drain profile only updates the island. Verify zero seats, sessions,
 pending repairs and private links before switching to legacy.
 
-A pose names its player's land in the drawing sample (`outside-look.js`). A
-movement or motion Worker from before that refuses such a sample and the whole
+A pose names its player's land in the drawing sample (`outside-look.js`), and
+their step on a crossing between levels. A
+movement or motion Worker from before either refuses such a sample and the whole
 batch with it, outdoor players included. Release all three with `partitioned`
 first. Never `drain` onto an island that sends lands while either private
 service is older. To go back, restore the island first, then motion, then

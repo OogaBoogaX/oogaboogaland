@@ -8,6 +8,7 @@ import * as protocol from "../src/protocol.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
+import { roomVoiceReceiver } from "../src/room-voice-receiver.js";
 import { siteVoice } from "../src/site-voice.js";
 import { Directory } from "../src/site-directory.js";
 import { roomRoster } from "../src/room-roster.js";
@@ -869,6 +870,29 @@ test("regression: players on different homes hear each other in every land as in
   share();
   place(q, ["lab.hall"]);
   assert.equal((await one.room.siteBridge().resolve(p, new Set([2]))).size, 0, "left for another land");
+  // And by where the listener's own Room has them. The directory hears of both a moment late.
+  const pulled = async (x, id) => (await (x === p ? one : two).room.siteBridge().resolve(x, new Set([id]))).size;
+  place(p, ["dsb-outside"]); place(q, ["dsb-maxis"]);
+  share();
+  place(p, ["dsb-maxis"]);
+  assert.equal(await pulled(p, 2), 1, "walked in to a speaker already there");
+  share();
+  place(p, ["lab.hall"]); place(q, ["byzantine-keep"]);
+  share();
+  place(p, ["byzantine-keep"]); place(q, ["lab.hall"]);
+  assert.deepEqual([await pulled(p, 2), await pulled(q, 1)], [0, 0], "passed each other in one doorway");
+  // The listener moves on while the speaker's Room is asked.
+  share();
+  place(p, ["lab.hall"]);
+  const asked = pulled(p, 2);
+  place(p, ["byzantine-keep"]);
+  assert.equal(await asked, 0, "left before the answer");
+  // The directory catches up with them while the speaker's Room is asked.
+  share();
+  place(p, ["lab.hall"]);
+  const walked = pulled(p, 2);
+  share();
+  assert.equal(await walked, 1, "their row replaced before the answer");
   // A venue with a Room of its own keeps its sound, and so does a land left out of the link.
   for (const zone of ["hq", "sphere", "arcade.hall", "emberden", "dsb-studio", "none"]) {
     place(p, [zone]); place(q, [zone]);
@@ -879,6 +903,79 @@ test("regression: players on different homes hear each other in every land as in
   place(p, ["lab.hall"]); place(q, ["lab.hall"]);
   share();
   assert.deepEqual([...one.room.voicePlan().get(1)], []);
+});
+
+test("regression: a speaker refused at a doorway leaves the page's list and is named in the pull's answer, costing no other voice (#2015)", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const one = await harness(), two = await harness(), routes = new Map();
+  const ws = await one.join(1, "a");
+  await two.join(2, "b"); await two.join(3, "c");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) || { linkViewOf: async () => ({ linked: [] }), linkRevision: async () => 1 } } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+  }
+  const share = () => {
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+  };
+  const p = one.room.players.get(1), q = two.room.players.get(2), r = two.room.players.get(3);
+  p.voice = { sub: "rx", mids: {} };
+  q.voice.pub = "tx2"; r.voice.pub = "tx3";
+  one.room.sfu.newTracks = async (_, { tracks }) => ({ tracks: tracks.map((x, i) => ({ ...x, mid: String(i) })), requiresImmediateRenegotiation: false });
+  const pull = async ids => {
+    const reply = await one.room.voiceRequest("pull", { headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids }) });
+    return JSON.parse(reply.body);
+  };
+  p.zone = "lab.hall"; q.zone = r.zone = "byzantine-keep";
+  share();
+  // Into Valhodl as one of its two speakers walks out, before the directory has heard of either.
+  p.zone = "byzantine-keep"; q.zone = "lab.hall";
+  one.room.updateVoice();
+  assert.deepEqual(hears(ws), [2, 3]);
+  const reply = await pull([2, 3]);
+  assert.deepEqual([reply.tracks.map(x => x.id), reply.refused], [[3], [2]]);
+  assert.deepEqual(hears(ws), [3], "told before the answer");
+  assert.deepEqual((await pull([2])).refused, [2], "a page that has not read its list yet");
+  // The refused speaker walks back in, and nobody's row has changed.
+  q.zone = "byzantine-keep";
+  t.mock.timers.tick(2000);
+  assert.deepEqual(hears(ws), [2, 3], "asked for again");
+  const again = await pull([2]);
+  assert.deepEqual([again.tracks.map(x => x.id), again.refused], [[2], undefined]);
+});
+
+test("regression: with proofs required, a linked partner at either end of a crossing outdoors does not fail the whole pull (#2015)", async () => {
+  const one = await harness(), two = await harness(), routes = new Map();
+  await one.join(1, "a");
+  await two.join(2, "b");
+  const rooms = new Map([["island:1", one.room], ["island:2", two.room]]);
+  const p = one.room.players.get(1), q = two.room.players.get(2);
+  const island = { linkViewOf: async id => ({ linked: [3 - id] }) };
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", VOICE_VERIFY_ROOM: "1", ROOM: { getByName: key => rooms.get(key) || island },
+    VOICE_RECEIVER: { command: async () => ({ ok: true, expiresAt: Date.now() + 10000 }) } };
+  for (const [name, room] of rooms) {
+    room.env = env;
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+    room.refreshLinks = async () => { room.linkRead++; room.links = protocol.restoreLinks([[1, [2]], [2, [1]]]); };
+    island.linkRevision = async () => 1;
+    await room.siteBridge().refresh();
+  }
+  for (const x of [p, q]) x.roomVoice = { key: { id: x.id, owner: 1, generation: 1, session: "movement" + x.id, zone: "outside" },
+    epoch: "epoch", version: x === q ? q.voice.gen : 0, listener: true, expiresAt: Date.now() + 10000 };
+  for (const to of ["hq", "disc", "rainforest-under"]) for (const k of [0, 7, 20]) for (const mine of [0, 20]) {
+    Object.assign(q, { blendTo: k ? to : null, blendK: k });
+    Object.assign(p, { blendTo: mine ? "disc" : null, blendK: mine });
+    for (const [name, room] of rooms) for (const x of room.players.values())
+      routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: name, zone: x.zone });
+    const [row] = (await one.room.siteBridge().resolve(p, new Set([2]))).values(), where = [to, k, mine].join();
+    assert.ok(row, where);
+    const check = roomVoiceReceiver(one.room, p, new Map([[row.session, { id: 2, track: row.track, gen: row.gen, remote: true, proof: row.proof }]]));
+    assert.equal(!check || await check(), true, where);
+  }
 });
 
 test("regression: the listener staying on a casino floor keeps the same linked track for a round trip, never a new grant", async t => {
@@ -1054,7 +1151,7 @@ test("regression: a paused account's links are silent both ways across Rooms, an
   floor.room.siteVoiceChanged();
   assert.deepEqual(closed, ["open"]);
   assert.deepEqual(await heard(), [[], [], 0, 0]);
-  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }]), [], "nor may a paused listener ask");
+  assert.deepEqual(await floor.room.sitePublications(1, "island", [{ id: 2, gen: q.voice.gen }], ""), [], "nor may a paused listener ask");
   p.zone = q.zone = "outside";
   share();
   assert.deepEqual(await heard(), [[2], [1], 1, 1]);

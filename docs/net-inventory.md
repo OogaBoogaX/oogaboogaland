@@ -133,7 +133,7 @@ storage, deployment, client flag, identity or private data stream is enabled.
   versions, invalid bounds, duplicate slots and stale revisions before committing rows.
 - Version 3 carries the same position rows followed by a little-endian uint32 byte
   count. Each row has a one-byte length and that many bytes of ASCII from
-  `outside-look.js`: the player's zone, a semicolon, then the numbers for their health, raised hand, saved hat's revision and drawing. An empty sample clears the previous appearance. Retries preserve
+  `outside-look.js`: the player's zone, a semicolon, then the numbers for their crossing between levels, health, raised hand, saved hat's revision and drawing. An empty sample clears the previous appearance. Retries preserve
   animation time. A batch without drawing samples uses v1. Malformed data or a
   changed sample at an unchanged sequence rejects the frame. The packed home
   view shares each actor's appearance across listeners. Install readers before

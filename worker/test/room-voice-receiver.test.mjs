@@ -432,7 +432,7 @@ test("regression: a remote proof that ends during a provider call leaves the dec
     room.roster = { voices: () => new Map([[2, { zone: "outside", at: "outside", gen: 123 }]]) };
     room.voiceSource = () => ({ gen: 123, remote: true });
     room.updateVoice = room.saveAttachment = () => {};
-    room.siteBridge = () => ({ allocated() {}, async resolve() {
+    room.siteBridge = () => ({ allocated() {}, turnedAway: () => false, async resolve() {
       proofs.push({ ...q.roomVoice });
       return new Map([[2, { id: 2, gen: 123, session: "providerPublisher", track: "providerTrack", proof: proofs.at(-1) }]]);
     } });

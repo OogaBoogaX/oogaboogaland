@@ -2472,6 +2472,7 @@ export class Room extends DurableObject {
       const replan = to !== p.blendTo || places(to, k) !== places(p.blendTo, p.blendK);
       p.blendTo = to; p.blendK = k;
       this.broadcast({ t: "blend", id: p.id, to, k }, p.ws);
+      this.motion?.tick();
       if (replan) this.updateVoice();
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
@@ -3513,7 +3514,7 @@ export class Room extends DurableObject {
   }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
-  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+  sitePublications(id, owner, requests, at) { return this.siteBridge()?.publications(id, owner, requests, at) || []; }
 
   transferVoiceWelcome(p) {
     if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
@@ -3945,7 +3946,9 @@ export class Room extends DurableObject {
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
-        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
+        // Named, so the page does not take a refused voice for a failure of the whole receiver.
+        const refused = () => { const gone = bridge ? [...ids].filter(id => bridge.turnedAway(p, id)) : []; return gone.length ? { refused: gone } : {}; };
+        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false, ...refused() });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
         const check = verify && roomVoiceReceiver(this, p, requested);
@@ -4000,6 +4003,7 @@ export class Room extends DurableObject {
         return json({
           ...(offer ? { offer } : {}),
           tracks: kept,
+          ...refused(),
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
         });

@@ -5,10 +5,14 @@
 // A player off the main island has their zone in front, and a semicolon.
 // Health, a raised hand and the revision of what they wear go with it, so a
 // home that has just met or lost a player needs no other message for them.
-import { BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, OUTSIDE, VISUAL_BODY, VISUAL_LIMITS, ZONE_NAME, validRest, validVisual } from "./protocol.js";
+// A crossing between two of the world's levels goes with it, so pages on other
+// homes can set the voice's volume.
+import { BLEND, BOUND_XZ, BOUND_Y_MIN, BOUND_Y_MAX, GORILLA_EXTRA, OUTSIDE, VISUAL_BODY, VISUAL_LIMITS, ZONE_NAME, validRest, validVisual } from "./protocol.js";
 import { fenced } from "./linked-zones.js";
 
-const JET = 1, WEAPON = 2, SIGNATURE = 4, PET = 8, REST = 16, VISUAL = 32, BODY = 64, GORILLA = 128, EXTRA = 256, STATUS = 512, GEAR = 1024;
+const JET = 1, WEAPON = 2, SIGNATURE = 4, PET = 8, REST = 16, VISUAL = 32, BODY = 64, GORILLA = 128, EXTRA = 256, CROSS = 512, STATUS = 1024, GEAR = 2048;
+// Sent as places in this list: add a level at its end.
+const LEVELS = ["hq", "hq-basement", "disc", "rainforest-under"];
 const publicPet = (zone, a) => !fenced(zone, a[0], a[1], a[2]);
 const MOST = 255, SIGN = 32;
 export const WELL = Object.freeze({ hp: 100, ko: false, hand: false, handTone: 0, handEmoji: "", gear: 0 });
@@ -45,15 +49,21 @@ function say(a, s) {
   return a;
 }
 
+function cross(a, p) {
+  if (p.blendTo) { a[0] |= CROSS; a.push(LEVELS.indexOf(p.blendTo), p.blendK); }
+  return a;
+}
+
 function drawing(p, zone, status) {
   if (p.body.startsWith("gorilla:")) {
-    if (!p.g) return "";
-    const a = say([GORILLA], status);
+    // A gorilla standing still since it arrived has no pose to draw, only the rest.
+    const a = say(cross([p.g ? GORILLA : 0], p), status);
+    if (!p.g) return a[0] ? a.join(",") : "";
     a.push(p.g[0], ...p.g.slice(1).map(milli));
     if (p.gx) { a[0] |= EXTRA; a.push(...p.gx); }
     return a.join(",");
   }
-  const a = say([0], status);
+  const a = say(cross([0], p), status);
   if (p.r && p.r[0] !== 0 || p.v?.[17] === 1004) return a[0] ? a.join(",") : "";
   if (p.j) { a[0] |= JET; a.push(p.j, p.f ?? 100); }
   if (p.w) { a[0] |= WEAPON; a.push(p.w); }
@@ -82,9 +92,14 @@ export function readLook(text) {
   }
   if (!/^[0-9,-]+$/.test(text)) return null;
   const a = text.split(",").map(Number), mask = a[0];
-  if (!a.every(Number.isSafeInteger) || a.join(",") !== text || mask <= 0 || mask >= 2048) return null;
+  if (!a.every(Number.isSafeInteger) || a.join(",") !== text || mask <= 0 || mask >= 4096) return null;
   const p = zone === OUTSIDE ? {} : { zone };
   let i = 1;
+  if (mask & CROSS) {
+    p.blendTo = LEVELS[a[i++]];
+    p.blendK = a[i++];
+    if (!BLEND.crossable(zone, p.blendTo) || !(p.blendK > 0 && p.blendK <= BLEND.STEPS)) return null;
+  }
   if (mask & (STATUS | GEAR)) {
     const s = p.status = { ...WELL };
     if (mask & STATUS) {
@@ -100,7 +115,7 @@ export function readLook(text) {
     if (mask & GEAR) { s.gear = a[i++]; if (!(s.gear > 0)) return null; }
   }
   if (mask & GORILLA) {
-    if (mask & ~(GORILLA | EXTRA | STATUS | GEAR)) return null;
+    if (mask & ~(GORILLA | EXTRA | CROSS | STATUS | GEAR)) return null;
     const g = p.g = [a[i++], ...a.slice(i, i + 5).map(units)];
     i += 5;
     if (g[0] < 0 || g[0] > 127 || Math.abs(g[1]) > 20 || Math.abs(g[2]) > 1e6 ||

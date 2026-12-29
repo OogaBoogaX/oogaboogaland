@@ -26,11 +26,14 @@ updates carry no audio status. Losing the row or changing zones clears those
 marks. Players on the same home keep their Room's own voice status.
 
 During an island pull the receiving Room asks each relevant source Room for its own publications.
-The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
+The request says where the listener stands now, and the answer where the speaker does, because the directory hears
+of both late at every doorway. The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
 checks the current publisher before answering. A paused account's links carry nothing either way (see
 [bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
 source asks its own copy first. The sound of a place itself stays public. After allocation the receiver repeats the checks and
-retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
+retires rejected MIDs. A speaker whose source refuses the listener leaves the listener's list for two seconds and
+is named in the pull's reply (`refused`), so the page keeps every other voice. The pause is short because the refusal
+may itself come from a late directory row. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
 The receiver records the current source Room and generation in memory for each remote MID.
@@ -47,9 +50,9 @@ The registered public destinations include the casino, Sphere, Studio and Arcade
 partner can listen remotely. A Studio publication requires current host authorization and the
 same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,
 and Ooga Chat retain their existing local
-policies. A player on a crossing is heard in both of its places, as in one Room (`voicePlaces` in `protocol.js`). A
-page has no crossing step for a speaker on another partition, so that speaker plays at full volume in both until they
-are across. The bridge does not interpolate positions or extend hearing range. Browser reconnection
+policies. A player on a crossing is heard in both of its places, as in one Room (`voicePlaces` in `protocol.js`). Their
+step along it reaches pages on other partitions with their [appearance](movement-ownership.md#the-lands), and sets
+the volume there. The bridge does not interpolate positions or extend hearing range. Browser reconnection
 and provider timing through a whole socket change still need end-to-end acceptance.
 
 ## Packed destinations

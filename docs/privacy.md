@@ -379,9 +379,10 @@ resource and current movement key only to retire that binding and close affected
 With the Room bridge enabled, a publishing Room can give another Room its current
 provider publication session and track name in memory for an authorized pull. The other Room checks
 the publication again after allocation. Neither value goes to the roster or to a player. The bridge
-uses the existing island voice links. The private route also includes whether
+uses the existing island voice links. The private route also includes the places the player is heard in, both ends of a crossing included, and whether
 the player paused those links, so both Rooms can silence them. The directory
-keeps that flag in memory with the route and sends it to no page. The bridge
+keeps both in memory with the route and sends them to no page. The two Rooms tell each other the current places
+when a microphone is asked for. The bridge
 does not persist a second graph or listening history.
 
 In an enlarged public venue, the Room can reuse a list of currently audible account IDs
@@ -496,7 +497,7 @@ The two private movement owners (up to 32 with automatic placement) keep the las
 in separate SQLite databases alongside the account ID, opaque session, generation, freeze flag and lease deadline.
 With `POSE_RESEND=1` they store only the position a transferred player arrived with, and keep later ones in memory.
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
-A numbered home shares an accepted pose outdoors or in a public land, with its zone, public drawing details,
+A numbered home shares an accepted pose outdoors or in a public land, with its zone, step on a crossing between levels, public drawing details,
 health, raised hand and the revision of the saved hat and wardrobe, only with the relevant movement services and observers. Owners keep the latest
 appearance for each live generation in memory and request it again on recovery.
 The pose path excludes private interiors, cameras, private pet positions, voice
