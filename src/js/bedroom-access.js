@@ -98,7 +98,7 @@
       for (let i = 0; i < options.length; i++) {
         const [op] = options[i], control = switches[i];
         const set = dnd && op === "locked" || !(dnd && op === "pane") && own[op];
-        control.hidden = op === "suspend" && !dnd || op === "pane" && (!own.window || atDoor && !own.inside);
+        control.hidden = op === "suspend" && !dnd || op === "pane" && !own.window;
         control.disabled = dnd && (op === "locked" || op === "pane") || op === "held" && (dnd || !own.inside);
         if (atDoor) control.lastChild.textContent = set ? " · On" : " · Off";
         control.setAttribute("aria-pressed", String(!!set));

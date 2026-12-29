@@ -24,6 +24,7 @@
   };
   const mount = (site, showMedia) => {
     const stage = document.getElementById("stage"), screen = site.group.laptop;
+    const roomLabel = BL.bedroomAccess.label(site.key);
     const surface = screen.geometry.imageSurface, canvas = surface.canvas, projector = site.group.projector;
     const write = (op, extra) => send?.(JSON.stringify({ t: "laptop", key: site.key, op, ...extra }));
     const element = (parent, tag, text) => {
@@ -198,15 +199,16 @@
       const share = button(controls, "Share screen", choose);
       share.className = "primary";
       share.disabled = !navigator.mediaDevices?.getDisplayMedia;
-      element(controls, "small", share.disabled ? "To share, open your room in a desktop browser that supports screen sharing." :
-        "Anyone who enters can watch. Nearby players can hear through open doors and windows. Shared audio may include other apps. Hide private notifications.");
+      element(controls, "small", share.disabled ? "Use a desktop browser that supports screen sharing." :
+        "Sharing stays on across HQ and the basement. Anyone in your room can watch. Nearby players can hear through open doors and windows. Hide notifications and check other apps’ audio.");
       if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)) localLinks();
       end = button(live, "Stop sharing", stop);
       end.className = "menu-button";
     };
     const render = () => {
       live.hidden = !owner || !media && !stream;
-      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Room audio" : "Screen share" : "Laptop & projector";
+      const title = media ? youtube ? "YouTube" : level === 1 ? "Room audio" : "Screen share" : "Laptop & projector";
+      heading.textContent = owner ? title : roomLabel + " · " + title;
       if (project) {
         project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
         project.setAttribute("aria-pressed", String(projector.on));
@@ -240,7 +242,7 @@
       }
       audience.video = msg.viewers > 0;
       audience.audio = audience.video || msg.listeners > 0;
-      summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " audio only" : "";
+      summary.textContent = owner && msg.media ? roomLabel + " · " + msg.viewers + " watching · " + msg.listeners + " audio only" : "";
       // Crossing an open threshold changes picture access. Keep the same
       // listener and its playback permission while the audio remains live.
       if (tab && !stream && at === msg.at && msg.media?.op === "tab" && level !== msg.level) {
@@ -309,11 +311,12 @@
     } };
   };
   const leave = () => { visit?.dispose(); visit = null; };
-  const step = (site, camera, p, feet, showMedia) => {
+  const step = (site, camera, p, feet, showMedia, host) => {
     if (!send) return;
-    // The longest approach is 11.63 m from the centre, plus 8 m of hall audio.
-    if (!site || feet < site.room.floor - .2 || feet > site.room.ceiling ||
-        Math.hypot(p.x - site.room.x, p.z - site.room.z) > 20) { leave(); return; }
+    // Only visitors follow the audio range (11.63 m approach plus 8 m).
+    // The owner keeps one capture and watch across both HQ floors.
+    if (!site || !host && (feet < site.room.floor - .2 || feet > site.room.ceiling ||
+        Math.hypot(p.x - site.room.x, p.z - site.room.z) > 20)) { leave(); return; }
     if (visit?.site !== site) { leave(); visit = mount(site, showMedia); }
     visit.step(camera, p, feet);
   };

@@ -1127,10 +1127,14 @@ With a default Ooga you can claim directly through GitHub without reserving.
 
 Every HQ and B1 bedroom has **Room controls** at the top of the screen.
 Open it for sound levels and the actions available to you in that room.
+If you own a room, the card follows you throughout HQ and B1. At another
+door, choose **Nearby room** to see its actions and **My room** to return.
+Closing the card also returns it to your room. Holding the door open and
+rearranging furniture require being inside your room.
 Close the card with × or Escape. Only the holder sees
 **Release reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
+On your room card, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.

@@ -347,8 +347,9 @@ export const command = async (room, p, m) => {
         const z = anchor ? -anchor.x * f.sin - (f.radius + anchor.z) * f.cos : p.z;
         p.interior = { key: m.key, revision, slot: row.slot, i, rest, x, z, until: Date.now() + USE_MS };
         if (bag && chair(i)) p.interior.bagSeat = true;
-        // Revoke immediately, including a start still awaiting publication.
-        if (rest && p.id === row.owner && canHost(room.env, p.id, m.key)) room.laptop?.stop();
+        // A host can rest as a guest elsewhere. Revoke the watched study,
+        // including a start still awaiting publication.
+        if (rest && p.watchKey && canHost(room.env, p.id, p.watchKey)) room.laptop?.stop();
         room.saveAttachment(p);
         publish(room, m.key, revision, { cue: i });
         ok = true;

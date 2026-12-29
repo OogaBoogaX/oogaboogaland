@@ -2424,6 +2424,7 @@ export class Room extends DurableObject {
         p.v = null;
       }
       p.zone = msg.name;
+      this.laptop?.zone(p);
       // Until its next pose, a player who changed coordinates still has the ones they left (island-motion.js). A fresh
       // connection sends its pose first, then its first zone.
       if (!first && !BLEND.sameFrame(from, p.zone)) p.zoneSeq = p.poseSeq || 0;

@@ -24842,7 +24842,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     outdoor.quiet && outdoor.recalled, JSON.stringify(outdoor));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys.filter(key => !["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,17.669289"].includes(key)))}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
-    const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
+    const saved = window.fetch, me = net.me, enabled = net.characterRepos, zone = net.zone, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
     const release = card.querySelector('[data-action="release"]');
@@ -24945,13 +24945,54 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       denReserved = false;
       // Only a second, explicit choice may send the reviewed door or offer.
       const other = "visitor", target = H.hangingSigns[1].room, dest = target.roomKey;
-      const visit = async place => { await M.refresh(); M.step(-1, place, place.floor); };
+      const visit = async place => {
+        net.zone = place.basement ? "hq-basement" : "hq";
+        await M.refresh(); M.step(-1, place, place.floor);
+      };
       const choice = text => Array.from(card.querySelectorAll("nav button")).find(b =>
         !card.hidden && !b.parentNode.hidden && !b.hidden && b.textContent === text);
-      rooms = [{ key, owner }];
+      rooms = [{ key, owner, layout: { ...layout, study: true, shelf: ["none", "none", "none"] }, screenShare: true }];
       account = { home: key, offers: [] };
+      const controls = document.querySelector(".hq-reopen"), switchRoom = card.querySelector(":scope > button");
+      // Walking across the building keeps one room card and one subscription.
+      const ops = [], media = BL.bedroomMedia;
+      media.connect(data => ops.push(JSON.parse(data).op));
+      await visit(room);
+      media.receive({ key, owner: true, level: 0 });
+      if (card.hidden) controls.click();
+      const panel = card.querySelector(".bedroom-media");
+      const hall = { x: 0, z: 0 };
+      const inHall = (where, floor) => {
+        net.zone = where;
+        M.step(-1, hall, floor);
+        return !card.hidden && panel && card.contains(panel) && !panel.hidden && !!choice("Share screen");
+      };
+      const roaming = inHall("hq", room.floor) && inHall("hq-basement", H.basement.floor) && ops.join() === "watch";
+      card.querySelector(".modal-close").click();
+      const basement = card.hidden && !controls.closest("[hidden]");
+      controls.click();
+      // Resting in a vacant bunk stops capture even without a furnished room.
+      M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
+      const resting = !card.hidden && !card.contains(panel) && ops.at(-1) === "leave";
+      M.step(-1, hall, H.basement.floor);
+      const left = ["disc", "rainforest", "outside"].every(where => {
+        if (card.hidden) {
+          net.zone = "hq";
+          M.step(-1, hall, room.floor);
+          controls.click();
+        }
+        // The tab can hide before the roster zone changes. Even the outer
+        // lip of the window can still be within the room bounds.
+        M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
+        return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
+      }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
+      media.connect(null);
+      rooms = [{ key, owner }];
       vacant = keys.filter(k => k !== dest);
       await visit(target);
+      controls.click();
+      const nearby = !switchRoom.hidden && switchRoom.textContent.includes("Nearby room");
+      switchRoom.click();
       const returned = den.room === den.source && original.sleeper === sleeper && !lower.sleeper && !upper.sleeper;
       sleeper.contributor.lastContributionAt = activity;
       __ooga.crew.refreshStates(true);
@@ -24969,11 +25010,12 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       rooms.push({ key: dest, owner: other });
       // Leave the vacant room and enter it as a guest. Claimed rooms
       // start with Room controls folded, even when a swap is available.
+      net.zone = "outside";
       M.step(-1, target, 0);
       await visit(target);
-      const controls = document.querySelector(".hq-reopen");
       const guestBar = card.hidden && !controls.closest("[hidden]") && controls.getAttribute("aria-expanded") === "false";
       controls.click();
+      switchRoom.click();
       choice("Request room swap").click();
       await act(choice("Send offer"));
       const offer = change?.action === "offer" && change.source === key && change.room === dest && change.other === other;
@@ -24986,17 +25028,22 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       choice("Decline").focus();
       const declining = document.activeElement === choice("Decline");
       account.offers[0].token = "latest";
+      account.library = { room: key, slots: [] };
       await visit(room);
       const safeFocus = declining && document.activeElement === card.querySelector(".modal-close");
+      const canEdit = choice("Edit room")?.disabled === false;
+      M.step(-1, hall, room.floor);
       choice("Accept").click();
       await act(choice("Confirm swap"));
-      const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest";
+      const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest" &&
+        canEdit && choice("Edit room")?.disabled;
       account = {}; rooms = []; await M.refresh();
-      return { replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
+      return { roaming, basement, left, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
-      window.fetch = saved; net.me = me; net.characterRepos = enabled;
+      BL.bedroomMedia.connect(null);
+      window.fetch = saved; net.me = me; net.characterRepos = enabled; net.zone = zone;
       M.step(-1, room, 0);
     }
   })()`);
