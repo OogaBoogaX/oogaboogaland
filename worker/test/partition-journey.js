@@ -158,7 +158,7 @@ async function ramp(env, count) {
     while (pages.length < n) {
       const id = 10001 + pages.length;
       const seen = new Uint8Array(count);
-      const observer = { seen, correction: null, repaired: false, frames: 0, bytes: 0, zones: new Map() };
+      const observer = { seen, correction: null, repaired: false, frames: 0, bytes: 0, zones: new Map(), swung: new Set(), hurt: new Set() };
       const set = (peer, mask, on) => {
         const slot = peer - 10001;
         if (peer === id || slot < 0 || slot >= count) return;
@@ -174,6 +174,8 @@ async function ramp(env, count) {
         if (m.t === "join") set(m.p.id, 1, true);
         if (m.t === "leave") set(m.id, 1, false);
         if (m.t === "outside-correction") observer.correction = m;
+        if (m.t === "swing") observer.swung.add(m.id);
+        if (m.t === "hp" && m.v === 55) observer.hurt.add(m.id);
         if (hq && m.t === "site-roster") {
           if (m.full || m.unavailable) observer.traveller = null;
           for (const row of m.changes || []) if (row.id === 10001) observer.traveller = row.left ? null : row;
@@ -266,6 +268,15 @@ async function ramp(env, count) {
     requireState(company(), "Company lost while walking: " + stage);
     lands[stage] = { settled };
     for (const key in after) lands[stage][key] = after[key] - before[key];
+    if (stage !== "valhodl") continue;
+    // All in one land, everyone swings and is hurt, and everyone else is shown it.
+    const acted = Date.now();
+    for (const { ws } of pages) {
+      ws.send('{"t":"swing"}');
+      ws.send('{"t":"hp","v":55,"ko":false}');
+    }
+    await until(() => pages.every(({ observer }) => observer.swung.size === count - 1 && observer.hurt.size === count - 1), 10000, "Actions lost in a full land");
+    lands[stage].acted = Date.now() - acted;
   }
   let visit;
   if (hq) {

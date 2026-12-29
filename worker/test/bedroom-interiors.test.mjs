@@ -335,6 +335,41 @@ test("regression: the study guest keeps the teal beanbag after sitting back from
   assert.equal(interiors.occupied(room, key, "sofa"), false);
 });
 
+test("regression: hiding the tab keeps only confirmed study seats while the game stops renewing them", async t => {
+  const { room, move, act, owner, guest, visitor } = await fixture(t, undefined, ["none", "none", "none"], true);
+  move(guest, 2.65, -.4);
+  move(visitor, 2.65, -.4);
+  move(owner, 1.17, 2.13);
+  assert.ok((await act(guest, 17)).ok);
+  assert.ok((await act(owner, 18)).ok);
+  const renewal = act(guest, -1);
+  for (const p of [guest, owner]) {
+    p.visible = false;
+    interiors.presence(room, p);
+    p.inHub = false;
+    interiors.presence(room, p);
+    assert.ok(p.interior && !interiors.expired(p.interior, Date.now() + 60000));
+    assert.equal(await act(p, -1), undefined);
+  }
+  assert.equal(await renewal, undefined);
+  assert.equal((await act(visitor, 17)).ok, false);
+  assert.equal(interiors.usingMovedItem(guest, key, ["sofa"]), true);
+  assert.equal(interiors.usingMovedItem(owner, key, ["bed"]), true);
+  guest.inHub = guest.visible = true;
+  interiors.presence(room, guest);
+  assert.ok(interiors.expired(guest.interior, Date.now() + 60000));
+  assert.deepEqual((await act(guest, -1)).taken, [[18, owner.id], [17, guest.id]]);
+  room.hostId = visitor.id;
+  await interiors.command(room, visitor, { npc: [34] });
+  assert.equal(owner.interior, null, "the returning sleeper still takes the rust bag");
+  assert.equal(guest.interior.i, 17);
+  await interiors.command(room, visitor, { npc: [] });
+  assert.equal(interiors.occupied(room, key, "bed"), false);
+  guest.inHub = false;
+  interiors.presence(room, guest);
+  assert.equal(interiors.occupied(room, key), false);
+});
+
 test("rule: an explicit study shares the rust seat with the owner's bed without a media pilot", async t => {
   const { room, move, act, owner, guest } = await fixture(t, undefined, ["none", "none", "none"], true);
   move(owner, 1.17, 2.13);
@@ -393,4 +428,7 @@ test("rule: shared furniture honors the privacy controller and guest suspension"
   assert.equal((await act(guest, 17)).ok, true);
   interiors.refreshAccess(room);
   assert.equal(guest.saved.i, 17);
+  guest.visible = false;
+  interiors.presence(room, guest);
+  assert.equal(guest.saved, null, "an ordinary sofa uses the same index but releases on hide");
 });

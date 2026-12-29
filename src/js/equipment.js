@@ -9,6 +9,8 @@
   const EMPTY = Object.freeze({ selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null });
   const state = { supported: false, loaded: false, record: EMPTY, busy: false, error: "" };
   const subscribers = new Set(), remotes = new Map(), applied = new WeakMap(), loading = new Map();
+  // Everyone the site can seat, several homes of them (docs/movement-ownership.md).
+  const SEEN = 1000;
   const READY = Promise.resolve(true), FAILED = Promise.resolve(false), RETRY_MS = [1000, 4000, 15000, 30000];
   let account = 0, epoch = 0, reading = null, geometryEpoch = 0, intent = 0, retryTimer = 0, wardrobeLoad = null, wardrobeRetryAt = 0;
   const WARDROBE = BL.equipmentWardrobe;
@@ -173,7 +175,7 @@
     };
   };
   const receive = (msg) => {
-    if (!state.supported || !msg || msg.t !== "equipment") return;
+    if (!state.supported || !msg || msg.t !== "equipment" && msg.t !== "outside-equipment") return;
     if (msg.kind === "home") { BL.petPresence.receive(msg); return; }
     if (msg.kind === "roster") {
       if (!Array.isArray(msg.away) || msg.away.length > 256 || msg.away.some(name => typeof name !== "string")) return;
@@ -182,7 +184,7 @@
       return;
     }
     if (msg.kind === "snapshot") {
-      if (!Array.isArray(msg.rows) || msg.rows.length > (msg.venue === true ? 1000 : 32)) return;
+      if (!Array.isArray(msg.rows) || msg.rows.length > (msg.venue === true ? SEEN : 32)) return;
       const next = new Map();
       for (const row of msg.rows) {
         // The shared snapshot includes the recipient. Only the private owner
@@ -192,6 +194,8 @@
         const old = remotes.get(row.id);
         next.set(row.id, old && old.revision > row.revision ? old : { ...row, size: sizeOf(row), wardrobe: wardrobeOf(row.wardrobe) });
       }
+      // A Room's snapshot is of its own players. Those linked from another home come one at a time.
+      if (msg.venue !== true) for (const [id, row] of remotes) if (!next.has(id) && BL.net.remotes.get(id)?.outsidePeer) next.set(id, row);
       remotes.clear();
       for (const [id, row] of next) { remotes.set(id, row); ensure(row.selection); if (!wardrobeReady(row.wardrobe)) loadWardrobe(); }
     } else if (msg.kind === "remove") {
@@ -202,7 +206,8 @@
         else if (msg.revision > state.record.revision) adopt({ selection: msg.selection, size: sizeOf(msg), revision: msg.revision, declined: null, update: null, trip: msg.trip, wardrobe: msg.wardrobe });
       } else {
         const old = remotes.get(msg.id);
-        if ((!old || msg.revision > old.revision) && (remotes.has(msg.id) || remotes.size < 32)) {
+        if (!old && remotes.size >= SEEN) for (const id of remotes.keys()) if (!BL.net.remotes.has(id)) remotes.delete(id);
+        if ((!old || msg.revision > old.revision) && (old || remotes.size < SEEN)) {
           const row = { ...msg, size: sizeOf(msg), wardrobe: wardrobeOf(msg.wardrobe) };
           remotes.set(msg.id, row); ensure(msg.selection);
           if (!wardrobeReady(row.wardrobe)) loadWardrobe();

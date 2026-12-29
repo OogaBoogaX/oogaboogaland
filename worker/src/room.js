@@ -2220,7 +2220,7 @@ export class Room extends DurableObject {
     if (this.hq && msg.t === "hub") {
       p.inHub = msg.on;
       this.electBedReporter();
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       return;
     }
     if (this.venue && !(this.hq && HQ_MESSAGES.has(msg.t)) && !VENUE_MESSAGES.has(msg.t) && !(this.venue === "timechain-sphere" && msg.t === "door") &&
@@ -2372,7 +2372,7 @@ export class Room extends DurableObject {
       p.crew = crew;
       if (msg.on === p.inHub && sameCrew) return;
       p.inHub = msg.on;
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      if (!msg.on) { interiors.presence(this, p); outlook.leave(this, p); }
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
@@ -2383,7 +2383,8 @@ export class Room extends DurableObject {
       p.visible = msg.on;
       if (this.hq) this.electBedReporter();
       if (this.petHomes) equipmentRoom.pose(this, p);
-      if (!msg.on) { interiors.leave(this, p); outlook.leave(this, p); }
+      interiors.presence(this, p);
+      if (!msg.on) outlook.leave(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
       block.visibility(this, p);
@@ -2470,6 +2471,7 @@ export class Room extends DurableObject {
       const replan = to !== p.blendTo || places(to, k) !== places(p.blendTo, p.blendK);
       p.blendTo = to; p.blendK = k;
       this.broadcast({ t: "blend", id: p.id, to, k }, p.ws);
+      this.motion?.tick();
       if (replan) this.updateVoice();
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
@@ -2485,6 +2487,7 @@ export class Room extends DurableObject {
       p.hp = msg.v;
       p.ko = msg.ko;
       this.broadcast({ t: "hp", id: p.id, v: p.hp, ko: p.ko }, p.ws);
+      this.motion?.tick();
     } else if (msg.t === "mute") {
       if (msg.on === p.muted) return;
       p.muted = msg.on;
@@ -2523,6 +2526,7 @@ export class Room extends DurableObject {
       p.handTone = msg.tone;
       p.handEmoji = msg.e;
       this.broadcast({ t: "hand", id: p.id, on: p.hand, tone: p.handTone, e: p.handEmoji }, p.ws);
+      this.motion?.tick();
       // An outdoor speaker's hand is in Ooga Chat's roster too (#668).
       audienceRoom.world(this);
     } else if (msg.t === "outdoor") {
@@ -3509,7 +3513,7 @@ export class Room extends DurableObject {
   }
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions(listenerRoom) { return this.siteBridge()?.versions(listenerRoom) || []; }
-  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+  sitePublications(id, owner, requests, at) { return this.siteBridge()?.publications(id, owner, requests, at) || []; }
 
   transferVoiceWelcome(p) {
     if (this.env?.VOICE_TRANSFER !== "1" || !transferVoice.enabled(this)) return;
@@ -3941,7 +3945,9 @@ export class Room extends DurableObject {
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
           requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
-        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
+        // Named, so the page does not take a refused voice for a failure of the whole receiver.
+        const refused = () => { const gone = bridge ? [...ids].filter(id => bridge.turnedAway(p, id)) : []; return gone.length ? { refused: gone } : {}; };
+        if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false, ...refused() });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > capacity) return json({ error: "close old subscriptions first" }, 409);
         const receivingSession = p.voice.sub;
         const check = verify && roomVoiceReceiver(this, p, requested);
@@ -3996,6 +4002,7 @@ export class Room extends DurableObject {
         return json({
           ...(offer ? { offer } : {}),
           tracks: kept,
+          ...refused(),
           sessionDescription: res.sessionDescription,
           requiresImmediateRenegotiation: !!res.requiresImmediateRenegotiation,
         });
@@ -4681,7 +4688,7 @@ export class Room extends DurableObject {
     this.expireDoors(now);
     outlook.settle(this, now);
     for (const p of this.players.values()) {
-      if (p.interior?.until <= now) interiors.leave(this, p);
+      if (interiors.expired(p.interior, now)) interiors.leave(this, p);
       // The mainland motion publisher doesn't visit idle players off the rim.
       if (p.zone === "between") this.authority?.settle(p, now);
     }
@@ -4690,6 +4697,9 @@ export class Room extends DurableObject {
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {
       this.inspect.meter?.sweep();
+      // A block or room quarantine need not publish a character change.
+      // The hidden page has stopped sending its own renewal reads.
+      try { await interiors.refreshBags(this, true); } catch { /* Retry with the next account sweep. */ }
       try { await this.refreshHighscores(); } catch { /* Pending D1 revisions survive until the next sweep. */ }
       if (this.env.EQUIPMENT_ENABLED === "1") {
         try { await equipmentRoom.refreshAll(this); } catch { /* Durable choices survive a failed read; retry at the next sweep. */ }

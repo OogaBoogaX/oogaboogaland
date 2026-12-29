@@ -65,7 +65,7 @@ test("contract: every staging partition and casino relay shares one panel withou
   peer.equipment = { revision: 9, wardrobe: { item: "private-hat" } };
   source.profile = p => p === peer ? "public-handle" : null;
   let paused = true;
-  source.siteVoiceSummary = p => p === peer ? { gen: 787, outside: true, listener: true, audio: 3, paused, session: "secret" } : null;
+  source.siteVoiceSummary = p => p === peer ? { gen: 787, at: "outside", listener: true, audio: 3, paused, session: "secret" } : null;
   await flush();
   const panel = globalThis.BL.siteRoster.create(1, () => assert.fail(), () => {});
   panel.apply(up.sent.at(-1));

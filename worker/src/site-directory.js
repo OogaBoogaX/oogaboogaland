@@ -132,7 +132,7 @@ export class Directory {
         if (!lifts.has(to)) lifts.set(to, []);
         lifts.get(to).push({ id, from: p.source, to, gen, until });
       }
-      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside, paused: v.paused } : null;
+      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, at: v.at, paused: v.paused } : null;
       if (route) row.audio = v.audio;
       const publish = !same || old.row.display !== row.display || old.row.zone !== row.zone ||
         old.row.audio !== row.audio || old.row.profile !== row.profile || old.row.outfit !== row.outfit;
@@ -140,7 +140,7 @@ export class Directory {
       // A public row replaces its route. A route alone, including a link
       // pause, travels on the private batch without a public revision.
       if (route && (publish || old.route?.gen !== route.gen || old.route?.listener !== route.listener ||
-          old.route?.outside !== route.outside || old.route?.paused !== route.paused)) routes.push(route);
+          old.route?.at !== route.at || old.route?.paused !== route.paused)) routes.push(route);
       next.set(id, { source: p.source, since: p.since, row, route, mailbox: !p.until && !p.held && p.mailbox });
     }
     for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });

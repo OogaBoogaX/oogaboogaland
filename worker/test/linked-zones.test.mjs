@@ -10,6 +10,8 @@ import * as protocol from "../src/protocol.js";
 import * as studio from "../src/studio-policy.js";
 import { sha256Hex } from "../src/crypto.js";
 import { sfuClient } from "../src/sfu.js";
+import { receiveOutside, shareOutside } from "../src/outside-events.js";
+import { actionBatch, interactionMessage, recoverInteractions } from "../src/interaction-recovery.js";
 import { islandMotion } from "../src/island-motion.js";
 import { movementAuthority } from "../src/movement-authority.js";
 import { placeNotes } from "../src/place-note.js";
@@ -85,6 +87,7 @@ function world(t, vars = {}) {
   const socket = () => ({ sent: [], store: null, send(text) { this.sent.push(JSON.parse(text)); }, close(...why) { this.closed = why; },
     serializeAttachment(v) { this.store = JSON.parse(JSON.stringify(v)); }, deserializeAttachment() { return this.store; } });
   const context = { ...protocol, ...studio, sfuClient, sha256Hex, CAST_ROWS: [], splitIsland, venueName, socketHome, islandMotion, movementAuthority, placeNotes, fenced, MOST,
+    receiveOutside, shareOutside, actionBatch, interactionMessage, recoverInteractions,
     multiplayerRuntime: () => true, DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
     Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },
@@ -174,6 +177,39 @@ test("regression: two homes show each other their players in every land, and nob
     const near = protocol.seenTogether(zone, "outside");
     await w.until(() => c.others().has(b.id) === (near && b.home !== c.home) && c.others().has(a.id) === (near && a.home !== c.home), zone + " from the island");
   }
+});
+
+test("regression: a page learns how far a player on another home is across a crossing, so their voice has its volume (#2015)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  for (const p of [a, b]) { p.zone("disc"); p.pose(p.id, 0, 40); }
+  await w.until(() => a.others().get(2)?.zone === "disc", "together");
+  const steps = () => a.ws.sent.filter(m => m.t === "blend" && m.id === 2).map(m => [m.to, m.k]);
+  // Standing still: the step comes after the last pose.
+  b.say({ t: "blend", to: "disc", k: 20 });
+  await w.until(() => steps().length, "the last step");
+  assert.deepEqual(steps(), [["disc", 20]]);
+  // Another zone of the island keeps it, and the page takes each zone as a new row.
+  const from = a.ws.sent.length;
+  b.zone("outside"); b.pose(2, 0, 41);
+  const row = () => a.ws.sent.slice(from).flatMap(m => m.outside?.add || []).find(p => p.id === 2);
+  await w.until(row, "the next zone");
+  assert.deepEqual([row().zone, row().blendTo, row().blendK], ["outside", "disc", 20]);
+  // In a zone with a name, their look is then that name alone.
+  b.zone("disc"); b.pose(2, 0, 42);
+  await w.until(() => a.others().get(2)?.zone === "disc" && spot(a.others().get(2), 2, 0, 42), "on Disc again");
+  b.say({ t: "blend", to: null, k: 0 });
+  await w.until(() => steps().length > 1, "back up");
+  assert.deepEqual(steps().at(-1), [null, 0]);
+});
+
+test("regression: a gorilla standing still since it arrived still says how far it is across a crossing (#2015)", async t => {
+  const w = world(t), a = await w.join(1), b = await w.join(2);
+  b.p.body = "gorilla:b"; b.room.motion.changed(b.p);
+  a.zone("disc"); a.pose(1, 0, 40);
+  b.pose(2, 0, 40); b.zone("disc"); b.say({ t: "blend", to: "disc", k: 20 });
+  assert.equal(b.p.g, null);
+  await w.until(() => a.ws.sent.some(m => m.outside?.add.some(p => p.id === 2 && p.blendK === 20) || m.t === "blend" && m.id === 2 && m.k === 20), "its crossing");
+  assert.ok(a.others().has(2));
 });
 
 test("rule: a player who leaves a land is gone from it at once, and arrives only where they next stand", async t => {
@@ -295,4 +331,54 @@ test("rule: HQ's rock is private in the island scene, and open ground in lands w
   for (const zone of ["none", "hq", "hq-basement", "sphere", "sphere-3", "arcade.hall", "ghost-arena", "emberden", "emberden-aquarium", "dsb-studio", "scene-orbit"])
     assert.equal(linkedZone(zone), false, zone);
   assert.deepEqual({ ...offsetOf("outside") }, { x: 0, z: 0 });
+});
+
+test("contract: two homes share actions, health, a raised hand and a hat in a land, and with nobody elsewhere (#1993)", async t => {
+  const { join, until, env } = world(t, { INTERACTION_PILOT: "1" });
+  const saved = { id: 3, item: null, version: null, size: 100, revision: 7, declined: null, wardrobe: null, pet_trip: null };
+  let reads = 0;
+  env.DB = { prepare: sql => ({ bind: ids => ({ all: async () => {
+    assert.match(sql, /player_equipment/);
+    reads++;
+    return { results: JSON.parse(ids).filter(id => id === saved.id).map(() => ({ ...saved })) };
+  } }) }) };
+  const people = [];
+  for (let id = 1; id <= 8; id++) people.push(await join(id));
+  env.EQUIPMENT_ENABLED = "1";
+  env.ROOM = { getByName: name => people.find(p => p.home === name).room };
+  const actor = people[2], away = people.filter(p => p.home !== actor.home);
+  const [friend, stranger] = away;
+  assert.ok(friend && stranger, "three players on two homes");
+  for (const p of people) { p.zone("byzantine-keep"); p.pose(1, 1, 1); }
+  stranger.zone("lab.hall"); stranger.pose(1, 1, 1);
+  await until(() => friend.others().has(actor.id) && !stranger.others().has(actor.id), "the actor is seen in Valhodl alone");
+  const from = friend.ws.sent.length, before = stranger.ws.sent.length;
+  const heard = (p, at, type) => p.ws.sent.slice(at).filter(m => m.t === type && (m.id === actor.id || m.login === actor.p.login));
+  // Standing still throughout: none of it needs a step to be seen.
+  actor.say({ t: "react", e: "🍌" });
+  actor.say({ t: "swing" });
+  actor.say({ t: "shot", a: [1, 2, 3, 4, 5, 6] });
+  actor.say({ t: "hp", v: 40, ko: false });
+  actor.say({ t: "hand", on: true, tone: 2 });
+  await until(() => ["react", "swing", "shot", "hp", "hand"].every(type => heard(friend, from, type).length), "a linked player's actions");
+  assert.deepEqual(heard(friend, from, "hp").at(-1), { t: "hp", id: actor.id, v: 40, ko: false });
+  assert.deepEqual(heard(friend, from, "hand").at(-1), { t: "hand", id: actor.id, on: true, tone: 2, e: "" });
+  Object.assign(actor.p, { equipmentReady: true, equipment: { revision: 7 } });
+  await until(() => heard(friend, from, "outside-equipment").length, "a linked player's hat");
+  assert.deepEqual(heard(friend, from, "outside-equipment").at(-1), { t: "outside-equipment", id: actor.id, revision: 7, selection: null, size: 100, wardrobe: null });
+  assert.equal(reads, new Set(away.filter(p => p !== stranger).map(p => p.home)).size, "one read for each home that has them in view");
+  for (const type of ["react", "swing", "shot", "hp", "hand", "outside-equipment"]) assert.equal(heard(stranger, before, type).length, 0, type + " reached another land");
+  // Someone who arrives later is told how they already are.
+  const late = stranger.ws.sent.length;
+  stranger.zone("byzantine-keep"); stranger.pose(2, 1, 1);
+  const added = () => stranger.ws.sent.slice(late).flatMap(m => m.outside?.add || []).find(a => a.id === actor.id);
+  await until(() => added() && heard(stranger, late, "outside-equipment").length, "a late arrival sees them");
+  assert.deepEqual([added().hp, added().ko, added().hand, added().handTone], [40, false, true, 2]);
+  // Well again and with nothing on, their look is the land alone.
+  actor.p.equipment = null;
+  const well = friend.ws.sent.length;
+  actor.say({ t: "hand", on: false, tone: 0 });
+  actor.say({ t: "hp", v: 100, ko: false });
+  await until(() => heard(friend, well, "hp").length && heard(friend, well, "hand").length, "well, with the hand down");
+  assert.deepEqual([heard(friend, well, "hp").at(-1).v, heard(friend, well, "hand").at(-1).on], [100, false]);
 });

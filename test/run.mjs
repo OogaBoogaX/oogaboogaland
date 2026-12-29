@@ -50154,7 +50154,7 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         && Math.abs(r.eye[0]) < .01 && r.eye[1] > .187 && r.eye[1] < .225 && Math.abs(r.eye[2] - .325) < .005), JSON.stringify(rows));
   }
 }, {
-  name: "apple beanbag", why: "regression: extended legs put a reclining sitter in the basement and sent a fire bench sitter to the island, dropping HQ voice", run: async b => {
+  name: "apple beanbag", why: "regression: beanbags locked the view in first person and extended legs moved seated players off the HQ voice floor", run: async b => {
     const r = await b.evaluate(`(async () => {
       const B = __ooga, H = B.headquarters, crew = B.crew, player = crew.player, net = BL.net.state;
       const feed = BL.bedroomInteriors.fixture(), row = feed.rooms[0], saved = window.fetch;
@@ -50164,13 +50164,27 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
         ? Promise.resolve(Response.json(feed)) : saved(path, options);
       try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
       const room = H.rooms.find(r => r.roomKey === row.key), seat = H.mainRooms.sites.get(room).group.interiors.sleepSeat;
-      B.pilot.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
+      const P = B.pilot;
+      if (P.aiming) P.modeAction("mode-toggle");
+      P.exitClose();
+      P.navigate({ position: { ...seat.walkAt, y: room.floor }, yaw: seat.ry, pitch: .2, dist: 4 });
       if (!player.legForm) crew.signature();
       B.advance(1, 1 / 30);
       const before = net.zone, sat = crew.sitPlayer(seat);
       B.advance(.6, 1 / 30);
       const result = { before, sat, long: !!player.legForm, seated: player.camp.seat === seat, zone: net.zone, voice: net.blendTo, t: net.blendT };
+      result.views = [P.view];
+      for (const combat of [false, true]) {
+        if (combat) { P.modeAction("mode-toggle"); B.advance(.6, 1 / 30); }
+        for (const factor of [.001, 2]) {
+          P.hooks.onZoom(factor, {});
+          B.advance(1, 1 / 30);
+          result.views.push(player.camp.seat === seat && P.view);
+        }
+      }
       result.stood = crew.standPlayer();
+      B.advance(.5, 1 / 30);
+      result.views.push(P.view);
       // A low personal bench must keep the same room on the wire, too.
       B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: 0, pitch: .2, dist: 4 });
       B.advance(.5, 1 / 30);
@@ -50236,6 +50250,8 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
     record("apple beanbag: reclining with extended legs keeps the seat and voice in HQ",
       r.before === "hq" && r.sat && r.long && r.seated && r.zone === "hq" && r.voice === "hq" && r.t === 1 && r.stood &&
       r.bench && r.kept && r.feet >= r.floor && r.released, JSON.stringify(r));
+    record("apple beanbag: sit in orbit, zoom in and out in both modes and stand in the chosen view",
+      r.views.join() === "orbit,first-person,orbit,first-person,shoulder,shoulder", JSON.stringify(r.views));
     record("HQ fire and outlooks: long legs keep the right floor, voice and seated height on both pages",
       r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
@@ -62053,6 +62069,38 @@ const roomSocketChecks = async BL => {
   const kept = h.voice.resumes === 1 && h.voice.restarts === restartsBefore && h.net.state.connectionToken === "t2";
   record("room socket: a socket closed to come straight back asks for its held record, and a resumed welcome keeps voice",
     closedToReturn && asked && kept, JSON.stringify({ code: firstSocket.closeCode, url: again && again.url, resumes: h.voice.resumes, restarts: h.voice.restarts - restartsBefore }));
+  // A tab switch used to send an explicit release and stand the sitter up.
+  const study = netFixture(BL, reply);
+  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"), { window: { BL: study.BL }, document: study.document });
+  await study.net.start();
+  const page = study.sockets[0], receive = msg => page.onmessage({ data: JSON.stringify(msg) });
+  page.onopen();
+  study.net.setHub(true);
+  receive({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true });
+  let stood = 0;
+  const chair = study.BL.bedroomUse.create({ key: "HQ-12", revision: "study" }, () => {}, () => stood++, () => {}, true);
+  const snapshot = taken => receive({ ...study.sent.at(-1), ok: true, taken });
+  chair.step(0, true, true);
+  snapshot([]);
+  chair.request(18, true, () => true);
+  snapshot([[18, 71]]);
+  chair.step(5, true, true); // Hide with a read still in flight.
+  study.sent.length = 0;
+  const switchTab = hidden => { study.document.hidden = hidden; study.events.get("visibilitychange")(); };
+  switchTab(true);
+  chair.step(30, true, true);
+  switchTab(false);
+  chair.step(0, true, true);
+  const messages = study.sent.filter(m => m.t === "visible" || m.t === "hub" || m.t === "interior");
+  snapshot([[18, 71]]);
+  const seated = chair.ready && chair.held === 18 && !stood;
+  switchTab(true);
+  switchTab(false);
+  chair.step(0, true, true);
+  snapshot([]);
+  record("room socket: a tab switch keeps the beanbag until a fresh snapshot says it is gone",
+    messages.map(m => m.t).join() === "visible,hub,hub,visible,interior" && messages.at(-1).i === -1 &&
+    seated && chair.held === -1 && stood === 1, JSON.stringify({ messages, seated, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];

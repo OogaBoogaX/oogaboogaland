@@ -1837,8 +1837,9 @@
         throw lostReceiver;
       }
       // Against the list as it stands now: someone who left or published again while this pull was out is no failure, and must not cost
-      // the listener every other voice. The list that said so has queued the next pass.
-      for (const id of add) if (!subs.has(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
+      // the listener every other voice. The list that said so has queued the next pass. Nor is a speaker the room has just
+      // refused (`refused`): the room's next list leaves them out, and names them again once it may ask again.
+      for (const id of add) if (!subs.has(id) && !res.refused?.includes(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size || mids.length) {

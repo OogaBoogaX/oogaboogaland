@@ -255,7 +255,8 @@ The write rechecks the publication, slot, grant and version. Nearby clients
 get committed positions, a cue and occupancy even if the requester leaves
 during the write, provided the same publication and state are still current.
 Only the live requester gets an acknowledgement. Hiding the tab releases
-local use immediately, as does a failed read, timeout or lost connection.
+local use immediately except for an occupied study beanbag. A failed
+read, timeout or lost connection releases every kind of hold.
 Returning to the tab or reconnecting requires a fresh snapshot. No movement
 frame reads D1.
 
@@ -272,7 +273,11 @@ receive the lower bunk's `home` flag on reads and when it changes. An NPC owner
 returning to sleep releases the player's lower bunk claim and leaves the
 upper bunk alone. The Sleep action returns when the owner gets up.
 
-**Study beanbags.** While the room reports a seated visitor on seat 17 or 18 in the simple study, viewers use the existing head pitch and aim yaw for the seated look. The seat sets the sitter’s hip height on every page while the wire keeps the feet at or above the floor for room admission. The ownership flags determine which gear rests against the wall.
+**Study beanbags.** The page reports itself hidden before it stops showing the hub and reverses that order on return. The room pauses the renewal deadline for a confirmed study seat while the tab is hidden. The socket’s idle and disconnect rules, admission checks and NPC priority still apply. The first read back confirms the seat or stands the player up.
+
+A committed placement in the active room releases its beanbag reservations immediately, even when only the rug moved. On wake and roster refresh the room batches the ordinary renewal checks for occupied beanbags. The existing account sweep repeats them for hidden sitters because moderation can change without a publication notice. An unchanged study keeps eligible sitters. A blocked account, a quarantined revision or a changed or withdrawn design loses the reservation.
+
+While the room reports a seated visitor on seat 17 or 18 in the simple study, viewers use the existing head pitch and aim yaw for the seated look. The seat sets the sitter’s hip height on every page while the wire keeps the feet at or above the floor for room admission. The ownership flags determine which gear rests against the wall.
 
 **Live-player presentation (#464).** Optional `pose.v` adds 17 bounded integers to the existing pose, never another socket or message type: head pitch, weapon aim pitch/yaw (centiradians), flags, recoil remaining, reload cycle, handoff remaining, magazine-swap remaining, melee remaining, held wind-up elapsed, charge (0–100), ready-hold remaining, axe idle time, bash remaining and twirl remaining (durations in milliseconds), then two spare-magazine counts (0 absent, otherwise rounds + 1). Flags are primary/AK/jetpack ownership (1/2/4), reloading (8), spare loading (16), held wind-up (32), the Ember Den's card peek (64) and chip shuffle (128), handoff (bits 8–9: none/back-to-rifle/to-spare/between-spares) and twirl hand (1024), the loading magazine index (2048), the swapping magazine index (4096) and riding a skateboard (8192: other pages put the board under the feet through `crew.rideBoard`, an ollie while the gait is in the air). Ownership describes presentation only; it never changes inventory or ammunition. A page that poses the body itself adds six more: its gait (0 standing, a walk's step phase in centiradians plus 1, 1000 flying, 1001 falling from the island, 2000 plus a ladder's phase), the peek's lean (centiradians), a close walk's step sideways (−100 to 100) and back (0 or 1), the shoulder's turn round an obstacle (centiradians) and how far onto a ladder (0–100). Other pages pose the body from these through the crew's own `poseGait`, `poseCloseWalk` and lean, so it stands, walks, peeks and climbs as it does on its own page; an older page's 17 still ride, and that body walks at its own step. The room stamps receipt as `va`, carries `v/va` in welcome/join and socket attachments, and snapshots carry `[id, va, ...v]` rows in `vs`. Missing presentation clears prior state; only an owned Ooga retains it, and body/cabinet release clears it.
 

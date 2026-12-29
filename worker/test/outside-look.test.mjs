@@ -85,6 +85,18 @@ test("rule: malformed appearance or a conflicting same-sequence repair cannot pa
   assert.equal(dest.rows[0].look, outsideLook(a));
 });
 
+test("contract: a crossing between levels round-trips beside any drawing, and a broken one is refused", () => {
+  const most = { j: 3, f: 0, w: 255, sg: 255, v: VISUAL_LIMITS, va: Date.now(), pet: [-360, 12.5, 360, -3.142, 1.571] };
+  for (const blendTo of ["hq", "hq-basement", "disc", "rainforest-under"]) for (const extra of [{}, most, { r: [1, 1, 0, 0, 0, 0] },
+    { body: "gorilla:b", g: [127, 20, -1e6, 1, -1, .625] }]) {
+    const look = outsideLook(player(1, { ...extra, blendTo, blendK: 20 })), read = readLook(look);
+    assert.ok(look.length <= 255);
+    assert.deepEqual([read.blendTo, read.blendK], [blendTo, 20]);
+  }
+  assert.equal(readLook(outsideLook(player(1, { blendTo: "disc", blendK: 3 }), "lab.hall")), null, "no level under the lab");
+  for (const bad of ["512", "512,2", "512,4,1", "512,-1,1", "512,2,0", "512,2,21", "512,2,1,1", "1024,1"]) assert.equal(readLook(bad), null, bad);
+});
+
 test("rule: HQ and B1 stay private regardless of the zone label on a player, pet or camera", () => {
   for (const key of roomKeys) {
     const { floor, radius, sin, cos } = bedroomBoundary(key);
@@ -104,4 +116,31 @@ test("rule: HQ and B1 stay private regardless of the zone label on a player, pet
   assert.ok(hqPrivate(40, -10, 0), "inside the rim");
   assert.equal(hqPrivate(0, -7, 0), true);
   assert.equal(hqPrivate(0, -23.5, 0), true);
+});
+
+test("contract: health, a raised hand and a hat's revision round-trip beside any drawing, and a broken one is refused", () => {
+  const most = { j: 3, f: 0, w: 255, sg: 255, v: VISUAL_LIMITS, va: Date.now(), pet: [-360, 12.5, 360, -3.142, 1.571],
+    hp: 0, ko: true, hand: true, handTone: 5, handEmoji: "👨‍👩‍👧‍👦", equipmentReady: true, equipment: { revision: Number.MAX_SAFE_INTEGER - 1 } };
+  const said = { hp: 0, ko: true, hand: true, handTone: 5, handEmoji: "👨‍👩‍👧‍👦", gear: Number.MAX_SAFE_INTEGER - 1 };
+  for (const extra of [most, { ...most, v: undefined, r: [1, 1, 0, 0, 0, 0] }, { ...most, body: "gorilla:b", g: [127, 20, -1e6, 1, -1, .625] }]) {
+    const look = outsideLook(player(1, extra));
+    assert.ok(look.length <= 255);
+    assert.deepEqual(readLook(look).status, said);
+  }
+  // In bed the drawing stays private, and the rest is what they would show anywhere.
+  assert.deepEqual(readLook(outsideLook(player(1, { ...most, r: [1, 1, 0, 0, 0, 0] }))), { status: said });
+  assert.deepEqual(readLook(outsideLook(player(1, { ...most, body: "gorilla:b" }))), { status: said }, "a gorilla with no pose yet");
+  // With no room for both, the drawing goes and the hand is a plain one.
+  const full = outsideLook(player(1, { ...most, handEmoji: "a".repeat(32) }), "byzantine-keep.hbeneath");
+  assert.ok(full.length <= 255);
+  const read = readLook(full);
+  assert.deepEqual([read.zone, read.w, read.status], ["byzantine-keep.hbeneath", 255, { ...said, handEmoji: "" }]);
+  // Nor for that. What is said of the player is never lost with it, since a zone alone says they are well.
+  const long = readLook(outsideLook(player(1, { ...most, v: VISUAL_LIMITS.map(() => 1e6) }), "z".repeat(24) + "." + "z".repeat(16)));
+  assert.deepEqual(long, { zone: "z".repeat(24) + "." + "z".repeat(16), status: { ...said, handEmoji: "" } });
+  assert.deepEqual(readLook(outsideLook(player(1), "lab.hall")), { zone: "lab.hall" });
+  // A hat not yet confirmed to its owner's page is nobody's business, and a well, bare player costs nothing.
+  assert.equal(outsideLook(player(1, { hp: 100, equipment: { revision: 3 } })), "");
+  for (const bad of ["1024,101,0,0", "1024,50,24,0", "1024,50,1,1,65", "1024,50,2,33", "1024,50,2,1,1114112", "1024,100,0,0", "1024,50,8,0", "2048,0", "4096,1", "1024,50"])
+    assert.equal(readLook(bad), null, bad);
 });
