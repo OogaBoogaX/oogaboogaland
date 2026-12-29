@@ -30,6 +30,13 @@ const visit = async (key, first, second) => {
     check(site.group, "nearby art missing");
     const data = JSON.parse(version.art);
     check(site.group.children.length === data.nodes.length + (data.bed ? 1 : 0), "mesh count");
+    if (data.lights?.length) {
+      const focus = { x: room.x, y: room.floor + 1, z: room.z };
+      site.group.visible = true;
+      check(rooms.fireAt(focus)?.wanted() === data.lights.length, "nearby light count");
+      site.group.visible = false;
+      check(!rooms.fireAt(focus), "hidden lights");
+    }
     site.group.sampleArt(1, true);
     check(site.group.children[0].glow === data.nodes[0].night, "night");
     site.group.sampleArt(2, false);
@@ -55,6 +62,19 @@ const visit = async (key, first, second) => {
     check(!reads, "download while away");
     rooms.step = frame;
     const original = await nearby(first);
+    // Regression: the selector found the lamps, but the hub only asked for
+    // them on a live socket. Check the lights the signed-out page draws.
+    if (original.artLights) {
+      check(!state.interiors && !state.me, "expected a signed-out page");
+      __ooga.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z },
+        yaw: original.rotation.y, pitch: .2, dist: 3 });
+      __ooga.advance(.5, 1 / 30);
+      const { lights, lightCount } = __ooga.renderOpts, expected = {};
+      original.artLights.preview(expected);
+      const start = (lightCount - expected.lightCount) * 8;
+      check(original.visible && start >= 0 && expected.lights.every((v, i) => v === lights[start + i]),
+        "signed-out hub light slots");
+    }
     // A feed target is reachable at its anchor. Exercise the same prompt
     // dispatch as the hub on both floors, without moving a real account.
     const data = JSON.parse(first.art), bowl = data.interactions.find(a => a.kind === "feed");
@@ -120,7 +140,7 @@ const visit = async (key, first, second) => {
 
 // Measure CPU submission on a warmed-up editor canvas. Use the same
 // room and viewport with and without art. Never treat this as device FPS.
-const attach = (root, text, key) => {
+const attach = (root, opts, text, key) => {
   // Check the walking surface before the artwork can cover it.
   const room = __ooga.headquarters.hangingSigns.find(d => d.room.roomKey === key).room;
   const rock = BL.math.hexToRgb("#3a302a");
@@ -131,9 +151,15 @@ const attach = (root, text, key) => {
     })));
   if (!level) throw new Error(key + " preview lacks the level HQ rock floor");
   const group = BL.scene.createNode();
-  BL.roomArt.install(group, BL.roomData.publication(text));
+  BL.roomArt.install(group, BL.roomData.forDisplay(text));
   BL.scene.addChild(root, group);
-  return visible => { group.visible = visible; };
+  return visible => {
+    group.visible = visible;
+    if (group.artLights) {
+      if (visible) group.artLights.preview(opts);
+      else opts.lightCount = 0;
+    }
+  };
 };
 const measure = async (canvas, show, render) => {
   const results = {};
@@ -170,7 +196,7 @@ for (const [key, mobile] of [["HQ-13", false], ["B1-10", true]]) {
     // A separate artwork editor would add its cutaway control and resize
     // the canvas. Toggle a single group on the same camera instead.
     const layout = JSON.stringify({ format: 1, room: key });
-    const hook = `root => (${attach})(root, ${JSON.stringify(art)}, ${JSON.stringify(key)})`;
+    const hook = `(root, opts) => (${attach})(root, opts, ${JSON.stringify(art)}, ${JSON.stringify(key)})`;
     const { plain, decorated } = await page.evaluate(`(${draw})("pilot-room", ${layout}, ${hook}, ${measure})`);
     assert.ok(plain.width && plain.height && plain.width === decorated.width && plain.height === decorated.height);
     assert.deepEqual(page.logs, []);

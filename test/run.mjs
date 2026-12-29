@@ -65138,7 +65138,16 @@ const raceRigChecks = async () => {
   // Both mesh programs changed on purpose: fewer values go down for each vertex (gl-renderer.js, above vParams).
   // Putting just those back must recover every previous byte.
   const restored = (text, swaps) => swaps.reduce((from, [now, was]) => from.split(now).length === 2 ? from.replace(now, () => was) : "", text);
-  const vertex = restored(context.window.__ordinaryRigProof[0], [
+  // Pin the opt-in room finishes and keep every earlier shader proof.
+  // Removing only the room code must recover the previous shader bytes.
+  const priorVertex = context.window.__ordinaryRigProof[0]
+    .replace(/\/\/ Personal room surfaces have no cave flags[^\n]*\n/, "")
+    .replace(/  \/\/ Room faces use a separate range[^\n]*\n[^\n]*\n  if \(aColor\.a <= -130\.0\) \{\n[\s\S]*?\n  \}\n/, "");
+  const priorFragment = context.window.__ordinaryRigProof[1]
+    .replace(/#ifndef PLAIN\n\/\/ Face-local grain[\s\S]*?\n#endif\n/, "")
+    .replace("  if (vMatrixMarks < 0.0) base = roomFinish(base, -vMatrixMarks, n);\n  float marks = max(vMatrixMarks, 0.0);\n", "")
+    .replace("floor(marks *", "floor(vMatrixMarks *").replaceAll("mod(marks,", "mod(vMatrixMarks,");
+  const vertex = restored(priorVertex, [
     [`// A phone's GPU keeps every value passed to the fragments for each vertex it draws, so none goes down that a fragment
 // can work out, and a portal, which has no colour of its own, sends its view in vColor.
 flat out vec4 vParams;
@@ -65174,7 +65183,7 @@ flat out float vSmokeOpacity;
   vShadow = uLightViewProj * w;
 `],
     ["uniform float uCanvasSurface;\n", "uniform mat4 uLightViewProj;\nuniform float uCanvasSurface;\n"]]);
-  const wholeFragment = restored(context.window.__ordinaryRigProof[1], [
+  const wholeFragment = restored(priorFragment, [
     [`// Its z below zero is a smoke puff's opacity; every other use reads that as zero.
 flat in vec4 vParams;
 uniform mat4 uLightViewProj;
@@ -65231,6 +65240,10 @@ uniform mat4 uLightViewProj;
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
+    ordinaryHashes[0] === "1349996a440ec72fa53c0380f7130c8f0bbc32b73636d95fbebcfe971363180d" &&
+    ordinaryHashes[1] === "8d28a8ef27d19f812d733c0f8f4d241efee16a482c2319cab0be267ef67385ff" &&
+    createHash("sha256").update(priorVertex).digest("hex") === "f71cf200395fc1410b2b3f39e262bb62db0adb54a334d79578b334ab69317288" &&
+    createHash("sha256").update(priorFragment).digest("hex") === "6a5c8615db559f8466dbe82c6e0f2c28fc7f5de15a6589de07320da1ced36229" &&
     affineVertex !== vertex && createHash("sha256").update(affineVertex).digest("hex") === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
     createHash("sha256").update(glassFragment).digest("hex") === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
