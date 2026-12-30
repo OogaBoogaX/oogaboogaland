@@ -5706,6 +5706,42 @@ const characterChecks = async () => {
     record("kept pieces: fitted clothes, signs and walking shapes stay packed, and a copy of a sign is its own loose mesh", clothes > 20 && !loose.length && scaled,
       JSON.stringify({ clothes, loose, scaled }));
   }
+  // Painting a torso step gave it a list of faces of its own, and a body wearing an outfit painted each step it showed a
+  // second time: with a few gorillas at work that cost a phone about 6 MB.
+  {
+    const D = BL.clankerDress, M = BL.clankerModel, rows = {};
+    for (const outfit of ["lab", "suit0"]) {
+      const bare = M.rig(M.sets.B, "ape"), rig = D.look("ape:" + outfit, () => {}), steps = Array.from({ length: rig.weldGeos.length }, (_, k) => M.weld(rig, k)), plain = steps.map((_, k) => M.weld(bare, k));
+      const records = new Set(steps.slice(1).flatMap(g => g.faces)), again = steps.every(g => g.restyle(g) === g) && rig.chestWeld.restyle(rig.chestWeld) === rig.chestWeld;
+      // Each face still wears exactly what the outfit's rule says where that step holds it.
+      const rule = D.OUTFITS[outfit], exact = steps.every((g, k) => g.verts === plain[k].verts && g.faces.length === plain[k].faces.length && g.faces.every((f, n) => {
+        const base = plain[k].faces[n], V = g.verts, mid = [0, 1, 2].map(c => base.i.reduce((sum, i) => sum + V[i * 3 + c], 0) / base.i.length), r = rule("belly", ...mid);
+        return base.i === f.i && base.ang === f.ang && isDeepStrictEqual(Array.from(f.color), Array.from(r ? r.c : base.color)) && (f.emissive || 0) === ((r ? r.e : base.emissive) || 0); }));
+      rows[outfit] = { steps: steps.length, faces: steps[1].faces.length, records: records.size, again, exact };
+    }
+    record("clanker outfits: painted torso steps share the faces painted alike, and one already painted is not painted again", Object.values(rows).every(r => r.steps === 41 && r.exact && r.again && r.records < r.faces * 3), JSON.stringify(rows));
+  }
+  // Every pose a gorilla is drawn from is remembered, up to 1,600 a form. Each held the torso's live sleeve corner by
+  // corner, four copies of every point: 11 KB a pose, 8 MB after a few seconds with four gorillas at work.
+  {
+    let clock = 0;
+    Object.assign(context, { performance: { now: () => clock } });
+    runGame(await readFile(join(root, "src/js/clanker-body.js"), "utf8"), context);
+    const M = BL.clankerModel, gorilla = BL.agent.create({ managed: true, groundAt: () => 0 }), native = M.rig(M.sets.B, "ape"), shapes = new Set();
+    const step = (speed, motion = {}) => { clock += 50; gorilla.poseManaged(0.05, 0, 0, 0, 0, speed, false, false, "", motion); BL.scene.updateWorld(gorilla.root); };
+    const drawn = () => { let found = null; const walk = (node) => { if (node.geometry?.dynamic && node.geometry.verts.length === native.sleeveLive.g.verts.length) found = node.geometry; for (const child of node.children) walk(child); }; walk(gorilla.root); return found; };
+    step(0);
+    for (let i = 0; i < 40; i++) step(0);
+    const sleeve = drawn(), map = native.sleeveLive.map, fitted = () => { const first = new Map(); for (let v = 0; v < map.length; v++) { const at = Array.from(sleeve.verts.slice(v * 3, v * 3 + 3)).join(); if (first.has(map[v]) && first.get(map[v]) !== at) return false; first.set(map[v], at); } return first.size * 3 === native.sleeveLive.ring.length; };
+    // Standing still it is one remembered pose, so its sleeve is exactly the one the model makes for that stance.
+    M.pose(native, 0, null, {}); const rest = sleeve.verts.every((v, i) => Math.abs(v - native.sleeveLive.g.verts[i]) < 1e-6);
+    let joined = fitted();
+    for (let i = 0; i < 160; i++) { step(i < 60 ? 0.9 : i < 100 ? 2.8 : 0, i < 100 ? {} : { climb: 1, climbBlend: Math.min(1, (i - 100) / 20), climbStride: i * 0.02 }); shapes.add(sleeve.verts.join()); joined &&= fitted(); }
+    const { samples, bytes } = BL.clankerBody.stats().forms.ape;
+    gorilla.dispose(); Object.assign(context, { performance });
+    record("clanker poses: a remembered pose holds each point of the live sleeve once, and the sleeve drawn from it stays whole and moves", samples > 50 && bytes / samples < 4096 && rest && joined && shapes.size > 40,
+      JSON.stringify({ samples, each: bytes / samples, rest, joined, shapes: shapes.size }));
+  }
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });

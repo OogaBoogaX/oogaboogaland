@@ -91,17 +91,27 @@
     return { has: (k) => map.has(k), get: (k) => { const read = map.get(k); return read && read(); }, set: (k, v) => { map.set(k, () => v); return v; } }; };
   // A copy of a geometry with its faces recoloured by a rule; cached by geometry and outfit.
   const paints = new WeakMap();
+  // What a mesh already wears (region and outfit), so it is not painted the same again; and the lists of faces an outfit
+  // has made of one bare list: a form's torso steps share theirs (clanker-model.js), and a face or a whole list painted
+  // as before is the one made before.
+  const wears = new WeakMap(), coats = new WeakMap();
+  const alike = (face, color, emissive) => face.emissive === emissive && face.color.length === color.length && face.color.every((v, k) => v === color[k]);
   // (`through`: the code rain's frames under the cloth, the cloth tinted a little toward each drop and glowing faintly
   // with it, so the glyphs show through muted)
   const THROUGH = 0.4;
   const painted = (geo, region, outfit, through = false, form = null) => {
     if (!geo || !geo.faces) return geo; let per = paints.get(geo); if (!per) paints.set(geo, per = sources()); const key = region + "/" + outfit + (through ? "/through" : ""); if (per.has(key)) return per.get(key);
+    if (wears.get(geo) === key) return geo;
     const V = geo.verts, rule = OUTFITS[outfit], scale = geo.faces.some((f) => f.color.some((v) => v > 1)) ? 1 : 1 / 255;
-    let changed = false;
-    const faces = geo.faces.map((f) => { let x = 0, y = 0, z = 0; for (const i of f.i) { x += V[i * 3]; y += V[i * 3 + 1]; z += V[i * 3 + 2]; } const n = f.i.length;
+    let changed = false, lists = null;
+    if (!through) { let made = coats.get(geo.faces); if (!made) coats.set(geo.faces, made = sources()); lists = made.get(key) || made.set(key, []); }
+    let faces = geo.faces.map((f, at) => { let x = 0, y = 0, z = 0; for (const i of f.i) { x += V[i * 3]; y += V[i * 3 + 1]; z += V[i * 3 + 2]; } const n = f.i.length;
       const r = rule(region, x / n, y / n, z / n); if (!r) return f; changed = true;
       if (through) return { ...f, color: r.c.map((v, i) => (v * (1 - THROUGH) + f.color[i] / scale * THROUGH) * scale), emissive: (r.e || 0) * (1 - THROUGH) + (f.emissive || 0) * THROUGH };
-      return { ...f, color: r.c.map((v) => v * scale), emissive: r.e }; });
+      const color = r.c.map((v) => v * scale);
+      for (const list of lists) if (list[at] !== f && alike(list[at], color, r.e)) return list[at];
+      return { ...f, color, emissive: r.e }; });
+    if (changed && lists) { const same = lists.find((list) => list.every((f, at) => f === faces[at])); if (same) faces = same; else lists.push(faces); }
     // (a mesh the outfit leaves as it is stays the same mesh; a painted one names the mesh it restyles, and paints each
     // frame of the glyph form's code rain over it the same way (clanker-model.js r.rain), so the rain still runs where
     // the cloth leaves the glyphs bare, and faintly through the cloth; a body mesh swapped in by the body's `swap` is
@@ -116,6 +126,7 @@
         if (!fit(x / n, y / n, z / n, D)) continue; for (const i of f.i) { W[i * 3] += D[0]; W[i * 3 + 1] += D[1]; W[i * 3 + 2] += D[2]; } }
       // (and all muted toward the jacket's own colour, as they show through it, not the belt's or shirt's under it)
       const J = rule("chest", 0, 0.3, -1); out = { ...out, verts: W, faces: geo.faces.map((f) => ({ ...f, color: J.c.map((v, i) => (v * (1 - THROUGH) + f.color[i] / scale * THROUGH) * scale), emissive: (J.e || 0) * (1 - THROUGH) + (f.emissive || 0) * THROUGH })) }; }
+    if (changed) wears.set(out, key);
     per.set(key, out); return out; };
   const jacketed = (outfit) => !!LEAN_PIECES[outfit] && outfit !== "waiter";
   const REGION = { chest: "chest", armR: "arm", armL: "arm", foreR: "fore", foreL: "fore", legR: "leg", legL: "leg", shinR: "shin", shinL: "shin", shinRFoot: "foot", shinLFoot: "foot", head: "head" };
@@ -124,7 +135,7 @@
   // of the old ones go with them.
   const clips = new WeakMap();
   const clipped = (geo, plane) => { if (!geo || !geo.faces) return geo; let per = clips.get(geo); if (!per) clips.set(geo, per = new WeakMap());
-    let out = per.get(plane); if (!out) per.set(plane, out = { ...geo, clipPlane: plane }); return out; };
+    let out = per.get(plane); if (!out) { per.set(plane, out = { ...geo, clipPlane: plane }); if (wears.has(geo)) wears.set(out, wears.get(geo)); } return out; };
   // Every mesh of a rig through `fn(geometry, region)`: its parts, the chest's two meshes, the belly's pieces and the
   // torso welds, those made already and those made later (the rig's onWeld, chained after the body's own).
   const regionOf = (r, n) => n === r.weldNode || n === r.abdomenMesh || n === r.abdomenFour ? "belly" : REGION[Object.keys(r).find((k) => r[k] === n)] || null;
