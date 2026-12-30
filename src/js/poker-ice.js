@@ -74,7 +74,7 @@
     const cache=M.scopedMap();
     return (...args)=>{
       const key=JSON.stringify(args);
-      if(!cache.has(key))cache.set(key,build(...args));
+      if(!cache.has(key))cache.set(key,M.packed(build(...args)));
       return cache.get(key);
     };
   };

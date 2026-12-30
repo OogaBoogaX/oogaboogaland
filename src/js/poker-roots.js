@@ -173,7 +173,7 @@
     const nodules = M.merge(...chosen.flatMap(root => root.nodules.map(n => noduleOf(root, n, lite))));
     roots.smooth = true; roots.castShadow = false;
     nodules.smooth = true; nodules.castShadow = false; nodules.fogPierce = 1;
-    return [roots, nodules];
+    return [M.packed(roots), M.packed(nodules)];
   };
   const make = (lite, list) => {
     const chosen = keep(list, lite), [roots, nodules] = pair(chosen.filter(root => !root.cradle), lite);

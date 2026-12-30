@@ -46543,7 +46543,27 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
   record("poker watch: V at a table opens its players and board, which follow the game from across the room with nobody's cards shown before a showdown, fold, close, and lead to a seat there", r.offered && w.shown && !w.seated && w.active && w.moved && w.rows && w.backs && r.folded && r.closed && r.sat, JSON.stringify(r));
 } };
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
+const pokerSuitsStep = { name: "poker suits after a return", why: "regression: a hand left standing had its cards packed with the Den's furnishings on the way back in, and four suit colours then threw on the first of them", run: async b => {
+  const ready = await b.evaluate(`(() => {
+    const B = __ooga, P = BL.scenes.poker.debug.poker, standing = () => P.session.tables.flatMap(t => t.playing ? t.snapshot().board : []);
+    let n = 0; while (n++ < 300 && standing().length < 3) B.advance(0.4, 0.2);
+    B.go("lab"); return standing();
+  })()`);
+  const arrived = async id => { for (let i = 0; i < 300; i++) { if (await b.evaluate(`__ooga.scene === "${id}" && !__ooga.transitioning`)) return true; await b.sleep(100); } return false; };
+  const away = await arrived("lab"); await b.evaluate(`__ooga.go("poker")`); const back = await arrived("poker");
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, S = BL.pokerCards, on = new Set();
+    (function walk(n) { if (n.geometry) on.add(n.geometry); n.children.forEach(walk); })(BL.scenes.poker.root);
+    const cards = [...Array(52).keys()].map(c => S.geometry(c)).filter(g => on.has(g)), ink = () => cards.map(g => { const f = g.faces.find(f => f.suit); return f ? f.color.join() : "none"; });
+    const packed = cards.filter(g => C.storageOf(g)).length, two = ink();
+    let threw = ""; const press = v => { try { S.setSuits(v, g => __ooga.renderer.releaseGeometry(g)); } catch (e) { threw = String(e); } };
+    press(true); const four = ink(); press(false); const again = ink();
+    return { drawn: cards.length, packed, threw, took: cards.every((g, i) => (four[i] !== two[i]) === ([...Array(26).keys()].some(c => S.geometry(c) === g))), restored: again.join() === two.join() };
+  })()`);
+  record("poker suits after a return: the cards of a hand left standing stay plain on the way back in, and take four suit colours and give them back", away && back && ready.length >= 3 && r.drawn >= 3 && r.packed === 0 && !r.threw && r.took && r.restored, JSON.stringify({ ready, ...r }));
+} };
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
+scene("poker", { label: "suits after a return", query: "character=portlandhodl", steps: [pokerSuitsStep] });
 // A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck over space, in the fog
 // bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set).
 // Entry yields between builders. Observe the first draw of the room, when the renderer receives its visibility and fog.
@@ -46933,7 +46953,27 @@ const CANVAS_LEDGER = `(() => {
     return code.call(this, done, type, quality);
   };
 })()`;
-scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [{ name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
+const denPackedFurnishings = { name: "den packed furnishings", why: "regression: some 226,000 faces of Ember Den's still furnishings stood as objects for the whole visit, about 25 MB of a phone's memory", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const C = BL.compactGeometry, seen = new Set(), out = { packed: 0, plain: 0, rebuilt: 0, left: [] };
+    (function walk(node) {
+      const g = node.geometry;
+      if (g && g.faces && !seen.has(g)) {
+        seen.add(g);
+        const packed = C.storageOf(g);
+        if (packed) { out.packed += packed.count; out.rebuilt += packed.legacy.size; }
+        else if (g.faces.length > 100 && !g.dynamic && !g.characterPart) { out.plain += g.faces.length; out.left.push(g.faces.length); }
+      }
+      for (const child of node.children) walk(child);
+    })(BL.scenes.poker.root);
+    out.left = out.left.sort((a, z) => z - a).slice(0, 8);
+    // Kept for as long as the room is: the ice's templates and the lounge's hanging roots.
+    out.kept = [BL.pokerIce.icicles([[0, 0, 0], [1, 0, 0]], 3, 0.2, 7), ...Object.values(BL.pokerRoots.build(false))].every((g) => C.storageOf(g));
+    return out;
+  })()`);
+  record("den packed furnishings: the still furnishings and the templates kept beside them are typed lists, none read back into objects", r.packed > 1e6 && r.plain < 8000 && r.rebuilt === 0 && r.kept, JSON.stringify(r));
+} };
+scene("poker", { label: "den pictures", query: "character=portlandhodl", opts: { ...PHONE_SIZE, initScript: TEXTURE_LEDGER + ";" + CANVAS_LEDGER }, steps: [denPackedFurnishings, { name: "Den pictures on a phone", why: "regression: Ember Den painted the pictures of every hall while it opened, about 50 MB of canvases a phone held for halls not yet seen, and kept a seen picture's canvas beside its texture", run: async b => {
   const result = await b.evaluate(`(async () => {
     const live = window.__textures, root = BL.scenes.poker.root, R = __ooga.renderer;
     const until = async (test, turns = 900) => { for (let i = 0; i < turns && !test(); i++) { __ooga.advance(1 / 30, 1 / 30); await new Promise(done => setTimeout(done, 16)); } return !!test(); };

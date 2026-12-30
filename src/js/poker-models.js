@@ -868,6 +868,7 @@
     built.satoshiBay=yield* at(() => BL.pokerSatoshi.bay(lite));
     // The evening hall's haze takes nothing off what glows: the crystals and lanterns stay crisp down the hall.
     built.amber = built.crystals.map(amberCrystals);
+    for (const g of [...built.crystals, ...built.amber]) M.packed(g);
     for (const g of [...built.crystals, built.shade]) g.fogPierce = 1;
     cache.set(key, built); return built;
   };

@@ -6,6 +6,8 @@
 // sooner, so a phone never holds their faces and their GPU uploads at once: each piece as it is made (`built`), and the
 // rest of the graph before the director uploads it (`steps`); both leave it to `start` while the snapshot is storing.
 // The island packs its own graph with `steps` too, as it enters (scene-hub.js), which is why this file is not deferred.
+// So does Ember Den (scene-poker.js), whose furnishings are many and small: it asks for every mesh over 100 faces, with its
+// points exact (`least`, `precision`).
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
@@ -15,23 +17,24 @@
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 30));
   let run = 0;
   const stop = () => { run++; };
-  // A mesh that changes as it is drawn, or one of a character's (the crew's own systems read those), stays plain.
-  const heavy = (g) => g.faces.length > LEAST && !g.dynamic && !g.characterPart && !BL.compactGeometry.storageOf(g);
-  const gather = (node, seen, skip) => {
+  // A mesh that changes as it is drawn, one whose faces are coloured again in place (`repainted`, the playing cards), or
+  // one of a character's (the crew's own systems read those), stays plain.
+  const heavy = (g, least = LEAST) => g.faces.length > least && !g.dynamic && !g.repainted && !g.characterPart && !BL.compactGeometry.storageOf(g);
+  const gather = (node, seen, skip, least) => {
     if (skip && skip.includes(node)) return seen;
     const g = node.geometry;
-    if (g && g.faces && heavy(g)) seen.add(g);
-    for (const c of node.children) gather(c, seen, skip);
+    if (g && g.faces && heavy(g, least)) seen.add(g);
+    for (const c of node.children) gather(c, seen, skip, least);
     return seen;
   };
   // `skip`: branches left as they are, their meshes edited in place or their points wanted exact (packed ones are
   // single precision).
-  const steps = function* (root, slice, skip = null) {
+  const steps = function* (root, slice, skip = null, { least = LEAST, precision = 32 } = {}) {
     const C = BL.compactGeometry;
     if (!C || !C.enabled || BL.keepSnapshot?.busy) return;
-    for (const g of gather(root, new Set(), skip)) {
+    for (const g of gather(root, new Set(), skip, least)) {
       yield* BL.buildTasks.pause(slice);
-      C.pack(g, { immutable: true, renderOnly: true });
+      C.pack(g, { immutable: true, renderOnly: true, precision });
     }
   };
   // A builder's finished pieces, `value` a mesh or any nest of lists and records of them, packed as they are made: their
