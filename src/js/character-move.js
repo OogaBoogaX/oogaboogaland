@@ -1,5 +1,5 @@
 // The owner's migration card (docs/review-notices.md). One node moves between the desktop pop-up and
-// the pinned bell row. Only an unpublished cast look needs a download. The private status read supplies
+// the bell row. Only optional backups can be dismissed. The private status read supplies
 // layout hints, and Check now rechecks even a rename or source-only push without a body revision.
 (() => {
   "use strict";
@@ -53,10 +53,11 @@
     const uncertain = !problem && !!repository && "migration" in data && (pending || !migration || migration.source === null ||
       paths.some(path => typeof files[path] !== "boolean"));
     const needed = problem ? !!(repository || published || publish) : publish || published && (rename || upgrade || source || gaps.length > 0);
+    const optional = !problem && !rename && !upgrade && (source || gaps.length > 0);
     const live = published && !problem && progress?.live === true;
     const reviewed = live && progress.reviewedBackup === true;
     const checked = live && !needed && !uncertain && migration?.standard === 2 && !!repository;
-    return { needed, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, problem,
+    return { needed, optional, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, problem,
       live, reviewed, checked, held: progress?.live === false, error: error || (problem ? "Your current revision is on hold." : ""),
       pinned, missing: gaps.map(path => "character/" + named + "/" + path).join(", "), labels: gaps.map(path => assets[path]).join(", ") };
   };
@@ -89,6 +90,8 @@
   const ASKED_MS = 2 * 86400000, askedKey = (id) => `oogaboogaland.move-asked.${id}`;
   const askedLately = (id) => { try { const ago = Date.now() - Number(localStorage.getItem(askedKey(id))); return ago >= 0 && ago < ASKED_MS; } catch { return false; } };
   const remember = (id, on) => { try { if (on) localStorage.setItem(askedKey(id), String(Date.now())); else localStorage.removeItem(askedKey(id)); } catch { /* This visit still looks. */ } };
+  const backupKey = (id) => `oogaboogaland.move-backups.${id}`;
+  const backupsOff = (id) => { try { return localStorage.getItem(backupKey(id)) === "off"; } catch { return false; } };
   const WAITING = "Paste it to your clanker. Your Ooga file is in Downloads.";
   const fileOf = (handle) => `${handle}-ooga.json`;
   const renamePrompt = (login, repositoryId) => `Please rename my GitHub repository ${login}/ooga-characters to ${login}/ooga. Verify you are signed in as ${login} and own it.${repositoryId ? ` Only rename repository ID ${repositoryId}. If it is already named ooga, just confirm that.` : ""} If ooga is taken or you are unsure, stop and tell me. Confirm with me before renaming in place. Keep its ID, history, settings, branches and every file unchanged. No rebaking or pushing. Verify the same repository ID and default branch commit after renaming.`;
@@ -160,6 +163,7 @@
   // `onChange` hears the notice come and go. `fixture` shows it with no account (?debug=1&reviews=fixture&move=1).
   const create = ({ onChange, fixture = false }) => {
     const net = BL.net;
+    let dismissed = false;
     let account = 0, needed = false, found = null, disposed = false, asked = 0, node = null, status = null, go = null, first = null, ask = null, text = null, timer = 0, looks = 0;
     const own = () => fixture ? { handle: "Your-Ooga" } : net.ownCharacter();
     const element = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text) n.textContent = text; return n; };
@@ -194,6 +198,12 @@
       go.type = "button";
       go.addEventListener("click", move);
       node.append(go);
+      if (found.optional) {
+        const card = node, hide = element("button", "menu-button notification-move-dismiss", "Dismiss backup reminders");
+        hide.type = "button";
+        hide.addEventListener("click", () => { if (card === node) dismiss(); });
+        node.append(hide);
+      }
       if (!found.publish || found.problem) {
         node.classList.add("notification-rename");
         node.append(away);
@@ -217,20 +227,33 @@
     const roomProblem = () => needed && (found.problem === "room" || found.error?.startsWith("Room changed during publication") === true);
     const settle = (next) => {
       const hadRoomProblem = roomProblem();
-      const changed = needed && next.needed && Object.keys(next).some(key => found[key] !== next[key]);
+      const show = next.needed && !(dismissed && next.optional);
+      const changed = needed && show && Object.keys(next).some(key => found[key] !== next[key]);
       if (changed) { node.remove(); node = null; }
       found = next;
       const was = needed;
       if ((was || askedLately(account)) && next.checked)
         BL.hud?.toast?.(next.reviewed ? "Ooga live. Backup files found. OBL has a reviewed offline copy."
           : "Ooga live. Backup files found. Check their contents locally.", "move");
-      needed = next.needed;
+      needed = show;
       if (needed) { if (!node) build(); paint(); }
       if (!needed || next.problem === "wait") { stopLooking(); remember(account, false); }
       if (was !== needed || changed) {
         if (!needed) node = null;
         onChange(hadRoomProblem && !roomProblem());
       }
+    };
+    const dismiss = () => {
+      if (disposed || !needed || !found.optional) return;
+      dismissed = true;
+      settle(found);
+      try { localStorage.setItem(backupKey(account), "off"); }
+      catch { BL.hud?.toast?.("Backup reminders hidden for this visit. This browser couldn’t save the setting.", "move"); }
+    };
+    const onStorage = (event) => {
+      if (!account || event.key !== backupKey(account)) return;
+      dismissed = event.newValue === "off";
+      if (dismissed && needed && found.optional) settle(found);
     };
     const request = async (sync, who, id) => {
       const ticket = ++asked;
@@ -314,7 +337,8 @@
       // Optional backups and metadata retries can follow the synced head without spending daily file checks.
       const sync = !automatic || found.publish || found.rename || found.upgrade || !!found.problem;
       try { next = await request(sync, who, id); } catch { /* Offer a retry below. */ }
-      if (disposed || id !== account || !needed) return;
+      // A check already in flight when the owner dismisses a backup may still find a publishing problem.
+      if (disposed || id !== account || (!needed && !next?.needed)) return;
       if (next) {
         settle(next);
         if (!next.needed) {
@@ -337,19 +361,22 @@
       const me = net.state.me, id = me ? me.id : 0;
       if (id === account || fixture) return;
       account = id; asked++;
+      dismissed = !!id && backupsOff(id);
       if (needed) { needed = false; node = null; stopLooking(); onChange(); }
       found = null;
       // Repository-only players can rename without a source file in the island.
       if (id && net.state.characterRepos && own()) look();
       else if (id && !net.state.characterRepos) account = 0;
     };
+    window.addEventListener("storage", onStorage);
     const offNet = net.subscribe(onNet);
     const offLive = BL.characterLive?.subscribe((handle) => { if (account && own()?.handle.toLowerCase() === handle.toLowerCase()) look(); });
     if (fixture) settle({ needed: true, publish: true, install: "https://github.com/apps/obl-characters/installations/new", repository: "", error: "" });
     else onNet();
     return { get needed() { return needed; }, get roomProblem() { return roomProblem(); },
+      get dismissible() { return needed && found.optional; }, dismiss,
       get title() { return titleOf(found); }, get node() { return node; },
-      dispose: () => { disposed = true; stopLooking(); offNet(); offLive?.(); } };
+      dispose: () => { disposed = true; stopLooking(); window.removeEventListener("storage", onStorage); offNet(); offLive?.(); } };
   };
   BL.characterMove = { create, read, blocked, promptOf, renamePrompt, bakeOwn, summaryOf };
 })();

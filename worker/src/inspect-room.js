@@ -1,6 +1,7 @@
 // Room-only detail for a continuous Inspector watch, discarded on sleep or at the end of the lease. No timers,
 // retained player or socket references, account IDs or message contents. Fixed names bound malformed traffic.
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
+import { venueName } from "./socket-home.js";
 const TYPES = new Set(["pose", "here", "visible", "hub", "body", "zone", "back", "travel", "hp", "prop", "hand",
   "react", "chat", "pm", "link", "link-all", "call", "mute", "studio", "chalk", "gallery-lift", "suite",
   "binary", "community", "site-roster-resync", "rejected", "unknown"]);
@@ -181,5 +182,55 @@ export function islandPressure(env, name, from) {
       return latest;
     },
     read(now) { return latest && now >= latest.at && now - latest.at <= 5000 ? latest : undefined; },
+  };
+}
+
+// A player's crossing between Rooms, or an upgrade that failed, as one `move` line: from which Room to which, how it
+// ended and how long this Room took over it. `open()` is the upgrade itself. A destination tells what opened a socket.
+// What never did is told by the numbered home, which every upgrade passes first and which alone hears a destination
+// that does not answer. A reconnect that ends where it began has its own `join`, `resume` or `full` line.
+export async function crossing(room, request, who, open) {
+  // An upgrade held by the lease of a home. Without one, a single Room has nowhere else to come from.
+  who.from = who.seat?.source;
+  if (!room.inspect.on || !who.from) return open();
+  // Where a home sends an upgrade (room.js `joinRoom`); a venue keeps all it is sent.
+  const own = room.ctx.id.name, params = new URL(request.url).searchParams;
+  const asked = params.get("zone") === "emberden-aquarium" ? "emberden-aquarium" : params.get("room");
+  const sent = room.islandName && venueName(asked) ? asked : own;
+  const began = Date.now(), here = sent === own;
+  const tell = (result, why) => {
+    // Read now: an upgrade that waited behind another of its account starts from where that one ended (`joinRoom`).
+    // So does one a drain's home sent on to HQ (`who.to`).
+    const { from, to = sent } = who;
+    if (from === to && (result === "arrived" || result === "full")) return;
+    room.inspect.event("move", who, { from, to, home: "island:" + who.seat.home, result, ms: Date.now() - began, ...(why ? { why } : {}) });
+  };
+  let reply;
+  try { reply = await open(); }
+  catch (error) {
+    if (room.islandName) tell("failed", String(error?.name || "error"));
+    throw error;
+  }
+  if (reply.status !== 101) {
+    // One of the Room's own fixed answers.
+    if (room.islandName) tell("refused", await reply.clone().text());
+  } else if (here) {
+    const p = room.players.get(who.id);
+    // Nobody here: a drain's home sent a reload on to HQ, which tells its own.
+    if (who.refused || p) tell(who.refused || (p.seat === who.seat ? "arrived" : "replaced"));
+  }
+  return reply;
+}
+
+// How many other bodies this Room shows a player in each zone, by the rule its own pages draw by (`together`).
+export function othersHere(zones, together) {
+  const totals = new Map();
+  return (zone, own) => {
+    if (!totals.has(zone)) {
+      let n = 0;
+      for (const [other, bodies] of zones) if (together(zone, other)) n += bodies;
+      totals.set(zone, n);
+    }
+    return totals.get(zone) - (own ? 1 : 0);
   };
 }

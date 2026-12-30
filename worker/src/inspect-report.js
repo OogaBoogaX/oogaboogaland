@@ -11,7 +11,7 @@
 // watching (`watchUntil`), which is how an object learns to send its per-socket rows; memory goes with hibernation, so
 // the first report after a wake learns it again.
 import { listed, listedIds } from "./allowlist.js";
-import { roomMetrics, islandPressure, venueWire } from "./inspect-room.js";
+import { roomMetrics, islandPressure, venueWire, crossing, othersHere } from "./inspect-room.js";
 
 export const INSPECT_FEATURE = "inspect-v1";
 export const INSPECTOR_NAME = "global";
@@ -69,7 +69,7 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
 
   return {
     on,
-    islandPressure, venueWire,
+    islandPressure, venueWire, crossing, othersHere,
     startedAt: Date.now(),
     get meter() { return active(); },
     watched: () => on && watched(Date.now()),

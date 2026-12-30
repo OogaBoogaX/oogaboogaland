@@ -1,5 +1,5 @@
 // The island's saved form: the same snapshot with its repetitive parts (the voxel grid's runs, the mesh's vertices and
-// faces, the cut window pieces) as columns of small indices into a table of distinct values. Nothing is rounded:
+// faces) as columns of small indices into a table of distinct values. Nothing is rounded:
 // `unpack` gives back every number bit for bit, every face key in its order, and the arrays pieces share, shared. As
 // plain objects the island took several times the room and private windows refused to store it. The Worker packs
 // (terrain-worker.js), the page unpacks as it restores (terrain-snapshot.js, whose `validate` still judges the result).
@@ -67,7 +67,7 @@
     return out;
   };
   const pack = (snapshot) => {
-    const { gridData, geometry, windowColumns, ...rest } = snapshot, { verts, faces, ...mesh } = geometry;
+    const { gridData, geometry, ...rest } = snapshot, { verts, faces, ...mesh } = geometry;
     let count = 0;
     for (const face of faces) count += face.i.length;
     const corners = fit(verts.length / 3, count), sizes = new Uint8Array(faces.length);
@@ -77,21 +77,7 @@
       sizes[n] = i.length;
       for (let k = 0; k < i.length; k++) corners[at++] = i[k];
     }
-    // A column is a hole, or holds its pieces; every piece's vertices view one pool.
-    const pieces = [], perColumn = new Uint16Array(windowColumns.length);
-    for (let n = 0; n < windowColumns.length; n++) if (windowColumns[n]) {
-      perColumn[n] = windowColumns[n].length + 1;
-      for (const piece of windowColumns[n]) pieces.push(piece);
-    }
-    const pool = pieces.length ? new Float64Array(pieces[0].vertices.buffer) : new Float64Array(0);
-    const starts = new Uint32Array(pieces.length), lengths = new Uint32Array(pieces.length);
-    for (let n = 0; n < pieces.length; n++) {
-      const { vertices } = pieces[n];
-      if (vertices.buffer !== pool.buffer) throw new Error("Unpackable terrain window");
-      starts[n] = vertices.byteOffset / 8; lengths[n] = vertices.length;
-    }
-    return { packed: 1, options: rest.options, rest, mesh, grid: runs(gridData), verts: doubles(verts), corners, sizes, faces: table(faces, "i"),
-      windows: { perColumn, pool: doubles(pool), starts, lengths, pieces: table(pieces, "vertices") } };
+    return { packed: 1, options: rest.options, rest, mesh, grid: runs(gridData), verts: doubles(verts), corners, sizes, faces: table(faces, "i") };
   };
   const expand = ({ values, index }) => {
     const out = new Float64Array(index.length);
@@ -99,7 +85,7 @@
     return out;
   };
   const unpack = (saved) => {
-    const { SX, SY, SZ } = BL.terrain.SNAPSHOT, { rest, mesh, grid, corners, sizes, windows } = saved;
+    const { SX, SY, SZ } = BL.terrain.SNAPSHOT, { rest, mesh, grid, corners, sizes } = saved;
     if (grid.size !== SX * SY * SZ) throw new Error("Invalid terrain gridData");
     const gridData = new Uint8Array(grid.size);
     for (let n = 0, at = 0; n < grid.values.length; n++) gridData.fill(grid.values[n], at, at += grid.lengths[n]);
@@ -110,11 +96,7 @@
       corner += size;
       return { i: size === 4 ? [corners[at], corners[at + 1], corners[at + 2], corners[at + 3]] : Array.from(corners.subarray(at, corner)) };
     });
-    const pool = expand(windows.pool);
-    const pieces = rows(windows.pieces, n => ({ vertices: pool.subarray(windows.starts[n], windows.starts[n] + windows.lengths[n]) }));
-    const windowColumns = new Array(windows.perColumn.length);
-    for (let n = 0, at = 0; n < windowColumns.length; n++) if (windows.perColumn[n]) windowColumns[n] = pieces.slice(at, at += windows.perColumn[n] - 1);
-    return { ...rest, gridData, windowColumns, geometry: { ...mesh, verts: expand(saved.verts), faces } };
+    return { ...rest, gridData, geometry: { ...mesh, verts: expand(saved.verts), faces } };
   };
   BL.terrainPack = { pack, unpack };
 })();

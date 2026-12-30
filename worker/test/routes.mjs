@@ -26,6 +26,7 @@ import { GAME_KINDS, gameName } from "../src/games.js";
 import * as inspectReport from "../src/inspect-report.js";
 import * as cpuModel from "../src/cpu-model.js";
 import { PAGE } from "../src/inspect-page.js";
+import { TOPOLOGY_PAGE } from "../src/topology-page.js";
 import * as equipmentModel from "../src/equipment-model.js";
 import { equipmentHatArchive, equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
@@ -61,13 +62,13 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "retiredCharacterAsset", "serviceSession", "asPlayer", "asWatcher"]);
   Object.assign(http, socketRoutes, worldHomes);
   const app = load("character-app", {}, ["appConfigured", "appJwt", "appRead", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
-  const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...bedroomLayouts, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll"]);
+  const repos = load("character-repos", { ...revisions, ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...bedroomLayouts, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "dropUnnamed", "publishedDigests", "forgetFiles", "invalidateFiles", "announce", "withdrawAll", "withdrawalStatements", "previewRepositoryCharacter"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);
-  const moderation = load("character-moderation", { ...revisions, ...mainRoom, ...http, ...db, ...repos, ...joining, teamMember, revokeChats, CAST_ROWS: cast }, ["handleCharacterModeration", "pruneCharacterReports"]);
+  const moderation = load("character-moderation", { ...revisions, ...mainRoom, ...http, ...db, ...repos, ...joining, teamMember, revokeChats, CAST_ROWS: cast }, ["canBan", "handleCharacterModeration", "pruneCharacterReports"]);
   const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName, floorRoom }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "keptSeat", "SUMMARY_MAX_AGE"]);
   const reviewNotices = load("review-notices", http, ["handleGithubWebhook", "handleReviews", "createWebhookHandler", "createReviewsHandler", "pruneReviewNotices", "storeNotice", "noticeFrom", "mergedFrom", "signedBy", "RETAIN", "CAP", "MERGED_BASE", "retainNoticeStatements", "bedroomNotice", "pushNoticeToRoom"]);
   const bedrooms = load("bedroom-access", { bedroomHost, bedroomsEnabled, ...socketRoutes, ...mainRoom, ...bedroomLayouts, ...http, ...reviewNotices }, ["handleBedroom", "bedroomAccess", "bedroomOf", "knockRoom"]);
-  const api = load("api", { bedroomsEnabled, refreshBedroomAccess: mainRoom.refreshBedroomAccess, ...bedrooms, ...cookies, ...db, ...http, ...equipmentModel, ...repos, ...joining, teamMember, announceRename, turnConfigured, GAME_KINDS, revokeChats, ...summaries }, ["handleApi"]);
+  const api = load("api", { bedroomsEnabled, refreshBedroomAccess: mainRoom.refreshBedroomAccess, ...bedrooms, ...cookies, ...db, ...http, ...equipmentModel, ...repos, ...joining, canBan: moderation.canBan, teamMember, announceRename, turnConfigured, GAME_KINDS, revokeChats, ...summaries }, ["handleApi"]);
   const equipment = load("equipment", { ...http, ...crypto, ...equipmentModel, equipmentHatArchive, equipmentHats, equipmentWardrobe }, ["handleEquipment", "handleEquipmentCatalog", "handleEquipmentHat", "handleWardrobeCatalog", "createEquipmentHandler"]);
   const donations = load("donations", http, ["handleDonations"]);
   const tess = load("tess", { ...http, Anthropic: anthropic, FACTS: facts, RULES }, ["handleTess", "pruneTess", "ask", "RESERVE"]);
@@ -76,7 +77,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const replays = load("cloud-hopper-replays", { ...http, ...replayStore, ...highscores }, ["handleCloudHopperReplays", "createReplayHandler"]);
   const plays = load("arcade-plays", http, ["handleArcadePlays", "createPlaysHandler", "countPlay", "readPlays"]);
   const reports = load("connection-reports", http, ["handleConnectionReports", "createConnectionReportHandler", "validConnectionReport", "pruneConnectionReports"]);
-  const inspect = load("inspect", { ...http, ...inspectReport, PAGE }, ["handleInspect"]);
+  const inspect = load("inspect", { ...http, ...inspectReport, PAGE, TOPOLOGY_PAGE }, ["handleInspect"]);
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);

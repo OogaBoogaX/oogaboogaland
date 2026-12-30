@@ -126,8 +126,8 @@
     };
     return { out, uint, raw, deltas, floats, palette };
   };
-  // Bound every count before allocating. The pack is made by OBL, and must describe
-  // a body that still fits the JSON budget after expanding all shared prefixes.
+  // Bound every count before allocating, including shared prefixes. Room
+  // submissions use the same codec with smaller mesh budgets.
   const PACK_BYTES = 2 * LIMITS.bytes;
   const invalidPack = () => { throw new Error("character: invalid pack"); };
   const reader = (b) => {
@@ -206,11 +206,11 @@
     const packed = Uint8Array.from(w.out);
     return JSON.stringify(unpack(packed)) === JSON.stringify(data) ? packed : null;
   };
-  const unpack = (packed) => {
+  const unpack = (packed, limits = LIMITS) => {
     if (packed.length > PACK_BYTES) invalidPack();
-    const r = reader(packed), header = r.raw(r.uint(LIMITS.bytes)), meshes = [];
+    const r = reader(packed), header = r.raw(r.uint(limits.bytes)), meshes = [];
     const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(header));
-    if (!Array.isArray(data?.geometries) || data.geometries.length > LIMITS.geometries) invalidPack();
+    if (!Array.isArray(data?.geometries) || data.geometries.length > limits.geometries) invalidPack();
     let points = 0, surfaces = 0, bytes = header.length;
     // A zero placeholder becomes a quoted base64 string.
     const encoded = size => 1 + 4 * Math.ceil(size / 3);
@@ -219,13 +219,13 @@
         || x.emissive !== undefined && x.emissive !== 0 || x.normals !== undefined && x.normals !== 0) invalidPack();
       const from = r.uint(meshes.length), o = meshes[from - 1];
       const verts = from && r.uint(o.verts.length), faces = from && r.uint(o.sizes.length), index = from && r.uint(o.index.length);
-      const v = r.uint((LIMITS.verts - points) * 3), f = r.uint(LIMITS.faces - surfaces), i = r.uint(f * LIMITS.faceVerts);
+      const v = r.uint((limits.verts - points) * 3), f = r.uint(limits.faces - surfaces), i = r.uint(f * LIMITS.faceVerts);
       if (v % 3 || verts % 3 || verts > v || faces > f || index > i || i < 3 * f) invalidPack();
       points += v / 3; surfaces += f;
       bytes += encoded(v * 4) + encoded(f) + encoded(i * 4) + encoded(f * 3);
       if (x.emissive !== undefined) bytes += encoded(f * 8);
       if (x.normals !== undefined) bytes += encoded(v * 4);
-      if (bytes > LIMITS.bytes) invalidPack();
+      if (bytes > limits.bytes) invalidPack();
       const m = { verts: new Float32Array(v), sizes: new Uint8Array(f), index: new Uint32Array(i), colors: new Uint8Array(f * 3) };
       if (from) {
         m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces));
@@ -784,6 +784,8 @@
     data.geometries.forEach((x, i) => {
       if (x.pointing !== undefined) { const hand = G[x.pointing]; G[i].pointing = () => hand; }
       if (x.tinted !== undefined) G[i].tinted = G[x.tinted];
+      // Nothing edits a restored mesh, so each is held packed, at the exact points the file has.
+      if (!G[i].dynamic) BL.compactGeometry?.pack(G[i], { immutable: true, renderOnly: true, precision: 64 });
     });
     const N = data.nodes.map((x) => {
       const n = createNode({ position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: x.rotation[0], y: x.rotation[1], z: x.rotation[2] },

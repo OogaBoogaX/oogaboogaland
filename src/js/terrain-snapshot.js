@@ -21,7 +21,7 @@
       birdseyeWindowMask: [Uint8Array, columns], birdseyeWindowTops: [Float32Array, columns * 4],
       birdseyeWindowCeilings: [Float32Array, 4], sightColumnWork: [Uint8Array, columns] };
     for (const [name, [Type, count]] of Object.entries(arrays)) if (!(state[name] instanceof Type) || state[name].length !== count) throw new Error(`Invalid terrain ${name}`);
-    if (!Array.isArray(state.windowColumns) || state.windowColumns.length !== columns || !(state.geometry?.verts instanceof Float64Array)
+    if (!(state.geometry?.verts instanceof Float64Array)
       || state.geometry.verts.length % 3 || !Array.isArray(state.geometry.faces) || state.geometry.faces.length > 200000 * area) throw new Error("Invalid terrain geometry");
     const vertices = state.geometry.verts.length / 3;
     for (const face of state.geometry.faces) if (!Array.isArray(face.i) || face.i.length < 3 || face.i.length > 72
@@ -31,9 +31,18 @@
       || !Array.isArray(state.rockCaves?.regions) || !Array.isArray(state.headquartersRamps) || !Array.isArray(state.headquartersRooms)
       || !Array.isArray(state.headquartersWindows) || !Array.isArray(state.mouths) || !Array.isArray(state.masterList)
       || !Array.isArray(state.basement?.ramps) || !Array.isArray(state.basement?.rooms) || !state.basement.hole) throw new Error("Invalid terrain query data");
-    for (const pieces of state.windowColumns) if (pieces) for (const piece of pieces) {
-      if (!(piece.vertices instanceof Float64Array) || piece.vertices.length % 3 || !(piece.triangles?.i instanceof Uint16Array)
-        || piece.triangles.i.length % 3 || !piece.triangles.i.every(i => i < piece.vertices.length / 3)) throw new Error("Invalid terrain window");
+    const w = state.windowPieces, pieces = w?.minY?.length, points = w?.points?.length;
+    const codes = (of, table) => ArrayBuffer.isView(of) && of.length === pieces && of.every(id => id < table?.length);
+    if (!ArrayBuffer.isView(w?.first) || w.first.length !== columns + 1 || w.first[0] || w.first[columns] !== pieces || !w.first.every((at, n) => !n || at >= w.first[n - 1])
+      || !(w.minY instanceof Float32Array) || !(w.cave instanceof Uint8Array) || w.cave.length !== pieces || !(w.coordinates instanceof Float64Array)
+      || !(w.starts instanceof Uint32Array) || w.starts.length !== pieces + 1 || w.starts[0] || w.starts[pieces] !== points
+      || !(w.sightOffset instanceof Uint32Array) || w.sightOffset.length !== pieces || !(w.sightCount instanceof Uint8Array) || w.sightCount.length !== pieces
+      || !w.points.every(id => id < w.coordinates.length) || !codes(w.layoutOf, w.layouts) || !codes(w.cutOf, w.cuts) || !codes(w.colorOf, w.colors)
+      || !w.layouts.every(({ i }) => i instanceof Uint16Array && i.length % 3 === 0)) throw new Error("Invalid terrain window");
+    const corners = w.layouts.map(({ i }) => i.reduce((top, k) => Math.max(top, k + 1), 0) * 3);
+    for (let n = 0; n < pieces; n++) {
+      const length = w.starts[n + 1] - w.starts[n];
+      if (!(length >= corners[w.layoutOf[n]]) || length % 3) throw new Error("Invalid terrain window");
     }
     for (const region of state.rockCaves.regions) if (!(region.data instanceof Uint8Array) || ![region.x, region.y, region.z, region.sx, region.sy, region.sz].every(Number.isInteger)
       || region.x < 0 || region.y < 0 || region.z < 0 || region.x + region.sx > c.SX || region.y + region.sy > c.SY || region.z + region.sz > c.SZ

@@ -10,7 +10,8 @@
 // names (`people`, at most PEOPLE_MAX a chat), and every page and Ooga Chat member hears the whole list, players left
 // out, each account once and speaking if they speak in any chat, at most PEOPLE_MAX, by name (`{ t: "chat-people",
 // people: [{ id, login, display, speaking }] }`, the welcome's `chatPeople`), whenever it changes. The Room
-// keeps the entries (ids too) in memory and in storage, so a hibernation wake keeps them, until the chat ends. Only
+// keeps the entries (ids too) in memory and in storage, so a hibernation wake keeps them, until the chat ends. A numbered
+// home or venue has its copy from `island` in memory alone, and stores only the chats' own ids (island-shared.js). Only
 // where welcome lists `chat-summary-v1`, which the `chats` switch turns on with `call-v1`.
 // No timer of its own: an entry for a chat the directory no longer lists goes at the sweep the Room already runs.
 // Re-exported by protocol.js, as the audience glue is, so the Room's checks load it with the protocol.
@@ -90,7 +91,20 @@ export const chatMembersRoom = {
     room.chatOnline = undefined;
     room.chatPeopleSig = undefined;
   },
-  keep(room) { room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters])); },
+  keep(room) {
+    if (!room.shared?.home) return room.later(room.ctx.storage.put("chatMembers", [...room.chatRosters]));
+    const ids = [...room.chatRosters.keys()];
+    if (ids.join() === room.chatIdsKept) return;
+    room.chatIdsKept = ids.join();
+    room.later(room.ctx.storage.put("chatIds", ids));
+  },
+  /** A home or venue that slept: the chats its pages may still show, so one that ended meanwhile can be ended there. */
+  restoreIds(room, ids) {
+    room.chatRosters = new Map();
+    for (const id of Array.isArray(ids) ? ids.slice(0, CHATS_KEPT) : [])
+      if (typeof id === "string" && CHAT.test(id)) room.chatRosters.set(id, { title: "", speakers: 0, listeners: 0, ids: [], people: [], unread: true });
+    room.chatIdsKept = [...room.chatRosters.keys()].join();
+  },
   /** A chat's word: its title and counts now, replacing what was kept; nobody in it drops it. Every page hears a change. */
   update(room, chat, title, speakers, listeners, ids, people = [], publisher = null) {
     if (typeof chat !== "string" || !CHAT.test(chat)) return { ok: false };
@@ -102,12 +116,14 @@ export const chatMembersRoom = {
     if (!e && !before) return { ok: true };
     if (e && !before && room.chatRosters.size >= CHATS_KEPT) return { ok: true };
     if (e && before && JSON.stringify(e) === JSON.stringify(before)) return { ok: true };
-    const shown = JSON.stringify(message(chat, before)) !== JSON.stringify(message(chat, e));
+    const shown = before?.unread || JSON.stringify(message(chat, before)) !== JSON.stringify(message(chat, e));
     if (e) room.chatRosters.set(chat, e); else room.chatRosters.delete(chat);
     chatMembersRoom.keep(room);
+    if (room.shared?.owner) room.shared.cast("chat", [chat, e]);
     room.roster?.changed();
     if (on(room) && shown) room.broadcast(message(chat, e));
-    chatMembersRoom.players(room);
+    // Several chats read at once are named together: one list after each would say who is in which.
+    if (!room.chatsReading) chatMembersRoom.players(room);
     return { ok: true };
   },
   /** The island's players or a chat's word changed: every page hears the number in chats when it moves. */

@@ -1003,7 +1003,9 @@
     const parts = [], picks = [];
     for (const s of plan().signs) {
       const board = BL.hubModels.caveSign(s.name, s.badge, false, false, 0.24), w = board.signWidth * PLAQUE_SCALE;
-      const flat = turnedX({ verts: board.verts.map((v) => v * PLAQUE_SCALE), faces: board.faces, lines: board.lines }, -Math.PI / 2), v = flat.verts;
+      const loose = merge(board);
+      for (let k = 0; k < loose.verts.length; k++) loose.verts[k] *= PLAQUE_SCALE;
+      const flat = turnedX(loose, -Math.PI / 2), v = flat.verts;
       let low = Infinity;
       for (let k = 1; k < v.length; k += 3) low = Math.min(low, v[k]);
       for (let k = 1; k < v.length; k += 3) v[k] = (v[k] - low) * PLAQUE_DEPTH + LIP.rise - PLAQUE_SINK;
@@ -1183,7 +1185,8 @@
           // Every face has eye fires; every detail puts them in the same sockets.
           const sockets = L.eyes;
           eyes.push(sockets.map(([x, y, z, size]) => [t.x + x * c + z * s, y, t.z - x * s + z * c, size]));
-          glyphs.push(place(TM.glyphsOf(L, t.word, true)));
+          const runes = place(TM.glyphsOf(L, t.word, true));
+          glyphs.push(BL.compactGeometry?.enabled ? BL.compactGeometry.pack(runes, { immutable: true, renderOnly: true }) : runes);
         }
         yield* pause(slice);
       }

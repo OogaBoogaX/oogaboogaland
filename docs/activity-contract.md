@@ -82,7 +82,10 @@ request's branch, a comment or a merge wakes an Ooga.
 
 With [fork activity](https://github.com/OogaBoogaX/oogaboogaland/issues/1997)
 enabled on Oogatron, a contributor can also wake their Ooga before opening a PR.
-Push a commit GitHub attributes to you to any branch of your own public OBL fork.
+Push a commit GitHub attributes to you to any branch of your own direct public
+fork. OBL is monitored first. The optional [extension to other tracked
+projects](https://github.com/OogaBoogaX/oogaboogaland/issues/2019) uses
+spare sync time and the next ordinary stats refresh, so it can arrive later.
 The [hour starts when GitHub first receives the push](https://github.com/OogaBoogaX/oogaboogaland/issues/2000).
 If you commit locally at 09:00 and push at 14:00, your Ooga clanks until 15:00
 unless newer activity arrives. A later poll keeps the original push time.
@@ -90,8 +93,11 @@ Creating a fork, syncing upstream or copying the same commit to another
 branch does not start another hour.
 
 Schema 3 can carry `obl_fork_activity`, an array of `{ login, last_seen_at }`
-rows. The page and the hosted island take the newest time for each existing
-Ooga and its OBL cave. The bake and the Ooga Chat feed preserve these rows
+rows for OBL. With the extension on, `repo_fork_activity` carries the same
+fields plus `repo` (the upstream short name) for other projects. The page
+and the hosted island take the newest time for each existing Ooga overall
+and at each project. Two projects can both have a live hour. A project
+without its own cave follows the usual OBL fallback. The bake and Ooga Chat preserve these rows
 separately. They never add repository chips, contribute to the recent ticker,
 change who qualifies as a contributor or increase any count. An eventual PR
 and merge follow the same counting rules as before.

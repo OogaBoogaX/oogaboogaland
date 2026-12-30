@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import "../src/js/math.js";
 import { bedroomBoundary, bedroomFrame } from "../worker/src/main-room.js";
+import "../src/js/character-baked.js";
 import "../src/js/room-data.js";
 
 export const inspectInterior = (text, room, pilot = false, examples) => {

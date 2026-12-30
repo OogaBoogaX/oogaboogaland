@@ -15,6 +15,7 @@ import { roomMetrics, islandPressure } from "../src/inspect-room.js";
 import { canInspectOwners, deliverUsage, inspectOwners } from "../src/inspect-owners.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
+import { readJsonc } from "./cloudflare-host.mjs";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -377,8 +378,8 @@ test("what the room relays to an Ooga Chat member's socket is counted too", asyn
 
 test("nothing in the room's code writes to a socket but Room.send, so no send goes uncounted", () => {
   // Other objects' sockets (the Audience, a game host, the Inspector, the World Map's WorldWatch), the kick
-  // a closed venue answers with and the inspector's own browser page are not the room's.
-  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "closed-game.js", "inspector.js", "inspect-page.js", "world-watch.js"]);
+  // a closed venue answers with and the inspector's own browser pages are not the room's.
+  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "closed-game.js", "inspector.js", "inspect-page.js", "inspect-shell.js", "world-watch.js"]);
   const dir = new URL("../src/", import.meta.url), raw = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".js") || others.has(name)) continue;
@@ -663,6 +664,8 @@ test("the Inspector keeps rows and the log across a restart, and tells objects w
   assert.ok(!restored.object.events.some(e => e.login === "expired"), "expired lines are removed from SQLite too");
   assert.ok(restored.object.events.some(e => e.login === "fresh"), "newer lines survive");
 
+  for (const { object } of [again, restored]) assert.deepEqual(JSON.parse(JSON.stringify(object.events.map(e => [e.login, e.player, e.id]))), [["a", 1, 1], ["fresh", 1, 2]], "a line keeps its account beside its own number");
+
   const viewer = (id) => again.object.fetch({ headers: new Headers({ upgrade: "websocket", "x-viewer-id": String(id), "x-viewer-login": "admin" }) });
   assert.equal((await viewer(9)).status, 404, "only an allowlisted account");
   assert.equal((await viewer(1)).status, 101);
@@ -758,6 +761,17 @@ test("the page and its feed are a 404 to everyone the allowlist does not name", 
   const html = await page.text(), nonce = /script-src 'nonce-([^']+)'/.exec(page.headers.get("content-security-policy"))[1];
   assert.ok(html.includes(`<script nonce="${nonce}">`) && !html.includes("__NONCE__"));
   assert.equal(page.headers.get("cache-control"), "no-store");
+  // The second page, by the same rules and policy.
+  for (const refused of [{ ...env, INSPECTOR_IDS: "8" }, { ...env, INSPECTOR_IDS: "" }]) assert.equal((await worker.fetch(request("/topology"), refused)).status, 404);
+  assert.equal((await worker.fetch(new Request(SITE + "/topology"), env)).status, 404, "signed out");
+  const topology = await worker.fetch(request("/topology"), env), shown = await topology.text();
+  assert.equal(topology.status, 200);
+  assert.ok(shown.includes("<title>Topology</title>") && !shown.includes("__NONCE__"));
+  assert.match(topology.headers.get("content-security-policy"), /default-src 'none'; script-src 'nonce-[^']+'; style-src 'nonce-/);
+  for (const name of ["staging", "production"]) {
+    const { assets } = readJsonc(new URL(`../../wrangler.${name}.jsonc`, import.meta.url));
+    assert.ok(["/inspect", "/topology"].every(path => assets.run_worker_first.includes(path)), name);
+  }
   assert.equal((await worker.fetch(request("/api/inspect/ws", ws), { ...env, INSPECTOR_IDS: "8" })).status, 404);
   assert.equal((await worker.fetch(request("/api/inspect/ws", { ...ws, origin: "https://evil.test" }), env)).status, 403);
   assert.equal((await worker.fetch(request("/api/inspect/ws"), env)).status, 426);
@@ -765,4 +779,20 @@ test("the page and its feed are a 404 to everyone the allowlist does not name", 
   assert.equal(forwarded, null);
   assert.equal((await worker.fetch(request("/api/inspect/ws", { ...ws, "x-viewer-id": "1" }), env)).status, 200);
   assert.equal(forwarded.headers.get("x-viewer-id"), "7", "the viewer is who the session says");
+});
+
+test("contract: an upgrade no island server could seat is one line from the Worker itself", async () => {
+  const SITE = "https://site.test", FAR = 4102444800;
+  const player = { id: 7, login: "ooga-dev", banned_at: null, created_at: 1, token_hash: "h", expires_at: FAR, last_used_at: FAR };
+  const DB = { prepare: () => ({ bind: () => ({ first: async () => player, run: async () => ({}) }) }), batch: async () => [] };
+  const { worker } = routeFixture(), INSPECTOR = binding();
+  const env = { SITE_ORIGIN: SITE, DB, INSPECTOR, INSPECTOR_IDS: "7", ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", MOTION_CONTROL: {},
+    MOVEMENT_CONTROL: { command: async () => ({ ok: false, code: "full" }) } };
+  const reply = await worker.fetch(new Request(SITE + "/room", { headers: { origin: SITE, upgrade: "websocket", cookie: "__Host-obl_session=held" } }), env, { waitUntil() {} });
+  assert.equal(await reply.text(), "Island full");
+  await flush();
+  const [r] = INSPECTOR.reports;
+  assert.equal(r.name, "edge");
+  assert.deepEqual(cleanReport(r).events.map(({ kind, id, login, fields }) => ({ kind, id, login, fields })),
+    [{ kind: "move", id: 7, login: "ooga-dev", fields: { from: "unknown", to: "island", result: "full" } }]);
 });

@@ -1,12 +1,15 @@
-// The Durable Object inspector's two doors: the page at /inspect and its feed at /api/inspect/ws, which the Inspector
-// object (inspector.js) answers. Both are for the accounts INSPECTOR_IDS names (inspect-report.js) and a 404 for
-// everyone else, signed in or not, so neither is advertised. The page is served from here rather than the staged site
-// with a content policy of its own: a script and style by this response's nonce, a connection to this origin and
-// nothing else.
+// The Durable Object inspector's doors: its pages at /inspect (each object) and /topology (the players across them), and
+// the feed both read at /api/inspect/ws, which the Inspector object (inspector.js) answers. All are for the accounts
+// INSPECTOR_IDS names (inspect-report.js) and a 404 for everyone else, signed in or not, so none is advertised. The
+// pages are served from here rather than the staged site with a content policy of their own: a script and style by the
+// response's nonce, a connection to this origin and nothing else.
 
 import { allowed, fromSite, getSessionFromRequest, text } from "./http.js";
 import { inspectorAllowed, INSPECTOR_NAME } from "./inspect-report.js";
 import { PAGE } from "./inspect-page.js";
+import { TOPOLOGY_PAGE } from "./topology-page.js";
+
+const PAGES = { "/inspect": PAGE, "/topology": TOPOLOGY_PAGE };
 
 const notFound = () => text("Not found", 404);
 
@@ -17,11 +20,11 @@ const viewer = async (request, env) => {
 
 export const handleInspect = async (request, env, url) => {
   if (!env.INSPECTOR) return notFound();
-  if (url.pathname === "/inspect") {
+  if (Object.hasOwn(PAGES, url.pathname)) {
     if (request.method !== "GET") return notFound();
     if (!(await viewer(request, env))) return notFound();
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
-    return new Response(PAGE.replaceAll("__NONCE__", nonce), { headers: {
+    return new Response(PAGES[url.pathname].replaceAll("__NONCE__", nonce), { headers: {
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff",
       "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
       "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,

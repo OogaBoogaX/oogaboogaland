@@ -132,8 +132,8 @@ storage, deployment, client flag, identity or private data stream is enabled.
   ±32767 for ±π). Maximum error is 0.5 mm per axis and π/65534 radians. Reject wrong
   versions, invalid bounds, duplicate slots and stale revisions before committing rows.
 - Version 3 carries the same position rows followed by a little-endian uint32 byte
-  count. Each row has a one-byte length and that many bytes of numeric ASCII from
-  `outside-look.js`. An empty sample clears the previous appearance. Retries preserve
+  count. Each row has a one-byte length and that many bytes of ASCII from
+  `outside-look.js`: the player's zone, a semicolon, then the numbers for their crossing between levels, health, raised hand, saved hat's revision and drawing. An empty sample clears the previous appearance. Retries preserve
   animation time. A batch without drawing samples uses v1. Malformed data or a
   changed sample at an unchanged sequence rejects the frame. The packed home
   view shares each actor's appearance across listeners. Install readers before
@@ -152,7 +152,7 @@ storage, deployment, client flag, identity or private data stream is enabled.
   A quiet stream has no repair or pending movement after acknowledgement and delivery.
 - Keep admission, handoff, appearance, equipment, seats, grabs, damage, rest and other
   reliable actions on an ordered control path. No such action is carried by a
-  supersedable motion row. Unsupported versions stay on the established transport.
+  supersedable motion row, only the state they left: health, the hand and the hat's revision. Unsupported versions stay on the established transport.
 
 Local checks use `npm run build:worker-data` followed by
 `node --test worker/test/{motion-batches,outside-motion,motion-transport}.test.mjs`.

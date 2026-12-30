@@ -48,6 +48,10 @@ export const equipmentRecord = (row, hats = equipmentHats) => {
     wardrobe: storedWardrobe(row.wardrobe) };
 };
 
+/** The part of a record every player who sees the account is sent. */
+export const equipmentLook = (id, { revision, selection, size, wardrobe, trip }) =>
+  ({ id, revision, selection, size, wardrobe: wardrobe || null, ...(trip ? { trip } : {}) });
+
 export const equipmentCommand = (value, hats = equipmentHats) => {
   if (!plain(value) || !equipmentRevision(value.revision)) throw new TypeError("Invalid equipment revision");
   if (exact(value, ["revision", "away"]) && typeof value.away === "boolean") return { revision: value.revision, away: value.away };

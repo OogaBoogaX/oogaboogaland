@@ -468,6 +468,81 @@ test("regression: a dropped bedroom socket cannot become a hall microphone befor
   assert.deepEqual(plan().get(2), [3]);
 });
 
+const hiddenStudy = async () => {
+  const { privacy, DB, guest, move } = await setup();
+  const interiors = await import("../src/bedroom-interiors.js");
+  const room = privacy.room;
+  room.bedrooms = privacy;
+  privacy.protocol.interiors = interiors;
+  Object.assign(room.env, { BEDROOM_EDITOR: "1", BEDROOM_INTERIORS: "1", SITE_ORIGIN: "http://localhost:8787" });
+  const study = { format: 1, room: key, palette: "cedar", furniture: "writing-desk", shelf: ["none", "none", "none"], study: true };
+  DB.raw.exec("UPDATE character_repos SET repo_id=123, sync_id='sync' WHERE player_id=1");
+  DB.raw.prepare("UPDATE main_room_claims SET repo_id=123, layout=? WHERE player_id=1").run(JSON.stringify(study));
+  await privacy.refresh();
+  assert.ok(move(guest, 37));
+  Object.assign(guest, { inHub: true, visible: true, bedroomPose: true, x: 2.65 });
+  const [{ revision }] = await appearances(DB, "room", key);
+  await interiors.command(room, guest, { key, revision, slot: 0, seq: 1, i: 17 });
+  assert.equal(guest.interior?.i, 17);
+  guest.visible = false;
+  interiors.presence(room, guest);
+  guest.inHub = false;
+  interiors.presence(room, guest);
+  assert.equal(guest.interior.until, null);
+  return { privacy, DB, guest, room, study, revision, interiors };
+};
+
+test("regression: a room refresh before the returning socket's pose keeps its study seat for revalidation", async () => {
+  const { privacy, guest, room, revision, interiors } = await hiddenStudy();
+  const seat = guest.interior;
+  interiors.hold(room, guest);
+  guest.held = {};
+  privacy.leave(guest, true);
+  await privacy.refresh();
+  assert.equal(guest.bedroom, null);
+  assert.equal(guest.interior, seat);
+  guest.held = null;
+  privacy.pose(guest);
+  interiors.pose(room, guest);
+  await interiors.command(room, guest, { key, revision, slot: 0, seq: 2, i: -1, on: true });
+  assert.equal(guest.interior, seat);
+  assert.equal(seat.until, null, "the hidden tab confirmed the reservation");
+  interiors.hold(room, guest);
+  guest.visible = guest.inHub = true;
+  await interiors.command(room, guest, { key, revision, slot: 0, seq: 3, i: -1, on: false });
+  assert.equal(guest.interior, null, "a routine poll cannot retain an unconfirmed or forgotten grant");
+});
+
+test("regression: republishing a changed study releases the hidden guest's old beanbag", async () => {
+  const { privacy, DB, guest, room, study, interiors } = await hiddenStudy();
+  const { publication } = await import("../src/bedroom-layouts.js");
+  await privacy.refresh();
+  assert.equal(guest.interior.until, null, "an unchanged roster preserves the paused reservation");
+  await DB.batch(await publication(DB, 1, 123, key, { ...study, palette: "lagoon" }, "sync"));
+  await privacy.refresh();
+  assert.equal(guest.bedroom, privacy.rooms.get(key));
+  assert.equal(guest.interior, null);
+  assert.equal(interiors.occupied(room, key, "sofa"), false);
+});
+
+test("regression: a blocked guest cannot hold a beanbag through a hidden tab", async () => {
+  const { privacy, DB, guest, room, interiors } = await hiddenStudy();
+  DB.raw.prepare("INSERT INTO character_blocks(player_id, reason, blocked_by, blocked_at) VALUES (?, 'test', 1, 1)").run(guest.id);
+  await privacy.refresh();
+  assert.equal(guest.bedroom, privacy.rooms.get(key));
+  assert.equal(guest.interior, null);
+  assert.equal(interiors.occupied(room, key, "sofa"), false);
+});
+
+test("rule: the account sweep releases hidden seats after room quarantine without a publication notice", async () => {
+  const { DB, guest, room, revision, interiors } = await hiddenStudy();
+  await interiors.refreshBags(room, true);
+  assert.equal(guest.interior.until, null);
+  DB.raw.prepare("INSERT INTO appearance_quarantine VALUES (?,1,'room',?,NULL,0)").run(revision, key);
+  await interiors.refreshBags(room, true);
+  assert.equal(guest.interior, null);
+});
+
 test("regression: repository withdrawal below an unchanged active layout carries its seated visitor", async () => {
   const { privacy, DB, guest } = await setup();
   const room = privacy.room;

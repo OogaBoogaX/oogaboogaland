@@ -21,10 +21,8 @@
     let index = COLUMNS.get(source);
     if (index) return index;
     const windowColumns = [], rampColumns = [];
-    if (source.windows) for (let column = 0; column < source.windows.length; column++) {
-      const pieces = source.windows[column];
-      if (pieces && pieces.length) windowColumns.push({ column, pieces });
-    }
+    const first = source.windows?.first;
+    if (first) for (let column = 0; column + 1 < first.length; column++) if (first[column + 1] > first[column]) windowColumns.push(column);
     if (source.rampLayers) for (let layer = 0; layer < source.rampLayers.length; layer++) {
       const info = source.rampLayers[layer], columns = [];
       for (let column = 0; column < info.ranges.length; column++) if (info.ranges[column]) columns.push(column);
@@ -39,7 +37,7 @@
     const pathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     const detailPathNodes = source.cutawayPaths ? Array.from({ length: 4 }, () => createNode()) : [];
     addChild(node, solid, detail, ...pathNodes, ...detailPathNodes);
-    const { data, sx, sy, sz, unit, origin, palette } = source;
+    const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
     const detailStride = Math.ceil(sy * unit / DETAIL_STEP) + 1;
     const mask = new Uint8Array(sx * sz), polygon = new Float64Array(512), clipped = new Float64Array(512), hull = new Float64Array(1024);
     const { windowColumns, rampColumns } = columnsOf(source);
@@ -116,7 +114,7 @@
         z0 = Math.max(0, Math.floor((region.z - rz - origin.z) / unit)); z1 = Math.min(sz, Math.ceil((region.z + rz - origin.z) / unit));
       }
       mask.fill(0);
-      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = data[(x * sy + layer) * sz + z];
+      for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) mask[x * sz + z] = cellAt((x * sy + layer) * sz + z);
       for (let x = x0; x < x1; x++) for (let z = z0; z < z1;) {
         const at = x * sz + z, material = mask[at];
         if (!material) { z++; continue; }
@@ -144,17 +142,16 @@
       // Window cuts retain convex fragments in otherwise empty voxels. Their
       // triangle edges yield a convex cross-section, including slanted reveals.
       for (let entry = 0; entry < windowColumns.length; entry++) {
-        const { column, pieces } = windowColumns[entry];
+        const column = windowColumns[entry], { first, minY } = source.windows;
         const bottom = source.cutawayPaths?.bottoms[column];
         // Only a section through removable rock above the authored tunnel
         // ceiling follows the path fade. Sills and side reveals at or below
         // that ceiling remain physical base geometry.
         const channel = !region && Number.isFinite(bottom) && y > bottom + EPS
           ? pathChannel(source.cutawayPaths?.keys[column] || 0, pathState) : -1;
-        for (let p = 0; p < pieces.length; p++) {
-          const piece = pieces[p];
-          if (y < piece.minY || y >= piece.maxY) continue;
-          const verts = piece.vertices, indices = piece.triangles.i;
+        for (let piece = first[column], end = first[column + 1]; piece < end; piece++) {
+          if (y < minY[piece] || y >= minY[piece] + unit) continue;
+          const verts = source.windows.vertices(piece), indices = source.windows.triangles(piece).i;
           let count = 0;
           for (let t = 0; t < indices.length; t += 3) for (let edge = 0; edge < 3; edge++) {
             const a = indices[t + edge] * 3, b = indices[t + (edge + 1) % 3] * 3, ay = verts[a + 1], by = verts[b + 1];
@@ -180,7 +177,7 @@
             }
             length--;
           }
-          emit(channel < 0 ? geometry : paths[channel], hull, length, piece.color, region);
+          emit(channel < 0 ? geometry : paths[channel], hull, length, source.windows.color(piece), region);
         }
       }
       // Smooth stair/ramp tops bridge carved voxel steps. Cap the exact part of
@@ -298,9 +295,10 @@
     const paths = source?.cutawayPaths;
     const birdseyeWindows = source?.birdseyeWindows;
     const makeGeometry = (template = canonicalGeometry) => ({ ...template, compactGeometry: undefined, verts: template.verts, faces: [], lines: [] });
-    const baseGeometry = makeGeometry(), keptGeometry = makeGeometry();
-    const cutGeometry = Array.from({ length: 4 }, () => makeGeometry());
-    const lowerFloorGeometry = Array.from({ length: 2 }, () => makeGeometry());
+    const refilledGeometry = () => ({ ...makeGeometry(), refilled: true });
+    const baseGeometry = makeGeometry(), keptGeometry = refilledGeometry();
+    const cutGeometry = Array.from({ length: 4 }, refilledGeometry);
+    const lowerFloorGeometry = Array.from({ length: 2 }, refilledGeometry);
     const windowRoofGeometry = Array.from({ length: birdseyeWindows?.levels || 0 }, () => makeGeometry());
     // Ordinary terrain geometry on purpose: the renderer's global cut plane
     // continues to clip these newly exposed walls just like the island.
@@ -318,7 +316,8 @@
     const perimeterNodes = perimeterGeometry.map((geometry) => createNode({ geometry, visible: false }));
     const windowRoofNodes = windowRoofGeometry.map((geometry) => createNode({ geometry }));
     addChild(node, keptNode, ...cutNodes, ...lowerFloorNodes, ...windowRoofNodes, ...perimeterNodes);
-    const removable = [], lowerFloorFaces = [];
+    // What a cutaway moves: numbers of canonical faces, each with the part of the route it covers.
+    const removable = { faces: [], parts: [] }, lowerFloor = { faces: [], parts: [] };
     // Low byte is the station and the next two bits are the owning channel.
     // Zero remains the no-path sentinel, so hot rebuilds need no object result.
     const pathPart = (key) => {
@@ -358,7 +357,7 @@
     };
     const compact = BL.compactGeometry, packed = compact.storageOf(canonicalGeometry), faceAt = compact.reader(canonicalGeometry,
       ["cutawayPathKey", "cutawayPathBottom", "cutawayWindowMask", "cutawayWindowColumn", "cutawayFloorChannel", "cutawayFloorStation"]);
-    // The stable meshes are lists of the canonical faces, packed as it is; only what a cutaway moves stands as objects.
+    // Every partition is a list of the canonical faces, packed as it is.
     const basePicks = [], windowRoofPicks = windowRoofGeometry.map(() => []), cut = new Map();
     const fill = (geometry, picks, cut) => {
       if (packed) { if (picks.length) compact.select(geometry, canonicalGeometry, picks, cut); }
@@ -367,15 +366,16 @@
     for (let i = 0, count = canonicalGeometry.faces.length; i < count; i++) {
       const face = faceAt(i);
       if (face.cutawayFloorChannel >= 2 && face.cutawayFloorChannel < 4 && face.cutawayFloorStation) {
-        lowerFloorFaces.push({ face: compact.copyFace(canonicalGeometry, i), channel: face.cutawayFloorChannel, station: face.cutawayFloorStation });
+        lowerFloor.faces.push(i); lowerFloor.parts.push(face.cutawayFloorStation | face.cutawayFloorChannel << 8);
         continue;
       }
       const windowLevel = windowRoofLevel(face);
       if (windowLevel >= 0) { windowRoofPicks[windowLevel].push(i); continue; }
       const part = aboveCeiling(face) && pathPart(face.cutawayPathKey);
-      if (part) removable.push({ face: compact.copyFace(canonicalGeometry, i), channel: part >>> 8, station: part & 255 });
+      if (part) { removable.faces.push(i); removable.parts.push(part); }
       else basePicks.push(i);
     }
+    for (const list of [removable, lowerFloor]) { list.faces = Uint32Array.from(list.faces); list.parts = Uint16Array.from(list.parts); }
     const levels = new Set();
     for (const h of halls) { levels.add(h.ceiling); levels.add(h.floor); levels.add(h.balconyFloor); }
     joinHallTiles(canonicalGeometry, faceAt, basePicks, cut, source, levels);
@@ -399,7 +399,7 @@
       if (!part) continue;
       pathCells[written] = cell; pathOwners[written++] = part;
     }
-    const stats = { baseFaces: baseGeometry.faces.length, removableFaces: removable.length, keptFaces: 0,
+    const stats = { baseFaces: baseGeometry.faces.length, removableFaces: removable.faces.length, keptFaces: 0,
       cutFaces: new Uint32Array(4), lowerFloorFaces: new Uint32Array(2), windowRoofFaces: new Uint32Array(windowRoofGeometry.map(geometry => geometry.faces.length)), perimeterFaces: new Uint32Array(4), rebuilds: 0 };
     let initialized = false, disposed = false, lastActive = false;
     const selected = (channel, station) => station >= lastLo[channel] && station <= lastHi[channel];
@@ -411,17 +411,30 @@
       }
       for (let floor = 0; floor < 2; floor++) releaseGeometry(lowerFloorGeometry[floor]);
     };
-    const clearMutable = () => {
-      keptGeometry.faces.length = 0;
-      stats.keptFaces = 0;
-      for (let channel = 0; channel < 4; channel++) {
-        cutGeometry[channel].faces.length = 0;
-        perimeterGeometry[channel].verts.length = boundVerts.length;
-        perimeterGeometry[channel].faces.length = 0;
-        stats.cutFaces[channel] = stats.perimeterFaces[channel] = 0;
+    // Deals a list's faces out to mutable meshes, all released before: `meshAt(part)` numbers the mesh a part goes to,
+    // or -1. One pass over the few parts, one to size each mesh's share and one to fill it.
+    const chosen = new Uint32Array(Math.max(removable.faces.length, lowerFloor.faces.length));
+    const meshOfPart = new Int8Array(1024), ends = new Uint32Array(8);
+    const deal = ({ faces, parts }, meshes, meshAt) => {
+      for (let part = 0; part < meshOfPart.length; part++) meshOfPart[part] = meshAt(part >>> 8, part & 255);
+      ends.fill(0);
+      for (let i = 0; i < parts.length; i++) { const mesh = meshOfPart[parts[i]]; if (mesh >= 0) ends[mesh + 1]++; }
+      for (let mesh = 1; mesh <= meshes.length; mesh++) ends[mesh] += ends[mesh - 1];
+      // Each share starts where the one before it ends, so filling moves its start up to its end.
+      for (let i = 0; i < parts.length; i++) { const mesh = meshOfPart[parts[i]]; if (mesh >= 0) chosen[ends[mesh]++] = faces[i]; }
+      for (let mesh = 0, from = 0; mesh < meshes.length; from = ends[mesh++]) {
+        const geometry = meshes[mesh], picks = chosen.subarray(from, ends[mesh]);
+        if (packed) { if (picks.length || compact.storageOf(geometry)) compact.select(geometry, canonicalGeometry, picks); continue; }
+        geometry.faces.length = 0;
+        for (const pick of picks) geometry.faces.push(canonicalGeometry.faces[pick]);
       }
-      for (let floor = 0; floor < 2; floor++) lowerFloorGeometry[floor].faces.length = stats.lowerFloorFaces[floor] = 0;
     };
+    const roofMeshes = [...cutGeometry, keptGeometry], roofMesh = (channel, station) => selected(channel, station) ? channel : 4;
+    // Outside bird's-eye every physical face is present. During a cut,
+    // reveal only the prefix whose cover the global scan has consumed, or
+    // a local section after its matching roof has become fully transparent.
+    const floorMesh = (channel, station) => channel >= 2 && (!lastActive || station < lastLo[channel]
+      || lastFloorOpen[channel - 2] && selected(channel, station)) ? channel - 2 : -1;
     const appendPerimeter = (geometry, x, z, edge, y0, y1, color) => {
       const left = paths.origin.x + x * paths.unit, right = left + paths.unit;
       const front = paths.origin.z + z * paths.unit, back = front + paths.unit;
@@ -434,19 +447,11 @@
     };
     const rebuild = () => {
       releaseMutable();
-      clearMutable();
-      for (let i = 0; i < removable.length; i++) {
-        const entry = removable[i];
-        if (selected(entry.channel, entry.station)) cutGeometry[entry.channel].faces.push(entry.face);
-        else keptGeometry.faces.push(entry.face);
-      }
-      for (let i = 0; i < lowerFloorFaces.length; i++) {
-        const entry = lowerFloorFaces[i], floor = entry.channel - 2;
-        // Outside bird's-eye every physical face is present. During a cut,
-        // reveal only the prefix whose cover the global scan has consumed, or
-        // a local section after its matching roof has become fully transparent.
-        if (!lastActive || entry.station < lastLo[entry.channel]
-          || lastFloorOpen[floor] && selected(entry.channel, entry.station)) lowerFloorGeometry[floor].faces.push(entry.face);
+      deal(removable, roofMeshes, roofMesh);
+      deal(lowerFloor, lowerFloorGeometry, floorMesh);
+      for (let channel = 0; channel < 4; channel++) {
+        perimeterGeometry[channel].verts.length = boundVerts.length;
+        perimeterGeometry[channel].faces.length = 0;
       }
       if (paths) {
         activeCells.fill(0);
@@ -454,7 +459,7 @@
           const part = pathOwners[i], channel = part >>> 8;
           if (selected(channel, part & 255)) activeCells[pathCells[i]] = channel + 1;
         }
-        const { data, sx, sy, sz, unit, origin, palette } = source;
+        const { grid: { at: cellAt }, sx, sy, sz, unit, origin, palette } = source;
         // Removed rock is the solid part of an active authored column at or
         // above its recorded cave ceiling. Add a wall only where that removal
         // exposes an actual solid voxel in the adjacent, retained column.
@@ -473,8 +478,8 @@
             let runStart = -1, runMaterial = 0;
             for (let y = firstLayer; y <= sy; y++) {
               let material = 0;
-              if (y < sy && data[(x * sy + y) * sz + z]) {
-                const adjacent = data[(nx * sy + y) * sz + nz];
+              if (y < sy && cellAt((x * sy + y) * sz + z)) {
+                const adjacent = cellAt((nx * sy + y) * sz + nz);
                 const adjacentRemoved = activeCells[neighbor] && Number.isFinite(neighborBottom)
                   && origin.y + y * unit >= neighborBottom - EPS;
                 if (adjacent && !adjacentRemoved) material = adjacent;
@@ -537,18 +542,15 @@
       if (disposed) return;
       releaseGeometry(baseGeometry);
       releaseMutable();
-      keptGeometry.faces.length = removable.length = lowerFloorFaces.length = 0;
       for (let level = 0; level < windowRoofGeometry.length; level++) {
         releaseGeometry(windowRoofGeometry[level]);
         windowRoofNodes[level].geometry = null;
       }
       for (let channel = 0; channel < 4; channel++) {
-        cutGeometry[channel].faces.length = 0;
         perimeterGeometry[channel].verts.length = perimeterGeometry[channel].faces.length = 0;
         cutNodes[channel].geometry = perimeterNodes[channel].geometry = null;
       }
       for (let floor = 0; floor < 2; floor++) {
-        lowerFloorGeometry[floor].faces.length = 0;
         lowerFloorNodes[floor].geometry = null;
       }
       keptNode.geometry = null; node.visible = false; disposed = true;

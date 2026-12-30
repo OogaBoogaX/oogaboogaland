@@ -107,7 +107,11 @@ rollback profile omits the route or names the smaller size. This grants no
 new admissions.
 
 The optional `venues` list selects among `casino`, `arcade`, `studio`,
-`sphere` and `hq`. The aquarium retains its original presence boundary. Never shrink
+`sphere` and `hq`. The optional `unlinkedLands` list names lands whose
+players stay unseen from other numbered homes (`LANDS` in
+`worker/src/linked-zones.js`, for example `["byzantine-keep"]` for Valhodl).
+It undoes the link for one land without changing where anyone is placed. The
+aquarium retains its original presence boundary. Never shrink
 the pool or withdraw a route with live, held or returning accounts. To turn
 off the handoff optimization alone set `transfer` to false. To return to
 local voice set `voice` to false with suppression and transfer off.
@@ -206,6 +210,14 @@ island publication can leave a private service updated. Restore that service
 to its recorded compatible revision or resume the same reviewed release.
 The drain profile only updates the island. Verify zero seats, sessions,
 pending repairs and private links before switching to legacy.
+
+A pose names its player's land in the drawing sample (`outside-look.js`), and
+their step on a crossing between levels. A
+movement or motion Worker from before either refuses such a sample and the whole
+batch with it, outdoor players included. Release all three with `partitioned`
+first. Never `drain` onto an island that sends lands while either private
+service is older. To go back, restore the island first, then motion, then
+movement.
 
 Use `node scripts/partition-config.mjs island partitioned` and the corresponding
 `movement` and `motion` commands to **inspect** the three service definitions.

@@ -16,7 +16,7 @@
   "use strict";
 
   const BL = window.BL = window.BL || {};
-  const { cached, variants, box, bevelBox, lathe, merge, geometry, pushVert, face, moved, turnedX, turnedY, turnedZ, prism, ring } = BL.models;
+  const { cached, packed, variants, box, bevelBox, lathe, merge, geometry, pushVert, face, moved, turnedX, turnedY, turnedZ, prism, ring } = BL.models;
   const { beam, turn, shaded, torus, along, noShadow: unshadowed } = BL.models;
   const { hexToRgb, mulberry32 } = BL.math;
   const { glyphOf, GLYPH_W, GLYPH_H, TRACKING } = BL.jumbotron.text;
@@ -1072,7 +1072,7 @@
         for (let k = 0; k < 3; k++) tuck(g, moved(turnedY(moved(turnedZ(scaled(BL.models.bananaGeometry(), 0.42), 1.2), 0.209, 0.129, 0), (v > 0 ? Math.PI : 0) + v * (k * 0.7 - 0.1)), -v * 0.3, 2.4, -0.16));
       }
     });
-    geo.collisionGeometry = body;
+    geo.collisionGeometry = packed(body);
     geo.outline = cabinetOutline();
     // Exact rendered control faces, in cabinet-local coordinates, for the menu's one-shot foreground mask.
     // This CPU-only geometry never adds a scene node or renderer record.

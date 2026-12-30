@@ -60,6 +60,21 @@ test("contract: the page finishes each answer before another batch, skips withdr
   assert.equal(context.stats.hearing, 0);
   assert.equal(context.subsByMid.size, 0);
 
+  // A speaker their own Room refused costs only that voice. One missing with no word is a failure.
+  const pulled = context.api;
+  desired.push(1, 2);
+  wantedGen.set(1, 1); wantedGen.set(2, 2);
+  let named = [1];
+  context.api = async op => op === "pull" ? { tracks: subs.has(2) ? [] : [{ id: 2, mid: "2" }], refused: named } : {};
+  await context.sync(1);
+  assert.deepEqual([...subs.keys()], [2]);
+  named = undefined;
+  await assert.rejects(context.sync(1), /voice pull incomplete/);
+  desired.length = 0;
+  wantedGen.clear();
+  await context.sync(1);
+  context.api = pulled;
+
   // Both the initial answer and its fresh-session retry are refused.
   // An empty plan on the retired receiver must not count as recovery.
   let opened = 0, answers = 0, timer;

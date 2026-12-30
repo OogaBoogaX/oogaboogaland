@@ -1041,6 +1041,21 @@ its previous bake. Only use your own trusted JavaScript. Run the usual
 `npm run character:bake -- <handle> <out.json>` and finish with `npm run build`
 to restore the normal preview. CI cannot use the author command.
 
+### Rebuild an older custom rig
+
+In your own local builder, use `BL.characterAuthoringHelpers` only for
+parts your old design needs. In `dress.model(k, wear)`, call `wear()`
+first. Apply `roundedThreeDigitHands(k, body)` to that body with
+`Object.assign` to keep its grip and give each hand a pointing pose.
+The can and cigarette hooks go on `dress.club` and `dress.gear` respectively.
+
+If the model already stands lower, return `hipOverride` on the body.
+It must be finite, between 0.05 and the standard hip height, and match
+the standing root after the leg adjustment. It tells seated poses where
+the hip is. It leaves the joints and head offset alone. Omit it for
+the usual stance. [Compare a fresh bake with the saved one](#compare-two-bakes-before-replacing-one)
+before replacing anything.
+
 ## Personal movements
 
 Add `"movements": true` to the standard 2 manifest and commit one
@@ -1125,12 +1140,18 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-Every HQ and B1 bedroom has **Room controls** at the top of the screen.
-Open it for sound levels and the actions available to you in that room.
+In HQ and B1, open **Room controls** at the top of the screen for available room actions.
+Use **Menu → Sound** for game audio and voices.
+Guests in a [screen sharing room](bedroom-laptop.md) can adjust their own volume and go fullscreen
+directly from the bar. The room button appears when they have a room or a door action.
+If you own a room, the card follows you throughout HQ and B1. At another
+door, choose **Nearby room** to see its actions and **My room** to return.
+Closing the card also returns it to your room. Holding the door open and
+rearranging furniture require being inside your room.
 Close the card with × or Escape. Only the holder sees
 **Release reservation**. Choosing it ends the hold immediately.
 
-At your claimed door, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
+On your room card, **Copy design prompt** (called **Copy prompt** in the study toolbar) gives your assistant your
 current door key and the [local setup and preview steps](#preparing-a-room-change).
 Choose your furniture and check the proposed changes before publishing.
 If a saved placement needs repair, choose **Review room update** first.
@@ -1217,9 +1238,9 @@ at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face
 the computer and press Space (tap WATCH) for a closer look over your shoulder.
 Move or press Space again (tap BACK) to return without interrupting the
-typing. Your weapons stay out of view throughout the room and reappear
-when you leave. The assigned Ooga sleeps on the flat pillow on the right
-side of the bed.
+typing. Your weapons stay visible as you walk or stand in the room.
+They tuck away while you sit, sleep or watch the computer up close.
+The assigned Ooga sleeps on the flat pillow on the right side of the bed.
 Canvas and failed loads keep the ordinary room.
 
 HQ 33 also has a built-in interior on WebGL for its owner's active permanent
@@ -1319,7 +1340,7 @@ active **Pan** button has focus. Zooming back to 100% recentres the room.
 your placement, active layout and undo history alone.
 
 With bedroom access enabled, open **My Room** in your profile to see your
-saved layouts and which one is active. Choose **Preview** to look around.
+saved layouts and which one is active. Choose a layout by name in the **Preview** row to look around.
 **Use layout** asks for confirmation before it changes the room. Viewing
 other designs leaves the selection alone. Visit your room to move furniture.
 
@@ -1499,6 +1520,12 @@ costs nothing against the rate limit). Unchanged: done. Changed: it fetches
 valid one in R2 under its digest with a D1 row (account, handle, digest, body
 version, commit). An invalid file changes nothing: the last good revision stays, and
 the contributor sees the validator's message in the studio.
+
+An OBL admin or maintainer can also select a name in [Banned players](open-joining.md#moderation).
+This reads the current public repository on demand, verifies its owner by
+numeric GitHub ID and validates the character at the default branch head.
+The preview uses only the model from that commit. It creates no publication,
+saved copy or repository link.
 
 A plain repository webhook, which a contributor's agent adds with one `gh api` call, tells the Worker of a push at
 once. It carries no secret and is never believed: it only says which repository to read.

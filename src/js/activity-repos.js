@@ -1,7 +1,8 @@
 // Repository identities shared by the activity board, contributor routing and snapshot bake.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const FOUNDRY = "oogaboogax/lightningfoundry";
   const foundryName = /^lightning[-_]?(?:factory|foundry)$/;
   const nameOf = (name) => {
@@ -103,5 +104,27 @@
     }
     return reposChanged || recent !== input.recent ? { ...input, repos: reposChanged ? repos : input.repos, recent } : input;
   };
-  BL.activityRepos = { FOUNDRY, nameOf, keyOf, normalizeStats };
+  // Only the activity readers use these groups. Never add fork owners to
+  // repos[].contributors (membership and counts), even in a baked snapshot.
+  const forkRepos = (snapshot) => {
+    const groups = [];
+    if (Array.isArray(snapshot.obl_fork_activity)) groups.push({ name: "oogaboogaland", contributors: snapshot.obl_fork_activity });
+    if (Array.isArray(snapshot.repo_fork_activity)) {
+      const byName = new Map();
+      for (const row of snapshot.repo_fork_activity) {
+        if (typeof row?.repo !== "string" || !keyOf(`oogaboogax/${row.repo}`)) continue;
+        const name = nameOf(row.repo);
+        if (name === "oogaboogaland") continue;
+        let contributors = byName.get(name);
+        if (!contributors) {
+          contributors = [];
+          byName.set(name, contributors);
+          groups.push({ name, contributors });
+        }
+        contributors.push(row);
+      }
+    }
+    return groups;
+  };
+  BL.activityRepos = { FOUNDRY, nameOf, keyOf, normalizeStats, forkRepos };
 })();

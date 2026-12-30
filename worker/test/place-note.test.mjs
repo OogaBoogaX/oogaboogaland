@@ -1,5 +1,6 @@
 // A player's signed note of their mainland or bridge spot (place-note.js): the real Room, movement authority, seat
 // directory and page client, with a flat floor by default. A "deploy" is a new Room with none of the old sockets.
+import { islets } from "../src/scenery-catalog.gen.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { ground, arrival } from "../src/prop-ground.js";
 import { sweep, rockClear } from "../src/duel-sight.js";
 import { MOST } from "../src/partition-policy.js";
 import { placeNotes } from "../src/place-note.js";
+import { fenced } from "../src/linked-zones.js";
 import { homeName, routeUpgrade, socketHome, splitIsland, venueName } from "../src/socket-home.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { MovementControl, MovementDirectory } = await import("../src/movement-directory.js");
@@ -47,7 +49,7 @@ function world(t, island = {}) {
   const timers = new Map(), work = [];
   let timer = 0;
   const context = { ...protocol, ...studio, deliverHighscores, sfuClient, sha256Hex, getPlayer, CAST_ROWS: [], splitIsland, venueName, socketHome,
-    movementAuthority, MOST, placeNotes, multiplayerRuntime: () => true, islandMotion: () => ({ changed() {}, tick() {}, deadline: () => Infinity }),
+    movementAuthority, MOST, placeNotes, fenced, multiplayerRuntime: () => true, islandMotion: () => ({ changed() {}, tick() {}, deadline: () => Infinity }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair: class { constructor() { this[0] = socket(); this[1] = socket(); } },
     Response: class { constructor(body, init = {}) { this.status = init.status; this.webSocket = init.webSocket; } },
@@ -163,12 +165,107 @@ test("regression: turning back after the hub's zone hold keeps both ends of the 
     t.mock.timers.tick(100);
     pose(out);
     assert.deepEqual([p.x, p.y, p.z], back, name);
-    zone(name === "repos" ? "sphere" : "repos");
+    // Naming another islet, as menu travel does, starts from its own arrival and never from the page's place.
+    const other = name === "repos" ? "sphere" : "repos";
+    zone(other);
     t.mock.timers.tick(600);
     zone("between");
     pose(out);
-    assert.deepEqual([p.x, p.y, p.z], back, name);
+    const { stop } = islets[other];
+    assert.deepEqual([p.x, p.y, p.z], [stop.x, stop.y, stop.z], name);
   }
+});
+
+test("regression: walking back from an islet reached by menu goes on from that islet, not from where the menu was opened (#1993)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  for (const [from, name] of [["sphere", "sphere"], ["rainforest", "rainforest"], ["rainforest-under", "rainforest"], ["repos", "repos"], ["bifrost", "bifrost"]]) {
+    for (const stay of [1500, 12000]) {
+      const { room, p, ws } = await w.join(1);
+      const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+      const { stop, x, z, radius } = islets[name];
+      // The pile's side of the hub, up to 60 m from the islet.
+      room.authority.place(p, { x: -.003, y: 0, z: -15, yaw: 0 }, {});
+      room.authority.restore(p);
+      send({ t: "zone", name: from });
+      t.mock.timers.tick(stay);
+      send({ t: "zone", name: "between" });
+      assert.deepEqual([p.x, p.y, p.z], [stop.x, stop.y, stop.z], from);
+      // The first steps off the islet, along its own way to the mainland.
+      const r = Math.hypot(x, z), step = d => { const px = x - x / r * d, pz = z - z / r * d; return [px, ground(px, pz, stop.y + 1, .3), pz]; };
+      for (let i = 0; i < 6; i++) {
+        const at = step(radius + .6 + i * .45);
+        send({ t: "pose", x: at[0], y: at[1], z: at[2], yaw: 0 });
+        assert.ok(Math.hypot(p.x - at[0], p.y - at[1], p.z - at[2]) < .02, `${from} step ${i}: ${[p.x, p.y, p.z]} for ${at}`);
+        t.mock.timers.tick(100);
+      }
+      assert.ok(!ws.sent.some(m => m.t === "outside-correction"), from);
+    }
+  }
+});
+
+test("regression: the separate Sphere's socket comes home to the Sphere after menu travel there (#1993)", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  w.env.DESTINATION_SPHERE = "1";
+  const { room, p } = await w.join(1);
+  room.authority.place(p, { x: 0, y: 0, z: -15, yaw: 0 }, {});
+  assert.ok(await room.authority.depart(p));
+  const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws };
+  assert.ok(await room.socketHome.move(back, "timechain-sphere"));
+  t.mock.timers.tick(5000);
+  assert.ok(await room.socketHome.move(back, room.islandName));
+  Object.assign(back, { x: -47.145, y: 2.59, z: 19.528, yaw: 0 });
+  room.authority.pose(back, {});
+  assert.equal(back.x, -47.145);
+});
+
+test("rule: coming off an islet grants its public arrival and nothing more", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear }), { stop } = islets.repos;
+  w.env.DESTINATION_ARCADE = "1";
+  const { room, p, ws, notes } = await w.join(1);
+  const send = msg => room.handleMessage(ws, JSON.stringify(msg));
+  const start = { x: 0, y: 0, z: -15, yaw: 0 };
+  const visit = () => { send({ t: "zone", name: "repos" }); t.mock.timers.tick(2000); send({ t: "zone", name: "between" }); };
+  room.authority.place(p, start, {});
+  room.authority.restore(p);
+  await w.settle();
+  const before = notes();
+  visit();
+  send({ t: "pose", x: 20, y: 0, z: 20, yaw: 0 });
+  assert.deepEqual([p.x, p.z], [stop.x, stop.z], "a far claim is refused");
+  // Nobody fires from there, however the page names its zones or repeats the landing it knows.
+  room.motion.assignment = () => ({});
+  const fires = () => room.authority.weapon(p, { t: "shot", aim: [0, 0] });
+  send({ t: "zone", name: "outside" });
+  t.mock.timers.tick(1000);
+  assert.equal(fires(), false);
+  send({ t: "pose", ...stop, yaw: 0 });
+  assert.equal(room.authority.current(p), false);
+  assert.equal(fires(), false, "a pose on the landing itself is no step off it");
+  // Neither a note, a new connection nor a trip to a venue makes the landing theirs.
+  await w.settle();
+  assert.deepEqual(notes(), before, "no note of the landing");
+  assert.ok(await room.authority.depart(p));
+  const back = { id: p.id, seat: p.seat, zone: "outside", body: p.body, ws: p.ws, fuel: 1 };
+  assert.ok(await room.socketHome.move(back, "arcade"));
+  assert.ok(await room.socketHome.move(back, room.islandName));
+  room.authority.restore(back);
+  assert.deepEqual([back.x, back.z], [p.x, p.z]);
+  assert.equal(room.authority.current(back), false);
+  assert.equal(room.authority.weapon(back, { t: "shot", aim: [0, 0] }), false, "nor after a venue");
+  // Walking off gives their aim back.
+  send({ t: "zone", name: "between" });
+  for (let z = stop.z; z > 41; z -= .4) { t.mock.timers.tick(100); send({ t: "pose", x: 0, y: ground(0, z, 4, .3), z, yaw: 0 }); }
+  send({ t: "zone", name: "outside" });
+  t.mock.timers.tick(100);
+  assert.equal(room.authority.current(p), true);
+  assert.equal(fires(), true);
+  // A fighter stays in the fight.
+  room.authority.place(p, start, {});
+  p.sharedFight = {};
+  room.authority.restore(p, "repos");
+  p.zone = "between";
+  room.authority.restore(p, "repos");
+  assert.deepEqual([p.x, p.z], [start.x, start.z]);
 });
 
 test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {

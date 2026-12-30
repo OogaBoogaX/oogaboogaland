@@ -16,21 +16,25 @@ the matching feature flags before cross-room controls are enabled.
 
 `SITE_VOICE=1` on staging requires the private #1483 site roster. It keeps the existing Room
 as the only provider writer for that Room's users. Peer lists combine locally authorized sources
-with active outside players from other partitions and mutually linked partners in other public
-Rooms. The island keeps the existing durable link graph. Link changes notify affected Rooms.
-The directory carries a publication generation, eligibility and routing hints only.
+with active players from other partitions in the same place, outdoors or in a [linked land](movement-ownership.md#the-lands),
+and mutually linked partners in other public Rooms. The island keeps the existing durable link graph. Link changes notify affected Rooms.
+The directory carries a publication generation, eligibility, the places a player is heard in and routing hints only.
 
-For a visible outside player on another partition, the nameplate and Online Oogas
+For a visible player on another partition, the nameplate and Online Oogas
 take mic, mute and call status from the matching public roster row. Movement
 updates carry no audio status. Losing the row or changing zones clears those
 marks. Players on the same home keep their Room's own voice status.
 
 During an island pull the receiving Room asks each relevant source Room for its own publications.
-The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
+The request says where the listener stands now, and the answer where the speaker does, because the directory hears
+of both late at every doorway. The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
 checks the current publisher before answering. A paused account's links carry nothing either way (see
 [bedroom admission](auth-and-presence.md#bedroom-admission)): the private route says that they rest, and the
-source asks its own copy first. Sound outside stays public. After allocation the receiver repeats the checks and
-retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
+source asks its own copy first. The sound of a place itself stays public. After allocation the receiver repeats the checks and
+retires rejected MIDs. A speaker whose source refuses the listener leaves the listener's list for two seconds and
+is named in the pull's reply (`refused`), so the page keeps every other voice. The pause is short because the refusal
+may itself come from a late directory row. A source Room that does not answer at all takes only its own speakers off
+the list, for eight seconds, since each try holds up the listener's other voices. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
 The receiver records the current source Room and generation in memory for each remote MID.
@@ -43,11 +47,22 @@ It asks the seat directory which Room should refresh the other player's links.
 Withdrawing all requests or losing the directory lookup triggers a refresh in
 occupied Rooms. The roster receives no partner IDs.
 
+A link can change while neither player is in a Room that somebody else keeps running (#1996). So every
+admission to a numbered home or a venue, a resumed connection's included, compares the island's link
+revision with the copy held and reads the links again if it moved, before the welcome. It waits two seconds
+at most. Without an answer that player's own links stay closed there until the next good read.
+
+A Room that cannot read the links tries again after 1, 2, 4 and then every 8 seconds while anyone is there.
+A routine check that fails keeps the last links for 20 seconds. After news of a change, a notice or a new
+revision, the Room closes every link at once, because it may be a withdrawal.
+
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
 same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,
-Ooga Chat and blended crossings retain their existing local
-policies. The bridge does not interpolate positions or extend hearing range. Browser reconnection
+and Ooga Chat retain their existing local
+policies. A player on a crossing is heard in both of its places, as in one Room (`voicePlaces` in `protocol.js`). Their
+step along it reaches pages on other partitions with their [appearance](movement-ownership.md#the-lands), and sets
+the volume there. The bridge does not interpolate positions or extend hearing range. Browser reconnection
 and provider timing through a whole socket change still need end-to-end acceptance.
 
 ## Packed destinations
@@ -107,7 +122,9 @@ nonlinked tracks and resume its peer connections only on confirmed adoption.
 The welcome confirms whether the microphone travelled and lists the receiver's
 retained MIDs. A missing microphone goes through normal recovery. The page
 requests closed tracks again when the destination authorizes them, even if
-the speaker crossed with the same publication generation.
+the speaker crossed with the same publication generation. A page whose voice was
+turned off during the move sends `leave` again after the welcome, since its first
+one went to the Room it had left.
 
 In the Ember Den lift, the listener staying on either floor can keep an
 already playing mutual link during the move. The Room tracks the receiver,

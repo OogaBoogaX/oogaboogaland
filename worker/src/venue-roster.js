@@ -2,8 +2,10 @@
 // batching timer. Nothing private is serialized before checking the current
 // suite generation. The personal welcome and reliable game events stay separate.
 import { zoneOf } from "./poker-suites.js";
+import { BLEND, sightOf } from "./protocol.js";
 
 const group = p => p.suite ? p.suite.index + "/" + p.suite.generation : "";
+const lookScope = p => group(p) + ":" + (BLEND.sameFrame(p.zone, "arcade.hall") ? "arcade.hall" : sightOf(p.zone));
 const identity = p => [p.id, p.login, p.display && p.display !== p.login ? p.display : "", zoneOf(p)];
 function visible(room, p, stale) {
   const row = identity(p);
@@ -59,7 +61,7 @@ export function venueRoster(room, bodyName, defer = setTimeout, cancel = clearTi
     const packets = new Map(), rows = new Map(), gone = [], looks = new Map();
     if (equipment) for (const p of room.players.values()) {
       if (!p.equipment || !p.equipmentReady) continue;
-      const key = group(p) + ":" + p.zone;
+      const key = lookScope(p);
       if (!looks.has(key)) looks.set(key, []);
       looks.get(key).push(equipment(p));
     }
@@ -88,7 +90,7 @@ export function venueRoster(room, bodyName, defer = setTimeout, cancel = clearTi
       // A broken stream cannot safely consume later deltas. Resume gets a new full frame.
       let ok = !data || room.send(p.ws, data);
       if (ok && equipment) {
-        const scope = audience + ":" + p.zone;
+        const scope = lookScope(p);
         let saved = looks.get(scope);
         if (typeof saved !== "string") {
           saved = JSON.stringify({ t: "equipment", kind: "snapshot", venue: true, rows: saved || [] });

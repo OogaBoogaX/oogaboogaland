@@ -40,7 +40,7 @@ test("rule: no synthetic credentials, guessed target or stale approval can enabl
   for (const bad of [{ sha: null }, { sha: "1".repeat(40) }, { mode: "live" }, { capacity: 1001 },
     { owners: 31 }, { owners: 65 }, { owners: "40" }, { voice: false, transfer: true },
     { mode: "drain", transfer: true }, { mode: "roster" }, { venues: ["unknown"] },
-    { venues: ["casino"], drainVenues: ["studio"] }, { CROWD_RUN: "fixture" }])
+    { venues: ["casino"], drainVenues: ["studio"] }, { unlinkedLands: ["outside"] }, { unlinkedLands: ["valhodl"] }, { CROWD_RUN: "fixture" }])
     assert.throws(() => validateProfile("production", { ...split, ...bad }, sha));
   for (const siteLimit of [31, 1001, 64.5, "64", null])
     assert.throws(() => validateProfile("production", { ...split, siteLimit }, sha));
@@ -212,6 +212,8 @@ test("rule: rollback preserves the roster migration and current routes while ref
   const active = prod({ ...split, venues: ["studio", "arcade"], drainVenues: ["arcade"], suppress: true });
   const rollback = prod({ ...split, venues: ["studio", "arcade"], mode: "drain" });
   assert.equal(active.island.vars.DESTINATION_DRAIN, "arcade");
+  assert.equal(active.island.vars.UNLINKED_LANDS, undefined);
+  assert.equal(prod({ ...split, unlinkedLands: ["dsb", "byzantine-keep"] }).island.vars.UNLINKED_LANDS, "dsb,byzantine-keep");
   assert.equal(active.island.vars.VOICE_SUPPRESS, "1");
   assert.equal(rollback.island.vars.DESTINATION_CASINO, "0");
   assert.equal(rollback.island.vars.DESTINATION_ARCADE, "1");

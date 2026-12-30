@@ -29,7 +29,6 @@ export class SiteRoster extends DurableObject {
       if (old) this.directory.invalidate(old.source);
       if (!await this.schedule(true)) return null;
     }
-    if (this.failures) return null;
     return this.directory.privateRoute(q);
   }
 
@@ -40,7 +39,7 @@ export class SiteRoster extends DurableObject {
         this.env.SITE_ROSTER_ENABLED !== "1") return;
     if (!this.directory.lastBatch) await this.schedule(true);
     const names = this.directory.sources.filter(name => name !== "island" &&
-      (this.failures || this.directory.views.get(name)?.active));
+      (this.directory.repair.has(name) || this.directory.views.get(name)?.active));
     await Promise.allSettled(names.map(async name =>
       rosterReply(this.env.ROOM.getByName(name).siteLinkRefresh())));
   }
@@ -62,31 +61,41 @@ export class SiteRoster extends DurableObject {
   schedule(immediate = false) {
     if (!this.directory) return false;
     if (this.busy) return this.cycle;
-    this.busy = true;
-    let finish;
-    this.cycle = new Promise(resolve => { finish = resolve; });
-    setTimeout(() => this.ctx.waitUntil(this.publish().then(() => finish(!this.failures), () => {
-      this.busy = false;
-      finish(false);
-    })), immediate ? 0 : BATCH_MS * (1 << this.failures));
+    const run = this.begin();
+    setTimeout(run, immediate ? 0 : BATCH_MS);
     return this.cycle;
   }
 
-  async publish() {
-    if (!this.directory) return;
-    let failed;
+  // The cycle settles once the batch is out: whether the directory has a list to answer from.
+  begin() {
+    this.busy = true;
+    clearTimeout(this.retry);
+    let finish;
+    this.cycle = new Promise(resolve => { finish = resolve; });
+    return () => this.ctx.waitUntil(this.publish(finish));
+  }
+
+  async publish(finish) {
+    let failed, whole = false;
     try {
       failed = await this.directory.flush();
     } catch {
-      // A missing sample is not an empty room. Drop to local-only mode and rebuild from all sources.
+      // No list at all. Drop to local-only mode and rebuild from all sources.
       failed = this.directory.sources;
+      whole = true;
     }
-    if (failed.length) {
-      await this.directory.degrade(failed);
-      if (++this.failures <= 3) for (const name of failed) this.directory.invalidate(name);
-    } else this.failures = 0;
-    this.failures = Math.min(this.failures, 4);
+    // Only the Rooms that failed are told, and nobody waits for them to hear it.
+    const told = this.directory.degrade(failed);
+    this.failures = failed.length ? Math.min(this.failures + 1, 4) : 0;
     this.busy = false;
+    finish(!whole && !!this.directory.lastBatch);
+    // The next ordinary change goes out at its usual pace, and tries the failed Rooms again itself.
     if (this.directory.dirty.size) this.schedule();
+    else if (this.failures) {
+      // Three retries, then one last to let go of the rows kept for a Room that is still silent.
+      const wait = this.failures <= 3 ? BATCH_MS << this.failures : this.directory.keeping();
+      if (wait) this.retry = setTimeout(() => this.begin()(), wait);
+    }
+    await told;
   }
 }

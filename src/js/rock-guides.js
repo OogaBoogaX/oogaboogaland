@@ -21,6 +21,22 @@
   const BUILDS = new WeakMap(), round = (n) => Math.round(n / EPS);
   // STATION_ORDERS: room, ramp and common walls in station order, keyed by the shared sample order.
   const STATION_ORDERS = new WeakMap();
+  // An outline's triangles, nine numbers each, meet at few distinct heights and lines: `values` lists every one once,
+  // and `codes` says which each corner's x, y and z are, a byte apiece where the list is short enough.
+  const codeSteps = function* (faces, slice = null) {
+    const values = [], known = new Map(), codes = new Uint32Array(faces.length);
+    for (let i = 0; i < faces.length; i++) {
+      if (i % 1024 === 0) yield* pause(slice);
+      const v = faces[i];
+      // A fan's corners mostly repeat the corner or the triangle before.
+      if (i > 2 && faces[i - 3] === v) { codes[i] = codes[i - 3]; continue; }
+      if (i > 8 && faces[i - 9] === v) { codes[i] = codes[i - 9]; continue; }
+      let code = known.get(v);
+      if (code === undefined) { code = values.length; values.push(v); known.set(v, code); }
+      codes[i] = code;
+    }
+    return { values: new Float32Array(values), codes: values.length <= 256 ? new Uint8Array(codes) : values.length <= 65536 ? new Uint16Array(codes) : codes };
+  };
   // A generator so a released hub's return can build it in slices behind the fade (`prepareSteps`), and the hub's boot
   // after its first paint (`createSteps`); `create` drains it.
   const buildSteps = function* (island, slice = null) {
@@ -78,7 +94,7 @@
       const floor = kind === "ramp" ? source.to.y : source.floor;
       const height = kind === "ramp" ? basement ? H.basement.height : 3.5 : source.ceiling - floor;
       const ceiling = kind === "ramp" ? source.samples[0].y + height : source.ceiling;
-      const context = { kind, index, basement, source, sx, sz, floor, ceiling, height, windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surface: null, surfaceCount: 0, surfaceGroupCount: 0, lines: null, count: 0, bounds: new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), searchBounds: new Float64Array([Infinity, floor - 0.4, Infinity, -Infinity, ceiling + 0.4, -Infinity]) };
+      const context = { kind, index, basement, source, sx, sz, floor, ceiling, height, windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surfaceCodes: null, surfaceValues: null, surfaceCount: 0, surfaceGroupCount: 0, lines: null, count: 0, bounds: new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), searchBounds: new Float64Array([Infinity, floor - 0.4, Infinity, -Infinity, ceiling + 0.4, -Infinity]) };
       context.walls = []; context.wallMap = new Map(); context.surfaceWallGroups = []; context.surfaceSamples = [];
       const search = context.searchBounds;
       const outlooks = kind === "common" ? (basement ? H.basement : H).outlooks : null;
@@ -668,8 +684,10 @@
       }
       context.count = accepted;
       context.lines = new Float32Array(context.count * 6);
-      context.surface = new Float32Array(context.surfaceFaces);
-      context.surfaceCount = context.surface.length / 9;
+      const faces = new Float32Array(context.surfaceFaces);
+      const coded = yield* codeSteps(faces, budget);
+      context.surfaceCodes = coded.codes; context.surfaceValues = coded.values;
+      context.surfaceCount = faces.length / 9;
       context.surfaceGroups = new Uint16Array(context.surfaceGroups);
       context.surfaceWallGroups = new Uint8Array(context.surfaceWallGroups);
       context.surfaceColumns = new Uint16Array(context.surfaceColumns);
@@ -690,13 +708,14 @@
       // Per-visit fields keep their places here; arm() fills them for each visit.
       context.surfacePhases = null; context.surfaceWholePhases = null; context.surfacePerceived = null; context.surfaceSections = null; context.surfaceTerrainSeen = null; context.surfaceTargets = null;
       context.surfaceEye = null; context.surfacePosition = null; context.surfaceActor = null; context.surfaceOcclusion = -1; context.surfaceCamera = null; context.surfaceView = null; context.surfaceHidden = null; context.surfaceAperture = null;
-      context.surfaceGroupBounds = new Float32Array(context.surfaceGroupCount * 6);
-      for (let group = 0; group < context.surfaceGroupCount; group++) context.surfaceGroupBounds.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], group * 6);
-      for (let at = 0; at < context.surface.length; at += 9) {
+      // Only a room's windows ask for its patches' boxes.
+      context.surfaceGroupBounds = context.windows.length ? new Float32Array(context.surfaceGroupCount * 6) : null;
+      if (context.surfaceGroupBounds) for (let group = 0; group < context.surfaceGroupCount; group++) context.surfaceGroupBounds.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], group * 6);
+      if (context.surfaceGroupBounds) for (let at = 0; at < faces.length; at += 9) {
         if (due(budget, 255)) yield* pause(budget);
         const group = context.surfaceGroups[at / 9] * 6, bounds = context.surfaceGroupBounds;
         for (let n = 0; n < 9; n += 3) for (let axis = 0; axis < 3; axis++) {
-          const value = context.surface[at + n + axis]; bounds[group + axis] = Math.min(bounds[group + axis], value); bounds[group + axis + 3] = Math.max(bounds[group + axis + 3], value);
+          const value = faces[at + n + axis]; bounds[group + axis] = Math.min(bounds[group + axis], value); bounds[group + axis + 3] = Math.max(bounds[group + axis + 3], value);
         }
       }
       context.apertures = null;
@@ -708,22 +727,26 @@
         const wall = context.walls[wallIndex], order = [], samples = context.surfaceSamples;
         for (let group = 0; group < context.surfaceGroupCount; group++) if (context.surfaceWallGroups[group] === wallIndex) order.push(group);
         const scratch = BL.math.sortScratch(order.length);
+        // Every branch in one pair of lists, by number: its box, and its span of the order with its two children, which
+        // are 0, the root's own number, at a leaf.
+        const boxes = [], spans = [];
         const buildTree = (start, end) => {
-          const bounds = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+          const node = spans.length / 4, bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
           for (let n = start; n < end; n++) for (let axis = 0; axis < 3; axis++) {
             const value = samples[order[n] * 3 + axis]; bounds[axis] = Math.min(bounds[axis], value); bounds[axis + 3] = Math.max(bounds[axis + 3], value);
           }
-          const node = { bounds, start, end, left: null, right: null };
+          boxes.push(...bounds); spans.push(start, end, 0, 0);
           if (end - start > 16) {
             let axis = 0;
             for (let n = 1; n < 3; n++) if (bounds[n + 3] - bounds[n] > bounds[axis + 3] - bounds[axis]) axis = n;
             BL.math.sortByKey(order, start, end, samples, 3, axis, scratch);
             const middle = (start + end) >>> 1;
-            node.left = buildTree(start, middle); node.right = buildTree(middle, end);
+            spans[node * 4 + 2] = buildTree(start, middle); spans[node * 4 + 3] = buildTree(middle, end);
           }
           return node;
         };
-        wall.surfaceTree = buildTree(0, order.length);
+        buildTree(0, order.length);
+        wall.surfaceTree = { boxes: new Float32Array(boxes), spans: new Uint16Array(spans) };
         wall.surfaceOrder = new Uint16Array(order);
         if (context.kind === "room" || context.kind === "ramp" || context.kind === "common") {
           const stations = context.surfaceStations;
@@ -833,29 +856,29 @@
     unique.clear();
     const stats = { contexts: contexts.length, surfaceContexts: built.surfaceContexts, frontageContexts: built.frontageContexts, caveContexts: caves.contexts.length, lines: total, uniqueLines: all.count, surfaces: contexts.reduce((sum, context) => sum + context.surfaceCount, 0), surfacePatches: contexts.reduce((sum, context) => sum + context.surfaceGroupCount, 0), windowReveals: built.windowReveals, limit: LIMIT, tested: built.tested, creases: built.creases, surfaceRays: 0, surfaceCertificates: 0, surfaceWitnessBytes: contexts.reduce((sum, context) => sum + context.surfaceVoxelWitness.byteLength, 0) };
     const updateSurfaceBranch = (context, wall, node, p, fx, fy, fz, near, objectClear, actor) => {
-      const b = node.bounds;
-      let hidden = ((fx < 0 ? b[0] : b[3]) - p.x) * fx + ((fy < 0 ? b[1] : b[4]) - p.y) * fy + ((fz < 0 ? b[2] : b[5]) - p.z) * fz <= near;
+      const { boxes: b, spans } = wall.surfaceTree, o = node * 6, start = spans[node * 4], end = spans[node * 4 + 1], left = spans[node * 4 + 2];
+      let hidden = ((fx < 0 ? b[o] : b[o + 3]) - p.x) * fx + ((fy < 0 ? b[o + 1] : b[o + 4]) - p.y) * fy + ((fz < 0 ? b[o + 2] : b[o + 5]) - p.z) * fz <= near;
       // Every sample ray passes through this eye-to-bounds cross-section.
       // An aperture defeats the proof and descends to smaller branches/rays.
-      for (let n = 1; n <= 7 && !hidden && (context.kind !== "surface" || node.left); n++) {
-        const t = n / 8, ax = p.x + (b[0] - 0.03 - p.x) * t, ay = p.y + (b[1] - 0.03 - p.y) * t, az = p.z + (b[2] - 0.03 - p.z) * t;
-        const bx = p.x + (b[3] + 0.03 - p.x) * t, by = p.y + (b[4] + 0.03 - p.y) * t, bz = p.z + (b[5] + 0.03 - p.z) * t;
+      for (let n = 1; n <= 7 && !hidden && (context.kind !== "surface" || left); n++) {
+        const t = n / 8, ax = p.x + (b[o] - 0.03 - p.x) * t, ay = p.y + (b[o + 1] - 0.03 - p.y) * t, az = p.z + (b[o + 2] - 0.03 - p.z) * t;
+        const bx = p.x + (b[o + 3] + 0.03 - p.x) * t, by = p.y + (b[o + 4] + 0.03 - p.y) * t, bz = p.z + (b[o + 5] + 0.03 - p.z) * t;
         const depth = ((fx < 0 ? bx : ax) - p.x) * fx + ((fy < 0 ? by : ay) - p.y) * fy + ((fz < 0 ? bz : az) - p.z) * fz;
         if (depth > near && island.sightBoxSolidAt(ax, ay, az, bx, by, bz)) { hidden = true; stats.surfaceCertificates++; }
       }
       const order = wall.surfaceOrder;
       if (hidden) {
-        for (let n = node.start; n < node.end; n++) context.surfaceHidden[order[n]] = 1;
-      } else if (node.left) {
-        updateSurfaceBranch(context, wall, node.left, p, fx, fy, fz, near, objectClear, actor);
-        updateSurfaceBranch(context, wall, node.right, p, fx, fy, fz, near, objectClear, actor);
+        for (let n = start; n < end; n++) context.surfaceHidden[order[n]] = 1;
+      } else if (left) {
+        updateSurfaceBranch(context, wall, left, p, fx, fy, fz, near, objectClear, actor);
+        updateSurfaceBranch(context, wall, spans[node * 4 + 3], p, fx, fy, fz, near, objectClear, actor);
       } else {
         const samples = context.surfaceSamples;
-        for (let n = node.start; n < node.end; n++) {
+        for (let n = start; n < end; n++) {
           const group = order[n], at = group * 3, x = samples[at], y = samples[at + 1], z = samples[at + 2], dx = x - p.x, dy = y - p.y, dz = z - p.z;
-          const depth = dx * fx + dy * fy + dz * fz, start = near / depth;
-          context.surfaceHidden[group] = depth <= near ? 1 : !island.sightClearAt(p.x + dx * start, p.y + dy * start, p.z + dz * start, x, y, z, context.surfaceVoxelWitness, group);
-          if (!context.surfaceHidden[group] && objectClear && (context.kind === "cave" || context.kind === "sealed")) context.surfaceHidden[group] = !objectClear(p.x + dx * start, p.y + dy * start, p.z + dz * start, x, y, z, actor, null, true);
+          const depth = dx * fx + dy * fy + dz * fz, from = near / depth;
+          context.surfaceHidden[group] = depth <= near ? 1 : !island.sightClearAt(p.x + dx * from, p.y + dy * from, p.z + dz * from, x, y, z, context.surfaceVoxelWitness, group);
+          if (!context.surfaceHidden[group] && objectClear && (context.kind === "cave" || context.kind === "sealed")) context.surfaceHidden[group] = !objectClear(p.x + dx * from, p.y + dy * from, p.z + dz * from, x, y, z, actor, null, true);
           stats.surfaceRays += depth > near ? 1 : 0;
         }
       }
@@ -890,18 +913,18 @@
     // Every eye ray to a sample inside a branch crosses this scaled, padded cross-section.
     // Solid rock there proves the whole branch unseen.
     const perceiveBranch = (context, wall, node, ex, ey, ez) => {
-      const b = node.bounds;
+      const { boxes: b, spans } = wall.surfaceTree, o = node * 6;
       for (let n = 1; n <= 7; n++) {
-        const t = n / 8, ax = ex + (b[0] - 0.03 - ex) * t, ay = ey + (b[1] - 0.03 - ey) * t, az = ez + (b[2] - 0.03 - ez) * t;
-        const bx = ex + (b[3] + 0.03 - ex) * t, by = ey + (b[4] + 0.03 - ey) * t, bz = ez + (b[5] + 0.03 - ez) * t;
+        const t = n / 8, ax = ex + (b[o] - 0.03 - ex) * t, ay = ey + (b[o + 1] - 0.03 - ey) * t, az = ez + (b[o + 2] - 0.03 - ez) * t;
+        const bx = ex + (b[o + 3] + 0.03 - ex) * t, by = ey + (b[o + 4] + 0.03 - ey) * t, bz = ez + (b[o + 5] + 0.03 - ez) * t;
         if (!island.sightBoxSolidAt(ax, ay, az, bx, by, bz)) continue;
         const order = wall.surfaceOrder;
-        for (let i = node.start; i < node.end; i++) context.surfaceTerrainSeen[order[i]] = 0;
+        for (let i = spans[node * 4], end = spans[node * 4 + 1]; i < end; i++) context.surfaceTerrainSeen[order[i]] = 0;
         return;
       }
-      if (node.left) {
-        perceiveBranch(context, wall, node.left, ex, ey, ez);
-        perceiveBranch(context, wall, node.right, ex, ey, ez);
+      if (spans[node * 4 + 2]) {
+        perceiveBranch(context, wall, spans[node * 4 + 2], ex, ey, ez);
+        perceiveBranch(context, wall, spans[node * 4 + 3], ex, ey, ez);
       }
     };
     const updateSurface = (context, ex, ey, ez, camera, dt, actor = null, objectClear = null, occlusion = 0, perception = occlusion, recomputeHz = 0, defer = false) => {
@@ -958,7 +981,7 @@
             wall.visibleMin = wall.visibleMax = context.surfaceStations[group];
           } else wall.surfaceWitness = -1;
         }
-        if (eyeMoved) for (const wall of walls) if (wall.distance <= RADIUS && !wall.perceived) perceiveBranch(context, wall, wall.surfaceTree, ex, ey, ez);
+        if (eyeMoved) for (const wall of walls) if (wall.distance <= RADIUS && !wall.perceived) perceiveBranch(context, wall, 0, ex, ey, ez);
         // Stations matter only at a wall's first and last perceived sample: scan inward from both ends, never trace all.
         if (context.kind === "room" || context.kind === "ramp" || context.kind === "common") for (const wall of walls) {
           if (!(wall.distance <= RADIUS)) continue;
@@ -1022,7 +1045,7 @@
       // A fixed camera's terrain rays survive actor/NPC motion.
       // Newly perceived walls still need their first camera query immediately.
       for (const wall of walls) if ((wall.target || wall.phase) && !wall.cameraReady) {
-        updateSurfaceBranch(context, wall, wall.surfaceTree, p, fx, fy, fz, camera.near, objectClear, actor);
+        updateSurfaceBranch(context, wall, 0, p, fx, fy, fz, camera.near, objectClear, actor);
         wall.cameraReady = true;
       }
       if (cameraMoved && derive) {
@@ -1035,10 +1058,10 @@
           }
           // Bounds can overlap a window while all of a patch's actual triangles miss it.
           // Those patches retain normal visibility.
-          if (context.apertures.count) for (let at = 0; at < context.surface.length; at += 9) {
+          if (context.apertures.count) for (let at = 0; at < context.surfaceCodes.length; at += 9) {
             const group = context.surfaceGroups[at / 9];
             if (context.surfaceAperture[group] !== 2) continue;
-            for (let aperture = 0; aperture < context.apertures.count; aperture++) if (context.apertures.clip(aperture, context.surface, at).count) { context.surfaceAperture[group] = 1; break; }
+            for (let aperture = 0; aperture < context.apertures.count; aperture++) if (context.apertures.clip(aperture, context.surfaceValues, context.surfaceCodes, at).count) { context.surfaceAperture[group] = 1; break; }
           }
           for (let group = 0; group < context.surfaceGroupCount; group++) {
             if (context.surfaceAperture[group] === 2) context.surfaceAperture[group] = 0;
@@ -1130,5 +1153,5 @@
   const prepareSteps = function* (island, slice) {
     if (!BUILDS.has(island)) BUILDS.set(island, yield* buildSteps(island, slice));
   };
-  BL.rockGuides = { create, createSteps, prepareSteps, built: (island) => BUILDS.has(island) };
+  BL.rockGuides = { create, createSteps, prepareSteps, codeSurface: (faces) => drain(codeSteps(faces)), built: (island) => BUILDS.has(island) };
 })();

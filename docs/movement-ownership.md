@@ -40,6 +40,20 @@ climb to the landing against the incoming fuel. Only time left after both legs c
 recharge the pack. The usual limits on saved allowances still apply. An islet pose
 never sets the anchor.
 
+Menu travel to an islet happens on the page alone, so the anchor may still be where it
+began. When a player comes off an islet their anchor is not near, the Room moves the
+anchor to that islet's public arrival and checks the first pose from there. It never
+uses the page's coordinates, and never does this for a player in a fight. Naming an islet
+therefore grants what the menu does. The separate Sphere's return does the same. Until the
+player's own accepted steps have taken them off the islet they cannot fire or fight, and
+get no note of the place for a reconnect. A trip to a shared venue does not lift this: its
+return seat keeps the position alone, so one on an islet counts as a landing again.
+
+Going into any other place charges the pack for the thrust up to that moment, stops
+the burn and holds what is left of the coast for the return. Time indoors costs no fuel
+and drops nobody who comes back out in the air. Map travel off an islet charges the thrust
+up to the moment the player reached it.
+
 The pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
@@ -118,8 +132,40 @@ The island caller must verify the authenticated account, character ownership, cu
 place before admission and again before commit. Never pass a player-supplied command to this service. The
 `session` field is an opaque server-assigned connection ID of 16–64 URL-safe characters. It cannot be a cookie,
 resume key, provider credential or login token. Names of objects and the pool size come from server configuration.
-The directory accepts only the public outside zone. Private venues, games and locked rooms keep
+The directory accepts only the public `outside` label. Private venues, games and locked rooms keep
 their existing admission paths. A directory row grants no voice, pose visibility or permission to enter a venue.
+
+### The lands
+
+Players in a land stay on their numbered homes and keep the one membership they had outdoors, so walking into
+Valhodl moves nobody between servers. `linkedZone` in `worker/src/linked-zones.js` decides which zones the link
+carries: every land a numbered home serves. The destinations with a Room of their own, bedrooms and suites are never
+carried. In every message between the services the label stays `outside`; the player's real zone leads the appearance
+beside their pose (`outside-look.js`).
+
+- **Who is sent whom** is `seenTogether` in `protocol.js`, the same rule as inside one Room. Lands reuse each other's
+  coordinates, so both the motion node (`motion-interest.js`) and the receiving home (`outside-peers.js`) apply it.
+- **A crossing between levels** (Disc, HQ's ramps, the rainforest's tunnel) goes in the appearance too, sent again when
+  its step changes on a player who stands still. Pages need it for the volume of that player's voice.
+- **A changed land** clears the walker's own view. Homes that showed them are told once that they are elsewhere. They
+  appear in the new land with their first pose there, never at the coordinates they left.
+- **Distances** in a land reported in areas (Valhodl) are measured after `zone-map.js` puts the areas side by side.
+- **HQ's fence** is a volume of the island scene. `fenced` skips it for lands with coordinates of their own.
+- **Being linked is not being outdoors.** Corrections, landmark travel, duels and loose props ask for the zone
+  `outside` themselves.
+- `UNLINKED_LANDS`, from the release profile's `unlinkedLands`, leaves named lands out. Their players then see only
+  those on their own home.
+
+Voice follows [the same lands](voice-coordinator.md#voice-across-island-partitions-and-public-floors), and so do actions:
+
+- **Reactions, chat bubbles, shots and swings** go from home to home once (`outside-events.js`), marked with the zone
+  they were made in. Only pages that have the player in view in that place are sent them.
+  With `SITE_COMMONS=1` island chat goes to everyone through the shared chat instead, and carries no zone.
+- **Health, a raised hand and the revision of a saved hat and wardrobe** ride in the appearance text, sent again when
+  one changes on a player who stands still. A late arrival, a lost message or a restarted home needs nothing more.
+- **The hat and wardrobe themselves** are read from D1 by each home that shows the player, once a revision
+  (`outside-gear.js`), in one query for everyone it lacks, and sent as `outside-equipment`. A page from before
+  that message ignores it: it keeps only 32 hats, for its own home's players. A failed read is tried again after five seconds.
 
 ## Island socket lifecycle
 

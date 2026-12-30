@@ -7,6 +7,7 @@ import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { outsideDestination, outsideSender } from "../src/outside-motion.js";
 import { MAX_OWNERS } from "../src/motion-batches.js";
+import { ZONE_NAME } from "../src/protocol.js";
 import { channel } from "./channel.js";
 import { unpack } from "./envelope.js";
 import { nodeOf } from "./groups.js";
@@ -63,11 +64,13 @@ const current = q => typeof q?.id === "string" && q.id.length === 36 && Number.i
   q.until > Date.now() && q.until <= Date.now() + 2500;
 
 // Leaving for a venue ends directory membership immediately. The old pose
-// may outlive it. Seed only the generations in this plan, also on a cold wake.
-function seed(env, owner, members) {
+// may outlive it. Seed only the generations in this plan, also on a cold wake. A bare position does not say which
+// land it is in. Its home sends both at the next renewal, or at once after a transfer.
+async function seed(env, owner, members) {
   const generations = [];
   for (const p of members) if (p.owner === owner) generations.push(p.generation);
-  return env.MOVEMENT_CONTROL.baseline(owner, generations);
+  const batch = await record(env.MOVEMENT_CONTROL.baseline(owner, generations));
+  return batch?.ok ? { ...batch, accepted: batch.accepted.filter(p => !p.bare) } : batch;
 }
 
 async function installGraph(env, snapshot, edges, retired, rotation, round) {
@@ -587,7 +590,7 @@ export class MotionNode extends DurableObject {
     for (const item of listeners) {
       const key = item?.key, p = item?.position;
       if (!this.#view.allows(key) || seen.has(key.id) || !Number.isFinite(p?.x) ||
-          !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
+          !Number.isFinite(p.y) || !Number.isFinite(p.z) || p.zone !== undefined && !ZONE_NAME.test(p.zone) ||
           item.ack !== undefined && (!Number.isSafeInteger(item.ack) || item.ack < 0) ||
           item.target !== undefined && (!Number.isSafeInteger(item.target) || item.target < 1)) return refuse("stale");
       seen.add(key.id);

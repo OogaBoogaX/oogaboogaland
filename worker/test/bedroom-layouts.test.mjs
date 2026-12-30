@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { editLayout, ownerLayouts, publication } from "../src/bedroom-layouts.js";
-import { changeRoom, publishRoom } from "../src/main-room.js";
+import { bedroomFrame, changeRoom, publishRoom } from "../src/main-room.js";
 
 test("contract: a swap carries existing built-in rooms by account and never grants them to the next occupant", async () => {
   await import("../../src/js/contributor-identities.js");
@@ -313,6 +313,36 @@ test("rule: only confirmed changes refresh admitted occupants and only affected 
   assert.equal(sent.length, 4);
   assert.equal(lightingRefreshes, 2);
   assert.deepEqual(moved, [[room, [2]], [room, [2]]]);
+});
+
+test("regression: moving the study rug releases a hidden guest's old beanbag reservation", async t => {
+  const { commit } = await import("../src/bedroom-moves.js");
+  const { interiors } = await import("../src/protocol.js");
+  const DB = memoryD1(new URL("../migrations/", import.meta.url));
+  t.after(() => DB.raw.close());
+  DB.raw.exec(`INSERT INTO players(id,login,created_at,last_login_at) VALUES(1,'Owner',1,1),(2,'Guest',1,1);
+    INSERT INTO character_repos(player_id,repo_id,checked_at) VALUES(1,101,1)`);
+  const key = "HQ-22", f = bedroomFrame(key);
+  await DB.batch(publishRoom(DB, 1, 101, { format: 1, room: key, palette: "lagoon", rug: "diamond",
+    furniture: "writing-desk", shelf: ["none", "none", "none"], study: true }));
+  const { version } = await ownerLayouts(DB, 1);
+  const player = (id, x) => ({ id, body: "ooga", inHub: true, visible: true, bedroomPose: true, ws: { readyState: 1 },
+    zone: f.zone, y: f.floor, x: f.radius * f.sin - x * f.cos, z: -f.radius * f.cos - x * f.sin });
+  const guest = player(2, 2.65);
+  const island = { players: new Map([[1, player(1, 0)], [2, guest]]), send() {},
+    saveAttachment(p) { p.saved = structuredClone(p.interior); },
+    env: { DB, SITE_ORIGIN: "http://localhost:8787", BEDROOM_EDITOR: "1", BEDROOM_ACCESS: "1", BEDROOM_INTERIORS: "1" },
+    bedrooms: { rooms: new Map([[key, { ...f, owner: 1 }]]), occupants: () => [1, 2] } };
+  await interiors.command(island, guest, { key, revision: version, slot: 0, seq: 1, i: 17 });
+  guest.visible = false;
+  interiors.presence(island, guest);
+  assert.equal(guest.interior.until, null);
+  const edit = { action: "layout", operation: "place", room: key, version, index: 0, item: "rug", position: { x: -2, z: 0, yaw: 0 } };
+  assert.equal(await commit(island, 1, { ...edit, version: "stale" }), null);
+  assert.equal(interiors.occupied(island, key, "sofa"), true);
+  assert.ok(await commit(island, 1, edit));
+  assert.equal(guest.saved, null);
+  assert.equal(interiors.occupied(island, key, "sofa"), false);
 });
 
 test("regression: settlement invalidates a cached head and relinks import variations without replacing private designs", async t => {

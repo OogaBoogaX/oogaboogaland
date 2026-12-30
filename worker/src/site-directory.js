@@ -6,13 +6,15 @@ import { rosterReply, SOURCES } from "./room-roster.js";
 // A venue uses the same account's numbered island admission. Count unique
 // accounts once, with headroom for short departure holds and mixed drains.
 const MAX_ROWS = 2560, MAX_SAMPLE_MS = 60000;
+// A Room that stops answering keeps its last rows this long, and holds up each later batch no longer than SUSPECT_MS.
+const KEEP_MS = 20000, SUSPECT_MS = 1000;
 export class Directory {
   constructor(rooms, base, sources = SOURCES, timeout = 3000) {
     this.rooms = rooms;
     this.sources = sources;
     this.timeout = timeout;
     this.batch = base;
-    this.repair = new Set();
+    this.repair = new Map(); // Rooms whose last read or delivery failed, and since when.
     this.revision = base;
     this.views = new Map();
     this.rows = new Map();
@@ -44,6 +46,16 @@ export class Directory {
     return { source: b.source, mailbox: b.mailbox };
   }
 
+  suspect(name) { if (!this.repair.has(name)) this.repair.set(name, Date.now()); }
+  wait(name) { return this.repair.has(name) ? Math.min(this.timeout, SUSPECT_MS) : this.timeout; }
+
+  // How long until the last of the silent Rooms' kept rows are due to go, or 0.
+  keeping(now = Date.now()) {
+    let left = 0;
+    for (const [name, since] of this.repair) if (this.views.has(name)) left = Math.max(left, since + KEEP_MS - now);
+    return left;
+  }
+
   invalidate(name) {
     if (!this.sources.includes(name)) return false;
     this.dirty.add(name);
@@ -54,7 +66,7 @@ export class Directory {
     // A failed read stays suspect even after automatic retries stop. On the
     // next ordinary signal read every suspect source, including empty ones.
     await Promise.allSettled(names.map(async name => {
-      this.repair.add(name);
+      this.suspect(name);
       const failed = { unavailable: true, batch: this.batch, epoch: this.views.get(name)?.epoch };
       await rosterReply(this.rooms.getByName(name).rosterUpdate(failed), this.timeout);
     }));
@@ -71,20 +83,32 @@ export class Directory {
 
   async flush() {
     const batch = ++this.batch;
-    for (const name of this.repair) this.dirty.add(name);
+    for (const name of this.repair.keys()) this.dirty.add(name);
     // A last disconnect can lose its dirty signal. Recheck old nonempty samples on the next ordinary sweep,
     // even if the old owner has no sockets left to trigger a sweep of its own.
-    const at = Date.now(), cold = !this.views.size;
+    const at = Date.now(), cold = !this.lastBatch;
     for (const [name, view] of this.views) {
       if ((view.rows.length || view.chats) && at - view.at >= MAX_SAMPLE_MS) this.dirty.add(name);
     }
     const dirty = [...this.dirty];
     this.dirty.clear();
-    const samples = await Promise.all(dirty.map(name => rosterReply(this.rooms.getByName(name).rosterView(), this.timeout)));
-    for (let i = 0; i < dirty.length; i++) this.views.set(dirty[i], { ...samples[i], at });
+    const samples = await Promise.allSettled(dirty.map(async name => rosterReply(this.rooms.getByName(name).rosterView(), this.wait(name))));
+    // One silent Room keeps its last rows for a while and costs the others nothing.
+    const missed = new Set();
+    let hold = false;
+    for (let i = 0; i < dirty.length; i++) {
+      const name = dirty[i];
+      if (samples[i].status === "fulfilled") { this.views.set(name, { ...samples[i].value, at }); continue; }
+      missed.add(name);
+      // A directory just awake has no last rows for it. Its first miss leaves every Room with the list it already has.
+      if (cold && !this.repair.has(name)) hold = true;
+      this.suspect(name);
+      if (Date.now() - this.repair.get(name) >= KEEP_MS) this.views.delete(name);
+    }
+    if (hold) return [...missed];
     const now = Date.now(), owners = new Map(), targets = [];
     for (const [name, view] of this.views) {
-      if (view.active) targets.push(name);
+      if (view.active && !missed.has(name)) targets.push(name);
       for (const p of view.rows) {
         const old = this.rows.get(p.id);
         // A pending transfer can extend only its own row. It cannot reintroduce a departed destination.
@@ -97,8 +121,13 @@ export class Directory {
     }
     if (owners.size > MAX_ROWS) throw new Error("Roster capacity exceeded");
     // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
-    const chatOnline = targets.length && this.views.get("island")?.chats ?
-      await rosterReply(this.rooms.getByName("island").rosterChatCount([...owners.keys()]), this.timeout) : 0;
+    let chatOnline = 0;
+    if (targets.length && this.views.get("island")?.chats) {
+      chatOnline = this.chatOnline;
+      if (!missed.has("island")) try {
+        chatOnline = await rosterReply(this.rooms.getByName("island").rosterChatCount([...owners.keys()]), this.timeout);
+      } catch { /* The last count stands. */ }
+    }
     const changes = [], next = new Map(), pending = [], totals = new Map(), routes = [], lifts = new Map();
     for (const [name, view] of this.views) {
       totals.set(name, { name, sampled: view.at, connected: 0, held: 0, pending: 0 });
@@ -132,7 +161,7 @@ export class Directory {
         if (!lifts.has(to)) lifts.set(to, []);
         lifts.get(to).push({ id, from: p.source, to, gen, until });
       }
-      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside, paused: v.paused } : null;
+      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, at: v.at, paused: v.paused } : null;
       if (route) row.audio = v.audio;
       const publish = !same || old.row.display !== row.display || old.row.zone !== row.zone ||
         old.row.audio !== row.audio || old.row.profile !== row.profile || old.row.outfit !== row.outfit;
@@ -140,7 +169,7 @@ export class Directory {
       // A public row replaces its route. A route alone, including a link
       // pause, travels on the private batch without a public revision.
       if (route && (publish || old.route?.gen !== route.gen || old.route?.listener !== route.listener ||
-          old.route?.outside !== route.outside || old.route?.paused !== route.paused)) routes.push(route);
+          old.route?.at !== route.at || old.route?.paused !== route.paused)) routes.push(route);
       next.set(id, { source: p.source, since: p.since, row, route, mailbox: !p.until && !p.held && p.mailbox });
     }
     for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });
@@ -158,7 +187,7 @@ export class Directory {
       if (view.revision === revision && !routes.length && !this.repair.has(name)) return;
       const room = this.rooms.getByName(name);
       const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch, sample: view.sample,
-        ...(lifts.has(name) ? { lifts: lifts.get(name) } : {}) }), this.timeout);
+        ...(lifts.has(name) ? { lifts: lifts.get(name) } : {}) }), this.wait(name));
       const incremental = !this.repair.has(name) && changes.length <= MAX_ROWS &&
         view.revision === (changed ? revision - 1 : revision);
       if (!incremental || !await send(delta)) {
@@ -166,8 +195,10 @@ export class Directory {
       }
       view.revision = revision;
     }));
-    this.repair.clear();
+    const failed = [...missed, ...targets.filter((name, i) => delivery[i].status === "rejected")];
+    for (const name of this.repair.keys()) if (!failed.includes(name)) this.repair.delete(name);
+    for (const name of failed) this.suspect(name);
     this.lastBatch = { revision, at: Date.now(), accounts: next.size, chatOnline, owners: [...totals.values()] };
-    return targets.filter((name, i) => delivery[i].status === "rejected");
+    return failed;
   }
 }

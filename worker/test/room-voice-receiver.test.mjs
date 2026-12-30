@@ -291,7 +291,7 @@ test("rule: the outside receiver must be explicitly enabled and drain reaches a 
 test("contract: remote outside publications must carry current movement proofs through receiver verification", async () => {
   const { room, p, q, checks } = fixture();
   room.players.delete(q.id);
-  const route = { outside: true, gen: q.voice.gen };
+  const route = { zone: "outside", at: "outside", gen: q.voice.gen };
   room.roster = { voices: () => new Map([[2, route]]) };
   const item = { id: 2, gen: route.gen, track: q.voice.track, remote: true };
   const verify = () => roomVoiceReceiver(room, p, new Map([[q.voice.pub, item]]))();
@@ -429,10 +429,10 @@ test("regression: a remote proof that ends during a provider call leaves the dec
   for (const [stage, outcome] of [["pull", "renewed"], ["pull", "lost"], ["answer", "renewed"], ["answer", "moved"], ["answer", "lost"]]) {
     const { room, p, q, closed, pull } = fixture(), proofs = [], send = room.sfu.newTracks;
     room.players.delete(2);
-    room.roster = { voices: () => new Map([[2, { outside: true, gen: 123 }]]) };
+    room.roster = { voices: () => new Map([[2, { zone: "outside", at: "outside", gen: 123 }]]) };
     room.voiceSource = () => ({ gen: 123, remote: true });
     room.updateVoice = room.saveAttachment = () => {};
-    room.siteBridge = () => ({ allocated() {}, async resolve() {
+    room.siteBridge = () => ({ allocated() {}, turnedAway: () => false, async resolve() {
       proofs.push({ ...q.roomVoice });
       return new Map([[2, { id: 2, gen: 123, session: "providerPublisher", track: "providerTrack", proof: proofs.at(-1) }]]);
     } });

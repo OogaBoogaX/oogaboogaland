@@ -157,14 +157,14 @@ button.ui-switch:focus-visible { outline: 2px solid var(--ui-highlight, var(--ac
 
 /* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
    track whose accent runs to --fill (set from script on every change) and a paper thumb. */
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -174,9 +174,9 @@ button.ui-switch:focus-visible { outline: 2px solid var(--ui-highlight, var(--ac
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.menu-panel, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.menu-panel, .banner-action, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,
@@ -744,16 +744,44 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 .profile-status { margin: 0; color: var(--pf-muted); font-size: 12px; }
 .profile-status:empty { display: none; }
 /* A page's controls for the Ooga's player (character-profile.js `aside`): on the island, their voice (profile-island.js). */
-.profile-aside { padding: 12px 14px; }
-.profile-aside[hidden] { display: none; }
+.profile-aside, .profile-moderation { padding: 12px 14px; }
+.profile-aside[hidden], .profile-aside:has(.profile-care:only-child:empty) { display: none; }
+.profile-moderation { flex: none; margin-top: auto; }
 .profile-voice-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 5ch; align-items: center; gap: 10px; }
 .profile-voice-mute { min-width: 72px; min-height: 30px; padding: 0 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; cursor: pointer; }
 .profile-voice-mute:hover:not(:disabled), .profile-voice-mute:focus-visible { background: var(--pf-face-hover); border-color: var(--ui-highlight, var(--pf-gold-bright)); outline: none; }
 .profile-voice-mute[aria-pressed="true"] { border-color: var(--danger); color: #ffb4a8; }
 .profile-voice-mute:disabled, .profile-voice-range:disabled { opacity: 0.5; cursor: default; }
-.profile-care { margin-top: 12px; }
-.profile-care .profile-voice-row { display: flex; flex-wrap: wrap; }
-.profile-care-why { flex: 1 1 140px; min-height: 30px; padding: 0 8px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; }
+.profile-care:not(:first-child):not(:empty) { margin-top: 12px; }
+.profile-pet { flex: none; }
+.profile-care button, .profile-pet button { min-height: 44px; overflow-wrap: anywhere; }
+.profile-dialog.profile-bans, .profile-dialog.profile-ban-preview {
+  width: min(490px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px);
+  border: 1px solid var(--pf-edge); border-radius: var(--pf-r); overflow: auto; overscroll-behavior: contain;
+}
+.profile-bans .profile-title { font-size: 18px; }
+.profile-bans .profile-head { flex: none; padding: 16px 16px 12px; }
+.profile-ban-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 0 16px; }
+.profile-ban-search input { box-sizing: border-box; padding-inline: 12px; font-size: 16px; }
+.profile-bans > :is(.profile-status, .profile-saved) { flex: none; padding: 12px 16px 0; overflow-wrap: anywhere; }
+.profile-ban-results { padding: 0 16px 12px; overflow: auto; min-height: min(110px, 40dvh); scrollbar-width: thin; }
+.profile-ban-summary, .profile-ban-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.profile-ban-summary { min-height: 52px; }
+.profile-ban-summary button[hidden], .profile-ban-list:empty, .profile-ban-pages:empty { display: none; }
+.profile-ban-list { margin: 0; padding: 0; list-style: none; }
+.profile-ban { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--pf-edge); overflow-wrap: anywhere; }
+.profile-ban > .profile-section { min-width: 0; gap: 2px; }
+.profile-ban-name {
+  min-width: 0; padding: 0; margin: -9px 0; border: 0; background: none; color: var(--pf-gold);
+  font: 650 15px/1.3 var(--pf-font); text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.profile-ban-name:is(:hover, :focus-visible) { color: var(--pf-gold-bright); }
+.profile-ban-name:disabled { color: var(--pf-muted); cursor: default; }
+.profile-ban-preview .profile-title { min-width: 0; overflow-wrap: anywhere; }
+.profile-ban-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 16px 16px; overflow: auto; overflow-wrap: anywhere; }
+.profile-ban-body .profile-stage-wrap { min-height: 260px; box-sizing: border-box; padding-bottom: 16px; }
+.profile-ban-body .profile-stage-note { padding: 0 16px; }
+.profile-ban-pages { padding-top: 10px; border-top: 1px solid var(--pf-edge); }
 .profile-voice-label { color: var(--pf-muted); font-size: 12px; }
 .profile-voice-range { width: 100%; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .profile-voice-value { justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -790,19 +818,39 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
 .profile-add:hover, .profile-add:focus-visible { background: var(--pf-face); outline: none; }
 .profile-add[hidden] { display: none; }
 .profile-add:disabled, .profile-icon:disabled { opacity: 0.45; cursor: default; }
-.profile-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -14px -14px; padding: 10px 14px 14px; border-top: 1px solid var(--pf-edge); background: #0f1211; }
+.profile-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -14px; padding: 10px 14px 14px; border-top: 1px solid var(--pf-edge); background: #0f1211; }
 .profile-actions .panel-primary { flex: 1; }
 .profile-saved { flex: 1 0 100%; margin: 0; color: var(--pf-on); font-size: 12px; }
-.profile-saved:empty { display: none; }
+.profile-saved:empty, .profile-save .profile-saved:not(:empty) + span { display: none; }
 .profile-cancel:disabled { opacity: 0.45; cursor: default; }
 /* A wide screen: the viewer stands beside the profile or its editor, which scroll on their own. */
 @media (min-width: 760px) {
   .profile-dialog { width: min(900px, calc(100vw - 24px)); }
+  .profile-dialog:has(> .profile-main .profile-pet:not([hidden])) { height: calc(100dvh - 24px); }
   .profile-main { flex-direction: row; align-items: stretch; gap: 14px; padding: 0 0 0 14px; overflow: hidden; }
   .profile-look { flex: 0 0 min(380px, 44%); min-height: 0; margin-bottom: 14px; overflow: auto; scrollbar-width: thin; }
-  /* From nothing, not the canvas: a canvas sized while the badges were hidden would push them out of sight. */
-  .profile-look > .profile-stage-wrap { flex: 1 0 0; height: auto; min-height: min(460px, calc(100dvh - 90px)); }
+  /* Keep both the canvas's pixel size and the opening of a room section from moving the controls above it. */
+  .profile-look > .profile-stage-wrap { contain: size; flex: 1 0 0; height: auto; min-height: min(354px, calc(100dvh - 100px)); }
+  .profile-look > .profile-stage-wrap:is([data-state="loading"], :has(~ :not([hidden]))) {
+    flex: none; height: min(260px, 30dvh); min-height: 0; padding-bottom: 16px;
+  }
+  /* The dialog title bar has space between the title and close button for a longer message. */
+  .profile-look > .bedroom-panel > [role="status"]:not(:empty),
+  .profile-look > .profile-pet:not(:has(~ .bedroom-panel > [role="status"]:not(:empty))) > [role="status"]:not([hidden]) {
+    position: absolute; inset: 0 70px auto 150px; min-height: 48px; display: grid; align-items: center;
+    text-align: center; color: var(--pf-text); font-size: 12px;
+  }
   .profile-side { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .profile-side:has(> .profile-form:not([hidden])) { padding-bottom: 0; }
+}
+/* Budget for the closed room panel, saved layouts and both badges. The moderator row takes another 64px. */
+@media (min-width: 760px) and (max-height: 960px) {
+  .profile-look:has(> .profile-pet:not([hidden])) { gap: 6px; --profile-details: 544px; }
+  .profile-look:has(> .profile-moderation:not([hidden])) { --profile-details: 608px; }
+  .profile-look:has(> .profile-pet:not([hidden])) > .slab { padding-block: 6px; }
+  .profile-look > .bedroom-panel:has(> .bedroom-access) { gap: 4px; }
+  .profile-look > .profile-stage-wrap:has(~ .profile-pet:not([hidden])) { height: clamp(112px, 100dvh - var(--profile-details), 260px); }
+  .profile-moderation .profile-care:has(> .profile-bans) { grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
 }
 .profile-cancel { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 14px; cursor: pointer; }
 .profile-cancel:hover, .profile-cancel:focus-visible { background: var(--pf-face-hover); outline: none; }
@@ -897,11 +945,13 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
   .profile-dialog:has(.profile-main) { width: min(800px, 95vw); }
   /* Keep the viewer steady while the details beside it gain or lose the volume row. */
   .profile-main:has(.profile-body:not([hidden]) .oc-profile-role:not([hidden])) { height: min(674px, calc(100dvh - 86px)); }
-  .profile-dialog .profile-look > .profile-stage-wrap { min-height: min(354px, calc(100dvh - 100px)); }
-  .profile-dialog .profile-look:has(> .profile-collection:not([hidden])) > .profile-stage-wrap { min-height: min(260px, 50dvh); }
   .profile-dialog .profile-body { flex: 1 0 auto; justify-content: center; }
+  .profile-main:has(.profile-moderation) .profile-body { justify-content: flex-start; }
 }
 @media (width < 760px) {
+  /* Leave the end gap on the stack, outside the sticky editor actions. */
+  .profile-main { padding-bottom: 0; }
+  .profile-look { padding-bottom: 14px; }
   .profile-main:has(.oc-profile-role:not([hidden])) { scrollbar-gutter: stable; }
 }
 @media (max-width: 520px) {
@@ -994,25 +1044,28 @@ ul.profile-note-steps { padding-left: 0; list-style: none; }
 #chat-log .chat-time, #chat-log .chat-login-name { font-size: 11px; color: var(--ui-muted); }
 #chat-log .chat-text { font: 14px/1.45 var(--ui-font); }
 
-/* Island profile, directly below the preview. */
-.profile-dialog .bedroom-panel { flex: none; gap: 10px; }
+/* Island profile, below the preview and pet controls. */
+.profile-dialog .bedroom-panel { flex: none; gap: 8px; }
 .bedroom-panel .profile-section-head { display: flex; justify-content: space-between; align-items: center; }
+.bedroom-panel .profile-section-head .profile-saved { flex: none; letter-spacing: normal; text-transform: none; }
 .bedroom-panel strong { color: var(--pf-gold-bright); font-size: 13px; }
 .bedroom-switches:not([hidden]) { display: grid; gap: 6px; width: 100%; }
 .bedroom-switches button[hidden], .bedroom-panel button[hidden] { display: none; }
 .hq-claim .bedroom-switches:not([hidden]) { grid-template-columns: 1fr 1fr; }
 .hq-claim .bedroom-switches button:last-child { grid-column: 1 / -1; }
-.bedroom-guests summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
-.bedroom-guests summary::marker { color: var(--pf-gold-bright); }
+.bedroom-panel summary { box-sizing: border-box; min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
 .bedroom-guests .profile-input { margin: 3px 0 6px; font-size: 14px; }
 .bedroom-list { display: grid; gap: 4px; min-width: 0; max-height: 24dvh; overflow: auto; }
+.bedroom-guests .bedroom-list { min-height: min(56px, 24dvh); align-content: start; }
+.bedroom-designs:not([hidden]) { display: grid; grid-template-columns: auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; gap: 6px; }
+.bedroom-designs button { min-width: 0; padding-inline: 4px; overflow-wrap: anywhere; }
+.bedroom-designs small { display: block; color: var(--pf-gold-bright); }
 .bedroom-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 .bedroom-row + .bedroom-row { border-top: 1px solid var(--pf-edge); }
 .bedroom-row span { flex: 1; overflow-wrap: anywhere; }
 .bedroom-row small { display: block; color: var(--pf-muted); }
 .bedroom-panel .bedroom-switches { gap: 0; }
-.bedroom-panel > .bedroom-switches { padding-block: 6px; border-block: 1px solid var(--pf-edge); }
-.bedroom-panel .bedroom-switches h4 { margin: 0; padding: 6px 0; color: var(--pf-muted); font-size: 12px; }
+.bedroom-panel > .bedroom-access { border-block: 1px solid var(--pf-edge); }
 .bedroom-panel button.ui-switch {
   width: 100%; height: auto; min-height: 44px; padding: 6px 48px 6px 2px; color: var(--pf-text); text-align: left;
   font-size: 14px; font-weight: 600;

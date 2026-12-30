@@ -610,12 +610,14 @@
     // Reject a complete static bounding box before walking its faces. The
     // mixed perspective/orthographic side planes are linear in view space.
     // Dynamic surfaces and Matrix receiver planes keep their existing path.
+    // A mesh's points are held beside its cursor: every frame reads them here, and one that keeps only the steps between
+    // them (compact-geometry.js `packQuads`) would make them again in a frame after a collection.
     const compactCursors = new WeakMap();
     const faceCursor = (geometry) => {
       if (!geometry.compactGeometry || !BL.compactGeometry.storageOf(geometry)) return null;
-      let cursor = compactCursors.get(geometry);
-      if (!cursor) { cursor = BL.compactGeometry.createCursor(geometry); compactCursors.set(geometry, cursor); }
-      return cursor;
+      let held = compactCursors.get(geometry);
+      if (!held) { held = { cursor: BL.compactGeometry.createCursor(geometry), verts: geometry.verts }; compactCursors.set(geometry, held); }
+      return held.cursor;
     };
     const matrixReceiverCache = new WeakMap();
     const hasMatrixReceiver = (node) => {
@@ -676,8 +678,8 @@
     const FACE_BLOCK = 32, blockBounds = new WeakMap();
     const boundsForBlocks = packed => {
       let blocks = blockBounds.get(packed);
-      if (blocks) return blocks;
-      blocks = [];
+      if (blocks && blocks.fill === packed.fill) return blocks;
+      blocks = []; blocks.fill = packed.fill;
       const { indices, offsets, positions } = packed;
       for (let i = 0; i < packed.count; i += FACE_BLOCK) {
         const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

@@ -90,6 +90,7 @@
       "coastal-beach": ["Explore", "Take a lounger to order a drink or keep the beach ball in the air."],
       "coastal-ruins": ["Explore", "Follow the stones east to the broken columns above the sea."],
       "coastal-trail": ["Explore", "Take the switchbacks down from the Portara toward Chora."],
+      "olympus-slide": ["Play", "Step onto the pad beside the Portara. The lift takes you to the top of the slide."],
       "water-falls": ["Explore", "Follow the water downhill toward the pool."],
       "water-pool": ["Explore", "The pool below the waterfalls."],
       "vac-windmills": ["Explore", "The windmills on the hillside above town."],

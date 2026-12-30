@@ -70,8 +70,13 @@
     const row = audience && audience.status === "live" && audience.list.find((p) => p.id === participant);
     controls.update(call, row, row && call.identity()?.participant);
   };
+  const petBox = document.createElement("section"), moderationPanel = document.createElement("div");
+  petBox.className = "profile-section profile-pet";
+  petBox.hidden = true;
+  moderationPanel.className = "profile-moderation slab";
   const dialog = BL.characterProfile.create({
-    bedroom: BL.bedroomAccess?.panel, closed: BL.bedroomAccess?.clear,
+    pet: petBox, bedroom: BL.bedroomAccess?.panel, moderation: moderationPanel,
+    closed: () => { clearModeration(); BL.bedroomAccess?.clear(); },
     badge: controls.badge, volume: controls.volume, accountMarks: true,
     load,
     save: async (body) => {
@@ -179,83 +184,284 @@
     }
     voice.duel.hidden = !(localTarget() && BL.duel && BL.duel.offered(voiceFor));
   };
-  // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
-  const REASONS = [["look", "How it looks"], ["words", "Words on it or in its lines"], ["behaviour", "What they say or do"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
-  let care = null, careFor = "", seen, roomSeen;
-  const buildCare = () => {
+  // A private list belongs to one visit to the moderator's own profile.
+  // Only the server decides access and resolves a handle to a GitHub account.
+  let moderation = null;
+  const clearModeration = () => {
+    moderation?.preview?.close();
+    moderation?.panel?.close();
+    moderationPanel.hidden = true;
+    moderation?.box.remove();
+    moderation = null;
+  };
+  net.subscribe(() => { if (moderation && !moderation.current()) clearModeration(); });
+  const moderationControls = (handle, self, player) => {
+    clearModeration();
+    const { me, canBan, moderator, characterRepos } = net.state;
+    const canRemove = !self && moderator && characterRepos;
+    if (!me || !(canBan || canRemove)) return;
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
-    const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this player");
-    const row = el("div", "profile-voice-row"), why = el("select", "profile-care-why"), send = el("button", "profile-voice-mute", "Report"), said = el("p", "profile-voice-away");
-    why.setAttribute("aria-label", "What is wrong"); send.type = "button"; said.setAttribute("role", "status");
-    for (const [value, words] of REASONS) { const o = el("option", "", words); o.value = value; why.append(o); }
-    const post = async (path, body, done) => {
-      const handle = careFor;
-      let words = "Could not reach the island. Try again.";
-      try {
-        const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle, ...body }) });
-        words = res.ok ? typeof done === "function" ? done(handle) : done : (await res.json()).error || words;
-      } catch { /* Said below. */ }
-      if (careFor === handle) said.textContent = words;
+    const button = (label, run) => {
+      const b = el("button", "menu-button", label);
+      b.type = "button"; b.addEventListener("click", run);
+      return b;
     };
-    const report = details => post("/api/characters/report", { reason: why.value, ...details }, "Thank you. A moderator will look.");
-    // Capture when the profile opens. An intervening sync must never
-    // silently transfer a report to the replacement.
-    send.addEventListener("click", () => report(why.value === "behaviour" ? {} : { revision: seen }));
-    const room = el("button", "profile-voice-mute", "Report room décor");
-    room.type = "button";
-    room.addEventListener("click", () => { if (roomSeen) report(roomSeen); });
-    row.append(why, send);
-    box.append(head, row, room);
-    if (net.state.moderator) {
-      const team = el("div", "profile-voice-row");
-      // An Ooga in the cast goes back to the copy built into the island, which only a change to the island takes out.
-      const bundled = (handle) => { const c = BL.characters.get(handle); return !!c && !c.temporary; };
-      for (const [action, label, sure, done] of [
-        ["block", "Remove character", () => bundled(careFor) ? "Take what this player published off the island? They go back to the island's own copy of their Ooga, which stays."
-          : "Take this character off the island? They can still play as a default Ooga.",
-        (handle) => bundled(handle) ? "Removed. They wear the island's own copy of their Ooga now." : "Removed. They wear the default Ooga now."],
-        ["ban", "Ban account", () => "They’ll leave the island now and won’t be able to sign in again.", "Banned."]]) {
-        const b = el("button", "profile-voice-mute", label);
-        b.type = "button";
-        b.addEventListener("click", () => {
-          const handle = careFor, reason = why.value;
-          const question = action === "ban" ? `Ban @${handle}?` : `Remove @${handle}’s character?`;
-          dialog.confirmAction(question, sure(), label, "Cancel", () => {
-            if (careFor === handle && net.state.moderator && box.isConnected) post("/api/characters/moderation", { action, reason }, done);
-          });
-        });
-        team.append(b);
+    const box = el("section", "profile-section profile-care"), status = el("p", "profile-status");
+    const current = () => moderation?.box === box && net.state.me?.id === me.id &&
+      (!canBan || net.state.canBan) && (!canRemove || net.state.moderator);
+    moderation = { box, current, panel: null, preview: null };
+    status.setAttribute("role", "status");
+    box.append(el("h3", "profile-section-head", "Moderation"));
+    const post = (body, signal) => fetch("/api/characters/moderation", { method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+    const lostAccess = () => {
+      moderation.preview?.close();
+      moderation.panel?.close();
+      box.replaceChildren(status);
+      status.textContent = "Moderation access unavailable. Reload to check your account.";
+    };
+    let busy = false;
+    const request = async (body, waiting, feedback = status) => {
+      if (!current() || !box.isConnected || busy) return null;
+      busy = true;
+      feedback.className = "profile-status";
+      feedback.textContent = waiting;
+      const buttons = box.querySelectorAll("button:enabled:not(.profile-close)");
+      for (const b of buttons) b.disabled = true;
+      try {
+        const res = await post(body, AbortSignal.timeout(15000));
+        const data = await res.json();
+        if (!current() || !box.isConnected) return null;
+        if (res.ok) { feedback.textContent = ""; return data; }
+        if (res.status === 401 || res.status === 404) lostAccess();
+        else feedback.textContent = res.status === 429 ? "Wait a minute and try again." : data.error || "Couldn’t complete that action.";
+      } catch {
+        feedback.textContent = "Couldn’t confirm the result. Check again.";
+      } finally {
+        busy = false;
+        for (const b of buttons) b.disabled = false;
       }
-      box.append(team);
+      return null;
+    };
+    if (canBan && self) {
+      // Keep the profile draft and scroll position behind the private list.
+      const panel = el("dialog", "profile-dialog profile-bans");
+      moderation.panel = panel;
+      panel.setAttribute("aria-label", "Banned players");
+      const head = el("header", "profile-head"), close = button("×", () => panel.close());
+      close.className = "profile-close";
+      close.setAttribute("aria-label", "Close banned players");
+      head.append(el("h2", "profile-title", "Banned players"), close);
+      const form = el("form", "profile-ban-search"), search = el("input", "profile-input");
+      search.type = "search"; search.autocomplete = "off"; search.maxLength = 40;
+      search.placeholder = "GitHub login or ID";
+      search.setAttribute("aria-label", "Search banned players by GitHub login or ID");
+      const submit = el("button", "menu-button", "Search");
+      submit.type = "submit";
+      form.append(search, submit);
+      const summary = el("div", "profile-ban-summary"), count = el("span", "profile-help");
+      count.setAttribute("role", "status");
+      const reset = button("Show all", () => loadPage(0, ""));
+      summary.append(count, reset);
+      const list = el("ul", "profile-ban-list"), pages = el("div", "profile-ban-pages");
+      const results = el("div", "profile-ban-results");
+      results.append(summary, list, pages);
+      panel.append(head, form, status, results);
+      // A separate viewer leaves the moderator's draft, filter and place in the list intact.
+      const inspect = async ({ id, login, bannedAt }, byline, date, reinstate) => {
+        if (!current() || !panel.open || busy || moderation.preview?.open) return;
+        const view = el("dialog", "profile-dialog profile-ban-preview");
+        moderation.preview = view;
+        view.setAttribute("aria-label", `Current Ooga for @${login}`);
+        const header = el("header", "profile-head"), dismiss = button("×", () => view.close());
+        dismiss.className = "profile-close";
+        dismiss.setAttribute("aria-label", "Close Ooga preview");
+        header.append(el("h2", "profile-title", "@" + login), dismiss);
+        const body = el("div", "profile-ban-body"), source = el("p", "profile-help", "Current repository Ooga");
+        const stage = el("div", "profile-stage-wrap"), canvas = el("canvas", "profile-stage");
+        canvas.tabIndex = 0;
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `@${login}’s Ooga. Drag or use arrow keys to rotate. Scroll or use + and − to zoom.`);
+        const note = el("p", "profile-stage-note", "Loading current Ooga…");
+        note.setAttribute("role", "status");
+        stage.append(canvas, note, el("p", "profile-hint", "Drag to rotate · Scroll or pinch to zoom"));
+        const feedback = el("p", "profile-status");
+        feedback.setAttribute("role", "status");
+        const restore = button("Reinstate", () => reinstate(feedback));
+        restore.setAttribute("aria-label", "Reinstate @" + login);
+        body.append(source, stage, el("p", "profile-help", `${byline} · ${date}`), feedback, restore);
+        view.append(header, body);
+        const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 30000);
+        let preview, observer;
+        view.addEventListener("click", event => { if (event.target === view) view.close(); });
+        view.addEventListener("close", () => {
+          controller.abort();
+          observer?.disconnect();
+          preview?.dispose();
+          view.remove();
+          if (moderation?.preview === view) moderation.preview = null;
+        }, { once: true });
+        panel.append(view);
+        view.showModal();
+        const visible = () => current() && panel.open && view.open;
+        try {
+          const res = await post({ action: "banPreview", id, bannedAt }, controller.signal);
+          const data = await res.json();
+          if (!visible()) return;
+          if (res.status === 401 || res.status === 404) return lostAccess();
+          if (!res.ok) {
+            note.textContent = res.status === 429 ? "Wait a minute and try again." : data.error || "Current Ooga unavailable.";
+            return;
+          }
+          source.textContent = "Current Ooga · " + data.repo;
+          await BL.deferred.load("character-preview");
+          if (!visible()) return;
+          preview = BL.characterPreview.create(canvas);
+          preview.resize();
+          preview.showBaked(data.model);
+          stage.dataset.state = "ready";
+          note.textContent = "";
+          if (typeof ResizeObserver === "function") {
+            observer = new ResizeObserver(() => preview.resize());
+            observer.observe(canvas);
+          }
+        } catch {
+          if (visible()) note.textContent = "Couldn’t display the current Ooga. Try again.";
+        } finally { clearTimeout(timer); }
+      };
+      const loadPage = async (after, query) => {
+        if (busy) return;
+        search.value = query;
+        search.readOnly = true;
+        status.textContent = "";
+        const page = await request({ action: "bans", after, search: query }, "Loading banned players…", count);
+        search.readOnly = false;
+        if (!panel.open) return;
+        list.replaceChildren(); pages.replaceChildren();
+        reset.hidden = !query;
+        if (!page) return;
+        const describe = () => {
+          const n = list.childElementCount;
+          if (after || page.next) count.textContent = `${n} on this page`;
+          else if (query) count.textContent = n ? `${n} match${n === 1 ? "" : "es"}` : "No matching players.";
+          else count.textContent = n ? `${n} active ban${n === 1 ? "" : "s"}` : "No banned players.";
+        };
+        const dates = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric",
+          hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+        for (const ban of page.bans) {
+          const { id, login, bannedAt, bannedBy } = ban;
+          const row = el("li", "profile-ban"), who = el("div", "profile-section");
+          const date = dates.format(bannedAt * 1000);
+          const byline = bannedBy ? "Banned by " + (bannedBy.login ? "@" + bannedBy.login : "GitHub ID " + bannedBy.id) : "Moderator unknown";
+          const name = button("@" + login, () => inspect(ban, byline, date, reinstate));
+          name.className = "profile-ban-name";
+          name.setAttribute("aria-haspopup", "dialog");
+          name.setAttribute("aria-label", `View @${login}’s current Ooga`);
+          const identity = el("div", "profile-identity");
+          identity.append(name, el("span", "profile-help", "ID " + id));
+          const when = el("time", "profile-help", date);
+          when.dateTime = new Date(bannedAt * 1000).toISOString();
+          who.append(identity, el("span", "profile-help", byline), when);
+          const reinstate = feedback => {
+            dialog.confirmAction(`Reinstate @${login}?`, `GitHub account #${id} will be able to sign in to OBL again.`, "Reinstate", "Cancel", async () => {
+              if (!row.isConnected || !await request({ action: "unban", id, bannedAt }, "Reinstating…", feedback) || !panel.open) return;
+              moderation.preview?.close();
+              const next = row.nextElementSibling || row.previousElementSibling;
+              row.remove();
+              describe();
+              status.className = "profile-saved";
+              status.textContent = `@${login} can sign in again.`;
+              (next?.querySelector("button") || search).focus();
+            }, { positive: true });
+          };
+          const restore = button("Reinstate", () => reinstate(status));
+          restore.setAttribute("aria-label", "Reinstate @" + login);
+          row.append(who, restore);
+          list.append(row);
+        }
+        describe();
+        if (after) pages.append(button("First page", () => loadPage(0, query)));
+        if (page.next) pages.append(button("Next page", () => loadPage(page.next, query)));
+        results.scrollTop = 0;
+        if (document.activeElement !== search) close.focus({ preventScroll: true });
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        loadPage(0, search.value.trim().replace(/^[@#]/, ""));
+      };
+      const open = button("Banned players", () => {
+        panel.showModal();
+        loadPage(0, "");
+      });
+      open.setAttribute("aria-haspopup", "dialog");
+      panel.addEventListener("click", event => { if (event.target === panel) panel.close(); });
+      panel.addEventListener("close", () => {
+        if (panel.open) return;
+        if (current()) moderation.preview?.close();
+        search.value = count.textContent = "";
+        if (status.parentNode === panel) status.textContent = "";
+        reset.hidden = true;
+        list.replaceChildren(); pages.replaceChildren();
+      });
+      reset.hidden = true;
+      box.append(open, panel);
     }
-    box.append(said);
-    care = { box, room, said };
+    if (canRemove) {
+      const c = BL.characters.get(handle), bundled = c && !c.temporary && !c.met;
+      const remove = button("Remove character", () => {
+        const words = bundled ? "They’ll use the island’s built-in copy of this Ooga. They can still play."
+          : "They can still play as a default Ooga. This stops them publishing characters.";
+        dialog.confirmAction(`Remove @${handle}’s character?`, words, "Remove character", "Cancel", async () => {
+          if (await request({ action: "block", handle }, "Removing character…")) status.textContent = "Character removed.";
+        });
+      });
+      box.append(remove);
+    }
+    if (canBan && !self) {
+      const ban = button("Ban account", async () => {
+        const account = await request({ action: "account", handle, id: player || undefined }, "Checking account…");
+        if (!account) return;
+        const { id, login } = account;
+        dialog.confirmAction(`Ban @${login} from OBL?`, `GitHub account #${id} will be signed out and its published characters removed. This ban lasts until an admin or maintainer reinstates the account.`,
+          "Ban account", "Cancel", async () => {
+            if (!await request({ action: "ban", id, login }, "Banning account…")) return;
+            box.replaceChildren(status);
+            status.textContent = `@${login} is banned.`;
+          });
+      });
+      box.append(ban);
+    }
+    if (!self) box.append(status);
+    moderationPanel.append(box);
+    moderationPanel.hidden = false;
   };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
-  // Reuse the profile's existing aside. Re-check the live player on click, including
-  // after a model refresh or an account change while the editor is open.
-  const petBox = document.createElement("section"), petButton = document.createElement("button");
-  const petHint = document.createElement("p");
-  petBox.className = "profile-section";
-  petButton.className = "profile-voice-mute"; petButton.type = "button";
+  // Re-check the live player on click, including after a model refresh or an account change.
+  const petButton = document.createElement("button"), petHint = document.createElement("p");
+  petButton.className = "menu-button"; petButton.type = "button";
+  petButton.setAttribute("aria-live", "polite");
   petHint.className = "profile-voice-away"; petHint.setAttribute("role", "status");
   petBox.append(petButton, petHint);
-  const petOwner = handle => {
+  const petOwner = () => {
+    if (voiceFor || !BL.equipment?.state.supported) return null;
     const c = BL.petPresence.player, name = mine()?.toLowerCase();
-    return name && name === handle.toLowerCase() && c?.traits.name.toLowerCase() === name ? c : null;
+    return name && name === dialog.handle.toLowerCase() && c?.traits.name.toLowerCase() === name ? c : null;
   };
   const paintPet = () => {
-    if (!petBox.isConnected) return;
-    const c = petOwner(dialog.handle), s = BL.equipment.state;
-    petBox.hidden = !c || !s.supported;
-    petButton.disabled = !c?.pet || !s.loaded || s.busy;
-    petButton.textContent = s.record.trip > 0 ? "Show pet" : "Hide pet";
-    petHint.textContent = s.busy ? "Saving…" : s.error || (!c?.pet ? "No pet selected" : "");
+    if (!dialog.node?.open) return;
+    const c = petOwner();
+    petBox.hidden = !c;
+    if (!c) return;
+    const s = BL.equipment.state;
+    petButton.disabled = !c.pet || !s.loaded || s.busy;
+    const label = s.busy ? "Saving…" : s.record.trip > 0 ? "Show pet" : "Hide pet";
+    if (petButton.textContent !== label) petButton.textContent = label;
+    petHint.textContent = s.error || (!c.pet ? "No pet selected" : "");
     petHint.hidden = !petHint.textContent;
   };
   petButton.addEventListener("click", async () => {
-    const c = petOwner(dialog.handle), pet = c?.pet;
-    if (!pet || !petBox.isConnected || !dialog.node?.open) return;
+    const c = petOwner(), pet = c?.pet;
+    if (!pet || !dialog.node?.open) return;
     const away = BL.equipment.state.record.trip > 0;
     const hint = pet.mount ? "Land and dismount first" : pet.solo ? "Return to Ooga first"
       : c.hop || c.hopV || c.jet?.thrust ? "Land first"
@@ -309,29 +515,16 @@
       member(options.player, handle) ? options.player : 0;
     if (player && !voice) buildVoice();
     const name = BL.characters.get(handle)?.handle || handle;
-    const self = !!own || name.toLowerCase() === mine()?.toLowerCase();
+    const self = !!own || name.toLowerCase() === (mine() || net.state.me?.login)?.toLowerCase();
     const controls = lookControls(name, self);
-    seen = BL.characterLive?.observedRevision?.(name);
-    roomSeen = BL.mainRoom?.observed?.(BL.characters.ownerOf(name));
-    const reportable = !self && (player || seen || roomSeen) && net.state.me && net.state.characterRepos;
-    if (reportable) {
-      if (!care) buildCare();
-      careFor = name;
-      care.room.hidden = !roomSeen;
-      care.said.textContent = "";
-      if (player) voice.box.append(care.box);
-    } else if (care) care.box.remove();
+    moderationControls(name, self, options?.player);
     voiceFor = player;
     const viewed = watching = watchProfile(options?.player, handle);
-    let aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
-    if (player && controls) voice.box.append(controls);
-    if (!player && (controls || reportable)) {
-      personal.replaceChildren(...[aside, controls, reportable && care.box].filter(Boolean));
-      aside = personal;
-    }
+    personal.replaceChildren(...[player && voice.box, controls].filter(Boolean));
+    const aside = player || controls ? personal : null;
     BL.bedroomAccess?.show(name, self, player, options?.guests);
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
-    if (aside === petBox || aside === personal) paintPet();
+    paintPet();
     paintVoice();
     if (!viewed) return opened;
     return Promise.resolve(opened).then(result => {

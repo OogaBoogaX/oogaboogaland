@@ -201,3 +201,15 @@ test("rule: a different table reveals a changed chair spot only, even for a targ
     assert.equal(apart.pick(sequence * 2, who).length, expected);
   }
 });
+
+test("regression: a sample that comes after a whole replay still tells the listener its player is elsewhere (#2014)", () => {
+  const p = player(1), sub = route([p]), source = publisher(sub, 1), view = motionView(sub), me = { ...listener };
+  // The page still has this player from the view before. The new graph has no sample of them yet.
+  assert.deepEqual(view.pick(0, me, null, -1), []);
+  source.offer({ ...p, sequence: 1, look: "byzantine-keep;" });
+  view.receive(1, source.flush(0));
+  assert.deepEqual(view.pick(1, me).map(q => q.id), [1]);
+  source.offer({ ...p, sequence: 2, x: 5, look: "byzantine-keep;" });
+  view.receive(1, source.flush(100));
+  assert.deepEqual(view.pick(40, me), [], "Once is enough");
+});

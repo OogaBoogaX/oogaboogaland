@@ -1,25 +1,14 @@
-// Reports and moderation of players' Oogas (docs/open-joining.md). Nobody approves a character before it shows, so what
-// the validator cannot judge (a crude shape, a name's meaning, a line of speech) is handled after, and so is how somebody
-// behaves in chat or voice (`behaviour`; nothing said is kept with it):
-//   POST /api/characters/report       any signed-in player: `{ handle, reason, revision?, room? }`, the newest
-//                                     reason, at most REPORTS_PER_DAY a day. A report by itself hides nothing.
-//   GET  /api/characters/moderation   Team Ooga Booga (TEAM_IDS, poker-hosting.js): what is paused, the reported Oogas
-//                                     with the most reporters first, and the blocked accounts.
-//   POST /api/characters/moderation   `{ action, handle?, what?, reason? }`: `block` (take the account's character off
-//                                     the island and publish no more of it: it wears the default Ooga), `unblock`, `ban`
-//                                     (out of the island at once and no more signing in), `unban`, `dismiss` (its
-//                                     reports), `pause` and `resume` (`what`: `joining` or `publishing`).
-// Synced maintainers see verified revision reports and holds only. Never
-// treat them as team members for account actions, protections or hosting.
-// Team accounts are protected from account actions. Quarantine, rollback and
-// release act on a verified appearance only, including a team member's.
+// POST /api/characters/report remains for older pages. GET /api/characters/moderation
+// shows the team's overview or the synced reviewers' verified appearance reports and holds.
+// POST actions (docs/open-joining.md): both can moderate individual revisions. TEAM_IDS
+// controls character blocks, dismissal and pauses. Only synced OBL admins and maintainers
+// can inspect a ban target, ban, list bans or reinstate an account.
 
 import { appearances, visibleRevisions } from "./appearance-revisions.js";
 import { roomKeys } from "./main-room.js";
-import { announce, invalidateFiles, withdrawAll } from "./character-repos.js";
+import { announce, dropUnnamed, invalidateFiles, previewRepositoryCharacter, withdrawAll, withdrawalStatements } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
 import { revokeHome } from "./socket-home.js";
-import { deleteAllSessions } from "./db.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { PAUSES } from "./open-joining.js";
 import { teamMember } from "./poker-hosting.js";
@@ -65,6 +54,7 @@ const holds = db => db.prepare(`SELECT kind, subject, revision, replacement, cre
   FROM appearance_quarantine ORDER BY created_at DESC LIMIT ${LIST_MAX}`);
 const denied = () => json({ error: "not found" }, 404);
 const eligible = db => db.prepare("SELECT 1 FROM active_revision_moderators WHERE github_id = ?");
+export const canBan = async (env, id) => !!env.REVISION_MODERATORS_TOKEN && !!(await eligible(env.DB).bind(id).first());
 
 // A separate projection also applies to the response after a write. No
 // account-wide reports, logins, blocked players or global settings.
@@ -85,7 +75,7 @@ const overview = async (env) => {
     env.DB.prepare(`SELECT p.login, r.kind, r.subject, r.revision, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
       FROM appearance_report_feed r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
-      LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
+      LEFT JOIN players p ON p.id = b.player_id WHERE p.banned_at IS NULL ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
     holds(env.DB).all(),
   ]);
   return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results, quarantine: quarantine.results });
@@ -135,6 +125,108 @@ const moderateAppearance = async (env, body, now, reviewer) => {
   return reviewer === null ? overview(env) : revisionOverview(db, reviewer);
 };
 
+// A verified App installation can publish before the first island sign-in.
+// A chat-only record with neither is not an island account.
+const islandAccount = "(last_login_at > 0 OR EXISTS (SELECT 1 FROM character_installations WHERE player_id = players.id))";
+
+// Logins can be reused. Confirm the account before banning, pin its id and
+// login on the write, and lift only the ban actually shown in the list.
+const moderateAccount = async (env, me, body, now) => {
+  const db = env.DB, { action, id } = body;
+  const changed = () => json({ error: "Account or access changed. Check again." }, 409);
+  if (action === "bans") {
+    const after = body.after ?? 0, search = body.search ?? "";
+    if (!Number.isSafeInteger(after) || after < 0) return json({ error: "Invalid page." }, 400);
+    if (typeof search !== "string" || search && !HANDLE.test(search)) return json({ error: "Enter a GitHub login or ID." }, 400);
+    const [access, page] = await db.batch([
+      eligible(db).bind(me.id),
+      db.prepare(`SELECT p.id, p.login, p.banned_at AS bannedAt, p.ban_reason, m.login AS moderator
+        FROM players p LEFT JOIN players m ON m.id = CAST(substr(p.ban_reason, instr(p.ban_reason, ' (by ') + length(' (by ')) AS INTEGER)
+        WHERE p.banned_at IS NOT NULL AND p.id > ?1
+          AND (?2 = '' OR instr(lower(p.login), lower(?2)) > 0 OR CAST(p.id AS TEXT) = ?2)
+        ORDER BY p.id LIMIT ${LIST_MAX + 1}`).bind(after, search),
+    ]);
+    if (!access.results.length) return denied();
+    // Older profile bans used the report category in place of "Account ban".
+    // Never attribute an arbitrary operator note or expose the reason.
+    const bans = page.results.slice(0, LIST_MAX).map(({ id, login, bannedAt, ban_reason, moderator }) => {
+      const match = /^(Account ban|[a-z]+) \(by ([1-9]\d*)\)$/.exec(ban_reason);
+      const actor = match && (match[1] === "Account ban" || REASONS.includes(match[1])) ? Number(match[2]) : null;
+      return { id, login, bannedAt, bannedBy: Number.isSafeInteger(actor) ? { id: actor, login: moderator } : null };
+    });
+    return json({ bans, next: page.results.length > LIST_MAX ? bans.at(-1).id : null });
+  }
+  if (action === "account") {
+    if (typeof body.handle !== "string" || !HANDLE.test(body.handle) ||
+        (id !== undefined && (!Number.isSafeInteger(id) || id <= 0))) return json({ error: "Invalid player." }, 400);
+    const [access, matches] = await db.batch([
+      eligible(db).bind(me.id),
+      db.prepare(`SELECT id, login, banned_at FROM players WHERE lower(login) = lower(?1)
+        AND (?2 IS NULL OR id = ?2) AND ${islandAccount} LIMIT 2`)
+        .bind(CAST.get(body.handle.toLowerCase()) || body.handle, id ?? null),
+    ]);
+    if (!access.results.length) return denied();
+    if (matches.results.length !== 1) return json({ error: "Couldn’t identify one account. Check Online Oogas." }, 409);
+    const account = matches.results[0];
+    if (account.banned_at !== null) return json({ error: "Already banned." }, 409);
+    if (teamMember(env, account.id) || await canBan(env, account.id)) return json({ error: "This account is protected." }, 403);
+    return json({ id: account.id, login: account.login });
+  }
+  if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Select an account first." }, 400);
+  // Each batch matches the same account and current grant until its final
+  // statement changes banned_at. A revoked grant leaves no partial changes.
+  const target = `id = ?1 AND EXISTS (SELECT 1 FROM active_revision_moderators WHERE github_id = ?2)`;
+  if (action === "unban" || action === "banPreview") {
+    if (!Number.isSafeInteger(body.bannedAt) || body.bannedAt <= 0) return json({ error: "Select a ban first." }, 400);
+    const match = target + " AND banned_at = ?3";
+    const args = [id, me.id, body.bannedAt];
+    if (action === "banPreview") {
+      const account = db.prepare(`SELECT id, (SELECT repo_id FROM character_repos WHERE player_id = ?1) AS repo_id
+        FROM players WHERE ${match}`).bind(...args);
+      const player = await account.first();
+      if (!player) return changed();
+      let preview;
+      try { preview = await previewRepositoryCharacter(env, player); }
+      catch (e) {
+        if (!e.refusal) return json({ error: "Couldn’t reach the repository. Try again." }, 503);
+      }
+      // The ban or the reviewer's grant can change while GitHub answers.
+      if (!await account.first()) return changed();
+      return preview ? json(preview) : json({ error: "No valid Ooga is available in this player’s public repository." }, 422);
+    }
+    // Preserve a separate character removal, including one made before the ban.
+    const [, , result] = await db.batch([
+      // Never revive a session issued by a sign-in already in flight at ban time.
+      db.prepare(`DELETE FROM sessions WHERE player_id = ?1 AND EXISTS (SELECT 1 FROM players WHERE ${match})`).bind(...args),
+      db.prepare(`DELETE FROM character_blocks WHERE player_id = ?1 AND blocked_at = ?3
+        AND EXISTS (SELECT 1 FROM players WHERE ${match} AND ban_reason = reason || ' (by ' || blocked_by || ')')`).bind(...args),
+      db.prepare(`UPDATE players SET banned_at = NULL, ban_reason = NULL WHERE ${match}`).bind(...args),
+    ]);
+    return result.meta.changes ? json({ ok: true }) : changed();
+  }
+  if (id === me.id || teamMember(env, id)) return json({ error: "This account is protected." }, 403);
+  if (typeof body.login !== "string" || !HANDLE.test(body.login)) return json({ error: "Check the login." }, 400);
+  const match = target + ` AND login = ?3 AND ${islandAccount} AND banned_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM active_revision_moderators WHERE github_id = ?1)`;
+  const args = [id, me.id, body.login];
+  const confirmed = `EXISTS (SELECT 1 FROM players WHERE ${match})`;
+  const results = await db.batch([
+    db.prepare(`INSERT INTO character_blocks (player_id, reason, blocked_by, blocked_at)
+      SELECT id, 'Account ban', ?2, ?4 FROM players WHERE ${match} ON CONFLICT(player_id) DO NOTHING`).bind(...args, now),
+    db.prepare(`DELETE FROM sessions WHERE player_id = ?1 AND ${confirmed}`).bind(...args),
+    ...withdrawalStatements(env, id, confirmed, [me.id, body.login]),
+    db.prepare(`UPDATE players SET banned_at = ?4, ban_reason = ?5 WHERE ${match}`).bind(...args, now, `Account ban (by ${me.id})`),
+  ]);
+  if (!results.at(-1).meta.changes) return changed();
+  const gone = results[2].results;
+  // Evict immediately. A room that cannot be reached retries on its sweep.
+  await Promise.allSettled([revokeHome(env, id), revokeChats(env, { id: `ob_${id}` }, "logout-all"),
+    announce(env, gone.map(({ handle }) => ({ handle, digest: null }))),
+    ...gone.map(r => dropUnnamed(env, r.digest)),
+    ...["island", "emberden-aquarium"].map(async name => env.ROOM?.getByName(name).forgetEquipment(id))]);
+  return json({ ok: true });
+};
+
 const act = async (env, me, body, now) => {
   const { action } = body;
   if (action === "pause" || action === "resume") {
@@ -143,7 +235,7 @@ const act = async (env, me, body, now) => {
     else await env.DB.prepare("DELETE FROM island_pauses WHERE name = ?").bind(body.what).run();
     return overview(env);
   }
-  if (!["block", "unblock", "ban", "unban", "dismiss"].includes(action)) return json({ error: "unknown action" }, 400);
+  if (!["block", "unblock", "dismiss"].includes(action)) return json({ error: "unknown action" }, 400);
   if (typeof body.handle !== "string" || !HANDLE.test(body.handle)) return json({ error: "whose Ooga?" }, 400);
   const them = await accountOf(env, body.handle);
   if (!them) return json({ error: "not found" }, 404);
@@ -153,7 +245,7 @@ const act = async (env, me, body, now) => {
     env.DB.prepare("DELETE FROM character_reports WHERE player_id = ?").bind(them.id),
     env.DB.prepare("DELETE FROM appearance_reports WHERE player_id = ?").bind(them.id),
   ]);
-  if (action === "block" || action === "ban") {
+  if (action === "block") {
     await env.DB.prepare(`INSERT INTO character_blocks (player_id, reason, blocked_by, blocked_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET reason = excluded.reason, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at`).bind(them.id, reason, me.id, now).run();
     await announce(env, await withdrawAll(env, them.id));
@@ -161,16 +253,7 @@ const act = async (env, me, body, now) => {
     await env.DB.prepare("UPDATE character_repos SET head = NULL WHERE player_id = ?").bind(them.id).run();
     await dismiss();
   }
-  if (action === "ban") {
-    await env.DB.prepare("UPDATE players SET banned_at = ?, ban_reason = ? WHERE id = ?").bind(now, `${reason} (by ${me.id})`, them.id).run();
-    await deleteAllSessions(env.DB, them.id);
-    await revokeHome(env, them.id);
-    // Out of both rooms now; one that cannot be reached puts them out at its next sweep.
-    if (env.ROOM) await Promise.allSettled(["island", "emberden-aquarium"].map(async (name) => env.ROOM.getByName(name).forgetEquipment(them.id)));
-    await revokeChats(env, { id: `ob_${them.id}` }, "logout-all").catch(() => 0);
-  }
-  if (action === "unban") await env.DB.prepare("UPDATE players SET banned_at = NULL, ban_reason = NULL WHERE id = ?").bind(them.id).run();
-  if (action === "unban" || action === "unblock") await env.DB.prepare("DELETE FROM character_blocks WHERE player_id = ?").bind(them.id).run();
+  if (action === "unblock") await env.DB.prepare("DELETE FROM character_blocks WHERE player_id = ?").bind(them.id).run();
   if (action === "dismiss") await dismiss();
   return overview(env);
 };
@@ -181,10 +264,9 @@ export const handleCharacterModeration = async (request, env, url) => {
   try { found = await getSessionFromRequest(request, env, true); } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
   if (!found) return json({ error: "unauthenticated" }, 401);
   const me = found.player, reporting = url.pathname === "/api/characters/report";
-  const team = teamMember(env, me.id);
+  const team = teamMember(env, me.id), synced = !reporting && await canBan(env, me.id);
   if (!reporting) {
-    if (url.pathname !== "/api/characters/moderation") return denied();
-    if (!team && (!env.REVISION_MODERATORS_TOKEN || !await eligible(env.DB).bind(me.id).first())) return denied();
+    if (url.pathname !== "/api/characters/moderation" || !team && !synced) return denied();
     if (request.method === "GET") return team ? overview(env) : revisionOverview(env.DB, me.id);
   }
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: reporting ? "POST" : "GET, POST" });
@@ -195,6 +277,8 @@ export const handleCharacterModeration = async (request, env, url) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad json" }, 400);
   const now = Math.floor(Date.now() / 1000);
   if (!reporting) {
+    if (["account", "bans", "banPreview", "ban", "unban"].includes(body.action))
+      return synced ? moderateAccount(env, me, body, now) : denied();
     if (["inspect", "quarantine", "rollback", "release"].includes(body.action))
       return moderateAppearance(env, body, now, team ? null : me.id);
     return team ? act(env, me, body, now) : denied();

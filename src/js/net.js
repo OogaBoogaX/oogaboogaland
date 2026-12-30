@@ -330,7 +330,7 @@
     room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linkIncoming: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
-    siteRoster: null, changingZone: false,
+    siteRoster: null, changingZone: false, voiceNearest: 0,
     // Voice on another device (voice-handoff.js): `voiceElsewhere` while the account speaks from Ooga Chat somewhere
     // else, as the room's welcome and its `voice-elsewhere` say; `voiceMoved` counts the times Ooga Chat took this
     // page's voice on the visitor's word there (`voice-moved`, which leaves voice here).
@@ -553,11 +553,16 @@
     outlook.refused = -1;
     send(JSON.stringify({ t: "outlook", i, mode }));
   };
-  const setRoom = (room) => {
+  const setRoom = (room, interruption = false) => {
     if (room !== "live") outlook = null;
-    if (room !== "live" && state.interiors) { state.interiors = false; BL.bedroomUse.reset(); }
     const lost = state.room === "live" && room !== "live";
-    if (lost) BL.bedroomMedia?.connect(null);
+    if (room !== "live" && state.interiors) {
+      state.interiors = false;
+      if (interruption) BL.bedroomUse.hold();
+      else BL.bedroomUse.reset();
+    }
+    if (lost && interruption) BL.bedroomMedia?.pause();
+    else if (lost) BL.bedroomMedia?.connect(null);
     state.room = room;
     if (room !== "connecting") state.changingZone = false;
     if (room !== "paused") state.pauseReason = "";
@@ -841,7 +846,7 @@
       setRoom("live");
     } else if (msg.t === "bedrooms" || msg.t === "link-pause" || msg.t === "bedroom-return" || msg.t === "bedroom-line" || msg.t === "bedroom-away") {
       BL.bedroomSession?.receive(msg);
-    } else if (msg.t === "equipment") {
+    } else if (msg.t === "equipment" || msg.t === "outside-equipment") {
       BL.equipment?.receive(msg);
     } else if (msg.t === "action-state" && state.room === "live") {
       state.interactions = msg.state;
@@ -1066,12 +1071,10 @@
       state.outsideCorrection = null;
       state.correctionRevision = 0;
       retryTurn = false;
+      const samePlayer = msg.resumed === true && state.selfId === msg.you.id;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
       state.bedReporter = msg.bedReporter || 0;
-      BL.bedroomMedia?.connect(msg.laptop ? data => {
-        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
-      } : null);
       outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
         ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
@@ -1101,6 +1104,7 @@
       if (!state.customHand) state.handEmoji = "";
       state.voiceLinks = Array.isArray(msg.features) && msg.features.includes(LINK_FEATURE);
       wideVoice = msg.wideVoice === true;
+      state.voiceNearest = Number.isSafeInteger(msg.voiceNearest) && msg.voiceNearest > 0 ? msg.voiceNearest : 0;
       state.outdoorVoice = Array.isArray(msg.features) && msg.features.includes(OUTDOOR_FEATURE);
       state.audience = Array.isArray(msg.features) && msg.features.includes(BL.audience.FEATURE);
       // Hosted chats (docs/ooga-chat-hosts.md): the cloud tab lists them, and this page says when it is in one's voice.
@@ -1140,8 +1144,12 @@
         if (visualKnown) {
           visualSent[3] &= 7;
           visualSent.fill(0, 4, 15);
-          // In a bed the gait and mix locate the sleeper within the current turn.
-          if (!restActive || !restSent[0]) visualSent.fill(0, VISUAL_BODY);
+          // A hidden sitter cannot send another gait after this pose.
+          // Remote beanbag rendering also requires the room's occupancy.
+          const gait = visualSent[VISUAL_BODY];
+          const seated = samePlayer && state.interiors && BL.bedroomUse.recovering &&
+            (gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199);
+          if (!seated && (!restActive || !restSent[0])) visualSent.fill(0, VISUAL_BODY);
         }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
@@ -1150,7 +1158,8 @@
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
       }
       sendZone();
-      blendSent = ""; blendAt = -Infinity; sendBlend();
+      // A held record still has the crossing it was in, so none is sent too.
+      blendSent = null; blendAt = -Infinity; sendBlend();
       sendPokerVoice();
       if (muted) sendMute();
       if (call) sendCall();
@@ -1159,11 +1168,18 @@
       // A fresh room record starts at full health; the next report sends ours if it differs.
       hpSent = 100; koSent = false; hpAt = 0;
       hubSent = visibleSent = null;
+      if (document.hidden) sendVisible();
       sendHub();
-      sendVisible();
+      if (!document.hidden) sendVisible();
+      // Recheck admission against the restored pose, including when the
+      // browser is showing the source tab and the island isn't stepping.
+      BL.bedroomUse?.resume(samePlayer && state.interiors);
+      BL.bedroomMedia?.connect(msg.laptop ? data => {
+        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
+      } : null, samePlayer);
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
-      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing);
-      else if (!crossing && resumed) BL.voice.resumed();
+      if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing, true);
+      else if (!crossing && resumed) BL.voice.resumed(null, null, msg.you.voice === true);
       else BL.voice.restart(true);
       if (restoredPose) poseAt = performance.now();
       else { poseAt = 0; px = NaN; gKnown = poseHasG = gxHas = false; }
@@ -1335,13 +1351,13 @@
       if (!marks) return;
       const board = BL.chalkBoard.board(marks);
       chalkOut.length = 0;
-      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board) };
+      state.chalk = { board, editor: Number.isSafeInteger(msg.editor) ? msg.editor : 0, session: BL.chalkBoard.session(board, msg.from, msg.open), n: msg.n };
       chalkEmit("board");
     } else if (msg.t === "chalk-lock") {
       const c = state.chalk;
       if (!c) return;
       c.editor = Number.isSafeInteger(msg.id) ? msg.id : 0;
-      c.session = BL.chalkBoard.session(c.board);
+      c.session = BL.chalkBoard.session(c.board, msg.from);
       chalkEmit("lock");
     } else if (msg.t === "chalk") {
       const c = state.chalk, op = BL.chalkBoard.parse(msg);
@@ -1497,7 +1513,13 @@
     hubSent = null;
     // Out of the room for good (signed out, another tab, full): voice goes with it.
     if (room !== "connecting") BL.voice.stop();
-    setRoom(room);
+    const interruption = !!resumeKey && (why === "heartbeat" || why === "network" ||
+      why === "socket" && (code === CLOSE_RECONNECT || !clean && code < 4000));
+    if (!interruption && state.room !== "live") {
+      BL.bedroomUse?.resume(false);
+      BL.bedroomMedia?.connect(null);
+    }
+    setRoom(room, interruption);
     if (!stopped && room === "connecting") schedule();
   };
 
@@ -1623,6 +1645,7 @@
       const seat = data.seat;
       state.seat = seat && typeof seat === "object" && typeof seat.kind === "string" && typeof seat.venue === "string" && Number.isFinite(seat.left) ? { kind: seat.kind, venue: seat.venue, until: Date.now() + seat.left } : null;
       state.moderator = data.moderator === true;
+      state.canBan = data.canBan === true;
       state.xLink = data.xLink === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
@@ -1809,15 +1832,16 @@
     // The wardrobe may share this account with an island tab; it owns no room or voice connection.
     if (new URLSearchParams(location.search).get("scene") === "studio") return;
     traceConnection("visibility");
+    // Tell the room the tab is hidden before withdrawing from hub duties.
+    // On return restore the hub first, so it can distinguish a scene exit.
+    if (document.hidden) sendVisible();
     sendHub();
-    sendVisible();
     if (document.hidden) {
       keepPlace();
-      // The director stops frames here. Drop the same holds as the island
-      // before another player can take the seat, book or bunk.
-      if (state.interiors) BL.bedroomUse.reset();
+      if (state.interiors) BL.bedroomUse.reset(true);
       return;
     }
+    sendVisible();
     touched();
     setIdle(false);
     if (state.room === "paused") rejoin();
@@ -2358,7 +2382,8 @@
     return true;
   };
   const flushChalk = () => {
-    for (const op of chalkOut) send(JSON.stringify({ t: "chalk", v: BL.chalkBoard.VERSION, ...op }));
+    // `b`: the board they were made on. The room drops one made before a newer board it has sent.
+    for (const op of chalkOut) send(JSON.stringify({ t: "chalk", v: BL.chalkBoard.VERSION, b: state.chalk?.n, ...op }));
     chalkOut.length = 0;
   };
   const dropChalk = () => {

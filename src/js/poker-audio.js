@@ -200,12 +200,14 @@
     const takes = [{ key: "violin", buffer: null, source: null, at: -1 }, { key: "cello", buffer: null, source: null, at: -1 }];
     let tuningGain = null, tuningFetch = null;
     // The quartet's parts, each player's bowing and fingers note by note (`pokerMusicSpace.score`): fetched on the way to
-    // the quartet and asked for again after a failure. Until it is in, the players rest.
+    // the quartet and asked for again after a temporary failure. An absent immutable file is retired for this visit.
+    // Until the score is in, the players rest.
     let parts = null, scoreFetch = null, scoreAt = 0;
     const loadScore = async url => {
       const fetching = scoreFetch = new AbortController();
       try {
         const response = await fetch(url, { signal: fetching.signal, credentials: "omit" });
+        if (response.status === 404) { scoreAt = Infinity; return; }
         if (!response.ok) throw new Error("Quartet score unavailable");
         parts = await response.json();
       } catch { scoreAt = performance.now() + 5000; }

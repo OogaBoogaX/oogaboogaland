@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { roomActions } from "../../scripts/room-actions.mjs";
 import { inspectInterior, migrationReview } from "../../scripts/room-geometry.mjs";
-import { reviewRoom } from "../../scripts/room-format.mjs";
+import { packRoom, reviewRoom } from "../../scripts/room-format.mjs";
 import { parseMainRoom } from "../src/main-room.js";
 
 const encode = (Type, values) => Buffer.from(new Type(values).buffer).toString("base64");
@@ -514,13 +514,95 @@ test("rule: a portable interior must clear every eligible approach and fit the s
   assert.throws(publish, /window/);
   delete data.motions;
   data.nodes[0].position = [3.1, 0, -1.5];
-  data.nodes = Array.from({ length: 33 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
-  assert.equal(check(data).nodes, 33);
+  data.nodes = Array.from({ length: 48 }, (_, i) => ({ ...data.nodes[0], name: "part-" + i }));
+  assert.deepEqual(publish(), data);
+  data.nodes.push({ ...data.nodes[0], name: "extra" });
+  assert.equal(check(data).nodes, 49);
   assert.throws(publish, /publication budget/);
   const result = migrationReview(JSON.stringify(data), door);
   assert.equal(result.over.nodes, data.nodes.length - result.limits.nodes);
   assert.ok(result.blockers.length);
-  assert.throws(() => globalThis.BL.roomData.publication(" ".repeat(98305)), /publication size/);
+});
+
+test("rule: both submitted and normalized room JSON must fit 128 KiB", () => {
+  const { publication } = globalThis.BL.roomData;
+  const data = screen();
+  data.name = "Study panel";
+  data.nodes[0].day = 1e-6;
+  data.pictures = [{ width: 222, height: 147, channels: 3, pixels: Buffer.alloc(222 * 147 * 3).toString("base64") }];
+  const text = JSON.stringify(data);
+  assert.equal(Buffer.byteLength(text), 128 * 1024);
+  assert.deepEqual(publication(text), data);
+  assert.throws(() => publication(text + " "), /publication size/);
+  // The shorter number fits on input but expands to 0.000001 when normalized.
+  const short = text.replace("Study panel", "Study panels").replace("0.000001", "1e-6");
+  assert.throws(() => publication(short), /normalized publication size/);
+});
+
+test("contract: packed publication keeps the small revision and checks the expanded mesh at every visit", () => {
+  const { publication, forDisplay, MAX_ART } = globalThis.BL.roomData;
+  const data = screen(), mesh = data.geometries[0];
+  // The editable file exceeds the publication limit even without whitespace.
+  mesh.verts = encode(Float32Array, [0, 0, 0, 1, 0, 0, 0, 1, 0, ...Array(27000).fill(0)]);
+  const source = JSON.stringify(data), packed = packRoom(source);
+  assert.ok(source.length > MAX_ART && packed.length < MAX_ART);
+  assert.throws(() => publication(source), /publication size/);
+  assert.equal(JSON.stringify(publication(packed)), packed);
+  assert.deepEqual(forDisplay(packed), data);
+  assert.deepEqual(inspectInterior(packed, door), inspect(data));
+  const file = JSON.parse(packed);
+  file.nodes[0].position = [1, 0, -3.5];
+  assert.throws(() => publication(JSON.stringify(file)), /entrance/);
+  file.nodes = data.nodes;
+  const block = Buffer.from(file.geometries, "base64");
+  for (const bytes of [block.subarray(0, -1), Buffer.concat([block, Buffer.of(0)])]) {
+    file.geometries = bytes.toString("base64");
+    assert.throws(() => publication(JSON.stringify(file)), /invalid pack/);
+  }
+  const excessive = globalThis.BL.characterBaked.pack({ geometries: Array(6).fill(mesh) });
+  file.geometries = Buffer.from(excessive).toString("base64");
+  assert.throws(() => publication(JSON.stringify(file)), /invalid pack/);
+});
+
+test("contract: room finishes and lights survive packing, follow the room and respect reduced motion", () => {
+  const data = screen(), mesh = data.geometries[0];
+  data.pictures = [];
+  delete mesh.picture;
+  mesh.materials = encode(Uint8Array, [7]);
+  const lamp = { position: [1, 2, 3], color: "#ff8030", reach: 3, strength: 1.5, flicker: true };
+  data.lights = [lamp, lamp, lamp];
+  const art = globalThis.BL.roomData.forDisplay(packRoom(JSON.stringify(data)));
+  assert.deepEqual(art, data);
+  const BL = { math: globalThis.BL.math, roomData: globalThis.BL.roomData };
+  const context = { BL, window: { BL } };
+  for (const file of ["scene", "room-art"])
+    runInNewContext(readFileSync(new URL("../../src/js/" + file + ".js", import.meta.url), "utf8"), context);
+  const root = BL.scene.createNode({ position: { x: 10, y: -12, z: 4 }, rotation: { x: 0, y: Math.PI / 2, z: 0 } });
+  const nodes = BL.roomArt.install(root, art);
+  assert.equal(nodes.get("screen").geometry.faces[0].roomMaterial, 7);
+  const rig = root.artLights, opts = { lights: new Float32Array(24), lightCount: 1 };
+  assert.equal(rig.wanted(), 3);
+  rig.light(opts, 1);
+  assert.equal(opts.lightCount, 2);
+  assert.deepEqual(Array.from(opts.lights.slice(8, 13)), [13, -10, 3, 3, 1.5]);
+  assert.equal(opts.lights[20], 0);
+  rig.sample(1, false);
+  rig.preview(opts);
+  assert.ok(opts.lights[4] < 1.5);
+  rig.sample(1, true);
+  rig.preview(opts);
+  assert.equal(opts.lights[4], 1.5);
+  for (const bad of [{ position: [4, 1, 0] }, { reach: 4.5 }, { strength: 3 }, { color: "red" }, { flicker: 1 }, { period: 1 }]) {
+    data.lights = [{ ...lamp, ...bad }];
+    assert.throws(() => check(data), /light/);
+  }
+  data.lights = Array(4).fill(lamp);
+  assert.throws(() => check(data), /lights/);
+  delete data.lights;
+  for (const ids of [[], [8], [1, 2]]) {
+    mesh.materials = encode(Uint8Array, ids);
+    assert.throws(() => check(data), /materials/);
+  }
 });
 
 test("rule: a live room never builds meshes for a stale revision, mismatched file or invalid document", async t => {

@@ -515,7 +515,7 @@
   const heldEvent = (e) => {
     if (!inputHeld || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
     if (e.type === "keydown" && e.key === "Escape" && cabinetView.active) cabinetView.route("arcade");
-    if (e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
+    if (e.cancelable && e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
     e.stopImmediatePropagation();
   };
   for (const type of HELD_EVENTS) window.addEventListener(type, heldEvent, { capture: true, passive: type === "touchstart" || type === "touchmove" });

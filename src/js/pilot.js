@@ -481,7 +481,7 @@
     // Lying in a hammock keeps the view it was lain down in: combat's look and capture carry on, with the weapons parked
     // under the cloth (the crew refuses them on a seat) and a dot for a crosshair (`syncWeaponHud`).
     const lyingLook = (cave) => active && !!cave && !!cave.camp.seat?.lying && !crew.sleeping && !cave.health.stunned;
-    // A swivel seat can keep combat's camera through the first-person/shoulder
+    // A swivel seat or beanbag can keep combat's camera through the first-person/shoulder
     // handoff without granting permission to equip or fire a weapon.
     const seatCombatReady = (cave) => lyingLook(cave) || active && !!cave && !!cave.camp.seat?.combatView && !crew.sleeping && !cave.health.stunned;
     const restCombat = (cave) => seatCombatReady(cave) && cave.weapon.aiming;
@@ -2036,7 +2036,7 @@
     const exitClose = (shoulder = true) => {
       const cave = player();
       if (petCamera()) { if (petView.setThird(true)) petOrbitFromView(); return; }
-      if (!closeWanted || firstOnly || !cave || cave.camp.seat?.beanbag) return;
+      if (!closeWanted || firstOnly || !cave) return;
       clearRightGesture();
       shoulderView = cave.weapon.aiming && (shoulder || noOverhead());
       if (aimView()) {
@@ -2798,7 +2798,7 @@
         }
       },
       onZoom: (factor, gesture = null, px = null, py = null) => {
-        if (menuOpen || factor === 1 || firstOnly || player()?.camp?.seat?.beanbag) return;
+        if (menuOpen || factor === 1 || firstOnly) return;
         // As with the Ooga: zooming in past the nearest orbit goes into the pet's eyes, zooming out comes back.
         // A gesture that crosses between the eyes and the orbit is spent, as the Ooga's is.
         if (petCamera()) {
@@ -3746,47 +3746,28 @@
       cave.restLookYaw = looking ? lyingYaw : 0;
       cave.restLookPitch = looking ? lyingPitch : 0;
     };
-    // In a beanbag the eye follows the reclined head. Keep the horizon
-    // level and restore the incoming view only for the same driver.
-    const beforeBag = {};
+    // Only the view through the reclined head faces the screen on entry.
+    // Orbit and shoulder keep their own heading, pitch and zoom.
     let bagViewer = null;
     const syncBagView = cave => {
-      const seat = cave?.camp?.seat;
-      if (!seat?.beanbag) {
-        const restore = cave && cave === bagViewer && beforeBag.view !== "first-person";
-        bagViewer = null;
-        if (restore && !crew.sleeping) {
-          // Keep the mode chosen in the bag when returning to third person.
-          if (beforeBag.combat !== cave.weapon.aiming) {
-            beforeBag.combat = cave.weapon.aiming;
-            beforeBag.view = beforeBag.combat ? "shoulder" : "orbit";
-          }
-          adopt(beforeBag);
-        }
-        return;
-      }
-      if (cave !== bagViewer) {
+      const seat = cave.camp.seat, entering = cave !== bagViewer;
+      if (entering) {
         bagViewer = cave;
-        captureControl(beforeBag);
-        beforeBag.relYaw = beforeBag.yaw - cave.root.rotation.y;
-        if (beforeBag.view === "birds-eye") beforeBag.height -= cave.root.position.y - cave.baseY;
-        beforeBag.sourceHead = beforeBag.sourceRoot = null;
-        enterClose();
         releaseCursorAim();
         quat.fromEuler(entryRoll, 0, 0, 0);
-        if (seat.screen) {
-          posedHeadFrame(cave);
-          const dx = seat.screen.x - headEye[0], dz = seat.screen.z - headEye[2];
-          const yaw = Math.atan2(-dx, -dz);
-          orbit.tYaw = orbit.yaw + Math.atan2(Math.sin(yaw - orbit.yaw), Math.cos(yaw - orbit.yaw));
-          orbit.tPitch = Math.atan2(headEye[1] - seat.screen.y, Math.hypot(dx, dz));
-          turning = aimView();
-        }
-      } else if (!closeWanted) enterClose();
-      // Keep the eye and its input target inside the same arc as the seated
-      // head. Use the nearest revolution so switching modes can wrap yaw.
+      }
+      // Put the screen in the seat's turn arc even when the orbit was
+      // facing the sitter from the opposite side.
       const forward = seat.ry + Math.PI, circle = 2 * Math.PI;
       const centre = forward + circle * Math.round((orbit.yaw - forward) / circle);
+      if (entering && seat.screen) {
+        posedHeadFrame(cave);
+        const dx = seat.screen.x - headEye[0], dz = seat.screen.z - headEye[2];
+        const yaw = Math.atan2(-dx, -dz);
+        orbit.tYaw = yaw + circle * Math.round((centre - yaw) / circle);
+        orbit.tPitch = Math.atan2(headEye[1] - seat.screen.y, Math.hypot(dx, dz));
+        turning = aimView();
+      }
       orbit.yaw = clamp(orbit.yaw, centre - seat.turnLimit, centre + seat.turnLimit);
       orbit.tYaw = clamp(orbit.tYaw, centre - seat.turnLimit, centre + seat.turnLimit);
       orbit.pitch = clamp(orbit.pitch, -seat.lookUp, seat.lookDown);
@@ -3794,7 +3775,8 @@
     };
     const update = (dt) => {
       arriving = null;
-      if (bagViewer || player()?.camp?.seat?.beanbag) syncBagView(player());
+      if (closeWanted && player()?.camp?.seat?.beanbag) syncBagView(player());
+      else bagViewer = null;
       if (ctx.carry && player()) remember(player());
       if (externalControl && !externalCamera) return;
       // Overhead where the scene no longer offers it (a hunt that ended, a view left lying down) comes down to the

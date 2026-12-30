@@ -73,10 +73,13 @@ const repository = (t, { bucket = false } = {}) => {
   globalThis.fetch = async (url, init = {}) => {
     state.calls++;
     const path = new URL(url).pathname;
+    if (path === "/user/501") return Response.json({ id: 501, login: "Newcomer", type: "User" });
+    if (path.startsWith("/repos/")) state.discovery = path;
     if (path.endsWith("/commits/HEAD")) return init.headers["if-none-match"] === `"${sha()}"` ? new Response(null, { status: 304 }) : new Response(sha());
     if (path.endsWith("/ooga.json")) { state.onManifest?.(); return new Response(JSON.stringify({ standard: 1, characters: state.names || ["newcomer"] })); }
     if (path.endsWith("/character.json")) return new Response(state.text);
-    return Response.json({ id: 77, full_name: "Newcomer/ooga-characters", private: false, visibility: "public", owner: { type: "User", id: 501, login: "Newcomer" } });
+    return Response.json({ id: 77, full_name: "Newcomer/ooga-characters", private: !!state.private, visibility: state.private ? "private" : "public",
+      owner: { type: "User", id: state.ownerId ?? 501, login: "Newcomer" } });
   };
   t.after(() => { globalThis.fetch = saved; });
   const env = { DB, CHARACTER_REPOS: "1", OPEN_JOINING: "1", ROOM: { getByName: () => ({ charactersPublished: async (c) => told.push(...c) }) } };
@@ -293,7 +296,7 @@ test("rule: reporting and rolling back a room leaves its door and character alon
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
 });
 
-test("contract: a signed-in maintainer can act on a revision, never an account or the poker rooms, and loses access on demotion", async t => {
+test("contract: a maintainer can moderate revisions and bans, loses both on demotion and gets no team or poker powers", async t => {
   const { DB, env: base, me, state } = repository(t);
   await syncRepository(base, me);
   state.head++; state.text = character("newcomer", "replacement");
@@ -307,7 +310,10 @@ test("contract: a signed-in maintainer can act on a revision, never an account o
   const refresh = (time, role) => syncRevisionModerators(env, time, async () =>
     Response.json([{ type: "User", id: 502, role_name: role, permissions: { admin: false } }]));
   await refresh(at, "maintain");
-  assert.equal((await call(reviewer, env, "/api/me")).body.moderator, undefined);
+  const permissions = (await call(reviewer, env, "/api/me")).body;
+  assert.equal(permissions.moderator, undefined);
+  assert.equal(permissions.canBan, true);
+  assert.equal((await call(team, env, "/api/me")).body.canBan, undefined);
   assert.equal(mayHost(env, 502), false);
   assert.equal(mayHost(env, 900), true);
   const { current, previous } = (await request("inspect")).body;
@@ -321,8 +327,13 @@ test("contract: a signed-in maintainer can act on a revision, never an account o
   assert.equal(overview.reports.length, 1);
   const [row] = overview.reports;
   assert.deepEqual([row.revision, row.reasons, row.reporters, row.login], [target.revision, "look", 1, undefined]);
-  for (const action of ["ban", "unban", "block", "unblock", "dismiss", "pause", "resume"])
+  for (const action of ["block", "unblock", "dismiss", "pause", "resume"])
     assert.equal((await request(action, { what: "publishing" })).status, 404, action);
+  const account = (await request("account")).body;
+  assert.deepEqual(account, me);
+  assert.equal((await request("ban", { id: 900, login: "keeper" })).status, 403);
+  assert.equal((await request("ban", { id: 502, login: "reader" })).status, 403);
+  assert.equal((await request("ban", { ...account, login: "guest" })).status, 409);
   const full = (await call(team, env, path)).body;
   assert.ok(full.blocks && full.pauses && full.reports.some(r => r.revision === null));
   for (const action of ["quarantine", "rollback", "release"]) {
@@ -341,15 +352,24 @@ test("contract: a signed-in maintainer can act on a revision, never an account o
   assert.equal((await request()).status, 404);
   assert.equal((await request("inspect")).status, 404);
   assert.equal((await request("quarantine", target)).status, 404);
+  assert.equal((await request("bans")).status, 404);
+  assert.equal((await call(reviewer, env, "/api/me")).body.canBan, undefined);
   assert.equal((await call(team, env, path)).body.quarantine.length, 0);
   await refresh(at + 2000, "maintain");
   assert.equal((await request()).status, 200);
+  env.EQUIPMENT_LIMITER = { limit: async () => { await refresh(at + 3000, "push"); return { success: true }; } };
+  assert.equal((await request("ban", account)).status, 409);
+  delete env.EQUIPMENT_LIMITER;
+  assert.equal(DB.raw.prepare("SELECT banned_at FROM players WHERE id = 501").get().banned_at, null);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_blocks").get().n, 0);
+  await refresh(at + 4000, "maintain");
   delete env.REVISION_MODERATORS_TOKEN;
   assert.equal((await request()).status, 404);
+  assert.equal((await request("bans")).status, 404);
   assert.equal((await call(team, env, path)).status, 200);
 });
 
-test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {
+test("rule: older pages can report and a team character block lasts until it is lifted", async (t) => {
   const { DB, env: base, told, me } = repository(t);
   await syncRepository(base, me);
   const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900, 901" };
@@ -361,16 +381,125 @@ test("rule: players report, only the team acts, and a block takes the character 
   assert.equal((await call(player, env, "/api/characters/moderation")).status, 404);
   assert.equal((await call(player, env, "/api/characters/moderation", "POST", { action: "ban", handle: "newcomer" })).status, 404);
   assert.deepEqual((await call(team, env, "/api/characters/moderation")).body.reports.map((r) => [r.login, r.reporters, r.reasons]), [["Newcomer", 1, "words"]]);
-  assert.equal((await call(team, env, "/api/characters/moderation", "POST", { action: "ban", handle: "other-keeper" })).status, 403);
+  assert.equal((await call(team, env, "/api/characters/moderation", "POST", { action: "block", handle: "other-keeper" })).status, 403);
   await call(team, env, "/api/characters/moderation", "POST", { action: "block", handle: "newcomer", reason: "words" });
   assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
   globalThis.fetch = saved;
   assert.match((await syncRepository(env, me)).error, /moderator/);
   await call(team, env, "/api/characters/moderation", "POST", { action: "unblock", handle: "newcomer" });
   assert.equal((await syncRepository(env, me)).changes.length, 1);
-  await call(team, env, "/api/characters/moderation", "POST", { action: "ban", handle: "bystander" });
+});
+
+test("contract: only OBL admins and maintainers can ban, page through every ban and restore sign-in by account id", async t => {
+  const { DB, env: base, told, me, state, get } = repository(t);
+  const evicted = [];
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900", REVISION_MODERATORS_TOKEN: "fixture",
+    ROOM: { getByName: name => ({ ...base.ROOM.getByName(name), forgetEquipment: async id => evicted.push([name, id]) }) } };
+  const team = await signIn(env, "team", 900), admin = await signIn(env, "admin", 901);
+  const maintainer = await signIn(env, "maintainer", 902), player = await signIn(env, me.login, me.id);
+  await syncRepository(env, me);
+  const roles = [{ type: "User", id: 901, role_name: "admin", permissions: { admin: true } },
+    { type: "User", id: 902, role_name: "maintain", permissions: { admin: false } }];
+  await syncRevisionModerators(env, Date.now() - 1000, async url => url.includes("per_page=1&")
+    ? Response.json(roles.slice(0, 1), { headers: { link: '<https://api.github.com/collaborators?page=2>; rel="last"' } })
+    : Response.json(roles));
+  const path = "/api/characters/moderation";
+  const act = (who, action, fields) => call(who, env, path, "POST", { action, ...fields });
+  for (const who of [team, player]) for (const action of ["account", "ban", "bans", "banPreview", "unban"])
+    assert.equal((await act(who, action, { ...me, handle: me.login, bannedAt: 1 })).status, 404, action);
+  assert.equal((await call(admin, env, "/api/me")).body.canBan, true);
+  assert.equal((await act(admin, "account", { handle: me.login, id: 900 })).status, 409);
+  const account = (await act(admin, "account", { handle: me.login, id: me.id })).body;
+  assert.deepEqual(account, me);
+  // A failed withdrawal must leave the account, session and publication intact.
+  DB.raw.exec(`CREATE TRIGGER fail_withdrawal BEFORE DELETE ON character_published
+    BEGIN SELECT RAISE(ABORT, 'withdrawal failed'); END`);
+  await assert.rejects(act(admin, "ban", account), /withdrawal failed/);
+  DB.raw.exec("DROP TRIGGER fail_withdrawal");
+  assert.equal(DB.raw.prepare("SELECT banned_at FROM players WHERE id = 501").get().banned_at, null);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_blocks").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_published WHERE player_id = 501").get().n, 1);
+  // Retry while account erasure waits for Rescue. The ban wins without
+  // leaving the account locked out of Rescue after reinstatement.
+  let request;
+  const GAMES = { idFromName: name => name, get: () => ({ forgetAccount: async () => {
+    request ??= act(admin, "ban", account);
+    await request;
+    return true;
+  } }) };
+  assert.equal((await call(player, { ...env, GAMES }, "/api/me", "DELETE")).status, 403);
+  assert.deepEqual((await request).body, { ok: true });
+  assert.equal(DB.raw.prepare("SELECT rescue_deleting FROM players WHERE id = 501").get().rescue_deleting, 0);
+  assert.deepEqual(evicted, [["island", me.id], ["emberden-aquarium", me.id]]);
+  assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
   assert.equal((await call(player, env, "/api/me")).body.player, null);
-  assert.equal((await signIn(env, "bystander", 502)).status, 403);
+  assert.equal((await signIn(env, "renamed", me.id)).status, 403);
+  await deletePlayer(DB, me.id);
+  assert.equal((await signIn(env, "renamed", me.id)).status, 403);
+  assert.deepEqual((await call(team, env, path)).body.blocks, []);
+  // Include operator bans without a matching character block and a reused login.
+  const add = DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at, banned_at) VALUES(?, ?, 0, 1, 2)");
+  for (let i = 0; i < 52; i++) add.run(1000 + i, i ? "other" + i : me.login);
+  DB.raw.prepare("UPDATE players SET ban_reason = 'private operator note (by 901)' WHERE id = 1000").run();
+  DB.raw.prepare("UPDATE players SET ban_reason = 'Account ban (by 999)' WHERE id = 1001").run();
+  DB.raw.prepare("UPDATE players SET ban_reason = 'look (by 900)' WHERE id = 1002").run();
+  const first = (await act(maintainer, "bans")).body;
+  assert.ok(first.next);
+  const last = (await act(maintainer, "bans", { after: first.next })).body;
+  assert.equal(last.next, null);
+  assert.deepEqual([...first.bans, ...last.bans].map(row => row.id), [me.id, ...Array.from({ length: 52 }, (_, i) => 1000 + i)]);
+  assert.deepEqual((await act(maintainer, "bans", { search: "ThEr51" })).body.bans.map(row => row.id), [1051]);
+  assert.deepEqual((await act(admin, "bans", { search: "1050" })).body.bans.map(row => row.id), [1050]);
+  assert.deepEqual((await act(admin, "bans", { search: "maintainer" })).body.bans, []);
+  assert.equal((await act(admin, "bans", { search: "%" })).status, 400);
+  const [ban] = first.bans;
+  assert.deepEqual(Object.keys(ban).sort(), ["bannedAt", "bannedBy", "id", "login"]);
+  assert.equal(ban.login, "renamed");
+  assert.deepEqual(ban.bannedBy, { id: 901, login: "admin" });
+  assert.equal(ban.bannedAt, DB.raw.prepare("SELECT banned_at FROM players WHERE id = 501").get().banned_at);
+  assert.equal(first.bans[1].bannedBy, null);
+  assert.doesNotMatch(JSON.stringify(first), /operator note/);
+  assert.deepEqual(first.bans[2].bannedBy, { id: 999, login: null });
+  assert.deepEqual(first.bans[3].bannedBy, { id: 900, login: "team" });
+  // The public copy is gone. Each explicit inspection reads today's file
+  // from the linked repo, and a reused login never substitutes another owner.
+  const inspect = () => act(maintainer, "banPreview", { id: ban.id, bannedAt: ban.bannedAt });
+  assert.equal((await act(admin, "banPreview", { ...ban, bannedAt: 1 })).status, 409);
+  assert.equal((await inspect()).body.repo, "Newcomer/ooga-characters");
+  state.head++; state.text = character("newcomer", "changed after the ban");
+  assert.equal((await inspect()).body.model.character.voice.poke, "changed after the ban");
+  assert.deepEqual((await (await get("/api/characters/published?handles=newcomer")).json()).characters, []);
+  state.ownerId = 1000;
+  assert.equal((await inspect()).status, 422);
+  state.ownerId = me.id; state.private = true;
+  assert.equal((await inspect()).status, 422);
+  state.private = false; state.text = "{}";
+  assert.equal((await inspect()).status, 422);
+  state.text = character("newcomer");
+  DB.raw.prepare("UPDATE character_repos SET repo_id = NULL WHERE player_id = 501").run();
+  state.discovery = null;
+  assert.equal((await inspect()).body.repo, "Newcomer/ooga-characters");
+  assert.equal(state.discovery, "/repos/Newcomer/ooga", "resolve the current owner by id before discovery");
+  state.onManifest = () => DB.raw.prepare("UPDATE revision_moderators SET github_ids = '[901]'").run();
+  assert.equal((await inspect()).status, 409);
+  state.onManifest = null;
+  DB.raw.prepare("UPDATE revision_moderators SET github_ids = '[901,902]'").run();
+  assert.equal((await act(maintainer, "unban", { ...ban, bannedAt: 1 })).status, 409);
+  assert.deepEqual((await act(maintainer, "unban", ban)).body, { ok: true });
+  assert.equal((await inspect()).status, 409);
+  assert.equal((await act(admin, "bans")).body.bans[0].id, 1000);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_blocks").get().n, 0);
+  assert.equal((await call(player, env, "/api/me")).body.player, null);
+  assert.ok((await signIn(env, "renamed", me.id)).token);
+  // A verified App publisher can be banned before signing in. A chat record alone cannot.
+  DB.raw.prepare("INSERT INTO players(id, login, created_at, last_login_at) VALUES(508, 'app-only', 0, 0)").run();
+  const publisher = { id: 508, login: "app-only" };
+  assert.equal((await act(admin, "account", { handle: publisher.login })).status, 409);
+  assert.equal((await act(admin, "ban", publisher)).status, 409);
+  DB.raw.prepare("INSERT INTO character_installations(installation_id, player_id, checked_at) VALUES(12, 508, 1)").run();
+  assert.deepEqual((await act(admin, "account", { handle: publisher.login })).body, publisher);
+  assert.deepEqual((await act(maintainer, "ban", publisher)).body, { ok: true });
+  assert.equal((await signIn(env, publisher.login, publisher.id)).status, 403);
 });
 
 test("rule: what the page poses every frame is checked before a character is published", () => {

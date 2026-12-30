@@ -8625,7 +8625,9 @@
   // is off her (`shareShip`; the land's object drops her soon after their page is gone, worker/src/games/keep.js), is gone: another
   // is taken from any dock. A ship's emblem is its owner's head (`shipEmblem`).
   const POOL = { small: 4, large: 3, galleon: 2 }, SHOW = 400, TTL = 60 * 60000, SHIP_USE = 60;
-  const REMOTE_SAIL = { ease: 6, every: 0.1, far: 30 };
+  // `many`: past this many ships and rowboats in the land, each page tells of its own half as often, for the land's object.
+  const REMOTE_SAIL = { ease: 6, every: 0.1, far: 30, many: 24 };
+  const sailEvery = () => REMOTE_SAIL.every * (BL.keepLink.shipsCount > REMOTE_SAIL.many ? 2 : 1);
   const meId = () => (BL.net.state.me && BL.net.state.me.id) || 0;
   const freeRig = (s, k) => { for (const w of s.pool) if (!w.inst.on && shipClass(w) === k) return w; return null; };
   // A pool ship put out at (x, z) turned `yaw`, whole or with `hp` of her hull, nobody aboard.
@@ -8772,7 +8774,7 @@
     // Her rings go with her (`dm`), so her crew and everyone near mend where she was struck.
     const dm = mendTold(w);
     if (BL.keepLink.send("ship", { k: shipClass(w), x: g.x, z: g.z, yaw: g.yaw, v: S.v, hp: Math.round(S.hp), max: g.hull, sink: S.sink, helm, use, sm: smokeLeft(s), ...(dm ? { dm } : {}) })) {
-      shipWait = REMOTE_SAIL.every; if (useWait <= 0) useWait = SHIP_USE;
+      shipWait = sailEvery(); if (useWait <= 0) useWait = SHIP_USE;
       shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm, use };
     }
   };
@@ -10281,7 +10283,7 @@
     if (rowWait > 0 || !(helm || moved || rowUse <= 0)) return;
     const sinking = f.state === "sinking";
     if (BL.keepLink.send("ship", { k: "row", x: f.x, z: f.z, yaw: f.yaw, v: f.v, hp: Math.max(0, HULL.hits - f.hits), max: HULL.hits, sink: sinking ? f.sink : -1, helm, use: false, sm: smokeLeft(s) })) {
-      rowWait = REMOTE_SAIL.every; if (rowUse <= 0) rowUse = SHIP_USE;
+      rowWait = sailEvery(); if (rowUse <= 0) rowUse = SHIP_USE;
       rowSent = { x: f.x, z: f.z, yaw: f.yaw, hits: f.hits, helm, sinking };
     }
   };
@@ -11661,7 +11663,7 @@
   // comes, when it levels and with each `here`, and hears everyone's (`levelOf`, by account id), a rise in someone's
   // count of level-ups calling `onLevelUp(id)` so their beams play here too.
   BL.keepLink = (() => {
-    let net = null, onState = null, handing = false, since = 0, closing = false, told = false, onLevelUp = null, armed = null, shipsHeard = false, retold = -Infinity;
+    let net = null, onState = null, handing = false, since = 0, closing = false, told = false, fullTold = false, onLevelUp = null, armed = null, shipsHeard = false, retold = -Infinity;
     const levels = new Map(), ups = new Map();
     // What the other players do that this page shows (`relay`): every ship and rowboat in the land, this page's own
     // among them (`ships`, by `owner:kind`, as the object keeps them), the gun of someone's ship each player mans
@@ -11786,8 +11788,12 @@
       if (!net && BL.gameNet.offers("keep")) { net = BL.gameNet.open("keep", "keep", { state: (msg) => { if (!told) { sendLevel(); sendArm(); } heard(msg.s); if (onState) onState(msg); }, relay: relayed }); since = 0; told = false; }
       return net;
     };
-    const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm(); };
-    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; caveRows.clear(); caveAt = -Infinity; caveSeq = 0; cavePrimed = false; caveOn = false; caveBoss = null; swState = null; swDue = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
+    const here = (dt) => {
+      // The object takes only so many pages: said once a visit, as the ships and enemies here are then this page's own.
+      if (net && net.refused === "full" && !fullTold) { fullTold = true; BL.hud.toast("Valhodl is full. Until you come back, its ships and enemies are yours alone."); }
+      if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm();
+    };
+    const drop = () => { if (net) net.close(); net = null; fullTold = false; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; caveRows.clear(); caveAt = -Infinity; caveSeq = 0; cavePrimed = false; caveOn = false; caveBoss = null; swState = null; swDue = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
       onState = null;
@@ -11805,7 +11811,7 @@
       /** Every ship and rowboat in the land as last heard (`fn(key, row)`, `row`: owner, k, x, z, yaw, v, hp, sink,
        *  helm, name), whether the object has said yet, the gun each player mans (`fn(id, { o, k, g })`), and the weapon
        *  each holds. */
-      eachShip: (fn) => ships.forEach((m, key) => fn(key, m)), mended, get shipsHeard() { return shipsHeard; }, eachGun: (fn) => guns.forEach((m, id) => fn(id, m)), gunOf: (id) => guns.get(id) || null, armOf: (id) => arms.get(id) || null,
+      eachShip: (fn) => ships.forEach((m, key) => fn(key, m)), mended, get shipsHeard() { return shipsHeard; }, get shipsCount() { return ships.size; }, eachGun: (fn) => guns.forEach((m, id) => fn(id, m)), gunOf: (id) => guns.get(id) || null, armOf: (id) => arms.get(id) || null,
       /** The land's raiders' rows as the object last sent them, for as long as the link is live (sleeping, the object
        *  sends none, and the raiders lie where its last rows have them), else null (the page then runs its own). */
       get sea() { return seaRows && net && net.state === "live" ? seaRows : null; },

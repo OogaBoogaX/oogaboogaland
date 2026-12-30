@@ -30,7 +30,9 @@ Never include the test entrypoint in a deployment.
 An optional argument of `200`, `500` or `1000` runs a local socket ramp
 instead. It admits 200 players first and requires a density transfer before
 growing the crowd. Each observer checks every other identity appears on
-exactly one path. The rehearsal also forces an invalid step, drops one real
+exactly one path. The whole crowd then walks outdoors, in Valhodl and spread over
+the lands. Everyone must be sent the other homes' players of their own place and
+nobody else, and `lands` in the result compares the traffic. The rehearsal also forces an invalid step, drops one real
 motion frame and requires recovery and a clean drain. Socket homes remain
 separate from movement owners. The combined expanded policy defaults to
 48 movement owners and can use up to 64. Record the configured count and
@@ -241,7 +243,7 @@ on this baseline. Preserve each venue's other authorities while draining movemen
 
 | Address and crossing | Admission and movement | Visibility and sound | Candidate boundary and fallback |
 | --- | --- | --- | --- |
-| `/`, `/donate`, `/bca`, `/entropylab`, cave mouths | **I**, `outside`. The Room runs cabinet claims, duels, guide queue and chalk ownership. | Continuous surface and surface voice. B.C.A. suits, desks and the lab cave stay in hub coordinates. | Keep together. If the pile becomes dense, overlap ownership on one surface and restore **I** without restarting the world. |
+| `/`, `/donate`, `/bca`, `/entropylab`, cave mouths | **I**, `outside`. The Room runs duels. `island` owns cabinet claims, the guide queue and the chalk for [every numbered home](auth-and-presence.md#one-of-each-shared-thing). | Continuous surface and surface voice. B.C.A. suits, desks and the lab cave stay in hub coordinates. | Keep together. If the pile becomes dense, overlap ownership on one surface and restore **I** without restarting the world. |
 | `/hq` → `/basement`, `/rainforest` → `/mempool`, `/repos` across bridges | **I**, `hq`, `hq-basement`, `rainforest`, `rainforest-under`, `repos`. Bridges and air use `between`. | Shared world positions. Voice blends between adjacent levels. At a descent revoke outdoor eligibility immediately. | Keep together. Check ramps, jumping and flying across levels, bridge endpoints and return to the same ground. Fall back to **I**. |
 | `/entropylab-lab` through the rear doors, `/lightning` → `/jet` | **I**, `lab.cleanroom`, `factory.hall`, `factory.hangar`. The separate lab scene uses `lab.hall`. | Separate interior positions. Dotted zones normally share their group's voice. Factory and hangar are one such pair. | Consider a transfer only at a real entrance. Restore **I**, retained body, suit, saved exit and sound on refusal. |
 | `/bifrost-isle` → `/bifrost` → a window | **I**, `bifrost` → `bifrost.chamber`. Destination doors select the next place. | The chamber has separate coordinates. Although the group names match, the islet is in the world and its surface voice does not cross into the chamber. | Preserve the islet with the surface. A future chamber split returns to **I** and the correct window. |
@@ -275,7 +277,7 @@ the total. Eligible signed-in players can displace anonymous watchers at a full 
 | `slots/aquarium` | One B2 host for 18 machine positions, 64 sockets including up to 32 watchers. | Keep shared reels, pull clock, free-round ownership and idempotent debit and payout receipts. |
 | `island/crew` | Shared NPC simulation, 160 sockets. | Read-only page feed. Keep the existing donation source and Room-elected prop host separate from this simulation. |
 | `ghost-hunt/arena` | One arena, 32 sockets, 16 simulation players. | The host decides hits and rounds. No second arena ID is registered. |
-| `keep/keep` | One Keep host, 40 sockets. | Preserve ships, guns, enemies, party runs, ShipWars and progress. Never derive a game ID from a yard or hall suffix. |
+| `keep/keep` | One Keep host, 128 sockets. | Preserve ships, guns, enemies, party runs, ShipWars and progress. Never derive a game ID from a yard or hall suffix. |
 | `dsb-rescue/dsb` | One conditional host, 64 sockets. | Requires `DSB_RESCUE=1` and a fresh server-side session check. Never create this game as a side effect of a Studio move. |
 
 **Private reads.** [Game summaries](../worker/src/game-summaries.js) expose public

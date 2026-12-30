@@ -1136,7 +1136,7 @@
     const bedroom = BL.bedroomArchitecture.nearest(headquarters, eye.x, eye.y, eye.z);
     // Keep one island light and give the first burning fixture (the hearth first) a slot
     // before the room spends the rest. The fallback shares six lights across all of them.
-    const roomFire = (BL.bedroomInteriors?.preview || BL.net.state.interiors) && headquarters?.mainRooms?.fireAt?.(camera.target);
+    const roomFire = headquarters?.mainRooms?.fireAt?.(camera.target);
     const fireWanted = roomFire ? roomFire.wanted() : 0;
     const available = tierLimit - pickupReserved - 1;
     const reserved = bedroom && !cloudPlaying() ? bedroom.wanted(eye, available - (fireWanted ? 1 : 0)) : 0;
@@ -2716,7 +2716,9 @@
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     if (player && BL.bedroomSession.correction) returnToHall(BL.bedroomSession.correction, player);
     const seat = player?.camp?.seat;
-    headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour);
+    // Stop capture on the crossing frame. The tab can be hidden before the roster's zone hold expires.
+    headquarters.mainRooms.step(now, p, hqSeat(seat) ? seat.floor : p.y - feet, dt, remotes?.actors(), player?.pet, skyHour,
+      zoneHeld || BL.net.state.zone, crew.sleeping);
     BL.bedroomPower.step(headquarters, player && p, dt);
     if (BL.net.state.interiors) BL.bedroomUse.reportHomes(now, headquarters.mattresses, headquarters.mainRooms.bedRevision);
     if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
@@ -3613,7 +3615,7 @@
       const j = Math.floor((wy - place.y - L.ORIGIN.y) / L.UNIT);
       const k = Math.floor((localZ(wx, wz) - L.ORIGIN.z) / L.UNIT);
       return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? 0
-        : rockSource.data[(i * L.SY + j) * L.SZ + k];
+        : rockSource.grid.at((i * L.SY + j) * L.SZ + k);
     };
     const rockMaterialAt = (wx, wy, wz) => rockSource.palette[materialIdAt(wx, wy, wz)] || null;
     const footSurface = (wx, feet, wz) => {
@@ -3947,8 +3949,9 @@
     if (newYear || !(Number.isFinite(newYearParam) || at >= NEW_YEAR_FROM && at < NEW_YEAR_UNTIL)) return;
     const start = () => {
       if (newYear || root !== here || !timechainIsland || !jumbotron) return;
-      newYear = BL.newYear.create({ root, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
-        pieces: () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches ? 150 : 60, preview: newYearParam });
+      const coarse = matchMedia("(pointer: coarse)"), full = () => renderer.quality === "high" && !coarse.matches;
+      newYear = BL.newYear.create({ root, camera, site: timechainIsland.site, clouds, jumbotron, fx, hud, reduced: reduceMotion,
+        pieces: () => full() ? 150 : 60, sparks: () => full() ? 1800 : 1200, flat: renderer.kind === "canvas2d", preview: newYearParam });
     };
     const fetched = BL.deferred.load("new-year");
     if (fetched) fetched.then(start, () => {}); else start();
@@ -8257,7 +8260,7 @@
     const feet = player.root.position.y - player.baseY, bed = player.bedroll;
     const seat = player.camp?.seat;
     if (hqSeat(seat)) return Math.max(seat.floor, feet);
-    return bed?.personalBunk ? Math.max(bed.room.floor, feet) : feet;
+    return bed?.privateRoom ? Math.max(bed.room.floor, feet) : feet;
   };
   const updatePlayerCave = (player) => {
     if (architectCave?.active) { caveEntryPlayer = null; playerCaveIndex = 0; return; }
@@ -9312,7 +9315,7 @@
   const update = (dt, elapsed) => {
     if (rockGuidesSteps) advanceRockGuides();
     // Every system reads the real models; the ghosts are painted back once the frame's poses are final.
-    npcGhosts.restore();
+    npcGhosts.prepare(crew);
     cloudHopper?.preUpdate(dt);
     if (cloudPlaying()) {
       cloudMask();
@@ -9538,7 +9541,7 @@
     if (timechainIsland) {
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
       timechainIsland.show(dt);
-      if (newYear && !newYear.update()) newYear = null;
+      if (newYear && !newYear.update(cloudPlaying())) newYear = null;
       // The doorway's walks steer the Ooga before the crew moves it.
       if (!cloudPlaying()) timechainIsland.gate.update(dt);
     }
@@ -9573,6 +9576,8 @@
     if (!cloudPlaying() && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
     if (!cloudPlaying()) npcStatusBeams?.update(dt);
     if (homeTrip) stepHomeTrip(dt);
+    // Resolve a window crossing before publishing the zone and checking room controls.
+    updatePlayerCave(pilot.player);
     if (!deepCrossing) shareDrivenActor(dt);
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
@@ -9613,7 +9618,6 @@
       loseAbyssAmmo(player);
       respawnAtPile();
     }
-    updatePlayerCave(player);
     if (player && player.jet && !cloudHopper?.held && !jetpackAllowed(player)) {
       crew.removeJetpack(player);
       pilot.showAct();
@@ -12548,6 +12552,8 @@
     if (bifrostIsle) bifrostIsle.snap = false;
     // Heimdall's horn closes its sound as a full leave does; his next blast opens it again.
     if (bifrostIsle) bifrostIsle.heimdall.dispose();
+    // So do the New Year's bangs; a show still on when the visitor is back opens them again.
+    if (newYear) newYear.hush();
     // The director clears every tween after leave without running its `done`. The pile's fruit in the air goes back
     // to its queue; the island's other tweens (a prop's wobble, a crate opening, a build coming down) finish now, so
     // nothing is left tilted, busy or half-shrunk for the next visit.
@@ -12574,6 +12580,7 @@
     timechainIsland.gate.dispose();
     islandGuide.suspend();
     chalkboard.suspend();
+    npcGhosts.suspend();
     clankerPlay.dispose();
     duels.dispose();
     remotes.dispose();
@@ -13895,6 +13902,10 @@
     platformGuides = headquarters.platformGuides = BL.pileGuides.create({ pile, altar, platform: true });
     mirrorGuides = mirrorCave.guides = BL.mirrorGuides.create({ mirror: mirrorCave });
     yield* pause(slice);
+    // The still scenery packed (keep-pack.js) once the solids have read it and before the outlines size their tables
+    // from it. The cutaway roof is cut again in place as the view moves, and the sphere's paint pairs its two sides
+    // by exact points.
+    yield* BL.keepPack.steps(root, { until: 0, budget: ENTER_SLICE_MS, work: 0 }, [terrainRampRoof.node, timechainIsland.site.outer]);
     // Scenery may receive outlines, but only island rock activates the hidden character view.
     // Banana interiors keep their separate covered-view pass.
     objectGuides = headquarters.objectGuides = BL.objectGuides.create({ roots: root.children, crew, actorRoots: clankers.list.map((entry) => entry.root),

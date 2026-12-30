@@ -201,4 +201,14 @@ test("contract: the browser silences floor tracks synchronously and keeps connec
   restart = false;
   context.resumed([], true);
   assert.equal(restart, true, "an idle receiver cannot excuse a disconnected microphone");
+  // Voice turned off between the two Rooms: the one arrived in still holds the carried microphone.
+  const asked = [];
+  Object.assign(context, { up: () => false, subPc: null, pubPc: null, recover: null, cleanup: null, api: async op => { asked.push(op); } });
+  context.stats.enabled = context.stats.publishing = false;
+  context.resumed([], true, true);
+  assert.deepEqual(asked, ["leave"]);
+  context.resumed(null, null, false);
+  context.stats.joining = true;
+  context.resumed(null, null, true);
+  assert.deepEqual(asked, ["leave"], "neither a page already out of voice nor one joining");
 });

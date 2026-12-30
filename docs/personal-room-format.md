@@ -23,9 +23,12 @@ For a disposable pilot account on an enabled Worker, use the following steps.
    `node scripts/room-format.mjs --portable /path/to/room-data.json`,
    then use the destination preview below. Publication checks the full
    boundary and the shortest eligible entry, even for an upstairs room.
-   Both the submitted and normalized JSON must fit 96 KiB. The pilot
-   allows 32 nodes, 24 meshes and 8,000 instanced triangles. All picture,
-   vertex, face, motion and interaction checks still apply.
+   Both the submitted and normalized JSON must fit 128 KiB. You can
+   place up to 48 parts (nodes) using up to 24 meshes. Each placement
+   counts toward the 8,000-triangle limit, even when parts share a mesh.
+   All picture, vertex, face, motion and interaction checks still apply.
+   Wait for the updated Worker and page before publishing larger designs.
+   Older tabs may show the standard room until you reload.
 3. Keep your existing Home settings. Append one separate variation to
    `layouts` in `main-room/room.json`. For example, an existing claim with
    an empty Home might use this file.
@@ -217,7 +220,7 @@ Check the actual in-game appearance separately from the editor.
 - On a clear result, `scripts/room-canvas.mjs` draws the design in the
   same detached editor as the existing layout preview. Compare
   `day.png` and `night.png` for the two part brightness settings under
-  fixed editor lighting. Water stays still. For a turning part, check
+  fixed editor lighting with any room lights at full strength. Water stays still. For a turning part, check
   `turn-half.png` and `turn.png`. Each `seat-<id>.png` shows a generic
   Ooga on one anchor. `feed.png` shows the local response after one second.
   `motion.png` samples the first decoration at a quarter of its period.
@@ -229,10 +232,10 @@ cutting the view cannot clear a geometry flag or reduce the checked cost.
 
 For a short silent clip, use `--animate` to record just the detached
 editor canvas to `actions.webm` in Chrome. It shows the first seat, all
-turns, local feeding and decorative movement together. No microphone,
+turns, local feeding, decorative movement and flickering lights together. No microphone,
 camera or screen capture is requested. For reduced motion use
 `--reduced-motion` instead. This omits the clip, intermediate angle and
-decorative sway. The final turned view and a static feed response remain.
+decorative sway and flicker. The final turned view and a static feed response remain.
 
 ```sh
 node scripts/interior-preview.mjs --animate HQ-13 /path/to/room-data.json untracked/actions
@@ -248,7 +251,7 @@ access or activates a room.
 
 Use `format` equal to `"obl-interior-1"`, a plain `name` (1–64 UTF-16
 units), `frame`, `pictures`, `geometries`, `nodes` and `interactions`.
-Only `bed` and `motions` are optional. Unknown fields fail. Use empty lists for absent
+The optional fields are `bed`, `motions` and `lights`. Unknown fields fail. Use empty lists for absent
 pictures and interactions. These limits are for prototype review, not
 production entitlements.
 
@@ -264,6 +267,30 @@ production entitlements.
   the matching byte array, row major, top first.
 - Arrays below and pixel bytes use canonical padded base64, little-endian.
   All indices start at zero. Numbers must be finite.
+
+### Optional lossless packing
+
+Keep the editable `obl-interior-1` file. To make a smaller publication
+copy, give the packer a new output path. It never overwrites a file.
+
+```sh
+node scripts/room-format.mjs --pack study.json room-data.json
+node scripts/room-format.mjs --portable room-data.json
+```
+
+Use the resulting file for both preview and publication. Compare the
+reported sizes. Plain JSON can be smaller for a tiny room. The packed
+format is `obl-interior-pack-1`. Its `geometries` field is canonical base64
+of the Ooga packer's output for an object containing just the geometry
+list. Everything else stays readable, including the seat anchors.
+
+Both publication size checks apply to the complete JSON, including base64.
+The digest names its normalized bytes. The reader bounds mesh counts
+before allocating arrays, caps the expanded document at 2 MiB, and checks
+the same geometry, instances and swept clearances as for plain rooms.
+Packing never rounds coordinates or changes the triangle budget.
+A tab opened before support for packed rooms or new materials and lights
+may show the standard shell instead. Reload the page after the update.
 
 ### Meshes
 
@@ -282,6 +309,43 @@ Optional material hints are boolean `smooth`, `castShadow`, `water`,
 `glass` from 0 to 1, `beam` from 0 to 8, and `picture`. A picture has
 an `image` index, a `rect` array of x, y, positive width and positive
 height (each within ±16), and optional `add` from 0 to 1.
+
+### Surface finishes and lights
+
+A mesh may include `materials`, a base64 Uint8 array with one ID per
+face in the same order as `sizes`. Omit it to keep the original shading.
+The WebGL shader adds a pattern in mesh space over the face colour.
+The grain follows a moving part. No external textures or shaders are read.
+
+| ID | Surface |
+| --- | --- |
+| 0 | Original shading |
+| 1 | Wood |
+| 2 | Stone |
+| 3 | Brushed iron |
+| 4 | Rust |
+| 5 | Cloth |
+| 6 | Leather |
+| 7 | Fur |
+
+The room can have up to three stationary point lights. For a warm
+flickering lamp beside a hearth, add this field to the document.
+
+```json
+"lights": [
+  {"position":[-2.6,0.9,1.2],"color":"#ff993e","reach":2.8,"strength":1.4,"flicker":true}
+]
+```
+
+Positions use room coordinates inside the frame. Use six hexadecimal
+digits after `#`, a reach of 0.1–4.4 metres and strength of 0.01–2.
+Only `flicker` is optional. The game supplies the timing. With reduced
+motion the light stays steady. The live room shares the hub's existing
+light budget while nearby and visible, in list order. Put the most
+important source first. Visible artwork keeps its lighting when signed out
+or reconnecting. The private editor shows steady light. Use the
+animated preview to check flicker. These lights add no switches, sockets,
+collision or saved state.
 
 ### Parts
 

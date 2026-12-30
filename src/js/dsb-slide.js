@@ -86,8 +86,7 @@
     const stop=()=>{strike?.disconnect();strike=null;siren(-1);rush(0,400);};
     return {cue,rush,glide,arm,slap,siren,stop,dispose:()=>{stop();horn.stop();alarm.disconnect();hit.disconnect();noise.stop();tone.stop();wash.disconnect();wind.disconnect();note.disconnect();}};
   };
-  const create=({models,land,olympus,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
-    const sheet=olympus.sheets[1],source=olympus.stream[0];
+  const create=({models,land,noderunner,avatar,pilot,crew,camera,input,fx,waterInteraction,renderer})=>{
     const {track,ambulance,spray,plume,lift}=models,{boat,pad}=ambulance,{start,end}=track,body=avatar.root,p=body.position,parts=avatar.parts;
     const west=land.harborDecks.find(d=>d.id==="west"),east=land.harborDecks.find(d=>d.id==="east");
     const quay=land.harborDecks.find(d=>d.id==="quay");
@@ -102,8 +101,9 @@
     const lip={},run={};
     track.sample(2.4,lip);track.sample(39,run);
     const heading=Math.atan2(run.x-lip.x,run.z-lip.z),hx=Math.sin(heading),hz=Math.cos(heading);
-    const bankX=source.x+2.8,springReach=4;
-    const topView={position:{x:bankX,y:land.heightAt(bankX,source.z),z:source.z},yaw:1.25,pitch:.58,dist:5};
+    // On the summit in front of the pad, looking at its sign past the Portara's pillar.
+    const padYaw=lift.yaw-.3,padX=lift.x+3.4*Math.sin(padYaw),padZ=lift.z+3.4*Math.cos(padYaw);
+    const padView={position:{x:padX,y:land.heightAt(padX,padZ),z:padZ},yaw:padYaw,pitch:.18,dist:5};
     const topX=lip.x-2.6*hx,topY=lip.y+13,topZ=lip.z-2.6*hz;
     const topCamera=mix=>{
       const tall=renderer.size.height>renderer.size.width;
@@ -124,43 +124,42 @@
     const skip=panel.querySelector('[data-action="dsb-skip-lift"]'),ticket=document.getElementById("dsb-ticket");
     const headline=ticket.querySelector("strong"),description=ticket.querySelector("p"),board=ticket.querySelector("button");
     const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-    let direct=false,ticketTime=0,originX=0,originY=0,originZ=0,flips=0,twists=0,corks=0;
-    const dismiss=()=>{ticket.hidden=true;ticketTime=0;direct=false;};
+    let ticketTime=0,originX=0,originY=0,originZ=0,flips=0,twists=0,corks=0;
+    // Boarding runs on negative ticks ahead of the lift. From beside the pad the Ooga walks onto the
+    // piston while the camera eases round. A replay from the booth crosses the island under a fade.
+    const from={x:0,y:0,z:0,yaw:0,bendX:0,bendZ:0,span:0,fov:0,eye:{x:0,y:0,z:0},target:{x:0,y:0,z:0}};
+    let boarding=0,away=false,fade=0;
+    const dismiss=()=>{ticket.hidden=true;ticketTime=0;};
     const count=(n,name)=>n+" "+name+(n===1?"":"s");
-    const offer=(completed,spring=false)=>{
-      direct=spring;originX=p.x;originY=p.y;originZ=p.z;ticketTime=completed?15:12;
+    const offer=(completed,far=false)=>{
+      originX=p.x;originY=p.y;originZ=p.z;ticketTime=completed?15:12;
       headline.textContent=completed?"Bellyflop Classic · "+state.score+"/10":"Olympus Bellyflop Classic";
       description.textContent=completed
         ?(state.moves?[flips&&count(flips,"flip"),twists&&count(twists,"twist"),corks&&count(corks,"corkscrew")].filter(Boolean).join(" · "):"A textbook belly flop!")+"\n"+state.range+" m through the air"
-        :spring?"The spring leads to the hidden slide.\nReady for a 94 m plunge?"
+        :far?"Step onto the pad beside the Portara to ride."
         :"Ready for a 94 m plunge?\nThe lift takes you straight to the top.";
-      board.textContent=completed?"Ride Again":"Ride Slide";
+      board.textContent=completed?"Ride Again":"Ride Slide";board.hidden=far;
       ticket.hidden=false;
     };
-    // Pick the actual spring and first stretch of river, not the overhead course.
-    const targets=[olympus.spring,olympus.river,lift.dock,lift.wheel,lift.pod];
+    const targets=[lift.dock,lift.wheel,lift.pod];
     const picker=BL.weaponTargets.create(targets.map(node=>({node,owner:models}))),ray={},hit={};
     const hitTest=(x,y,solids)=>{
       renderer.ray(x,y,camera,ray);
       const {ox,oy,oz,dx,dy,dz}=ray;
       if(!picker.ray(hit,ox,oy,oz,dx,dy,dz,camera.far))return false;
-      const spring=hit.node===olympus.spring||hit.node===olympus.river;
-      if(spring&&Math.hypot(hit.x-source.x,hit.z-source.z)>springReach)return false;
       for(let t=.5;t<hit.distance-.1;t+=.5)if(oy+t*dy<land.heightAt(ox+t*dx,oz+t*dz))return false;
-      if(!solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,spring?null:lift.shell))return false;
-      return spring?"spring":"lift";
-    };
-    const invite=entrance=>{
-      if(!entrance)return false;
-      offer(false,entrance==="spring");return true;
+      return solids.segmentClear(ox,oy,oz,hit.x,hit.y,hit.z,.01,.01,lift.shell);
     };
     const atDock=(radius=5)=>{
       const x=p.x-lift.x,z=p.z-lift.z;
-      return Math.abs(p.y-avatar.baseY-lift.y)<2&&x*x+z*z<radius*radius&&x*Math.sin(lift.yaw)+z*Math.cos(lift.yaw)>-1;
+      return Math.abs(p.y-avatar.baseY-lift.y)<2&&x*x+z*z<radius*radius&&x*Math.sin(lift.yaw)+z*Math.cos(lift.yaw)>-.5;
     };
-    const boardingLabel=touch?"Ride Slide":"Space · Ride Slide";
-    const dockLabel=boardingLabel+"\nLift to the top";
-    const label=()=>atDock()?dockLabel:boardingLabel;
+    // The sign can be tapped from across the summit. Only an Ooga at the pad can board.
+    const invite=hit=>{
+      if(!hit)return false;
+      offer(false,!atDock());return true;
+    };
+    const label=(touch?"Ride Slide":"Space · Ride Slide")+"\nLift to the top";
     let context=null,master=null,audio=null;
     const startSound=()=>{
       if(context&&!audio)audio=sound(context,master);
@@ -173,35 +172,60 @@
       // The Slide click can itself be the gesture that opens the weather context.
       if(state.phase==="slide"||state.phase==="lift")startSound();
     };
-    const atSpring=()=>Math.abs(p.y-avatar.baseY-source.ground)<3&&Math.hypot(p.x-source.x,p.z-source.z)<springReach;
-    const near=()=>atDock()||atSpring()||
-      Math.abs(p.y-avatar.baseY-(sheet.top-1.8))<5&&Math.hypot(p.x-sheet.x,p.z-sheet.z)<6;
     const phase=(name,label,hint)=>{
       tick=0;readout=-1;state.phase=name;title.textContent=label;help.textContent=hint;
     };
     const finish=(completed=false)=>{
       if(state.phase==="idle")return;
-      lift.reset();skip.hidden=true;
+      // Stepping off the lift leaves the Ooga at the pad. Every later exit is the ride's own, at the booth.
+      const view=state.phase==="lift"?padView:returnView;
+      fade=0;lift.reset();skip.hidden=true;
       audio?.stop();state.phase="idle";panel.hidden=true;document.body.classList.remove("dsb-riding");
       body.quaternion=null;BL.scene.hideFromCamera(parts.head,state,false);boat.visible=spray.root.visible=plume.root.visible=false;
       crew.recoverDragged(avatar);crew.poseWeapon(avatar);
       if(jet)crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
       pilot.setExternalControl(false);pilot.setActive(true);input.reset();waterInteraction.clear();
-      pilot.navigate(returnView);pilot.showAct();
+      pilot.navigate(view);pilot.showAct();
       if(completed){audio?.cue(420,840,.22);offer(true);}
     };
+    const stand=()=>BL.crew.poseGait(avatar,BL.crew.GAIT.stand);
     const dive=()=>{
-      lift.reset();skip.hidden=true;
+      fade=0;stand();lift.reset();skip.hidden=true;
       phase("slide","Bellyflop Classic",touch?"Push up for turbo · Hold directions in the air":"Hold W or ↑ for turbo · Steer in the air");
       result.textContent="TURBO";meter.value=0;
       audio?.glide(speed/TOP_SPEED);
     };
     const skipLift=()=>{if(state.phase==="lift")dive();};
-    // The piston clears the dock vertically, then coasts over the roofs and
+    const nearest=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    // The rider's side of the ticks before the lift moves. The camera starts from the walk's own view.
+    const approach=()=>{
+      const q=lift.pod.position,k=1-tick/boarding;
+      if(away){
+        fade=1-Math.abs(2*k-1);
+        if(k>=.5){stand();place(q.x,q.y+avatar.bodyHeight*.5,q.z,body.rotation.y);return;}
+        quat.fromEuler(pose,0,from.yaw,0);place(from.x,from.y+avatar.bodyHeight*.5,from.z,from.yaw);
+        Object.assign(eye,from.eye);Object.assign(target,from.target);camera.fov=from.fov;
+        return;
+      }
+      // Bend toward the open front of the pad. A straight walk from its side would cross the sign's posts.
+      const rest=1-k,mix=smooth(k),cx=from.bendX,cz=from.bendZ;
+      const dx=rest*(cx-from.x)+k*(q.x-cx),dz=rest*(cz-from.z)+k*(q.z-cz);
+      const course=Math.hypot(dx,dz)>.05?nearest(from.yaw,Math.atan2(dx,dz)):from.yaw;
+      let yaw=lerp(from.yaw,course,smooth(k*4));
+      yaw=lerp(yaw,nearest(yaw,lift.yaw-Math.PI),smooth((k-.7)/.3));
+      BL.crew.poseGait(avatar,BL.crew.GAIT.walk,from.span*k*2.9);
+      quat.fromEuler(pose,0,yaw,0);
+      place(rest*rest*from.x+2*k*rest*cx+k*k*q.x,lerp(from.y,q.y,Math.min(1,k*6))+avatar.bodyHeight*.5,rest*rest*from.z+2*k*rest*cz+k*k*q.z,yaw);
+      const a=from.eye,b=from.target;
+      set(eye,lerp(a.x,eye.x,mix),lerp(a.y,eye.y,mix),lerp(a.z,eye.z,mix));
+      set(target,lerp(b.x,target.x,mix),lerp(b.y,target.y,mix),lerp(b.z,target.z,mix));
+      camera.fov=lerp(from.fov,camera.fov,mix);
+    };
+    // The piston clears the pad and its sign vertically, then crosses above the tank and
     // settles at the lip. Blend into the existing plunge camera before release.
     const ascent=t=>{
-      const u=tick/LIFT_TICKS,rise=smooth((u-.09)/.76),across=smooth((u-.24)/.65),dock=smooth((u-.7)/.3);
-      const q=lift.pod.position,yaw=lerp(lift.yaw,at.yaw,across);
+      const u=Math.max(0,tick)/LIFT_TICKS,rise=smooth((u-.09)/.76),across=smooth((u-.36)/.55),dock=smooth((u-.7)/.3);
+      const q=lift.pod.position,yaw=lerp(lift.yaw-Math.PI,at.yaw,across);
       const pressure=Math.sin(Math.PI*rise);
       // Pass above the rolled rim, then lower the platform vertically into the trough.
       set(q,lerp(lift.x,at.x,across),lerp(lift.y,at.y+.05,rise)+pressure*15+6*rise*(1-dock),lerp(lift.z,at.z,across));
@@ -218,14 +242,18 @@
       meter.value=rise;
       const altitude=Math.round(q.y-SEA);
       if(readout!==altitude){readout=altitude;result.textContent=altitude+" m";}
+      if(tick<0)approach();
     };
     const begin=()=>{
       if(state.phase!=="idle"||pilot.player!==avatar)return false;
-      const onTop=ticket.hidden?atSpring():direct;
       dismiss();
+      away=!atDock();
+      set(from,p.x,p.y-avatar.baseY,p.z);from.yaw=body.rotation.y;
+      Object.assign(from.eye,eye);Object.assign(from.target,target);from.fov=camera.fov;
       input.reset();pilot.setActive(false);pilot.setExternalControl(true);
       // Clear steering, jump state and articulated walking poses before crew updates pause.
-      crew.relocatePlayer(start,start.yaw);
+      if(reduced.matches)crew.relocatePlayer(start,start.yaw);
+      else crew.relocatePlayer(from,from.yaw);
       jet=crew.removeJetpack(avatar);
       parts.club.visible=parts.gun.visible=false;parts.armR.quaternion=parts.armL.quaternion=null;
       camera.up=null;camera.fov=1.08;
@@ -234,9 +262,13 @@
       flips=twists=corks=0;
       body.quaternion=pose;
       panel.hidden=false;document.body.classList.add("dsb-riding");
-      if(onTop||reduced.matches)dive();
+      if(reduced.matches)dive();
       else{
         phase("lift","Olympus Express",touch?"Straight to the top!":"Enter to skip lift");
+        const aside=Math.abs((from.x-lift.x)*Math.cos(lift.yaw)-(from.z-lift.z)*Math.sin(lift.yaw)),front=4.2*Math.min(1,aside/1.2);
+        from.bendX=lift.x+front*Math.sin(lift.yaw);from.bendZ=lift.z+front*Math.cos(lift.yaw);
+        from.span=.8*(Math.hypot(from.bendX-from.x,from.bendZ-from.z)+front);
+        boarding=tick=away?-60:-clamp(Math.round(24*from.span),30,150);
         skip.hidden=false;track.sample(1.25,at);ascent(0);
       }
       startSound();
@@ -273,6 +305,7 @@
     const step=axes=>{
       tick++;
       if(state.phase==="lift"){
+        if(tick===0){fade=0;stand();}
         if(tick===30){
           audio?.cue(110,720,.72);audio?.rush(.16,1450,.72,340);
           for(let i=0;i<24;i++){
@@ -411,15 +444,15 @@
     const rescue=(t,pickup,shore,rider,ambulance,landX,landZ)=>{
       const {boat,pad}=ambulance,belly=rider.bodyHeight*.21;
       const u=pickup?0:shore?1:1-(1-t/RETURN)**1.45;
-      // Round the outer beacons before entering the channel. Match the cubic's
-      // final tangent and speed to the straight run between the two piers.
-      const bend=90/(90+mouth-dock),v=Math.min(1,u/bend),a=1-v,along=1.86;
-      const yaw0=Math.atan2(-70,-12),reach=3.35;
+      // Head north for home past the fishing boat working off the pier heads, then swing into the
+      // channel. Match the cubic's final tangent and speed to the straight run between the two piers.
+      const bend=72/(72+mouth-dock),v=Math.min(1,u/bend),a=1-v,along=1.86;
+      const yaw0=Math.atan2(10,-65),reach=3.35;
       const x0=landX+along*Math.sin(yaw0)-reach*Math.cos(yaw0),z0=landZ+along*Math.cos(yaw0)+reach*Math.sin(yaw0);
-      const x=lerp(x0,lane,v*v*(3-2*v))-210*v*a*a;
-      const z=a*a*a*z0+3*v*a*a*(z0-12)+3*v*v*a*(mouth+30)+v*v*v*mouth
+      const x=lerp(x0,lane,v*v*(3-2*v))+30*v*a*a;
+      const z=a*a*a*z0+3*v*a*a*(z0-65)+3*v*v*a*(mouth+24)+v*v*v*mouth
         -(mouth-dock)*Math.max(0,(u-bend)/(1-bend));
-      const yaw=v===1?-Math.PI:Math.atan2(-70*a*a+2*v*a*(lane-x0+70),-12*a*a+2*v*a*(mouth+42-z0)-30*v*v);
+      const yaw=v===1?-Math.PI:Math.atan2(10*a*a+2*v*a*(lane-x0-10),-65*a*a+2*v*a*(mouth+89-z0)-24*v*v);
       // Arrive bow first, skip off the wake and brake alongside the swimmer.
       const dx=Math.sin(yaw),dz=Math.cos(yaw),left=pickup?Math.max(0,2.45-t):0;
       const approach=left>.9?39.6*(left-.45):22*left*left;
@@ -438,7 +471,7 @@
       const by=boat.position.y+deck+belly+launch*1.15;
       if(shore){discharge(t,bx,SEA+2.31+belly,bz,yaw,rider);return;}
       const py=pickup?Math.max(SEA+.16,by):by;
-      quat.fromEuler(rider.root.quaternion,Math.PI/2,lerp(launchYaw,yaw+TAU,lift),0);
+      quat.fromEuler(rider.root.quaternion,Math.PI/2,lerp(launchYaw,yaw,lift),0);
       const waiting=pickup&&t<2.45;
       limbs(0,1.5-lift*1.34,0,rider.parts);place(waiting?landX:bx,waiting?SEA+.16:py,waiting?landZ:bz,yaw,rider);
       if(rider!==avatar)return;
@@ -459,6 +492,7 @@
     // The chute uses hundredths of a percent along the same arc the mesh uses.
     // The boat needs the landing range as well as its phase to round the piers.
     const share=v=>{
+      if(state.phase==="lift"&&tick<0)return;
       let gait=LIFT,mix=0;
       if(state.phase==="slide"){
         if(tick<96){gait=DIVE;mix=Math.round(100*smooth(tick/96));}
@@ -560,7 +594,7 @@
         }
       }
     };
-    return {state,track,lift,boat,pad,bank,share,releaseGuests,showGuests,lights:ambulance.lights,spray:spray.root,plume:plume.root,topView,rideRoot:models.ride,near,atDock,label,hitTest,invite,dismiss,get offered(){return !ticket.hidden;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{releaseGuests();dismiss();finish();audio?.dispose();models.dispose();}};
+    return {state,track,lift,boat,pad,bank,share,releaseGuests,showGuests,lights:ambulance.lights,spray:spray.root,plume:plume.root,padView,rideRoot:models.ride,atDock,label,hitTest,invite,dismiss,get offered(){return !ticket.hidden;},get fade(){return fade;},begin,skipLift,finish,connect,update,get active(){return state.phase!=="idle";},dispose:()=>{releaseGuests();dismiss();finish();audio?.dispose();models.dispose();}};
   };
   BL.dsbSlide={create};
 })();

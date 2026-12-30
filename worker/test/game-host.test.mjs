@@ -167,6 +167,55 @@ test("a message the game hands on reaches every other page as { t: \"r\", id, m 
   assert.equal(states(b).length, before, "a relay is not a change of state");
 });
 
+test("rule: a page that reads several at once gets what the others said in one message every 100 ms, the first at once, ahead of any state, and a page from before it still gets each", async () => {
+  const h = harness(), many = { "x-game-many": "1" };
+  const a = (await h.join(1, "echo:here:v1", many)).ws, b = (await h.join(2, "echo:here:v1", many)).ws, old = (await h.join(3)).ws;
+  const said = (ws) => ws.sent.filter((m) => m.t === "rs").map((m) => m.a);
+  await h.send(a, { t: "tell", said: 1 });
+  assert.deepEqual(said(b), [[[1, { said: 1 }]]], "the first goes at once");
+  await h.send(b, { t: "tell", said: 2 });
+  await h.send(old, { t: "tell", said: 3 });
+  assert.equal(said(b).length, 1, "the next ones wait");
+  h.run(99);
+  assert.equal(said(b).length, 1);
+  h.run(1);
+  assert.deepEqual(said(b).at(-1), [[3, { said: 3 }]], "together, without a page's own");
+  assert.deepEqual(said(a), [[[2, { said: 2 }], [3, { said: 3 }]]], "in the order they were said");
+  assert.deepEqual(old.sent.filter((m) => m.t === "r"), [{ t: "r", id: 1, m: { said: 1 } }, { t: "r", id: 2, m: { said: 2 } }], "each at once to an older page");
+  assert.equal(said(old).length, 0);
+  // A change that sends the state first sends what was said before it.
+  h.run(1000);
+  await h.send(b, { t: "tell", said: 0 });
+  await h.send(a, { t: "tell", said: 4 });
+  await h.send(a, { t: "run" });
+  const tail = b.sent.slice(-2);
+  assert.deepEqual(tail.map((m) => m.t), ["rs", "state"]);
+  assert.deepEqual(tail[0].a, [[1, { said: 4 }]]);
+  await h.send(a, { t: "stop" });
+  h.run(1000);
+  assert.equal(said(b).length, 3, "nothing is sent twice");
+});
+
+test("regression: a newcomer is not told again what the state they come in to already counts (#2033)", async () => {
+  const h = harness(), many = { "x-game-many": "1" };
+  const a = (await h.join(1, "echo:here:v1", many)).ws, b = (await h.join(2, "echo:here:v1", many)).ws;
+  await h.send(a, { t: "tell", said: 1 });
+  await h.send(a, { t: "tell", said: 2 });
+  const c = (await h.join(3, "echo:here:v1", many)).ws;
+  assert.deepEqual(b.sent.filter((m) => m.t === "rs").at(-1).a, [[1, { said: 2 }]], "those here have it");
+  h.run(1000);
+  assert.equal(c.sent.filter((m) => m.t === "rs").length, 0);
+});
+
+test("rule: an object woken from sleep still knows which pages read several at once", async () => {
+  const accepted = [], first = harness({ accepted });
+  const a = (await first.join(1, "echo:here:v1", { "x-game-many": "1" })).ws, b = (await first.join(2, "echo:here:v1", { "x-game-many": "1" })).ws;
+  const woken = harness({ accepted });
+  await woken.ready();
+  await woken.send(a, { t: "tell", said: 5 });
+  assert.deepEqual(b.sent.at(-1), { t: "rs", a: [[1, { said: 5 }]] });
+});
+
 test("an instance is one game's, named by the Worker; a newer socket replaces the older, a full one refuses, a joiner hears the game at once", async () => {
   const h = harness();
   assert.equal((await h.host.fetch({ headers: new Headers({ "x-game-name": "echo:here:v1" }) })).status, 426);
@@ -537,6 +586,24 @@ test("the island's states and caves come from Oogatron's stats, as a page's crew
   assert.equal(cast.length, 5);
   applyActivity(sim, cast, now + 45 * 60e3);
   assert.equal(want("bob"), 1, "a stale refresh did not restart the hour");
+  const projects = { ...forks, repo_fork_activity: [
+    { repo: "entropylab", login: "BobGH", last_seen_at: iso(5 * 60e3) },
+    { repo: "bananapayserver", login: "cy", last_seen_at: iso(0) },
+    { repo: "bedrock", login: "dee", last_seen_at: iso(0) },
+    { repo: "lightningfoundry", login: "ann", last_seen_at: iso(3 * H) }
+  ] };
+  applyStats(cast, projects, now, readRepos);
+  applyStats(cast, forks, now, readRepos);
+  applyActivity(sim, cast, now);
+  const lab = 1 << at(s => s.repo === "oogaboogax/entropylab");
+  assert.equal(mask("bob"), lab | 1 << at(s => s.fallback), "both fork clocks can run together");
+  assert.equal(mask("cy"), 1 << at(s => s.repo === "oogaboogax/lightningfoundry"));
+  assert.equal(mask("dee"), 1 << at(s => s.fallback));
+  assert.equal(cast.find(c => c.name === "ann").activity.get("oogaboogax/lightningfoundry"), now - 10 * 60e3);
+  applyActivity(sim, cast, now + 45 * 60e3);
+  assert.equal(mask("bob"), lab, "the OBL hour ends first");
+  applyActivity(sim, cast, now + 55 * 60e3);
+  assert.equal(want("bob"), 1, "the lab hour ends at the original push time plus one hour");
 });
 
 test("a world that cannot read Oogatron starts from the stats every deploy bakes into the page, as a page does", async () => {

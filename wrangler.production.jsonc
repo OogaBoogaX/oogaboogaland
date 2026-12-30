@@ -20,7 +20,7 @@
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
     // Only these paths run the Worker (worker/src/index.js); every other path is served straight from _site.
-    "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/media/lectures/*", "/media/keep/*", "/art/*"]
+    "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/topology", "/media/lectures/*", "/media/keep/*", "/art/*"]
   },
   "vars": {
     "MERCHANT_PREVIEW": "1",
@@ -28,11 +28,13 @@
     // Ownership, admission, lighting, interiors and editing share one release switch.
     "PERSONAL_BEDROOMS": "1",
     // One shared, validated personal-interior publishing path for every owned bedroom.
-    "PERSONAL_ROOM_ART": "0",
+    "PERSONAL_ROOM_ART": "1",
     // #1796. The island also checks the numeric owner, door and active study.
     "BEDROOM_HQ2_MEDIA": "1",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
     "EQUIPMENT_ENABLED": "1",
+    // At most this many voices at once for each listener, the nearest, plus their voice links (voice-nearest.js). "0" plays all.
+    "VOICE_NEAREST": "24",
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
     // Anyone with a GitHub account may join, no pull request (docs/open-joining.md); "0" keeps it to contributors.
@@ -65,6 +67,8 @@
     "X_CLIENT_ID": "SkNWYXRycmFpLWt4Z1hHSUl6RzM6MTpjaQ",
     // The production Realtime SFU app, for voice. Without it voice says unavailable.
     "REALTIME_APP_ID": "c7ad1d5bf43116572f082ebe18011061",
+    // A microphone that hears nothing sends almost nothing, on the island and in Ooga Chat (voice-quiet.js). "0" turns it off.
+    "VOICE_DTX": "1",
     // Where a hosted game's instance (GAMES, worker/src/game-host.js) is made: eastern North America. Only an object's
     // first making reads it, and it stays there; moving one takes a new version in worker/src/games.js.
     "GAME_LOCATION_HINT": "enam"

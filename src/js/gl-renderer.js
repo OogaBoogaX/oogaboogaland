@@ -275,6 +275,7 @@ ${PORTAL_LIQUID_GLSL}
 out vec3 vLocal;
 out vec3 vLocalNormal;
 // The cave times four, plus two for the permanent fallback and one for a local surface.
+// Personal room surfaces have no cave flags and carry their negative material ID here.
 flat out float vMatrixMarks;
 // Keep this warp in step with pool-water.js sampleBody for the Canvas renderer.
 vec3 lakeBodyWarp(vec3 p) {
@@ -404,6 +405,13 @@ void main() {
   float cave = floor(encoded * 0.5);
   vMatrixMarks = cave * 4.0 + permanentFallback * 2.0 + localSurface;
   vColor.a = aColor.a < 0.0 ? encoded - cave * 2.0 : aColor.a;
+  // Room faces use a separate range below the Matrix codes, in pairs
+  // so a glow of exactly one stays on the same material.
+  if (aColor.a <= -130.0) {
+    float room = -aColor.a - 128.0;
+    vMatrixMarks = -floor(room * .5);
+    vColor.a = room + 2.0 * vMatrixMarks;
+  }
   vParams = params;
   vParams.y = max(0.0, params.y);
   if (params.z > 5.5) vColor = portalView;
@@ -986,6 +994,42 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+#ifndef PLAIN
+// Face-local grain stays attached during a turn or a sway. Fade the
+// weave and fine fibres before they become smaller than a pixel.
+vec3 roomFinish(vec3 base, float id, vec3 normal) {
+  vec3 axis = abs(vLocalNormal);
+  vec2 p = axis.y > max(axis.x, axis.z) ? vLocal.xz : axis.x > axis.z ? vLocal.zy : vLocal.xy;
+  float width = length(fwidth(vLocal));
+  float fine = 1.0 - smoothstep(.006, .03, width);
+  float grain = vnoise(p * 5.0) - .5;
+  float rim = 1.0 - abs(dot(normal, normalize(viewTowardEye(vWorld))));
+  vec3 tint = vec3(1.0);
+  if (id < 1.5) { // Wood, with grain bending around knots.
+    float ring = sin(90.0 * p.y + 7.0 * grain + 1.6 * sin(5.0 * p.x));
+    tint *= 1.0 + .26 * grain + .13 * fine * ring;
+  } else if (id < 2.5) { // Stone
+    float flecks = vnoise(p * 39.0) - .5;
+    tint *= 1.0 + .46 * grain + .32 * fine * flecks;
+  } else if (id < 3.5) { // Brushed iron
+    float brush = vnoise(p * vec2(4., 58.)) - .5;
+    tint = vec3(.85, .91, .98) * (1.0 + .19 * fine * brush + .62 * rim * rim);
+  } else if (id < 4.5) { // Rust
+    float pits = grain + .55 * (vnoise(p * 18.) - .5);
+    tint = mix(vec3(.84, .91, .96), vec3(1.24, .57, .29), smoothstep(-.16, .16, pits));
+  } else if (id < 5.5) { // Cloth
+    vec2 thread = sin(p * 154.);
+    tint *= 1.0 + .15 * fine * thread.x * thread.y + .1 * grain;
+  } else if (id < 6.5) { // Leather
+    float pores = abs(vnoise(p * 32.) - .5);
+    tint *= .92 + .35 * fine * pores + .18 * grain + .24 * rim * rim;
+  } else { // Fur
+    float fibres = vnoise(vec2(p.x * 37. + grain, p.y * 6.)) - .5;
+    tint *= .94 + .65 * fine * fibres + .23 * rim;
+  }
+  return base * mix(tint, vec3(1.), smoothstep(.05, .2, width));
+}
+#endif
 // Trilinear distance in a sculpted volume packed as a tiled stack of xy slices.
 float iceDistance(vec3 p) {
   vec3 size=uCanvasAtlasMax, cell=clamp((p-uCanvasAtlasMin)/uCanvasCurve.y,vec3(0.),size-1.);
@@ -1670,12 +1714,14 @@ void main() {
   float wholeLiving = step(1.5, vParams.z) * (1.0 - step(2.5, vParams.z));
   float emissiveLiving = step(2.5, vParams.z) * (1.0 - cloud) * (1.0 - nativeMode) * step(0.001, vColor.a);
   float living = max(wholeLiving, emissiveLiving);
-  float caveIndex = max(floor(vMatrixMarks * 0.25), uMatrixCave);
+  if (vMatrixMarks < 0.0) base = roomFinish(base, -vMatrixMarks, n);
+  float marks = max(vMatrixMarks, 0.0);
+  float caveIndex = max(floor(marks * 0.25), uMatrixCave);
   float flow = uMatrixParams.x > 0.0 ? matrixTravel(vWorld.xz, caveIndex) : 0.0;
   if (cloud > 0.0) flow = min(flow, 36.0);
   // Moving occupants have no static face ownership. Terrain also fills its
   // voxel-labelled entrance gaps, bounded to the one permanent cave.
-  bool permanentFallback = mod(vMatrixMarks, 4.0) > 1.5 && uMatrixPermanentCave > 0.0;
+  bool permanentFallback = mod(marks, 4.0) > 1.5 && uMatrixPermanentCave > 0.0;
   if ((uMatrixParams.x > 0.0 || uMatrixPermanentCave > 0.0) && (living > 0.0 || permanentFallback) && caveIndex < 0.5 && length(vWorld.xz - uMatrixOrigin.xz) > uMatrixCaveNear) {
     for (int i = 0; i < 8; i++) {
       if (living < 0.5 && abs(float(i + 1) - uMatrixPermanentCave) > 0.5) continue;
@@ -1693,7 +1739,7 @@ void main() {
     }
   }
   if (living > 0.0 && caveIndex < 0.5) flow = min(flow, 36.0);
-  float localSurface = max(mod(vMatrixMarks, 2.0), step(1.5, uMatrixGlyph));
+  float localSurface = max(mod(marks, 2.0), step(1.5, uMatrixGlyph));
   float permanent = matrixPermanentAt(vWorld, caveIndex);
   // A contact pixel may straddle the glass: its centre can be behind the
   // plane while uncovered MSAA samples still see the ordinary front floor.
@@ -4434,7 +4480,7 @@ void main() {
         }
       }, 0, faceCount, slice);
       if (!triCount) return null;
-      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts);
+      const vertexCount = geometry.verts.length / 3, verts = positionsOf(geometry.verts), copied = verts !== geometry.verts;
       // The face being read: its corners' vertices, `readCorners` returning how many.
       const ids = new Uint32Array(widest);
       const readCorners = index => {
@@ -4577,7 +4623,8 @@ void main() {
         if (m < 3) return;
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
-        const material = geometry.gloss ? (f.glossScale ?? 1) : e;
+        const material = geometry.gloss ? (f.glossScale ?? 1) :
+          f.roomMaterial ? -128 - 2 * f.roomMaterial - emissive : e;
         if (material) lit = true;
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
@@ -4607,7 +4654,7 @@ void main() {
       };
       // Faces the plain shader variant can draw (no special water, no Matrix cave or glyph tags) lead, so a camera
       // pass draws that range through it and the rest through the full shader. Blended meshes keep their face order.
-      const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
+      const special = (f) => f.roomMaterial || f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
       const remember = cache && !dynamic && !source && !geometry.imageSurface && !geometry.foliageLods && !geometry.smallDetail &&
         !geometry.projective && !geometry.reflector && faceCount >= 64;
       let split = null;
@@ -4637,7 +4684,7 @@ void main() {
           for (let index = from; index < end; index++) { const f = readFace(index); if (special(f)) writeFace(f, index); }
         }, firstSpecial, faceCount, slice);
       }
-      if (verts !== geometry.verts && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
+      if (copied && verts.byteLength <= STAGING_LIMIT / 2 && (!sparePositions || sparePositions.length < verts.length)) sparePositions = verts;
       corners = o / stride;
       let used = o === words.length ? words : words.subarray(0, o);
       if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
@@ -7177,11 +7224,12 @@ void main() {
           }
         }
         // Surface overlays stay above their backing at distant zooms in both color passes; shadow depth and later
-        // ordinary meshes stay unchanged.
+        // ordinary meshes stay unchanged. `depthSlope` adds that many pixels of the surface's own slope, for a skin
+        // over long, thin faces whose depth some phones interpolate a little out.
         const offset = kind === "mesh" && meshPass && g.depthOffset;
         if (offset) {
           gl.enable(gl.POLYGON_OFFSET_FILL);
-          gl.polygonOffset(0, -4);
+          gl.polygonOffset(-(g.depthSlope || 0), -4);
         }
         if (room && part.page && program.u.uCrowd && !cameraFeedCapture) {
           const consumed = drawCrowd(drawRecords, i, program, floorCapture);
@@ -8759,6 +8807,8 @@ void main() {
     // Drop unreferenced buffers; they are rebuilt on demand.
     const releaseUnused = (live) => {
       BL.models.addLods(live);
+      // The upload scratch (over 5 MB) serves a scene's first meshes; the next one to go up makes what it needs.
+      spareMesh = spareCorners = sparePositions = null;
       let released = 0;
       if(dsbGPU && !live.has(dsbGPU.state.geometry)){dsbGPU.dispose();dsbGPU=null;}
       if (mirror.geometry && !live.has(mirror.geometry)) destroyMirror();

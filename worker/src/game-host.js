@@ -49,6 +49,8 @@ const WIRE = globalThis.BL.gameWire;
 const SAVE_MS = 5000, RESUME_MS = 10 * 60000, ACCOUNT = "account:", ACCOUNT_KEEP_MS = 30 * 86400000, RETRY_MS = 5000;
 // A socket whose page (game-net.js pings every 10 s) has said nothing this long is a lost one.
 const SILENT_MS = 25000;
+// The least time between two batches of what pages said (`relay`). The first after a pause goes at once.
+const SAY_MS = 100;
 
 export class GameHost extends DurableObject {
   constructor(ctx, env) {
@@ -58,6 +60,10 @@ export class GameHost extends DurableObject {
     this.tickDue = 0;
     // Account id → { ws, id, login, display, debug, buckets }.
     this.sockets = new Map();
+    // What pages said that the others are still to be sent, and when they last were.
+    this.said = [];
+    this.saidAt = 0;
+    this.sayTimer = 0;
     this.floods = floodList();
     this.kind = null;
     // A private suite's session (poker-suites.js), whole only while its private game keeps it here: an unlocked suite's
@@ -215,7 +221,7 @@ export class GameHost extends DurableObject {
 
   record(ws, a) {
     if (a.hunt) this.hunt = true;
-    return { ws, at: Date.now(), id: a.id, login: a.login, display: a.display, hunt: a.hunt, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
+    return { ws, at: Date.now(), id: a.id, login: a.login, display: a.display, hunt: a.hunt, many: !!a.many, watcher: !!a.watcher, debug: this.debugIds.has(a.id), mayHost: this.suiteIndex >= 0 && mayHost(this.env, a.id), buckets: Object.create(null) };
   }
 
   endHuntVisit(id, key) {
@@ -306,8 +312,11 @@ export class GameHost extends DurableObject {
     }
     const a = who ? { id, login: who.login, display: who.display, name } : { id, login: "", display: "", name, watcher: true };
     if (hunt) a.hunt = hunt;
+    if (request.headers.get("x-game-many") === "1") a.many = true;
     server.serializeAttachment(a);
     const p = this.record(server, a), now = Date.now();
+    // What was said before they came is in the state they are about to get.
+    this.tellSaid(now);
     this.sockets.set(id, p);
     if (hunt) this.watchHunt();
     this.inspect.event("join", p, { replaced: !!older });
@@ -431,6 +440,8 @@ export class GameHost extends DurableObject {
   // The state to every page: one message for all, or each page its own when the kind keeps some of it private.
   broadcastState(now) {
     this.tellSuite();
+    // What was said before this state goes ahead of it, or an old row would follow a newer one.
+    this.tellSaid(now);
     if (!this.game.stateFor) { this.broadcast(this.stateMessage(now)); return; }
     for (const p of this.sockets.values()) this.send(p.ws, this.stateMessage(now, p));
   }
@@ -623,10 +634,36 @@ export class GameHost extends DurableObject {
     return this.game.summary(Date.now(), named);
   }
 
-  /** What one page said, handed on to every other page of the instance as `{ t: "r", id, m }`: nothing kept. */
+  /** What one page said, handed on to the other pages of the instance: nothing kept. A page that reads several at once
+   *  (`many`) is sent `{ t: "rs", a: [[id, m], ...] }` at most every `SAY_MS`, without what the game says it is too far
+   *  off to show (`hears(id, m)`); any other, each at once as `{ t: "r", id, m }`. */
   relay(from, m) {
-    const msg = JSON.stringify({ t: "r", id: from.id, m });
-    for (const p of this.sockets.values()) if (p !== from) this.send(p.ws, msg);
+    let single = null, many = false;
+    for (const p of this.sockets.values()) if (p !== from) {
+      if (p.many) many = true;
+      else this.send(p.ws, single ||= JSON.stringify({ t: "r", id: from.id, m }));
+    }
+    if (!many) return;
+    this.said.push({ from, m, text: JSON.stringify([from.id, m]) });
+    if (this.sayTimer) return;
+    const now = Date.now(), wait = this.saidAt + SAY_MS - now;
+    if (wait <= 0) this.tellSaid(now);
+    else this.sayTimer = setTimeout(() => this.tellSaid(Date.now()), wait);
+  }
+
+  tellSaid(now) {
+    clearTimeout(this.sayTimer);
+    this.sayTimer = 0;
+    if (!this.said.length) return;
+    const said = this.said;
+    this.said = [];
+    this.saidAt = now;
+    for (const p of this.sockets.values()) {
+      if (!p.many) continue;
+      let text = "";
+      for (const q of said) if (q.from.id !== p.id && (!this.game.hears || this.game.hears(p.id, q.m, now))) text += (text && ",") + q.text;
+      if (text) this.send(p.ws, `{"t":"rs","a":[${text}]}`);
+    }
   }
 
   schedule() {

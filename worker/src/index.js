@@ -2,7 +2,7 @@
 // /auth/*, the account API under /api/*, the totems' merge summaries under /api/totems/* and Repo Island's at /api/repo-totems, voice
 // signalling under /api/voice/*, Tess's answers at /api/tess, GitHub's review webhook at /api/github/webhook and the notices it makes at /api/reviews (review-notices.js), GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
 // of the games the Worker hosts itself (game-host.js), /donations/*, passed on to bananapayserver over the
-// DONATIONS binding, /inspect with its feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
+// DONATIONS binding, /inspect and /topology with their feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
 // served straight from _site.
 
@@ -79,7 +79,11 @@ const handleRoom = async (request, env, ctx) => {
         dest && !openVenues(env).includes(dest))) return text("Destination unavailable", 503);
   }
   const route = await routeUpgrade(env, found.player);
-  if (!route.name) return text(route.code === "full" ? "Island full" : "Admission unavailable", 503);
+  if (!route.name) {
+    const full = route.code === "full";
+    inspectEdge(env, ctx, "move", found.player, { from: "unknown", to: "island", ...(full ? { result: "full" } : { result: "failed", why: route.code }) });
+    return text(full ? "Island full" : "Admission unavailable", 503);
+  }
   if (env.EQUIPMENT_ENABLED === "1") route.headers["x-player-equipment-session"] = found.session.token_hash;
   return env.ROOM.getByName(route.name).fetch(asPlayer(request, found, route.headers));
 };
@@ -108,7 +112,7 @@ const handleGame = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "game" });
     return text("Too many reconnects", 429);
   }
-  const extra = { "x-game-name": name };
+  const extra = { "x-game-name": name, "x-game-many": url.searchParams.get("many") === "1" ? "1" : "0" };
   if (kind === "ghost-hunt" && env.HUNT_MATCHES === "1" && hunts.enabled(env)) {
     const ticket = await env.ROOM.getByName("arcade").huntOffer(found.player.id, name);
     if (!ticket) return text("Enter the arena first", 403);
@@ -159,7 +163,7 @@ export default {
     if (url.pathname.startsWith("/api/totems/")) return handleTotems(request, url, env, ctx);
     if (url.pathname === "/api/repo-totems") return handleRepoTotems(request, url, env, ctx);
     if (url.pathname.startsWith("/api/voice/")) return handleVoice(request, env, url, ctx);
-    if (url.pathname === "/inspect" || url.pathname === "/api/inspect/ws") return handleInspect(request, env, url);
+    if (url.pathname === "/inspect" || url.pathname === "/topology" || url.pathname === "/api/inspect/ws") return handleInspect(request, env, url);
     if (url.pathname === "/api/tess") return handleTess(request, env);
     if (url.pathname.startsWith("/api/highscores/")) return handleHighscores(request, env, ctx);
     if (url.pathname === "/api/arcade-plays" || url.pathname.startsWith("/api/arcade-plays/")) return handleArcadePlays(request, env);

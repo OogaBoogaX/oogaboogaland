@@ -57,11 +57,34 @@ const at = (along) => ({ x: CHALK.AT.x + CHALK.AT.frontX * along, y: CHALK.AT.y,
 const send = (r, ws, msg) => r.webSocketMessage(ws, JSON.stringify(msg.t === "chalk" ? { v: CHALK.VERSION, ...msg } : msg));
 const heard = (ws, t) => ws.sent.filter((m) => m.t === t);
 
+test("room: edits dropped just before letting go are not left on the writer's page, and cost one board however often it is done", async () => {
+  const h = host(), r = await h.room(), a = await h.join(r, 1, "ooga");
+  send(r, a, { t: "pose", ...at(1) });
+  const boards = () => heard(a, "chalk-board").length, before = boards();
+  for (let turn = 0; turn < 5; turn++) {
+    h.clock.at += 100;
+    r.players.get(1).chalkBucket = null;
+    send(r, a, { t: "chalk", k: "take" });
+    const b = heard(a, "chalk-board").at(-1).n;
+    for (let i = 0; i < CHALK_BURST + 5; i++) send(r, a, { t: "chalk", b, k: "type", c: [["x", 500, 500]] });
+    send(r, a, { t: "chalk", k: "drop" });
+  }
+  assert.equal(boards(), before + 1);
+  h.clock.at += CHALK_TELL_MS;
+  r.chalkCatchUp();
+  assert.equal(boards(), before + 2);
+  assert.deepEqual(heard(a, "chalk-board").at(-1).marks, r.chalk.marks);
+  clearTimeout(r.chalkLate);
+  clearTimeout(r.chalkTimer);
+});
+
 test("room: an Ooga at the board holds it alone; its edits reach every other page as made, and the board outlives the room", async () => {
   const h = host(), r = await h.room();
   const a = await h.join(r, 1, "ooga"), b = await h.join(r, 2, "booga");
   assert.ok(a.sent[0].features.includes(CHALK_FEATURE));
-  assert.deepEqual(heard(a, "chalk-board").at(-1), { t: "chalk-board", marks: CHALK.initial(), editor: 0 }, "a new room holds the original message");
+  const { n, ...board } = heard(a, "chalk-board").at(-1);
+  assert.ok(Number.isSafeInteger(n));
+  assert.deepEqual(board, { t: "chalk-board", marks: CHALK.initial(), editor: 0 }, "a new room holds the original message");
   send(r, b, { t: "pose", ...at(6) });
   send(r, b, { t: "chalk", k: "take" });
   assert.deepEqual(heard(b, "chalk-refused").at(-1), { t: "chalk-refused", why: "away" }, "too far from the board");

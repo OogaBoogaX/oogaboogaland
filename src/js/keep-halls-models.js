@@ -748,9 +748,9 @@
     const widest = Math.max(...signs.map((s) => s.signWidth)) * S.scale, postX = widest / 2 - 0.12;
     let y = S.top;
     for (const s of signs) {
-      const h = s.signHeight * S.scale, lift = y - h / 2, verts = s.verts.slice();
+      const h = s.signHeight * S.scale, lift = y - h / 2, board = merge(s), verts = board.verts;
       for (let i = 0; i < verts.length; i += 3) { verts[i] *= S.scale; verts[i + 1] = verts[i + 1] * S.scale + lift; verts[i + 2] = verts[i + 2] * S.scale + 0.1; }
-      parts.push({ verts, faces: s.faces, lines: s.lines });
+      parts.push(board);
       y -= h + S.gap;
     }
     for (const sx of [-1, 1]) parts.push(bevelBox({ w: 0.16, h: S.top + 0.2, d: 0.16, color: S.post, offset: { x: sx * postX, y: (S.top + 0.2) / 2, z: 0 } }));

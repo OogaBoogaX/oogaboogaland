@@ -199,7 +199,9 @@ sends zeros, kept in its storage (`membersGone`) and sent again from its alarm u
 (`room-chat-members.js`) keeps each chat's title, counts, app ids and their names, plus the active gameplay publisher id for pose authorization, in memory and in storage (`chatMembers`,
 so a hibernation wake keeps them; an entry stored with names by an earlier version keeps only its counts), replaces
 them on each report and drops the chat when nobody is in it, and at the sweep it already runs while players are
-connected drops any chat the directory no longer lists, adding no timer. Pages hear it only where the welcome lists
+connected drops any chat the directory no longer lists, adding no timer. With players on numbered homes, `island` hears
+each chat and passes it to every occupied home and venue
+([One of each shared thing](auth-and-presence.md#one-of-each-shared-thing)). Pages hear it only where the welcome lists
 `chat-summary-v1` (on with the `chats` switch, beside `call-v1`): the welcome carries every chat's (`chatSummaries`)
 and each change goes to every page as `{ t: "chat-summary", chat, title, speakers, listeners }`, all zero when it
 ends. The room also works out one number, how many are in chats through the app and not on the

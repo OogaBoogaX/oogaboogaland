@@ -12,7 +12,7 @@ const player = (id, login, zone) => ({ id, login, zone, since: at - 1000, heard:
 const room = (name, rows, seen) => report(name, { status: rows.length ? "live" : "empty", rows, players: rows.length,
   maxPlayers: 32, sockets: rows.length, speaking: 0, listening: 0 }, seen);
 
-function page(objects) {
+function page(objects, events = []) {
   let socket;
   const elements = {};
   const document = {
@@ -22,7 +22,7 @@ function page(objects) {
   const script = [...PAGE.matchAll(/<script [^>]+>([\s\S]*?)<\/script>/g)].at(-1)[1];
   runInNewContext(script, { document, location: {}, WebSocket: class { constructor() { socket = this; } }, setInterval() {} });
   const send = (msg) => socket.onmessage({ data: JSON.stringify({ now: at, events: [], ...msg }) });
-  send({ t: "snapshot", objects, limits: LIMITS });
+  send({ t: "snapshot", objects, events, limits: LIMITS });
   return { elements, send, update: (upsert, remove = [], now = at) => send({ t: "update", upsert, remove, now }) };
 }
 
@@ -88,7 +88,7 @@ test("missing detail prevents an account total and stale detail stays visible bu
 
 test("regression: one public venue preserves all 1000 bounded player rows while other report arrays stay capped", () => {
   const name = "timechain-sphere";
-  const rows = Array.from({ length: 1000 }, (_, i) => ({ ...player(i + 1, "fixture" + i, "sphere:1"),
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ ...player(i + 1, "fixture" + i, "sphere:1"), home: "island:2", linked: true, here: 7, across: 3,
     unexpected: "private value" }));
   const state = { status: "live", maxPlayers: 1000, players: 1000, sockets: 1000, rows,
     seats: { venue: name, occupied: 1000, locks: 2,
@@ -99,6 +99,8 @@ test("regression: one public venue preserves all 1000 bounded player rows while 
   assert.doesNotMatch(JSON.stringify(sample), /private value/);
   const { elements: { zones, tiles, cards } } = page([sample]);
   assert.match(zones.innerHTML, />fixture999</);
+  assert.match(zones.innerHTML, /seated by island:2 · sent 7 here \+ 3 from other homes/);
+  assert.equal(sample.state.rows[999].home, "island:2");
   assert.match(tiles.innerHTML, /<b>1000<\/b><span>Room accounts/);
   assert.match(cards.innerHTML, /one Room · 2 room locks.*230 sent · 3 deferred · 1 failures.*1000 \/ 1000/);
   assert.match(cards.innerHTML, /venue roster.*500 sends · 3000 B.*voice control.*500 sends · 2000 B/);
@@ -121,4 +123,12 @@ test("connected accounts exclude held rows and capacity includes unexpired trave
   assert.match(tiles.innerHTML, /<b>2<\/b><span>Room accounts.*<b>1<\/b><span>connected accounts/);
   assert.match(cards.innerHTML, /chat 1 \(4 B\).*admission.*3 \/ 32/);
   assert.match(zones.innerHTML, />one<.*>held</);
+});
+
+test("contract: the log names a move's two Rooms, its result and the time it took", () => {
+  const fields = { from: "island:1", to: "arcade", home: "island:1", result: "refused", why: "Venue draining", ms: 40 };
+  const { events } = cleanReport({ cls: "Room", name: "island:1", events: [{ at, kind: "move", id: 1, login: "one", fields }] });
+  assert.deepEqual(events[0].fields, fields);
+  const lines = page([], [{ seq: 1, cls: "Room", name: "island:1", key: "Room:island:1", ...events[0] }]).elements;
+  assert.match(Object.values(lines).map(e => e.innerHTML || "").join(""), /island:1 → arcade · refused \(Venue draining\) · 40 ms · home island:1/);
 });

@@ -65,7 +65,7 @@ test("contract: every staging partition and casino relay shares one panel withou
   peer.equipment = { revision: 9, wardrobe: { item: "private-hat" } };
   source.profile = p => p === peer ? "public-handle" : null;
   let paused = true;
-  source.siteVoiceSummary = p => p === peer ? { gen: 787, outside: true, listener: true, audio: 3, paused, session: "secret" } : null;
+  source.siteVoiceSummary = p => p === peer ? { gen: 787, at: "outside", listener: true, audio: 3, paused, session: "secret" } : null;
   await flush();
   const panel = globalThis.BL.siteRoster.create(1, () => assert.fail(), () => {});
   panel.apply(up.sent.at(-1));
@@ -408,7 +408,44 @@ test("contract: a lost last delta and a lost repair recover without another arri
   assert.deepEqual(up.roster.summary(), { revision: lost.revision, ready: true, checks: 1, repairs: 2, outages: 0 });
 });
 
-test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async () => {
+test("regression: one silent Room costs the other Rooms neither its players nor their own list, and is let go in time (#1993)", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1", DESTINATION_ARCADE: "1" };
+  const { rooms } = fixture(env), directory = new Directory(rooms, 1, rosterSources(env), 20);
+  const [one, two, arcade] = ["island:1", "island:2", "arcade"].map(name => rooms.getByName(name));
+  for (const [room, id] of [[one, 1], [two, 2], [arcade, 3]]) {
+    room.players.set(id, player(id, "outside"));
+    room.siteVoiceSummary = () => ({ gen: id, at: "outside", listener: true, audio: 3 });
+  }
+  const pass = async (...names) => {
+    for (const name of names) directory.invalidate(name);
+    const failed = await directory.flush();
+    await directory.degrade(failed);
+    return failed;
+  };
+  assert.deepEqual(await pass(), []);
+  const read = arcade.rosterView;
+  arcade.rosterView = () => new Promise(() => {});
+  one.players.get(1).display = "Renamed";
+  assert.deepEqual(await pass("arcade", "island:1"), ["arcade"]);
+  assert.deepEqual(two.sent.at(-1).changes.map(p => [p.id, p.display]), [[1, "Renamed"]], "the others' news still arrives");
+  assert.deepEqual([...two.roster.voices().keys()].sort(), [1, 2, 3], "and the silent Room's voices stay");
+  assert.ok(![...one.sent, ...two.sent].some(m => m.unavailable));
+  assert.equal(arcade.sent.at(-1).unavailable, true);
+  await pass("island:1");
+  assert.equal(arcade.sent.filter(m => m.unavailable).length, 1, "its own pages are told once");
+  t.mock.timers.setTime(120000);
+  await pass("island:1");
+  assert.deepEqual(two.sent.at(-1).changes.map(p => [p.id, p.left]), [[3, true]], "gone for good, its players leave the list");
+  arcade.rosterView = read;
+  arcade.roster.check();
+  assert.deepEqual(await pass("island:1"), []);
+  assert.equal(two.roster.voices().get(3).source, "arcade");
+  assert.deepEqual([arcade.sent.at(-1).full, arcade.sent.at(-1).changes.length], [true, 3]);
+});
+
+test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
   const { up, down } = fixture();
   up.players.set(1, player(1, "outside"));
   const timers = [], stored = new Map();
@@ -419,7 +456,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
-  const context = { Directory, rosterEnabled, rosterSources, rosterReply, multiplayerRuntime, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  const context = { Directory, rosterEnabled, rosterSources, rosterReply, multiplayerRuntime, clearTimeout() {}, setTimeout: (fn, delay) => timers.push({ fn, delay }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
   runInNewContext(src, context);
   const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };
@@ -445,7 +482,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   const read = down.rosterView;
   down.rosterView = () => { throw new Error("reset"); };
   await run(500);
-  assert.equal(up.sent.at(-1).unavailable, true);
+  assert.equal(up.sent.length, 0, "a directory just awake holds its list back rather than drop the silent Room's players");
   assert.equal(service.inspectorSummary().status, "degraded");
   down.rosterView = read;
   await run(1000);
@@ -472,11 +509,14 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   down.rosterView = () => { throw new Error("unavailable"); };
   next.changed("emberden-aquarium");
   for (const delay of [500, 1000, 2000, 4000]) await run(delay);
-  assert.equal(timers.length, 0, "no background polling after the retry budget");
+  assert.equal(next.directory.rows.size, 1);
+  t.mock.timers.setTime(120000);
+  await run(20000);
+  assert.equal(timers.length, 0, "no background polling after the retry budget, and one last to drop the rows it kept");
   down.rosterView = read;
   down.players.set(8, player(8, "emberden-aquarium"));
   next.changed("island");
-  await run(8000);
+  await run(500);
   assert.equal(next.inspectorSummary().accounts, 2, "an unrelated signal repairs an exhausted source");
   assert.equal(next.inspectorSummary().status, "ready");
   // One rebuild serves the first PM and an overlapping canonical-island revocation.

@@ -1,6 +1,6 @@
 // D1 remains authoritative across room restarts. Every write checks the authenticated session
 // in the same statement as its revision CAS, so a removed account/session cannot be resurrected.
-import { equipmentFitSize, equipmentRecord, nextEquipment, wardrobeText } from "./equipment-model.js";
+import { equipmentFitSize, equipmentLook, equipmentRecord, nextEquipment, wardrobeText } from "./equipment-model.js";
 
 const rowOf = row => row && row.revision !== null ? row : null;
 const loadEquipment = async (db, id, tokenHash, characterFor) => {
@@ -30,6 +30,16 @@ const loadEquipment = async (db, id, tokenHash, characterFor) => {
 };
 
 export const readEquipment = async (db, id, tokenHash = null, characterFor) => (await loadEquipment(db, id, tokenHash, characterFor))?.record || null;
+
+/** What each of these accounts wears, as other players may see it. Reads alone: a fit is corrected by its owner's Room. */
+export const readLooks = async (db, ids) => {
+  const { results } = await db.prepare(`SELECT e.player_id AS id, e.item, e.version, e.size, e.revision, e.declined, e.wardrobe, e.pet_trip
+    FROM player_equipment e JOIN players p ON p.id = e.player_id
+    WHERE p.banned_at IS NULL AND e.player_id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).all();
+  const looks = [];
+  for (const row of results) try { looks.push(equipmentLook(row.id, equipmentRecord(row))); } catch { /* One unreadable row is one plain Ooga. */ }
+  return looks;
+};
 
 export const writeEquipment = async (db, id, tokenHash, command, characterFor) => {
   const loaded = await loadEquipment(db, id, tokenHash, characterFor);

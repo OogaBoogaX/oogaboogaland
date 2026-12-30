@@ -64,7 +64,8 @@ test("Oogatron's snapshot is checked at the boundary: schema 3, this org, a sane
 test("the contributors snapshot names each source's state and never makes up numbers", async () => {
   forgetPublic();
   const forks = [{ login: "zed-gh", last_seen_at: "2026-11-14T11:50:00Z" }];
-  const isle = island(), feed = oogatron(() => new Response(JSON.stringify({ ...snapshot(), obl_fork_activity: forks })));
+  const projects = [{ ...forks[0], repo: "entropylab" }];
+  const isle = island(), feed = oogatron(() => new Response(JSON.stringify({ ...snapshot(), obl_fork_activity: forks, repo_fork_activity: projects })));
   const env = { ENVIRONMENT: "staging", OBL: isle.binding };
   const ok = await contributorsSnapshot(env, { fetcher: feed.fetch, now: NOW });
   assert.equal(ok.schema, 1);
@@ -73,6 +74,7 @@ test("the contributors snapshot names each source's state and never makes up num
   assert.equal(ok.sources.cast.state, "ok");
   assert.equal(ok.cast.length, 2);
   assert.deepEqual(ok.stats.obl_fork_activity, forks, "fork times reach the panel separately from counts");
+  assert.deepEqual(ok.stats.repo_fork_activity, projects, "the panel can route a second project for the same owner");
   assert.deepEqual(ok.stats.contributors[0].counts, { commits: 3, prs: 1, reviews: 0, issues: 2, comments: 5 }, "every category as Oogatron counts it");
   // Inside a minute neither source is asked again.
   await contributorsSnapshot(env, { fetcher: feed.fetch, now: NOW + 59000 });

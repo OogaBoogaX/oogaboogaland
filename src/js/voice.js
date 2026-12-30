@@ -44,6 +44,8 @@
 // into each other. Only this share eases by NEAR_STEP. The main world's zones, and Ooga Arcade's hall, its haunted
 // hallway and Ghost Hunter's Arena (#422), each share one scene's coordinates (`BL.voiceBlend.sameFrame`), so the range
 // is measured between them too.
+// The nearest voices (voice-nearest.js): in a crowd larger than the room's `voiceNearest`, only that many are pulled, the
+// nearest. The list, and so the microphone's gate, still counts everyone.
 // Where a voice's level goes: with Web Audio (`GAIN_PLAY`), each voice plays through a gain fed by its
 // speaking meter's own source, in the context the Join click made, while its element stays muted and only keeps the
 // stream flowing; the gain carries the receive level, the hearing range, local volume and mute alike. A limiter after
@@ -387,6 +389,8 @@
   const falloff = (metres, radius) => !radius || Number.isFinite(metres) && metres < radius ? 1 : 0;
   // The smoothly changing share across a crossing (#392), independent of the hard hearing-range cutoff.
   const nearness = (id) => {
+    // One of too many voices at once fades out before it is dropped.
+    if (withheld.has(id)) return 0;
     const s = BL.net.state, zone = s.zone, rec = BL.net.remotes.get(id);
     let share = 1;
     if ((s.blendTo || rec && rec.blendTo) && !byLink(id) && !outdoorSource(id)) {
@@ -440,6 +444,13 @@
     stats.rail = !!on;
     try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* the choice holds this page */ }
   };
+  // What a wall between two players lets through, from 0 to 1.
+  const throughWalls = (id) => {
+    const transmission = BL.mainRoom?.transmission;
+    if (!transmission) return 1;
+    const s = BL.net.state, source = BL.net.remotes.get(id), world = BL.voiceBlend.world;
+    return world(s.zone) && source && world(source.zone) && source.poseZone === source.zone && s.self.zone === s.zone ? transmission(s.self, source) : 1;
+  };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
     // A link takes precedence even while the room also lists that partner on the rail.
@@ -461,12 +472,7 @@
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
     // Local acoustic preview only. Mutual links already took their own path
     // above. The room still attenuates sound at unlimited hearing range.
-    const transmission = BL.mainRoom?.transmission;
-    if (transmission && share && BL.voiceBlend.world(zone)) {
-      const source = BL.net.remotes.get(id);
-      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
-        share *= transmission(s.self, source);
-    }
+    if (share) share *= throughWalls(id);
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
@@ -480,7 +486,7 @@
   const inEarshot = (id) => {
     if (byLink(id) || outdoorSource(id)) return true;
     const s = BL.net.state, rec = BL.net.remotes.get(id), B = BL.voiceBlend;
-    if (!rec || !withinRange(id)) return false;
+    if (!rec || withheld.has(id) || !withinRange(id)) return false;
     const k = s.blendTo ? Math.max(1, Math.min(B.STEPS, Math.round(s.blendT * B.STEPS))) : 0;
     return s.blendTo || rec.blendTo || B.world(s.zone) || B.world(rec.zone) ? B.shares(s.zone, s.blendTo, k, rec.zone, rec.blendTo, rec.blendK) : B.group(s.zone) === B.group(rec.zone);
   };
@@ -536,6 +542,9 @@
     changed = false;
     levelsOn = false;
     readMeter(micMeter);
+    // A lost socket empties the places and the links but not the list, so the choice holds until the room lists voices again.
+    if (BL.net.state.room !== "live") nearestAt = Infinity;
+    else if (nearestWanted() && performance.now() >= nearestAt && chooseNearest()) schedule();
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
@@ -1592,7 +1601,9 @@
     return true;
   };
 
-  const resumed = (mids, publishing) => {
+  // `held`: the room still has this account in voice. Turned off on the way here, the page's `leave` went to the room
+  // it left, so this one is told too, or everyone goes on seeing a speaker nobody can hear.
+  const resumed = (mids, publishing, held) => {
     const crossing = !!crossingTimer;
     window.clearTimeout(crossingTimer);
     crossingTimer = 0;
@@ -1601,6 +1612,7 @@
     const idle = subPc?.connectionState === "new" && !subPc.remoteDescription && !subs.size;
     if (!up() || recover || stats.joining || passiveOpening || BL.net.state.voiceElsewhere ||
         !subPc || (!idle && !still(subPc)) || !still(pubPc) || stats.publishing && publishing === false) {
+      if (held && !up() && !recover && !stats.joining && !passiveOpening) cleanup = api("leave").catch(() => {});
       restart(true);
       return;
     }
@@ -1619,7 +1631,7 @@
   const setPeers = (ids, gens = null, listeners = null, allowSuppression = false, wide = false, resetReceiver = false) => {
     syncPreferences();
     suppress = allowSuppression === true && !!preferenceOwner && !suppressionFailed;
-    if (!suppress && demandTimer) clearDemandTimers();
+    if (!suppress && !nearestWanted() && demandTimer) clearDemandTimers();
     desired = ids.slice();
     // Only a Room advertising wide voice can exceed the ordinary audience
     // bound. An invalid count must never hold a lone microphone open.
@@ -1627,6 +1639,7 @@
     listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= limit ? listeners : null;
     wantedGen.clear();
     for (let i = 0; i < ids.length; i++) wantedGen.set(ids[i], gens ? gens[i] : 0);
+    chooseNearest();
     for (const [id, s] of subs) hear(s, heard(id));
     const was = stats.alone;
     gate();
@@ -1707,9 +1720,50 @@
   // Keep eligibility and microphone gating independent of delivery. A remote mute, range,
   // silence, duel or small positive gain must never remove an otherwise eligible speaker.
   const requested = id => {
+    if (withheld.has(id)) return false;
     if (!suppress || passive) return true;
     const pref = preferences.get(id);
     return stats.playersLevel > 0 && !pref?.muted && pref?.volume !== 0;
+  };
+  // The nearest voices only (voice-nearest.js), once the room allows more than `net.state.voiceNearest`. Linked partners,
+  // the listener's own table, public speakers and a duel's opponent always play. In the Studio everyone does.
+  const NEAREST_MS = 2000, FADED_MS = 1500;
+  let withheld = new Set(), chosen = new Set(), nearestAt = 0;
+  const nearestWanted = () => BL.net.state.voiceNearest > 0 && BL.net.state.zone !== "dsb-studio" && desired.length > BL.net.state.voiceNearest;
+  const alwaysPlays = id => byLink(id) || outdoorSource(id) || duels.partner(id, preferenceOwner) ||
+    BL.net.state.pokerVoice != null && !BL.net.state.rail.has(id);
+  // Nobody silenced by a wall or a duel takes a place from someone who can be heard. What a visitor sets for themselves
+  // (a mute, a volume, the hearing range, the rail) never moves the choice, or the Room could read it from the pulls.
+  // Suppression already asks for no muted voice, so there one gives its place up.
+  const voiceDistance = id => {
+    const s = BL.net.state, rec = BL.net.remotes.get(id), pref = preferences.get(id);
+    if (!rec || rec.poseZone !== rec.zone || s.self.zone !== s.zone || suppress && (pref?.muted || pref?.volume === 0) || mutedByDuel(id) || !throughWalls(id)) return Infinity;
+    const frame = BL.voiceBlend.sameFrame(rec.zone, s.zone) || BL.zoneMap.sharedFrame(rec.zone, s.zone) || rec.zone === s.blendTo || rec.blendTo === s.zone;
+    const d = frame ? BL.zoneMap.distance(s.self, rec, s.localOffset) : Infinity;
+    return Number.isFinite(d) ? d : Infinity;
+  };
+  // Chooses again, and says whether anyone came or went. Whoever goes keeps their track while they fade.
+  const chooseNearest = () => {
+    if (BL.net.state.room !== "live") return false;
+    if (!nearestWanted()) {
+      const some = withheld.size > 0;
+      chosen = new Set(desired);
+      if (some) withheld = new Set();
+      return some;
+    }
+    nearestAt = performance.now() + NEAREST_MS;
+    const next = BL.voiceNearest.leaveOut(desired, BL.net.state.voiceNearest, alwaysPlays, voiceDistance, chosen), was = withheld;
+    let moved = false;
+    withheld = next;
+    chosen = new Set(desired.filter(id => !next.has(id)));
+    for (const id of desired) if (next.has(id) !== was.has(id)) {
+      moved = true;
+      const s = subs.get(id);
+      if (!s) continue;
+      s.warmUntil = next.has(id) && s.el.srcObject ? Math.max(s.warmUntil || 0, performance.now() + FADED_MS) : 0;
+      if (s.warmUntil) armDelivery(s.warmUntil);
+    }
+    return moved;
   };
   // A short mute is a local gain change only. Keep already flowing media
   // warm for five seconds, never across a withdrawal or a new publication.
@@ -1837,8 +1891,9 @@
         throw lostReceiver;
       }
       // Against the list as it stands now: someone who left or published again while this pull was out is no failure, and must not cost
-      // the listener every other voice. The list that said so has queued the next pass.
-      for (const id of add) if (!subs.has(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
+      // the listener every other voice. The list that said so has queued the next pass. Nor is a speaker the room has just
+      // refused (`refused`): the room's next list leaves them out, and names them again once it may ask again.
+      for (const id of add) if (!subs.has(id) && !res.refused?.includes(id) && wantedGen.get(id) === generations.get(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size || mids.length) {

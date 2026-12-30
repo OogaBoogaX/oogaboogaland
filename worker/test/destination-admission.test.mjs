@@ -33,7 +33,7 @@ const host = async (overrides = {}) => {
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketRequestResponsePair: class {},
     WebSocketPair: class { constructor() { this[1] = socket(); this[0] = { peer: this[1] }; } },
-    Response: class { constructor(body, init) { Object.assign(this, init); } },
+    Response: class { constructor(body, init) { Object.assign(this, init); this.body = body; } clone() { return this; } async text() { return this.body; } },
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); }
   };
   runInNewContext(source, context);
@@ -226,6 +226,12 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
   assert.equal(looks[0].id, 3);
   assert.equal(looks[0].declined, undefined);
   actor.suite = casino.players.get(6).suite = null;
+  actor.zone = "arcade.hall";
+  casino.players.get(6).zone = "ghost-arena.haunt";
+  actor.equipment.trip = 1;
+  protocol.equipmentRoom.changed(casino, actor);
+  casino.venueRoster.flush();
+  assert.equal(ws.sent.findLast(m => m.t === "equipment").rows[0].trip, 1);
   delete casino.env.EQUIPMENT_ENABLED;
   const drain = await host({ ...options, MOVEMENT_HOST: "drain", DESTINATION_CAPACITY: "33" });
   const smaller = await drain.start("emberden-casino", [...casino.players.values()].map(p => p.ws));
@@ -235,6 +241,84 @@ test("contract: a 72-person floor reserves the last seat once and preserves a he
   assert.equal(back.sent.find(m => m.t === "welcome").resumed, true);
   assert.equal((await admit(smaller, 73)).closed.reason, "full");
   assert.equal(smaller.players.size, 72);
+});
+
+test("contract: a crossing between Rooms leaves one line saying from where, to where and how it ended", async () => {
+  const lines = [];
+  const { start } = await host({ MOVEMENT_HOST: "partitioned", DESTINATION_CASINO: "1", DESTINATION_ARCADE: "1", DESTINATION_CAPACITY: "33",
+    INSPECTOR_IDS: "1", INSPECTOR: { getByName: () => ({ async report(r) { lines.push(...structuredClone(r.events).map(e => ({ ...e, room: r.name }))); } }) } });
+  const seats = new Map(), seat = {
+    changed() {}, deadline: () => Infinity, canEnter: () => true,
+    async verify(who) { who.seat = { ...seats.get(who.id) }; return true; },
+    async move(who, destination) {
+      const s = seats.get(who.id);
+      s.source = destination; s.revision++;
+      who.seat = { ...s };
+      return true;
+    }
+  };
+  const home = await start("island:1"), arcade = await start("arcade");
+  home.islandName = "island:1";
+  for (const r of [home, arcade]) r.socketHome = seat;
+  const dial = (id, query = "") => {
+    if (!seats.has(id)) seats.set(id, { id, home: 1, key: "private-key", connection: 5, revision: 1, source: "island:1", until: Date.now() + 60000 });
+    return home.fetch(new Request("https://island.invalid/room" + query, { headers: { upgrade: "websocket",
+      "x-player-id": String(id), "x-player-login": "player-" + id, "x-player-contributor": "1" } }));
+  };
+  const moves = async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return lines.splice(0).filter(e => e.kind === "move").map(({ room, id, login, fields: { ms, ...fields } }) => {
+      assert.ok(Number.isFinite(ms) && ms >= 0);
+      assert.equal(login, "player-" + id);
+      return { room, id, ...fields };
+    });
+  };
+  const out = { from: "island:1", to: "arcade", home: "island:1" };
+  await dial(6);
+  await dial(6);
+  assert.deepEqual(await moves(), [], "signing in and reconnecting at home are joins");
+  await dial(6, "?room=arcade");
+  assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "arrived" }]);
+  await dial(6);
+  assert.deepEqual(await moves(), [{ room: "island:1", id: 6, from: "arcade", to: "island:1", home: "island:1", result: "arrived" }]);
+
+  // An upgrade that waits behind another of its account starts from where that one ended.
+  const back = { room: "island:1", id: 6, from: "arcade", to: "island:1", home: "island:1", result: "arrived" };
+  await Promise.all([dial(6, "?room=arcade"), dial(6)]);
+  assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "arrived" }, back]);
+  await dial(6, "?room=arcade");
+  await moves();
+  await Promise.all([dial(6), dial(6)]);
+  assert.deepEqual(await moves(), [back], "the second is a reconnect");
+
+  // One whose seat is gone by the time its turn comes: where they were is no longer known.
+  const { verify } = seat;
+  let asked = 0;
+  seat.verify = async who => ++asked < 3 && verify(who);
+  await Promise.all([dial(6), dial(6)]);
+  assert.deepEqual(await moves(), [{ room: "island:1", id: 6, from: "unknown", to: "island:1", home: "island:1", result: "refused", why: "Admission expired" }]);
+  seat.verify = verify;
+
+  // A crossing whose key is not the one the player's present page was given: an older tab's.
+  await dial(6, "?room=arcade&arrival=00000000-0000-4000-8000-000000000001");
+  assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "replaced" }]);
+
+  await dial(6, "?room=arcade");
+  await moves();
+  arcade.capacity = 1;
+  await dial(7, "?room=arcade");
+  assert.deepEqual(await moves(), [{ room: "arcade", id: 7, ...out, result: "full" }]);
+  arcade.capacity = 33;
+  // A refusal or a fault never opens a socket at the destination, so the home says it, once.
+  assert.equal((await dial(7, "?room=arcade&arrival=nonsense")).status, 400);
+  assert.deepEqual(await moves(), [{ room: "island:1", id: 7, ...out, result: "refused", why: "Invalid crossing" }]);
+  const move = seat.move;
+  seat.move = async () => { throw new TypeError("private detail"); };
+  await assert.rejects(dial(7, "?room=arcade"));
+  assert.deepEqual(await moves(), [{ room: "island:1", id: 7, ...out, result: "failed", why: "TypeError" }]);
+  seat.move = move;
+  await dial(7, "?room=arcade");
+  assert.deepEqual((await moves()).map(m => m.result), ["arrived"]);
 });
 
 test("contract: two authenticated island homes use one Sphere PIN, retain its pass and follow the same Studio and Arcade", async () => {

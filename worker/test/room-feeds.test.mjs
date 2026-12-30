@@ -161,6 +161,7 @@ const roomCard = (page, list, skew) => {
   const { context } = page, clock = context.Date.now, element = () => ({ dataset: {}, style: {}, children: [], setAttribute() {}, addEventListener() {}, append() {}, remove() {} });
   const node = (props) => ({ position: {}, children: [], ...props }), parts = Array.from({ length: 8 }, element), door = { room: { roomKey: "HQ-21", index: 21, entrance: { x: 0, z: 0 }, angle: 0, ceiling: 3, floor: 0 },
     node: node({ geometry: { roomLifehashSign: { board: [0, 0, 0, 0, 0] } } }) };
+  parts[0].parentNode = { after() {} }; // The room switch goes after the header.
   parts[3].parentNode = element();
   parts[5].parentNode = element();
   context.Date = { now: () => clock() + skew };

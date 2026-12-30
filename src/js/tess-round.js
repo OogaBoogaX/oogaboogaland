@@ -46,8 +46,9 @@
   // The outside edge of an upright thing, up its left side, over the top and down its right: how wide it is at each
   // height, from its own mesh.
   const outline = (geometry, inset) => {
-    const { verts, faces: sides } = geometry, STEP = 0.25, wide = [];
-    for (const { i } of sides) {
+    const { verts, faces } = geometry, faceAt = BL.compactGeometry.reader(geometry), STEP = 0.25, wide = [];
+    for (let n = 0; n < faces.length; n++) {
+      const { i } = faceAt(n);
       let lo = Infinity, hi = -Infinity, x = 0;
       for (const v of i) { lo = Math.min(lo, verts[v * 3 + 1]); hi = Math.max(hi, verts[v * 3 + 1]); x = Math.max(x, Math.abs(verts[v * 3])); }
       for (let b = Math.max(0, Math.ceil(lo / STEP - 0.5)); (b + 0.5) * STEP < hi; b++) wide[b] = Math.max(wide[b] || 0, x);

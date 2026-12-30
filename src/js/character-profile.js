@@ -17,8 +17,10 @@
 // here), optional `accountMarks` for GitHub and X, `badge` beside the name, `volume` for a chat speaker, optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
 // `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
-// fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
-// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
+// fetches it later). On narrow screens the profile follows the preview, before the island's pet and room controls,
+// collection and moderation. `open`'s `aside` holds personal
+// controls below the public profile (even when it can't load) or after Name in the editor.
+// Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now, in the
 // outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
@@ -104,9 +106,10 @@
       box.close();
       box.remove();
     };
-    const confirmAction = (title, words, label, cancel, run) => {
+    const confirmAction = (title, words, label, cancel, run, { positive = false } = {}) => {
       if (decision) return;
-      const keep = button("panel-primary", cancel), proceed = button("profile-cancel", label);
+      const keep = button(positive ? "menu-button" : "panel-primary", cancel);
+      const proceed = button(positive ? "panel-primary" : "profile-cancel", label);
       const detail = make("p", "", words);
       detail.id = "profile-decision-detail";
       const box = decision = make("dialog", "profile-dialog profile-decision", make("h2", "profile-title", title),
@@ -145,7 +148,7 @@
       // What the account has earned, under the viewer.
       const collection = make("div", "profile-collection slab");
       collection.hidden = true;
-      const look = make("div", "profile-look", stage, host.bedroom, collection);
+      const look = make("div", "profile-look", stage, host.pet, host.bedroom, collection, host.moderation);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -170,6 +173,19 @@
       aside.hidden = true;
       const side = make("div", "profile-side", note, body, aside, status, form);
       const main = make("div", "profile-main", look, side);
+      // Keep keyboard order with the layout. Move the existing editor so a rotation keeps its draft.
+      const stacked = window.matchMedia("(width < 760px)");
+      const layout = () => {
+        const parent = stacked.matches ? look : main;
+        if (side.parentNode === parent) return;
+        const before = stacked.matches ? stage.nextSibling : null;
+        if (parent.moveBefore) parent.moveBefore(side, before);
+        else {
+          const focus = document.activeElement;
+          parent.insertBefore(side, before);
+          if (side.contains(focus)) focus.focus({ preventScroll: true });
+        }
+      };
       dialog.append(head, main);
       document.body.append(dialog);
       close.addEventListener("click", () => { if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
@@ -178,7 +194,7 @@
       // Keys typed in the dialog are the dialog's, never a scene's.
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
-      ui = { title, canvas, hint, stageNote, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
+      ui = { title, canvas, hint, stageNote, stage, collection, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form, stacked, layout };
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
@@ -445,18 +461,18 @@
       });
       const error = make("p", "profile-error profile-form-error");
       error.setAttribute("role", "alert");
-      const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", "Save");
-      save.type = "submit";
-      const saved = make("p", "profile-saved");
+      const saved = make("span", "profile-saved");
       saved.setAttribute("role", "status");
+      const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", saved, make("span", "", "Save"));
+      save.type = "submit";
       const group = (head, ...kids) => make("fieldset", "profile-group slab", make("legend", "profile-section-head", head), ...kids);
       const github = githubRow(p);
       ui.form.replaceChildren(
-        group("Name", display.wrap, bio.wrap),
+        group("Name", display.wrap, bio.wrap), ui.aside,
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
         group("Links", github, x, npub.wrap, links, addLink),
         group("Bitcoin tips", make("p", "profile-help", "Shown with a QR code, and copied with a tap. Mainnet only."), ...tips.map((f) => f.wrap)),
-        error, make("div", "profile-actions", saved, discard, save));
+        error, make("div", "profile-actions", discard, save));
       fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
         if (sayings.children.length >= P.SAYINGS_MAX) return;
@@ -524,7 +540,7 @@
       const changed = JSON.stringify(value) !== start;
       f.save.disabled = bad || f.saving || !changed;
       f.discard.disabled = f.saving || !changed;
-      if (changed) f.saved.textContent = "";
+      if (changed && !f.saving) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
       if (!server) f.error.textContent = f.conflict || "";
       return !bad;
@@ -532,12 +548,12 @@
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
-      f.saving = true; f.discard.disabled = f.save.disabled = true; f.save.textContent = "Saving…";
+      f.saving = true; f.discard.disabled = f.save.disabled = true; f.saved.textContent = "Saving…";
       f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
       if (fields !== f) return;
-      f.saving = false; f.save.textContent = "Save";
+      f.saving = false; f.saved.textContent = "";
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
         if (host.saved) host.saved(answer.profile);
@@ -566,6 +582,7 @@
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
       ui.aside.hidden = true; ui.aside.replaceChildren();
+      ui.stacked.onchange = null;
       host.closed?.();
       dialog.close();
     };
@@ -621,7 +638,11 @@
       ui.body.hidden = bare;
       // Keep the viewer's space while loading, without showing the last player's Ooga.
       ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = "";
+      // The editor places personal controls after Name. Return them below the public profile.
+      ui.status.before(ui.aside);
       ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
+      ui.stacked.onchange = ui.layout;
+      ui.layout();
       if (!dialog.open) dialog.showModal();
       let p = given;
       if (!p) try { p = await host.load(who); } catch { p = null; }

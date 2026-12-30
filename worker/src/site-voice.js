@@ -1,14 +1,12 @@
 // Private Room-to-Room microphone resolution. The roster never sees media references. Public
-// outside listeners share an acoustic space. Other eligible pairs require the island's mutual link.
-import { inVoice, voiceLinked } from "./protocol.js";
+// listeners outdoors and in the lands the homes link share their place's sound, as in one Room. Other eligible pairs
+// require the island's mutual link.
+import { inVoice, placesOverlap, voiceLinked, voicePlaces } from "./protocol.js";
+import { linkedZone } from "./linked-zones.js";
 import { accountRoom, splitIsland } from "./socket-home.js";
 import { STUDIO_ZONE, studioCanSpeak, studioHostAllowed } from "./studio-policy.js";
 
 const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
-const outside = p => p.zone === "outside" && !!p.body && !p.blendTo && !p.voice.passive;
-// A paused account's links carry nothing either way (bedroom-privacy.js). Sound outside stays public.
-const hears = (p, q, links) => !p.call && (outside(p) && q.outside ||
-  !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
 const bounded = async call => {
   let timer;
   try {
@@ -24,6 +22,12 @@ const bounded = async call => {
 
 export function siteVoice(room) {
   const name = room.ctx.id.name;
+  // Where a player is heard by others standing there, or "" for one heard by link alone.
+  const at = p => p.body && !p.call && !p.voice.passive && linkedZone(p.zone, room.env) ? voicePlaces(p) : "";
+  // A paused account's links carry nothing either way (bedroom-privacy.js). A place's own sound stays public.
+  // `here` is `at(p)`, for a caller that tries many speakers.
+  const hears = (p, q, links, here = at(p)) => !p.call && (placesOverlap(here, q.at) ||
+    !p.linksPaused && !q.paused && voiceLinked(links, p.id, q.id));
   const remote = key => room.env.ROOM.getByName(key);
   const island = () => name === "island" ? room : remote("island");
   const routes = () => room.roster.voices();
@@ -180,6 +184,26 @@ export function siteVoice(room) {
     for (const [p, finish] of arrivals) if (local(p)) finish(true);
   }
 
+  // Speakers whose own Room has just refused a listener that this Room still pairs them with, because the directory is
+  // late with one of the two. Off the listener's list, the refusal costs only that voice, never the page's whole
+  // receiver. For a moment alone: the refusal may itself have come of a late row that is about to be put right.
+  // A Room that did not answer at all is left longer: each try holds up the listener's other voices.
+  const REFUSED_MS = 2000, SILENT_MS = 8000, refused = new WeakMap();
+  function turnAway(p, turned, wait = REFUSED_MS) {
+    const held = refused.get(p) || new Map();
+    refused.set(p, held);
+    for (const [id, route] of turned) held.set(id, route);
+    setTimeout(() => {
+      for (const [id, route] of turned) if (held.get(id) === route) held.delete(id);
+      if (room.players.get(p.id) === p) room.updateVoice();
+    }, wait);
+    room.updateVoice();
+  }
+  const turnedAway = (p, id) => {
+    const route = refused.get(p)?.get(id);
+    return !!route && route === routes().get(id);
+  };
+
   // MID -> account alone cannot distinguish two consecutive publications from
   // that account. Keep only the current allocations' owner and generation in RAM.
   function allocated(p, kept, remote) {
@@ -273,29 +297,29 @@ export function siteVoice(room) {
   function summary(p) {
     if (!publicPlayer(p) || !seated(p)) return null;
     return { audio: 1 | (inVoice(p) ? 2 : 0) | (p.muted ? 4 : 0) | (p.call ? 8 : 0),
-      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p), paused: !!p.linksPaused };
+      listener: !!p.voice.sub && !p.call, gen: sourceGen(p), at: at(p), paused: !!p.linksPaused };
   }
   function observe(p) {
     const v = summary(p);
-    const tag = v && [v.audio, v.listener, v.gen, v.outside, v.paused].join("/");
+    const tag = v && [v.audio, v.listener, v.gen, v.at, v.paused].join("/");
     if (tag !== p.siteVoiceTag) { p.siteVoiceTag = tag; room.roster.changed(); }
   }
-  // Indoor listeners can hear remote accounts only by mutual link. Never
-  // walk the complete site roster for every attendee of a packed venue.
-  function candidates(p) {
-    return outside(p) ? routes().keys() : ready && room.links.get(p.id);
+  // In a venue with a Room of its own, remote accounts are heard only by mutual link.
+  // Never walk the complete site roster for every attendee of a packed venue.
+  function candidates(p, here) {
+    return here ? routes().keys() : ready && room.links.get(p.id);
   }
   function plan(desired, listener, requested) {
     const sources = routes();
     for (const p of listener ? [listener] : room.players.values()) {
       if (!p.voice.sub || !local(p)) continue;
-      const ids = requested || candidates(p);
+      const here = at(p), ids = requested || candidates(p, here);
       if (!ids) continue;
       const peers = desired.get(p.id), seen = new Set(peers);
       for (const id of ids) {
         const q = sources.get(id);
-        if (!q?.gen || q.source === name || room.players.has(id) || seen.has(id)) continue;
-        if (hears(p, q, ready ? room.links : null)) peers.push(q.id);
+        if (!q?.gen || q.source === name || room.players.has(id) || seen.has(id) || turnedAway(p, id)) continue;
+        if (hears(p, q, ready ? room.links : null, here)) peers.push(q.id);
       }
       if (peers.length !== seen.size) peers.sort((a, b) => a - b);
     }
@@ -304,10 +328,10 @@ export function siteVoice(room) {
   function listeners(p) {
     if (!local(p)) return 0;
     let count = 0;
-    const ids = candidates(p);
+    const here = at(p), ids = candidates(p, here);
     if (ids) for (const id of ids) {
       const q = routes().get(id);
-      if (q?.listener && q.source !== name && hears(p, q, ready ? room.links : null)) count++;
+      if (q?.listener && q.source !== name && hears(p, q, ready ? room.links : null, here)) count++;
       else if (moving.size && ready && !q?.paused && !p.call && voiceLinked(room.audibleLinks || room.links, p.id, id)) {
         const move = moving.get(id);
         if (move?.hearing.has(p) && move.until > Date.now() && move.hearing.get(p) === sourceGen(p)) count++;
@@ -321,43 +345,66 @@ export function siteVoice(room) {
   async function resolve(p, ids) {
     const results = new Map(), groups = new Map();
     if (!local(p) || !p.voice.sub) return results;
-    const receiver = routes().get(p.id);
+    const turned = new Map(), silent = new Map();
+    const here = at(p);
     for (const id of ids) {
       const route = routes().get(id);
-      if (!route?.gen || route.source === name || room.players.has(id) || !hears(p, route, ready ? room.links : null)) continue;
+      if (!route?.gen || route.source === name || room.players.has(id) || !hears(p, route, ready ? room.links : null, here)) continue;
       if (!groups.has(route.source)) groups.set(route.source, []);
       groups.get(route.source).push({ id, gen: route.gen });
     }
     await Promise.allSettled([...groups].map(async ([source, list]) => {
-      const rows = await bounded(remote(source).sitePublications(p.id, name, list));
-      if (room.players.get(p.id) !== p || routes().get(p.id) !== receiver || !local(p) || !p.voice.sub) return;
+      let rows;
+      try { rows = await bounded(remote(source).sitePublications(p.id, name, list, here)); } catch {
+        // Unless they have left it meanwhile, for a Room that may well answer.
+        for (const { id } of list) {
+          const route = routes().get(id);
+          if (route) (route.source === source ? silent : turned).set(id, route);
+        }
+        return;
+      }
+      if (room.players.get(p.id) !== p || !local(p) || !p.voice.sub) return;
+      // The answer says where the speaker is, which the directory may not know yet. The listener may have moved meanwhile.
       for (const row of rows) {
         const route = routes().get(row.id);
         if (ids.has(row.id) && route?.source === source && route.gen === row.gen &&
-            hears(p, route, ready ? room.links : null)) results.set(row.id, row);
+            hears(p, row, ready ? room.links : null)) results.set(row.id, row);
       }
+      for (const { id } of list) if (!results.has(id) && routes().get(id)) turned.set(id, routes().get(id));
     }));
+    if (room.players.get(p.id) === p) {
+      if (turned.size) turnAway(p, turned);
+      if (silent.size) turnAway(p, silent, SILENT_MS);
+    }
     if (results.size) arm();
     return results;
   }
 
-  async function publications(listener, owner, requests) {
-    const receiver = routes().get(listener);
-    if (!receiver?.listener || receiver.source !== owner || owner === name ||
+  // `heardAt` is where the listener's own Room has them now. The directory's copy is late at every doorway.
+  async function publications(listener, owner, requests, heardAt) {
+    // Their row is replaced as they walk. It must still be a listener's, in the Room that asks.
+    const asking = () => { const r = routes().get(listener); return r?.listener && r.source === owner ? r : null; };
+    if (!asking() || owner === name ||
         !Array.isArray(requests) || !requests.length || requests.length > 64) return [];
-    const linked = requests.filter(q => !receiver.outside || !routes().get(q.id)?.outside);
-    const confirmed = linked.length ? await bounded(island().linkViewOf(listener)) : null;
-    if (receiver !== routes().get(listener)) return [];
+    const linked = requests.some(q => {
+      const p = room.players.get(q.id);
+      return p && !placesOverlap(heardAt, at(p));
+    });
+    const confirmed = linked ? await bounded(island().linkViewOf(listener)) : null;
+    const receiver = asking();
+    if (!receiver) return [];
     const result = [];
     for (const q of requests) {
       const p = room.players.get(q.id);
-      if (!local(p) || !q.gen || sourceGen(p) !== q.gen ||
-          !(receiver.outside && outside(p) || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
-      const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track };
-      if (room.env.VOICE_VERIFY_ROOM === "1" && receiver.outside && outside(p)) {
-        const lease = p.roomVoice;
-        if (!lease || lease.version !== q.gen || lease.expiresAt <= Date.now()) continue;
-        row.proof = { key: lease.key, epoch: lease.epoch, version: lease.version, expiresAt: lease.expiresAt };
+      if (!local(p) || !q.gen || sourceGen(p) !== q.gen) continue;
+      const here = at(p), together = placesOverlap(heardAt, here);
+      if (!(together || !p.linksPaused && !receiver.paused && confirmed?.linked.includes(q.id))) continue;
+      const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track, at: here, paused: !!p.linksPaused };
+      // Everyone `outdoors` in room-voice-receiver.js needs a proof, a linked partner at the end of a crossing too.
+      if (room.env.VOICE_VERIFY_ROOM === "1" && p.zone === "outside" && here) {
+        const lease = p.roomVoice, good = lease && lease.version === q.gen && lease.expiresAt > Date.now();
+        if (!good && together) continue;
+        if (good) row.proof = { key: lease.key, epoch: lease.epoch, version: lease.version, expiresAt: lease.expiresAt };
       }
       result.push(row);
     }
@@ -367,7 +414,7 @@ export function siteVoice(room) {
   function versions(listenerRoom) {
     const rows = [];
     for (const p of room.players.values()) {
-      if (local(p) && sourceGen(p)) rows.push({ id: p.id, gen: sourceGen(p), outside: outside(p), paused: !!p.linksPaused });
+      if (local(p) && sourceGen(p)) rows.push({ id: p.id, gen: sourceGen(p), at: at(p), paused: !!p.linksPaused });
       else if (p.held && otherFloor && listenerRoom === otherFloor) {
         // The five-second liveness check can beat even the roster update.
         const lift = liftNotice(p);
@@ -377,35 +424,68 @@ export function siteVoice(room) {
     return rows;
   }
 
-  let known, read = 0;
-  async function refresh(poll = false) {
-    if (name === "island" || !room.players.size) return;
-    const seq = ++read;
+  // The island's links as last read. A read that fails with no news of a change keeps them for KEEP_MS, so a slow
+  // island costs nobody a voice. One that fails after news (`told`) closes them at once: the news may be a withdrawal.
+  // Either way it is tried again until it succeeds, while anyone is here.
+  const KEEP_MS = 20000, RETRY_MS = 1000;
+  let known, read = 0, latest, told = false, failedAt = 0, tries = 0, retryTimer;
+  // `poll` only compares revisions. A read overtaken by a newer one ends with that one's result.
+  function refresh(poll = false) {
+    if (name === "island") return Promise.resolve();
+    if (!poll) told = true;
+    if (!room.players.size) { settled(); return Promise.resolve(); }
+    return latest = readLinks(++read);
+  }
+  async function readLinks(seq) {
     try {
       const version = await bounded(island().linkRevision());
-      if (seq !== read || poll && ready && known === version) return;
+      if (seq !== read) return latest;
+      if (!told && ready && known === version) return settled();
+      // The links have changed, whoever's notice was lost. Only reading them will do now.
+      told = true;
       // A Commons read shares linkRead. It can supersede the snapshot without
       // notifying the players. Retry once before treating the read as lost.
       for (let attempt = 0; ; attempt++) {
         const pending = room.refreshLinks(), revision = room.linkRead;
         await bounded(pending);
-        if (seq !== read) return;
+        if (seq !== read) return latest;
         if (revision === room.linkRead) break;
         if (attempt) throw new Error("Link refresh superseded");
       }
       known = version;
+      told = false;
+      settled();
       const first = !ready;
       ready = true;
       if (first) room.enforceStudio();
       admitTransfers();
     } catch {
-      if (seq !== read) return;
+      if (seq !== read) return latest;
+      failedAt ||= Date.now();
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => room.background(refresh(true)), RETRY_MS * (1 << Math.min(3, tries++)));
+      // A snapshot still on its way is dropped either way: it may be older than the next one read.
       room.linkRead++;
+      if (!told && ready && Date.now() - failedAt < KEEP_MS) return false;
       ready = false;
       room.links.clear();
       room.enforceStudio();
       return false;
     }
+  }
+  function settled() {
+    clearTimeout(retryTimer);
+    failedAt = tries = 0;
+  }
+  // Everyone arriving, resumed included, may have linked or unlinked in another Room since this one last read. Their
+  // welcome waits for the comparison, but never long. Without an answer their own links wait for the next good read.
+  async function arrive(p) {
+    let read = false;
+    try { read = await bounded(refresh(true)) !== false; } catch { /* Too slow to wait for. */ }
+    if (read || name === "island") return;
+    known = undefined;
+    room.linkRead++;
+    room.links.delete(p.id);
   }
   function invalidate() {
     if (room.env.ROSTER) {
@@ -426,7 +506,7 @@ export function siteVoice(room) {
     arm();
     if (ready) admitTransfers();
     if (!ready && !refreshing && room.players.size) {
-      refreshing = refresh().finally(() => { refreshing = null; });
+      refreshing = refresh(true).finally(() => { refreshing = null; });
       room.background(refreshing);
     }
   }
@@ -457,6 +537,6 @@ export function siteVoice(room) {
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated, prepareTransfer,
-    holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, arrive, link, invalidate, allocated, prepareTransfer,
+    turnedAway, holdSpeaker, liftNotice, beforeDeparture, beginMove, finishMove, forgetMove, keepPlaying, movingGen, continuing };
 }

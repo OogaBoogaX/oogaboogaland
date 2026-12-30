@@ -21,7 +21,7 @@ export const pilot = (env, id) => env.ENVIRONMENT === "local" && editing(env) &&
   !!id && String(id) === env.BEDROOM_LAPTOP_OWNER;
 
 // The production grant belongs to both the account and the door. Moving
-// the claim, replacing the owner or leaving the study turns it off.
+// the claim, replacing the owner or leaving HQ turns it off.
 const hq2 = env => env.ENVIRONMENT === "production" && env.BEDROOM_HQ2_MEDIA === "1" && editing(env);
 export const laptopEnabled = env => hq2(env) || pilot(env, env.BEDROOM_LAPTOP_OWNER);
 export const canHost = (env, id, key) => pilot(env, id) ||
@@ -45,12 +45,16 @@ const published = async (env, id, key) => {
 };
 
 // Switching to the capture source clears inHub. Publishing still requires
-// the same live player, bedroom admission, accepted pose and watch lease.
+// the same live player, accepted HQ pose and watch lease. The host can
+// walk away, but must still have admission when inside the study.
+// Vacant bunks report a bed ID in the pose alone. ID zero is a hammock.
 const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
-const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
-  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && canHost(room.env, p.id, r.key);
+const inHQ = p => p.zone === "hq" || p.zone === "hq-basement";
+const owns = (room, p, r, crossing = false) => r && r.owner === p.id && inHQ(p) && present(room, p) &&
+  (p.bedroomPose || crossing) && (p.bedroom === r || !insideBedroom(r.key, p)) &&
+  !p.r?.[0] && !(p.interior?.i >= 20) && canHost(room.env, p.id, r.key);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
@@ -107,8 +111,11 @@ export class BedroomLaptop {
       this.sync(p);
       return;
     }
+    if (msg.op === "stop") {
+      if (this.source?.host === p && this.source.gate === r || owns(room, p, r)) this.stop();
+      return;
+    }
     if (!owns(room, p, r) || msg.op === "youtube" && room.env.ENVIRONMENT !== "local") return;
-    if (msg.op === "stop") { this.stop(); return; }
     if (p.watchKey !== key || p.watchUntil < Date.now()) return;
     if (msg.op === "project") {
       if (p.laptopProjectAt > Date.now()) return;
@@ -144,11 +151,26 @@ export class BedroomLaptop {
     this.sync();
   }
 
+  zone(p) {
+    if (!p.watchKey || !canHost(this.room.env, p.id, p.watchKey)) return;
+    if (!inHQ(p)) {
+      // Cancel an outstanding publication read even if the player returns
+      // before it finishes.
+      if (this.source?.host === p) this.stop();
+      else ++this.serial;
+    } else if (this.source?.host === p) {
+      // A floor change clears bedroomPose until the next position. Retain
+      // only the existing session, at most through its current watch.
+      this.source.crossingUntil ??= p.watchUntil;
+    }
+  }
+
   sync(reply) {
     const room = this.room, now = Date.now(), source = this.source;
     if (source) {
       const { host, gate, revision } = source;
-      if (gate !== room.bedrooms.rooms.get(gate.key) || !owns(room, host, gate) ||
+      if (host.bedroomPose) source.crossingUntil = null;
+      if (gate !== room.bedrooms.rooms.get(gate.key) || !owns(room, host, gate, source.crossingUntil >= now) ||
           host.watchUntil < now || host.watchKey !== gate.key) return this.stop();
       if (now >= this.verifyAt) {
         this.verifyAt = now + 5000;

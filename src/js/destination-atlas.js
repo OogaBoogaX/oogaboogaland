@@ -41,7 +41,7 @@
     entrance: "lookout", overview: "lookout", sky: "orbit", door: "exit", airlock: "gate", center: "timechain",
     lineA: "factory", lineB: "factory", lineC: "factory", lineD: "factory", kortik: "racks", galleries: "repos",
     hangar: "jet", boards: "repos", runway: "lines", deck: "lookout", poker: "gaming", dsb: "mempool",
-    portara: "gate", "water-pool": "mempool", "water-falls": "mempool", "coastal-beach": "terrace",
+    portara: "gate", "water-pool": "mempool", "water-falls": "mempool", "olympus-slide": "drop", "coastal-beach": "terrace",
     "coastal-chora": "underground", "vac-central": "underground", "vac-upper": "underground", "vac-lower": "underground",
     castle: "underground", stairs: "basement", ferry: "coastal-harbor", alchemy: "lab"
   })) ICONS[name] = ICONS[icon];

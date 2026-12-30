@@ -2,6 +2,8 @@
 // authorizes every track as usual. Only server-resolved assignments cross the private binding.
 const outside = p => p?.zone === "outside" && p.body && !p.call && !p.voice.passive;
 
+const outdoors = route => route?.zone === "outside" && !!route.at;
+
 export function roomVoiceReceiver(room, p, requested, confirmed) {
   if (room.copy || room.aquarium || !outside(p)) return null;
   const pairs = [], batch = new Set();
@@ -10,7 +12,7 @@ export function roomVoiceReceiver(room, p, requested, confirmed) {
     const source = room.players.get(item.id);
     // Ooga Chat generations are negative. Its account may also be standing on the island.
     if (item.gen > 0 && outside(source)) pairs.push({ source, session, item, lease: source.roomVoice });
-    else if (item.remote && room.roster?.voices().get(item.id)?.outside)
+    else if (item.remote && outdoors(room.roster?.voices().get(item.id)))
       pairs.push({ session, item, lease: (confirmed?.get(item.id) || item).proof });
   }
   if (!pairs.length) return null;
@@ -38,7 +40,7 @@ export function roomVoiceReceiver(room, p, requested, confirmed) {
       if (!source) {
         // A copied proof keeps its date when the source renews its grant. The authority's reply says when it ends.
         const route = room.roster.voices().get(item.id);
-        if (!route?.outside || route.gen !== item.gen || !allowed.has(item.id) || !lease ||
+        if (!outdoors(route) || route.gen !== item.gen || !allowed.has(item.id) || !lease ||
             lease.key.id !== item.id || lease.version !== item.gen || lease.epoch !== listener.epoch) return false;
       } else if (!live(source, lease) || lease.version !== item.gen || source.voice.pub !== session) return false;
     }

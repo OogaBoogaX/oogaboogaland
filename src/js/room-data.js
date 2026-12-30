@@ -4,6 +4,10 @@
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
   const LIMIT = 2 * 1024 * 1024;
+  const MAX_ART = 128 * 1024;
+  const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 48, meshes: 24, triangles: 8000 });
+  const meshLimits = { bytes: LIMIT, geometries: limits.meshes, verts: 40000, faces: 30000 };
+  const PACK = "obl-interior-pack-1";
   const requireField = (ok, field) => { if (!ok) throw new Error("Invalid room " + field); };
   const range = (n, lo, hi) => Number.isFinite(n) && n >= lo && n <= hi;
   const count = (n, max) => Number.isInteger(n) && range(n, 0, max);
@@ -33,7 +37,7 @@
   // The same five little-endian arrays as an Ooga mesh. Charge instances
   // separately so repeating one cheap-to-store mesh cannot evade draw limits.
   const mesh = (g, pictures, at, pilot, review) => {
-    fields(g, ["verts", "sizes", "index", "colors", "emissive", "smooth", "castShadow", "glass", "water", "beam", "picture"], at);
+    fields(g, ["verts", "sizes", "index", "colors", "emissive", "smooth", "castShadow", "glass", "water", "beam", "picture", "materials"], at);
     const v = array(g.verts, Float32Array, at), sizes = array(g.sizes, Uint8Array, at);
     const indices = array(g.index, Uint32Array, at), colors = array(g.colors, Uint8Array, at);
     const glow = array(g.emissive, Float64Array, at);
@@ -45,6 +49,10 @@
     for (const flag of ["smooth", "castShadow", "water"])
       requireField(g[flag] === undefined || typeof g[flag] === "boolean", at + "." + flag);
     requireField((g.glass === undefined || range(g.glass, 0, 1)) && (g.beam === undefined || range(g.beam, 0, 8)), at);
+    if (g.materials !== undefined) {
+      const ids = array(g.materials, Uint8Array, at + ".materials");
+      requireField(!pilot && ids.length === sizes.length && ids.every(n => n <= 7), at + ".materials");
+    }
     if (g.picture !== undefined) {
       const p = g.picture;
       fields(p, ["image", "rect", "add"], at + ".picture");
@@ -55,11 +63,27 @@
     return { flat: v.every((value, i) => i % 3 !== 1 || value === 0), vertices: v.length / 3, faces: sizes.length, triangles: indices.length - 2 * sizes.length };
   };
 
-  const reviewRoom = (text, pilot = false) => {
-    requireField(new TextEncoder().encode(text).length <= LIMIT, "file size");
-    const data = JSON.parse(text);
+  const bytes = text => new TextEncoder().encode(text).length;
+  // Preserve the small document for storage, hashing and seat lookups. Only
+  // geometry is packed. All checks and rendering use the expanded version.
+  const expand = source => {
+    if (source?.format !== PACK) return source;
+    const packed = array(source.geometries, Uint8Array, "geometry pack");
+    const block = BL.characterBaked.unpack(packed, meshLimits);
+    fields(block, ["geometries"], "geometry pack");
+    const data = { ...source, format: "obl-interior-1", geometries: block.geometries };
+    requireField(bytes(JSON.stringify(data)) <= LIMIT, "expanded size");
+    return data;
+  };
+  const parse = (text, pilot) => {
+    requireField(typeof text === "string" && bytes(text) <= LIMIT, "file size");
+    const source = JSON.parse(text);
+    return pilot ? source : expand(source);
+  };
+  const reviewRoom = (text, pilot = false) => reviewData(parse(text, pilot), pilot);
+  const reviewData = (data, pilot) => {
     const keys = ["name", "frame", "geometries", "pictures", "nodes", "bed", "interactions"];
-    fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format", "motions"]), "document");
+    fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format", "motions", "lights"]), "document");
     requireField(pilot ? data.draft === 0 : data.format === "obl-interior-1", "version");
     requireField(plainText(data.name, 64), "name");
     const frame = data.frame;
@@ -81,7 +105,7 @@
       faces += result.faces;
       return result;
     });
-    requireField(vertices <= 40000 && faces <= 30000, "mesh budget");
+    requireField(vertices <= meshLimits.verts && faces <= meshLimits.faces, "mesh budget");
     const names = new Set(), floor = new Set(), hidden = new Set(), passage = [];
     const draw = (index, at) => {
       requireField(count(index, meshes.length - 1), at + ".geometry");
@@ -128,6 +152,12 @@
       requireField(motion.kind === "sway" && names.has(motion.node) && !floor.has(motion.node) && !moving.has(motion.node)
         && vector(motion.move, 3, 0.5) && range(motion.period, 2, 60), "sway");
       moving.add(motion.node);
+    }
+    if (data.lights !== undefined) for (const lamp of list(data.lights, 3, "lights")) {
+      fields(lamp, ["position", "color", "reach", "strength", "flicker"], "light");
+      requireField(anchor(lamp.position) && typeof lamp.color === "string" && /^#[0-9a-f]{6}$/i.test(lamp.color)
+        && range(lamp.reach, 0.1, 4.4) && range(lamp.strength, 0.01, 2)
+        && (lamp.flicker === undefined || typeof lamp.flicker === "boolean"), "light");
     }
     const actions = list(data.interactions, 16, "interactions");
     const ids = new Set(), feeding = new Set();
@@ -186,8 +216,10 @@
     for (let k = Math.ceil(Math.min(start, end) / step); k * step <= Math.max(start, end); k++) add(k * step);
   };
 
-  const inspect = (text, room, pilot = false, examples, sweeps) => {
-    const report = reviewRoom(text, pilot), data = JSON.parse(text);
+  const inspect = (text, room, pilot = false, examples, sweeps) =>
+    inspectData(parse(text, pilot), room, pilot, examples, sweeps);
+  const inspectData = (data, room, pilot, examples, sweeps) => {
+    const report = reviewData(data, pilot);
     const { roomKey, width, height, depth, corridorWidth, entrance, x, z } = room;
     if (width !== data.frame.width
       || height !== data.frame.height || depth !== data.frame.depth || corridorWidth !== 2.6
@@ -328,19 +360,20 @@
   // A portable variation must clear even the shortest B1 entrance. This
   // fixed shell has no movable furniture or partition. Keep preview limits
   // independent of the smaller publication budget.
-  const MAX_ART = 96 * 1024;
-  const limits = Object.freeze({ bytes: MAX_ART, normalizedBytes: MAX_ART, nodes: 32, meshes: 24, triangles: 8000 });
-  const publication = (text, sweeps) => {
-    requireField(typeof text === "string" && new TextEncoder().encode(text).length <= MAX_ART, "publication size");
-    const report = inspect(text, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
+  const validate = (text, sweeps) => {
+    requireField(typeof text === "string" && bytes(text) <= MAX_ART, "publication size");
+    const source = JSON.parse(text);
+    requireField(bytes(JSON.stringify(source)) <= limits.normalizedBytes, "normalized publication size");
+    const data = expand(source);
+    const report = inspectData(data, { width: 7.5, depth: 9, height: 4.25, corridorWidth: 2.6,
       // The standalone art slot never inherits Home lighting or a partition.
       layout: { format: 1 }, x: 0, z: 0, entrance: { x: 0, z: -4.75 } }, false, null, sweeps);
     requireField(report.preview, report.issues[0]);
     requireField(report.nodes <= limits.nodes && report.meshes <= limits.meshes && report.triangles <= limits.triangles, "publication budget");
-    const data = JSON.parse(text);
-    requireField(new TextEncoder().encode(JSON.stringify(data)).length <= MAX_ART, "normalized publication size");
-    return data;
+    return { source, data };
   };
+  const publication = (text, sweeps) => validate(text, sweeps).source;
+  const forDisplay = (text, sweeps) => validate(text, sweeps).data;
   // A standalone layout replaces the preset furniture. Use its four chair
   // positions in document order, ignoring decorative anchors out of reach.
   const bench = a => a.kind === "seat" && range(a.at[1], .35, .75);
@@ -349,5 +382,5 @@
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(art));
     return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
   };
-  BL.roomData = { LIMIT, MAX_ART, limits, reviewRoom, inspect, publication, array, bench, chairs, digest };
+  BL.roomData = { LIMIT, MAX_ART, PACK, limits, reviewRoom, inspect, publication, forDisplay, expand, array, bench, chairs, digest };
 })();

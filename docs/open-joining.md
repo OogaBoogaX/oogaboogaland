@@ -53,17 +53,48 @@ stranger who then took the old login before the cast followed. That stranger get
 | What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
 | Its name | The account's login; the file may name no other | `checkCharacter` |
 | Revision lists, moderation stamps, handle and room lookups, and public file reads including edge hits and conditional requests | 120 a minute an address | `CHARACTER_READ_LIMITER` |
-| Reports | 20 a day a player, one kept for each Ooga | `REPORTS_PER_DAY` |
+| Reports from older pages | 20 a day a player, one kept for each Ooga | `REPORTS_PER_DAY` |
 
 There is no account age limit and no daily cap on joining, on purpose: many players make their GitHub account to play.
 
 ## Moderation
 
-Nobody approves a character first, so what the validator cannot judge is handled after. A player's profile has **Report
-this player**, for a character or for abuse in chat or voice (only the reason chosen is kept, nothing that was said). For Team Ooga Booga (the `TEAM_IDS` secret) it also has **Remove character**, which takes the character off
-every page and publishes no more of it (they play on as a default Ooga, or, for an Ooga in the cast, as the island's own
-copy of it, which only a change to the island takes out), and **Ban account**, which puts them out at
-once and refuses their next sign-in. A report alone hides nothing. A removal outlives a deleted account.
+Open another player's profile and choose **Hide custom look & actions** to
+see a default Ooga with its usual movements on this device. The preview changes
+too. Voice, chat and other players' views stay the same. To undo it, choose
+**Restore** there or on your own profile, even after the player leaves.
+A host's recording or stream includes their local view.
+
+Only [synced OBL admins and maintainers](#revision-moderator-sync) can manage account bans.
+Find **Moderation** at the bottom of the Ooga preview column, below any room and collection details.
+
+1. Open the player's profile and choose **Ban account**. You can also ban a
+   verified GitHub App publisher before their first island sign-in.
+   Check the GitHub login and account ID before confirming. OBL signs them
+   out, withdraws their publications and refuses sign-in indefinitely.
+   The account stays on file, even if the login changes. Team members and
+   current admins and maintainers are protected from bans.
+2. Open your own profile from your face button and choose **Banned players**.
+   Search all active bans by part of a GitHub login or a full numeric ID.
+   **Show all** clears the search. **Next page** continues the current list,
+   including earlier bans and accounts with no published character. Each entry
+   shows the date and time in your time zone and who issued the ban when known.
+3. Select a login to inspect the current Ooga from that account’s public
+   repository. Drag to turn it or pinch to zoom. The Ooga can change after
+   a ban. If the repository is private, missing or has no valid character,
+   the preview explains that it’s unavailable. Close it to return to your search.
+4. Choose **Reinstate** in the preview or beside the player in the list.
+   Cancel to stay where you are. Confirm to remove the ban and return to
+   the updated list. The player can sign in again with a new session.
+   Any separate character removal stays in force.
+
+The manual team (`TEAM_IDS`) can choose **Remove character** to stop a player
+publishing while they continue playing. They use the default Ooga or the
+island's built-in copy for a member of the cast. A removal survives account
+deletion. Team membership alone grants no access to account bans.
+
+Profiles no longer offer player or room reports. Older pages can still send
+them. A report alone hides nothing.
 
 Team members and [synced revision moderators](#revision-moderator-sync)
 can quarantine just the reported revision. This works on
@@ -72,22 +103,18 @@ independent. A report from an older page may lack a verified revision.
 Inspect first. Use the observed revision, never silently substitute a newer one.
 For décor pass `{ room: key }` instead of `{ handle }`.
 
-**Hide custom look & actions** on another Ooga’s profile uses a stock body,
-motions and preview on this device. It leaves conversation, voice and other
-players alone. Use **Restore** there or on your own profile, including when
-the player has left. Room décor has its own report on the occupant’s profile
-when the HQ layout is available. A host’s capture includes their local view.
-A viewer cannot change pixels already recorded or sent in a video.
-
 If a recheck fails, a known character rollback falls back to stock.
 An offline page cannot learn a new decision or erase a file already
 downloaded. A known hold keeps the stock fallback across reconnects.
 Older pages with earlier cache rules may need reloading.
 
 Use `/api/characters/moderation` from the browser console on the island while signed in.
-A revision moderator sees only reports tied to a verified revision (excluding behaviour),
-plus holds. Only the manual team sees account reports, blocks and pauses or gets the
-account controls on a profile. Every request checks the current grant.
+A synced reviewer's overview shows verified revision reports (excluding behaviour)
+and holds. The manual team's overview includes account reports, character blocks
+and pauses. The separate `bans` action pages through active bans by account ID.
+The `banPreview` action checks the account ID, ban time and reviewer’s grant
+before the repository read and again before returning the model. It leaves
+the ban and the public character list unchanged.
 
 ```js
 const moderate = (body) => fetch("/api/characters/moderation", body && { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
@@ -111,7 +138,7 @@ Only a member of `TEAM_IDS` can take these additional actions.
 await moderate({ action: "pause", what: "joining" });       // everyone who has joined still plays
 await moderate({ action: "pause", what: "publishing" });    // no new characters or changes
 await moderate({ action: "resume", what: "joining" });
-await moderate({ action: "unblock", handle: "someone" });   // also block, ban, unban, dismiss
+await moderate({ action: "unblock", handle: "someone" });   // also block, dismiss
 ```
 
 ### Revision moderator sync
@@ -123,10 +150,10 @@ await moderate({ action: "unblock", handle: "someone" });   // also block, ban, 
    only, read-only Metadata and an owner who can list all collaborators. Rotate before expiry.
    Keep chat credentials and `TEAM_IDS` separate.
 2. Every ten minutes the Worker reads effective roles, including inherited access.
-   A GitHub user with Maintain or admin access can inspect, quarantine, release and
-   roll back a revision. This adds no poker rights, team protections, account powers
-   or global controls. Organization membership, chat hosting, triage and write access
-   alone do not qualify.
+   A GitHub user with Maintain or Admin access can manage account bans and
+   inspect, quarantine, release and roll back revisions. Poker hosting, character
+   blocks and global pauses keep their own rules. Organization membership,
+   chat hosting, triage and write access alone do not qualify.
 3. Check freshness privately with
    `SELECT unixepoch() - checked_at AS age_s, json_array_length(github_ids) AS eligible FROM revision_moderators`.
    Compare the count with GitHub. Never post the list. A missing row or an age of
@@ -139,9 +166,10 @@ await moderate({ action: "unblock", handle: "someone" });   // also block, ban, 
    if a fresh start is required. Manual team access continues.
 5. On staging, use separate team, synced and ordinary accounts. Check the two
    signed-in overviews and a 404 for the ordinary account. Verify a disposable
-   revision can be held and released by the synced account. Confirm a global or
-   account action is refused, poker hosting stays restricted, and demotion takes
-   effect in the same session after the next refresh.
+   revision can be held and released by the synced account. With disposable accounts
+   verify ban, sign-in refusal and reinstatement. Check that a team-only account
+   cannot read or change bans, the synced account cannot pause joining or host poker,
+   and demotion takes effect in the same session after the next refresh.
 
 ## Turning it on
 
@@ -174,10 +202,10 @@ laptop against stand-in sockets, 2026-12-17, so without the network's own cost).
 
 - **The page.** Nobody has measured a browser drawing 150 players, a phone above all. The NPC crowd has to thin as
   players arrive, and names, bubbles and far players need less detail.
-- **Voice.** Everyone a listener may hear stays audible (the maintainer's decision of 2026-12-22), but the room lets a
-  page receive at most 64 voices at once (`worker/src/room.js`, the `pull` operation). That has to be raised or
-  reworked, and its cost measured (#1489), before `MAX_PLAYERS` nears it. A lower limit for very large crowds can be
-  added later if cost or performance calls for it.
+- **Voice.** Each listener hears the 24 nearest people, plus everyone they have a voice link with (`VOICE_NEAREST`,
+  the maintainers' decision of 2026-12-28, in place of everyone staying audible, 2026-12-22). Everyone is still seen.
+  The room lets a page receive at most 64 voices at once (`worker/src/room.js`, the `pull` operation), more with
+  `VOICE_WIDE`. The cost of a real crowd is still to be measured (#1489).
 - **Movement in the plaza.** It should go by distance as the Ember Den's does (`TIERED_GROUPS`).
 - **A load test on staging** with real connections, a step at a time.
 

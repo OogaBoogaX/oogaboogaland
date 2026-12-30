@@ -55,12 +55,13 @@
 
   // Sampled poses, one table a form, made the first time each is asked for on a rig of the form's own off the scene. A
   // pose is, for every node under the rig's root in a fixed walk's order, its quaternion, position, scale and
-  // visibility (11 floats), then whether the chest shows its weld and which torso weld shows, then the live sleeve's points.
+  // visibility (11 floats), then whether the chest shows its weld and which torso weld shows, then the live sleeve's points,
+  // each once: four of the sleeve's corners stand on every one (`sleeveLive.map`).
   const FIELDS = 11, PHASES = 24, TS = 20, AS = 12, LIMIT = 1600;
   const walk = (r) => { const out = []; (function w(n) { out.push(n); for (const c of n.children) w(c); })(r.root); return out; };
   const samplers = {};
   const sampler = (form) => { let s = samplers[form]; if (s) return s; const M = BL.clankerModel, r = M.rig(M.sets.B, form), nodes = walk(r);
-    const sleeve = r.sleeveLive ? r.sleeveLive.g.verts.length : 0;
+    const sleeve = r.sleeveLive ? r.sleeveLive.ring.length : 0;
     s = samplers[form] = { r, nodes, sleeve, size: nodes.length * FIELDS + 2 + sleeve, cache: new Map(), short: new Map(), made: 0, rest: null }; return s; };
   const record = (s, out) => { const N = s.nodes, r = s.r; let k = 0;
     for (let i = 0; i < N.length; i++) { const n = N[i], q = n.quaternion;
@@ -69,7 +70,7 @@
       out[k + 10] = n.visible ? 1 : 0; k += FIELDS; }
     out[k++] = r.chestWeld && r.chest.geometry === r.chestWeld ? 1 : 0;
     out[k++] = r.weldGeos ? Math.max(0, r.weldGeos.indexOf(r.weldNode.geometry)) : 0;
-    if (s.sleeve) out.set(r.sleeveLive.g.verts, k); return out; };
+    if (s.sleeve) out.set(r.sleeveLive.ring, k); return out; };
   // The inputs a native pose is sampled at, each on its own grid: t the stance (0 all fours, 1 standing) in TS steps,
   // phase the gait's in PHASES steps of a cycle, k how fast (0 still to 1 a full stride) and run in quarters, and the
   // rest (air, land, climb, sit, lay) in quarters; climbing takes its own phase. `hold` is a climb on the rock (its own
@@ -384,7 +385,7 @@
       r.chest.scale.y *= d.chest.scale.y;
       if (r.chestWeld) swap(r.chest, pose[nodes.length * FIELDS] > 0.5 ? r.chestWeld : r.chestGeo);
       if (r.weldGeos) swap(r.weldNode, BL.clankerModel.weld(r, pose[nodes.length * FIELDS + 1] | 0));
-      if (r.sleeveLive) { const g = r.sleeveLive.g, V = g.verts; for (let i = 0; i < V.length; i++) V[i] = pose[sleeveAt + i]; g.revision = (g.revision || 0) + 1;
+      if (r.sleeveLive) { const { g, map } = r.sleeveLive, V = g.verts; for (let v = 0, i = 0; v < map.length; v++) { let k = sleeveAt + map[v] * 3; V[i++] = pose[k++]; V[i++] = pose[k++]; V[i++] = pose[k]; } g.revision = (g.revision || 0) + 1;
         // a look painted over the sleeve (the NPC ghost's twin) takes its live shape too
         const shown = r.sleeveNode.geometry; if (shown !== g && shown.verts.length === V.length) { const W = shown.verts; for (let i = 0; i < V.length; i++) W[i] = V[i]; shown.revision = (shown.revision || 0) + 1; }
         // and the glyph form's rain on it laid on that shape

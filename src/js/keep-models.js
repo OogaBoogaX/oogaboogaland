@@ -754,9 +754,9 @@
     const key = `${text}|${scale}`;
     let geo = WORD_SIGNS.get(key);
     if (geo) return geo;
-    const sign = FONT.ready ? fontSign(text) : BL.hubModels.caveSign(text, null, false, true), verts = sign.verts.slice();
+    geo = merge(FONT.ready ? fontSign(text) : BL.hubModels.caveSign(text, null, false, true));
+    const verts = geo.verts;
     for (let i = 0; i < verts.length; i += 3) { verts[i] *= scale; verts[i + 1] *= scale; verts[i + 2] = (verts[i + 2] + 0.08) * scale; }
-    geo = merge({ verts, faces: sign.faces, lines: sign.lines });
     WORD_SIGNS.set(key, geo);
     return geo;
   };

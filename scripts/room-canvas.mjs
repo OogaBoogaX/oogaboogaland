@@ -25,7 +25,7 @@ export const draw = async (owner, layout, install, record, art) => {
           let drawn;
           try {
             if (install) {
-              motion = install(root);
+              motion = install(root, opts);
               install = null;
             }
             drawn = render(root, camera, opts);

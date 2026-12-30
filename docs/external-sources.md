@@ -58,6 +58,13 @@ Every ten minutes, when configured, the island Worker reads effective
 `OogaBoogaX/oogaboogaland`, `affiliation=all`, page size (`per_page`) and
 page number (`page`). The lookup sends no player or report information.
 
+When an admin or maintainer opens a [banned player’s Ooga](open-joining.md#moderation),
+the Worker requests public repository metadata and the default branch head
+from `api.github.com` by repository ID or owner and repository name. Without
+a usable link it asks GitHub for the current login by numeric user ID first. It reads
+the manifest and character file at that commit from `raw.githubusercontent.com`.
+The ban record and the reviewer's identity stay on the island.
+
 The island Worker asks `api.github.com` for its authenticated App installations
 and checks selection for a matching public Ooga repository, including before
 the owner's first visit. Installation IDs, public repository names and IDs

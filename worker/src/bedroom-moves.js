@@ -69,7 +69,13 @@ export const applyEdit = async (room, effect) => {
   // Even deleting an inactive slot changes the circuit's version.
   room.refreshBedroomLighting?.(key, false);
   if (slot !== undefined) interiors?.refreshLayout?.(room, key, slot);
-  if (parts) changed(room, key);
+  if (parts) {
+    // Even moving the rug can change the public revision. A hidden sitter
+    // (or one who hides before the next renewal) won't discover that change.
+    for (const p of room.players.values())
+      if (p.interior?.key === key && p.interior.bagSeat) interiors.leave(room, p);
+    changed(room, key);
+  }
 };
 
 export const commitAndRefresh = async (room, id, body) => {

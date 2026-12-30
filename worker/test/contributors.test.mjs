@@ -1128,6 +1128,22 @@ test("activity and public labels use the current owner login, never a reused per
   assert.equal(c.applySnapshot(stats, NOW), 1);
   assert.equal(c.contributionAgeLabel(c.roster[0], NOW), "1m ago");
   assert.ok(c.hasRecentActivity(c.roster[0], "oogaboogax/oogaboogaland", NOW));
+  const latest = new Date(NOW - 10000).toISOString();
+  stats.repo_fork_activity = [
+    { repo: "entropylab", login: "Bitclank-Bill", last_seen_at: latest },
+    { repo: "LightningFactory", login: "Bitclank-Bill", last_seen_at: fork },
+    { repo: "oogaboogaland", login: "Bitclank-Bill", last_seen_at: latest },
+    { repo: "other/project", login: "Bitclank-Bill", last_seen_at: latest },
+    { repo: "bedrock", login: "Bitcoin-Bill", last_seen_at: latest },
+    { repo: "bananapayserver", login: "Bitclank-Bill", last_seen_at: new Date(NOW + 1).toISOString() }
+  ];
+  assert.equal(c.applySnapshot(stats, NOW), 1);
+  assert.equal(c.applySnapshot(stats, NOW), 0);
+  assert.equal(c.roster[0].lastContributionAt, NOW - 10000);
+  assert.equal(c.roster[0].activity.get("oogaboogax/oogaboogaland"), NOW - 60000);
+  assert.equal(c.roster[0].activity.get("oogaboogax/entropylab"), NOW - 10000);
+  assert.ok(c.hasRecentActivity(c.roster[0], "oogaboogax/lightningfoundry", NOW));
+  assert.equal(c.roster[0].activity.size, 3);
   assert.deepEqual(contributorRows(stats, NOW), eligibility, "fork activity cannot change sign-in eligibility or join dates");
   assert.equal(c.roster.length, 1);
 });
