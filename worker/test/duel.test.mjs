@@ -161,10 +161,18 @@ test("a challenge and a duel outlast the room hibernating", async () => {
   await h.wake();
   const woke = [...h.r.duels.values()][0];
   assert.ok(woke && woke.id === start.id, "the duel is back after a wake");
-  assert.deepEqual(woke.hp, [R.HP, R.HP - R.DAMAGE.charged], "with both bars as they stood");
+  assert.deepEqual(woke.hp, [R.HP, R.HP - R.DAMAGE.swing], "a claimed finisher is only the first cut, even across a wake");
+  assert.equal(woke.hits[0].cut, 1);
   assert.equal(h.r.players.get(1).duelRec, h.r.players.get(2).duelRec, "one record shared by both duelists");
   h.say(b, { t: "duel", op: "hit", kind: "swing" });
-  assert.deepEqual(last(a, "hp").hp, [R.HP - R.DAMAGE.swing, R.HP - R.DAMAGE.charged]);
+  assert.deepEqual(last(a, "hp").hp, [R.HP - R.DAMAGE.swing, R.HP - R.DAMAGE.swing]);
+  const first = woke.hits[0].cutAt;
+  // The backhand comes 60 ms early. A second short gap cannot stack that allowance.
+  // Once caught up, a cut arriving 100 ms early after the spin can land too.
+  for (const [delay, hp] of [[399, 83], [440, 66], [840, 66], [1000, 32], [1449, 32], [1450, 15]]) {
+    protocol.duel.hit(h.r, h.r.players.get(1), "swing", first + delay);
+    assert.equal(woke.hp[1], hp, "the room times each cut and the spin's recovery at +" + delay);
+  }
   h.say(a, { t: "duel", op: "forfeit" });
   assert.deepEqual([last(b, "end").winner, last(b, "end").reason], [2, "forfeit"]);
   await h.wake();

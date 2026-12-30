@@ -2741,9 +2741,28 @@
     <button type="button" class="pet-note" id="pet-note" hidden><span>P · </span><span></span></button>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
     <div class="duel-stack" id="duel-stack">
-      <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
-        <span class="duel-target-name"></span>
-        <button type="button" class="duel-button" data-duel="challenge">Challenge</button>
+      <div class="duel-target menu-panel" id="duel-target" role="group" aria-labelledby="duel-target-name" hidden>
+        <canvas class="duel-face" aria-hidden="true" hidden></canvas>
+        <span class="duel-target-name" id="duel-target-name"></span>
+        <div class="duel-actions">
+          <button type="button" class="menu-button" data-duel="profile" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z"/></svg>
+            Profile
+          </button>
+          <button type="button" class="menu-button primary" data-duel="zap" aria-haspopup="dialog" title="Show QR code to zap sats" hidden>Zap sats</button>
+          <button type="button" class="menu-button" data-duel="challenge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 4 1 11 11-3 3L4 7zM13 20l7-7m-3 4 4 4M14 8l3-4 4-1-1 4-4 4M8 13l-2 2 3 3 2-2M4 13l7 7m-4-3-4 4"/></svg>
+            <span>Duel</span>
+          </button>
+        </div>
+        <div class="sound-mixer-row duel-volume">
+          <button type="button" class="menu-button" data-duel="mute" aria-pressed="false" aria-label="Mute player">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+              <path d="M3 9h4l5-5v16l-5-5H3z"/><path class="sound-on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="sound-off" d="m16 9 6 6m0-6-6 6"/>
+            </svg>
+          </button>
+          <output for="duel-volume"></output>
+        </div>
         <button type="button" class="duel-close" data-duel="clear" aria-label="Clear target" title="Clear target">×</button>
       </div>
       <div class="duel-invite" id="duel-invite" role="alertdialog" aria-label="Duel challenge" hidden>

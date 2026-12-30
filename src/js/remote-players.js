@@ -403,6 +403,10 @@
         }
         cave.shownLean = v[18] / 100;
       } else {
+        // An older or missing pose must not leave the last spin on the body.
+        if (cave.clubSwing === "combo" && !cave.placeClub) {
+          for (let i = 0; i < cave.root.children.length; i++) cave.root.children[i].poseYaw = 0;
+        }
         const moved = Math.hypot(entry.dx, entry.dz) / Math.max(dt, 1e-3);
         if (moved > WALK_SPEED) {
           entry.phase += dt * 10;
@@ -550,7 +554,8 @@
         }
       }
       entry.sampleSwap = v ? v[7] : 0; entry.sampleSwapIndex = w.swapMagazine;
-      const melee = held === 1 && v ? Math.max(0, v[8] / 1000 - age * (cave.traits.nunchaku ? 1.9 : 1)) : 0;
+      const cut = held === 1 && v && rec.visualBody && !cave.placeClub && (fresh || !(flags & 32)) ? flags >> 6 & 3 : 0;
+      const melee = held === 1 && v && !cut ? Math.max(0, v[8] / 1000 - age * (cave.traits.nunchaku ? 1.9 : 1)) : 0;
       entry.lastMelee = melee;
       entry.sampleAt = rec.visualAt;
       w.meleeTime = melee;
@@ -559,6 +564,7 @@
       w.meleeHeldTime = v ? Math.min(1.24, v[9] / 1000 + (w.meleeHeld ? age : 0)) : 0;
       w.meleeCharge = v ? v[10] / 100 : 0;
       w.meleeStrikeTime = BL.crew.strikeTime();
+      if (!cave.placeClub) BL.crew.readPrimary(cave, cut, v ? v[8] : 0, age);
       w.meleeReadyTime = v ? Math.max(0, v[11] / 1000 - age) : 0;
       w.axeIdle = !v ? 1.3 : v[12] ? Math.min(1.3, v[12] / 1000 + age) : 0;
       w.bashTime = held === 2 && v ? Math.max(0, v[13] / 1000 - age) : 0;
@@ -572,6 +578,7 @@
         w.primaryEquipped = true; w.meleeTime = entry.swing;
       }
       BL.crew.poseEquipment(cave, true, now / 1000);
+      if (cut) BL.crew.poseTurn(cave, v[21] / 100);
       if (parts.loin?.studyWrap) BL.oogaRig.drape(cave, dt);
       // Weights hung from the weapon (Joe's scales' pans) swing on this page from the arm's own movement: nothing is sent.
       if (parts.hangers) BL.crew.swingHangers(cave, dt);

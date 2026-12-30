@@ -31426,7 +31426,7 @@ const hubCombatGate = { name: "hub game-only combat", why: "rule: ordinary visit
   })()`);
   record("hub game-only combat: HUB weapons fire, swing, swap magazines and reload without damage; regeneration, knockouts, dropped gear, rage and grabbing stay off, X keeps both look modes, game mode damages the driven Ooga but never the passive NPC gorilla, a driven gorilla grabs no passive NPC Ooga in either mode, and game exit restores health", Object.values(r).every(Boolean), JSON.stringify(r));
 } };
-const hubMelee = { name: "hub melee", why: "rule: focused quick taps recover their strike power over time, changing weapons cannot bypass recovery, and a charged strike doubles damage", run: async (b) => {
+const hubMelee = { name: "hub melee", why: "rule: changing weapons cannot bypass recovery, a held primary waits for release and only the third cut doubles damage", run: async (b) => {
   await tapKey(b, "1");
   // The preceding AK check deliberately leaves carry mode. These contacts
   // exercise the ordinary shoulder reticle, including the recovery aim below.
@@ -31446,8 +31446,13 @@ const hubMelee = { name: "hub melee", why: "rule: focused quick taps recover the
     const fillText = overlay.fillText;
     overlay.fillText = function(text, x, y) { if (this.fillStyle === "#ff4545") labels.push(String(text)); return fillText.call(this, text, x, y); };
     try {
+      // Return to the same distance after each lunge. Switching breaks the
+      // chain, so these rapid contacts still measure the recovery curve.
+      const at = { ...a.root.position, y: a.root.position.y - a.baseY }, heading = a.root.rotation.y;
+      const reset = () => crew.relocatePlayer(at, heading);
       const ready = crew.meleePower(a);
       for (const wait of [0, 0.05, 0.1, 0.15, 0.2]) {
+        crew.selectWeapon(2, a); crew.selectWeapon(1, a); reset();
         if (wait) B.advance(wait, 0.01);
         r.health = r.maxHealth;
         const before = r.health;
@@ -31455,7 +31460,7 @@ const hubMelee = { name: "hub melee", why: "rule: focused quick taps recover the
         crew.releaseSwing(a, false, true, true);
         rows.push({ wait, damage: before - r.health, after: crew.meleePower(a) });
       }
-      B.advance(0.2, 0.01);
+      reset(); B.advance(0.2, 0.01);
       const recovered = crew.meleePower(a);
       crew.selectWeapon(2, a); crew.selectWeapon(1, a);
       r.health = r.maxHealth;
@@ -31469,22 +31474,29 @@ const hubMelee = { name: "hub melee", why: "rule: focused quick taps recover the
       aim(); crew.swingWeapon(a);
       B.advance(0.01, 0.01);
       const finalDamage = health - r.health;
-      B.advance(0.2, 0.01);
+      crew.selectWeapon(2, a); crew.selectWeapon(1, a); reset(); B.advance(0.2, 0.01);
       r.health = r.maxHealth;
-      aim(); crew.swingWeapon(a, true, true);
-      a.weapon.meleeCharge = 1;
-      const chargedBefore = r.health;
-      crew.releaseSwing(a, false, true);
-      const chargedDamage = chargedBefore - r.health;
+      const chain = [], w = a.weapon;
+      for (let i = 0; i < 3; i++) {
+        if (i) { reset(); B.advance(0.6, 1 / 60); }
+        const hp = r.health;
+        B.pilot.weaponAction("weapon-primary-down");
+        if (!i) B.advance(1.3, 1 / 60);
+        const held = w.meleeHeld && hp === r.health;
+        aim(); B.pilot.weaponAction("weapon-primary-up");
+        chain.push({ held, damage: hp - r.health, cut: w.comboStep, strike: w.meleeStrikeTime });
+      }
       B.advance(1 / 60, 1 / 60);
-      return { ready, recovered, rows, last, switched, finalDamage, chargedDamage, labels };
+      return { ready, recovered, rows, last, switched, finalDamage, labels, chain };
     } finally { overlay.fillText = fillText; }
   })()`);
   const powers = [5, 1.25, 1.25, 3.125, 5];
+  record("hub melee: a slash, backhand and spin land on separate releases with double damage only on the finisher",
+    recharge.chain.every((row, i) => row.held && row.cut === i && row.strike === [0.2, 0.22, 0.55][i] && row.damage === [5, 5, 10][i]), JSON.stringify(recharge.chain));
   record("hub melee: focused quick taps start at normal power, rapid contacts recover linearly after 0.1s and every hit restarts recovery", recharge.ready === 1 && Math.abs(recharge.recovered - 1) < 1e-8
     && recharge.rows.every((row, i) => Math.abs(row.damage - powers[i]) < 1e-8 && row.after === 0.25)
     && Math.abs(recharge.last - 5) < 1e-8 && recharge.switched === 0.25 && Math.abs(recharge.finalDamage - 1.25) < 1e-8
-    && Math.abs(recharge.chargedDamage - 10) < 1e-8, JSON.stringify(recharge));
+    && Math.abs(recharge.chain[2].damage - 10) < 1e-8, JSON.stringify(recharge));
   record("hub melee: red damage numbers round full hit power to half points", ["5", "1.5", "3", "10"].every(text => recharge.labels.includes(text)), JSON.stringify(recharge.labels));
   await b.evaluate(removeWeaponTarget);
 } };
@@ -42857,6 +42869,36 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
     r.near && r.settled === 24 && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
+const keepCombat = { name: "keep combat parity", why: "rule: Valhodl's weapon levels, cuts, casts and charged releases stay identical in the yard and halls across shared primary changes", run: async (b) => {
+  for (const area of ["keep", "keephalls"]) {
+    if (area === "keephalls") await keepGo(b, area);
+    const rows = await b.evaluate(`(() => {
+      const B = window.__ooga, P = B.pilot, c = P.player, w = c.weapon, A = BL.keepArms, S = BL.keepPurse;
+      const rows = [], advance = n => B.advance(n / 30, 1 / 30), act = suffix => P.weaponAction("weapon-primary" + suffix);
+      const sample = () => [w.meleeHeld, w.meleeStrikeTime, w.meleeTime, w.comboStep, w.spellStep, w.comboChained, w.comboCoiled,
+        w.loadSlammed, c.comboProgress, c.comboSpin, c.comboTwist].map(x => typeof x === "number" ? +x.toFixed(5) : x);
+      for (const ware of A.WARES) for (let level = 1; level <= (ware.levels ? 3 : 1); level++) {
+        const id = ware.id;
+        if (ware.levels) S.setLevel(id, level);
+        A.choose(id); advance(4);
+        const row = { id: A.active, level: S.level(id), damage: A.damageOf(ware), skin: A.skin(), swing: c.clubSwing,
+          steps: c.comboSteps, pause: c.chainPause, cast: c.loadCast, sky: c.loadSky, slam: c.loadSlam, cuts: [] };
+        for (let n = 0; n < (ware.levels ? level === 3 ? 4 : 3 : 1); n++) {
+          act("-down"); act("-up");
+          const start = sample(); advance(5); row.cuts.push([start, sample()]); advance(16);
+        }
+        advance(42); A.choose(id); act("-down"); advance(37); row.hold = sample(); act("-up"); row.release = sample();
+        advance(45); A.choose(id); act("-down"); advance(2); act("-cancel"); row.cancel = sample(); advance(8);
+        rows.push(row);
+      }
+      return rows;
+    })()`);
+    // Valhodl before the Hub combo. Compare every level's actual weapon and sampled poses.
+    const digest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+    record(area + " combat parity", digest === "be2d89a22f453dd31b8e4e58143f4215cb3c2173a5976c92864d1ed942ca7d4d", JSON.stringify(rows));
+  }
+} };
+scene("keep", { label: "keep combat parity", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&weapons=1`, steps: [keepCombat] });
 // A phone lets the old place go before it builds the next, but never between the yard and the halls, whose link would close.
 scene("keep", { label: "keep link on a phone", opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1&hubcache=release`, steps: [keepLink, keepPictures, keepFigures, keepFog] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
@@ -50696,6 +50738,67 @@ scene("hub", { label: "flight ceilings", query: "solo=1&character=w-s-bitcoin&je
   }
 }] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
+// Use each Ooga's own grip and model. A custom primary must survive all three
+// turns, including a spinning body with a hinged or suspended weapon.
+const primaryCast = ["w-s-bitcoin", "SVRNSociety", "2140data", "MrHodlX", "jcarlasare2186", "rot13maxi",
+  "btcmcboatface", "DrNeski", "SatsMason", "moonsettler", "l0n0"];
+scene("hub", { label: "primary weapons", query: "net=0&character=SVRNSociety&weapon=1&" + primaryCast.map(name => "ooga=" + name + ":clank:lab,obl").join("&"),
+  opts: { initScript: activeCastInit(`for (const name of ${JSON.stringify(primaryCast)}) value.addInvited(name);`) },
+  steps: [{ name: "primary weapons", why: "rule: personal weapons stay in hand and follow the Ooga through all three cuts", run: async b => {
+    const result = await b.evaluate(`(() => {
+      const B = __ooga, P = B.pilot, out = [], samples = [], replay = [];
+      let buffered = false;
+      for (const name of ${JSON.stringify(primaryCast)}) {
+        const npc = B.cavemen.get(name);
+        if (!npc) { out.push([name, "missing"]); continue; }
+        if (P.player !== npc && P.player?.npc !== npc) P.possess(npc);
+        if (B.crew.sleeping) B.crew.wakePlayer();
+        const c = P.player, w = c.weapon, club = c.parts.club, geometry = club.geometry;
+        B.crew.configureWeapon(c, 1);
+        B.advance(.3, 1/60);
+        const cuts = [];
+        for (let i = 0; i < 3; i++) {
+          P.weaponAction("weapon-primary"); B.advance(.15, 1/60);
+          cuts.push(w.comboStep === i && club.visible && club.geometry === geometry && club.parent === c.parts.armR &&
+            club.world.every(Number.isFinite) && (i !== 2 || Math.abs(c.comboSpin) > .1));
+          if (name === "w-s-bitcoin") samples.push(BL.crew.visualState(c).slice());
+          B.advance(.45, 1/60);
+        }
+        out.push([name, c.traits.name, ...cuts]);
+        if (name === "w-s-bitcoin") {
+          P.weaponAction("weapon-primary"); B.advance(.1, 1/60);
+          P.weaponAction("weapon-primary-down"); B.advance(.55, 1/60);
+          const waiting = w.comboStep === 0 && w.comboPressed;
+          P.weaponAction("weapon-primary-cancel"); B.advance(.6, 1/60);
+          const cancelled = w.comboStep === 0 && !w.comboPressed && !w.comboBuffer;
+          P.weaponAction("weapon-primary"); B.advance(.1, 1/60);
+          P.weaponAction("weapon-primary"); B.advance(.5, 1/60);
+          buffered = waiting && cancelled && w.comboStep === 1 && !w.meleeHeld;
+        }
+      }
+      const id = 930006, name = "w-s-bitcoin", rec = { id, login: name, body: name, display: name, zone: "outside",
+        x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 1, visualBody: true };
+      const observer = BL.remotePlayers.create({ root: BL.scene.createNode(), visible: r => r.id === id });
+      try {
+        BL.net.remotes.set(id, rec);
+        for (const visual of samples) {
+          rec.visual = visual; rec.visualAt = BL.net.serverNow();
+          observer.update(1/60);
+          const peer = observer.body(id), arm = peer.parts.armR;
+          replay.push(peer.weapon.comboStep === replay.length && peer.parts.club.parent === arm &&
+            peer.parts.club.visible && arm.quaternion.every(Number.isFinite) && (replay.length !== 2 || Math.abs(arm.poseYaw) > .1));
+        }
+        rec.visual = null; observer.update(1/60);
+        const peer = observer.body(id);
+        return { out, buffered, replay, cleared: !peer.clubSwing && !peer.parts.armR.poseYaw };
+      } finally { BL.net.remotes.delete(id); observer.dispose(); }
+    })()`);
+    record("primary weapons: personal models stay attached through the slash, backhand and spin",
+      result.out.every(([name, owner, ...cuts]) => name === owner && cuts.length === 3 && cuts.every(Boolean)), JSON.stringify(result.out));
+    record("primary weapons: only released taps queue a cut and a cancelled press expires", result.buffered, JSON.stringify(result));
+    record("primary weapons: another player sees the axe follow all three cuts and return to rest",
+      result.replay.length === 3 && result.replay.every(Boolean) && result.cleared, JSON.stringify(result));
+  } }] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
 scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubSharedGuide] });

@@ -130,11 +130,9 @@ export function duelArena(storage, movement, authority = false) {
       if (authority && (target.x - a.x) * Math.sin(a.yaw) + (target.z - a.z) * Math.cos(a.yaw) <= 0) return fail("aim");
       if (a.at - melee < (bash ? 280 : 140)) return fail("recovery");
       if (!bash || authority) {
-        const { at, wind } = q.swing || {};
+        // The room counts consecutive hits in duel.hit, independently of wind-up or claimed power.
+        const at = q.swing?.at;
         if (!Number.isSafeInteger(at) || at < fighting.at || at > a.at || a.at - at > 250) return fail("swing");
-        // crew.js reaches half charge after the 240 ms delay + 500 ms.
-        if (message.kind === "charged" && (!Number.isSafeInteger(wind) || wind < fighting.at - R.COUNTDOWN_MS ||
-            wind < melee || at - wind < 740)) message.kind = "swing";
       }
       melee = a.at;
     }

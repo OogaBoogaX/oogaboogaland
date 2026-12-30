@@ -2162,7 +2162,7 @@
       comboArm(COMBO_A, a); comboArm(COMBO_B, b);
       math.quat.slerpTo(COMBO_A, COMBO_B, stroke);
       // The body's twist and spin turn the arm with it (its `poseYaw`); only a shoulder's squeeze past a wall is undone.
-      const own = (w.aiming ? w.aimYaw : 0) - cave.shoulder.yaw;
+      const own = cave.shoulder ? (w.aiming ? w.aimYaw : 0) - cave.shoulder.yaw : yaw;
       math.quat.fromAxisAngle(SWING_TURN, 0, 1, 0, own);
       math.quat.multiply(COMBO_A, SWING_TURN, COMBO_A);
       math.quat.fromEuler(SWING_LIVE, arm.rotation.x, arm.rotation.y + own, arm.rotation.z);
@@ -3911,6 +3911,38 @@
       parts.armL.rotation.x = parts.armR.rotation.x = models.deepBody(cave) ? -.45 : -.75;
     }
   };
+  // The visitor's own primary borrows the first three sword poses. A weapon supplied
+  // by a place always keeps its own setClub specification, including its hold rules.
+  const ownCombo = (cave) => cave.clubSwing === "combo" && !cave.placeClub;
+  const poseTurn = (cave, yaw) => {
+    for (let i = 0; i < cave.root.children.length; i++) {
+      const part = cave.root.children[i];
+      part.poseYaw = (part === cave.parts.head ? (cave.comboTwist || 0) * COMBO_HEAD : yaw + (cave.comboTwist || 0) + (cave.castTwist || 0)) + (cave.comboSpin || 0);
+    }
+  };
+  const resetCombo = (cave) => {
+    const w = cave.weapon;
+    cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1;
+    w.comboHop = w.comboCoiled = w.comboChained = w.comboBuffer = w.comboPressed = false;
+    w.comboStep = w.comboYaw = 0; w.comboAge = COMBO_WINDOW;
+  };
+  const clearPrimary = (cave) => {
+    if (!ownCombo(cave)) return;
+    resetCombo(cave);
+    cave.clubSwing = undefined; cave.comboSteps = 0;
+  };
+  // With a primary in hand the two poker flags are free to name the cut.
+  // Its age fits the existing 320-unit time field, even through the spin.
+  const readPrimary = (cave, cut, phase, age) => {
+    if (!cut) { clearPrimary(cave); return; }
+    const w = cave.weapon;
+    cave.clubSwing = "combo"; cave.comboSteps = 3;
+    w.comboStep = cut - 1; w.comboCoiled = cut === 3; w.comboChained = cut > 1;
+    w.meleeStrikeTime = w.comboCoiled ? COMBO[2].quick : COMBO[w.comboStep].strike;
+    w.comboAge = w.meleeHeld ? 0 : phase * COMBO_WINDOW / 320 + age;
+    w.meleeTime = Math.max(0, w.meleeStrikeTime + MELEE_RECOVER - w.comboAge);
+    if (!w.meleeHeld && !w.meleeHeldTime) w.meleeHeldTime = 1e-4;
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -3920,14 +3952,15 @@
     v[1] = Math.round(clamp(w.aimPitch, -1.57, 1.57) * 100);
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : bag ? cave.parts.head.rotation.y : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
+    const cut = w.primaryEquipped && ownCombo(cave) && (w.meleeHeld || w.comboAge < COMBO_WINDOW) ? w.comboStep + 1 : 0;
     v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned && (bag || !seatStowsGun(cave)) ? 2 : 0) | (cave.jetpackOwned || cave.jet || cave.traits.footRockets ? 4 : 0)
       | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
-      | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
+      | cut << 6 | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
     v[5] = visualMillis(w.reloadTime + w.reloadStep * RELOAD_PERIOD / 2, RELOAD_PERIOD);
     v[6] = visualMillis(w.reloadHandoffTime, RELOAD_FULL_HOLD + RELOAD_HANDOFF_TIME);
     v[7] = visualMillis(w.swapTime, MAGAZINE_SWAP_TIME);
-    v[8] = visualMillis(w.meleeTime, MELEE_TIME);
+    v[8] = cut ? w.meleeHeld ? 0 : Math.round(w.comboAge * 320 / COMBO_WINDOW) : visualMillis(w.meleeTime, MELEE_TIME);
     v[9] = visualMillis(w.meleeHeldTime, MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME);
     v[10] = Math.round(clamp(w.meleeCharge, 0, 1) * 100);
     v[11] = visualMillis(w.meleeReadyTime, MELEE_READY_HOLD + MELEE_CARRY_BLEND);
@@ -4161,7 +4194,7 @@
       weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
-        weapon,
+        weapon, primaryCombo: ctx.primaryCombo === true,
         tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0, powered: false,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
@@ -5724,6 +5757,7 @@
     const startReload = (cave = player) => {
       if (!canReload(cave) || cave.weapon.reloadHandoff) return false;
       stopBurst(cave);
+      if (ownCombo(cave)) selectWeapon(2, cave);
       cave.weapon.equipped = true;
       cave.weapon.primaryEquipped = false;
       cave.weapon.selectedSlot = 2;
@@ -5748,6 +5782,7 @@
       if (slot === 1 && !cave.weapon.primaryOwned || slot === 2 && !cave.weapon.secondaryOwned) return false;
       stopBurst(cave); stopReload(cave, true);
       clearGunBashThrust(cave);
+      clearPrimary(cave);
       cave.weapon.primaryEquipped = slot === 1;
       cave.weapon.equipped = slot === 2;
       if (slot) cave.weapon.selectedSlot = slot;
@@ -5839,7 +5874,7 @@
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
       was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = false; was.spellTwist = 0;
-      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
+      resetCombo(cave);
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
       if (!club) {
         cave.ownClub = null;
@@ -5868,6 +5903,21 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
+      if (cave.primaryCombo && cave === player && !cave.placeClub && !cave.clubSwing) {
+        resetCombo(cave);
+        cave.clubSwing = "combo"; cave.comboSteps = 3;
+      }
+      // Buffer one released tap. A press alone cannot land a hit, even when
+      // the preceding cut ends while the button is still down.
+      if (ownCombo(cave)) {
+        if (w.comboPressed || w.comboBuffer) return false;
+        if (w.meleeTime > MELEE_RECOVER || w.comboAge < COMBO_GAP) {
+          if (held) w.comboPressed = true;
+          else w.comboBuffer = true;
+          return held;
+        }
+        if (!held) return swingWeapon(cave, true, focused) && releaseSwing(cave, false, focused);
+      }
       w.loadSlammed = false;
       // The chain's last move done, it waits out its pause before another; a press meanwhile is dropped.
       if (w.chainWait > 0) return false;
@@ -5910,7 +5960,7 @@
       if (!held) findMeleeTarget(cave);
       w.meleeReadyTime = 0;
       w.meleeHeld = held;
-      if (held && cave === player) BL.duel?.active?.charge(cave, true);
+      if (held && cave === player && !ownCombo(cave)) BL.duel?.active?.charge(cave, true);
       w.meleeHeldTime = w.meleeCharge = 0;
       w.meleeStrikeTime = combo ? (w.comboCoiled ? COMBO[w.comboStep].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : MELEE_STRIKE;
       w.meleeTime = (cast ? 0 : MELEE_WIND) + w.meleeStrikeTime + MELEE_RECOVER;
@@ -5954,8 +6004,12 @@
         w.chargeArmed = false; w.spellTwist = 0; w.meleeTime = Math.min(w.meleeTime, MELEE_RECOVER);
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
+      if (ownCombo(cave)) {
+        if (cancel) w.comboBuffer = w.comboPressed = false;
+        else if (w.comboPressed) { w.comboPressed = false; w.comboBuffer = true; return true; }
+      }
       if (!w.meleeHeld) return false;
-      if (cancel && cave === player) BL.duel?.active?.charge(cave, false);
+      if (cancel && cave === player && !ownCombo(cave)) BL.duel?.active?.charge(cave, false);
       // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
       if (w.loadCast && !cancel && cave.loadSlam) {
         w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;
@@ -5966,8 +6020,9 @@
       w.meleeHeld = false;
       if (cave.wandChain) w.spellAge = 0;
       const combo = cave.clubSwing === "combo";
-      // A charged combo cut is the overhead one.
-      if (combo && !cave.wandChain && !cancel && w.meleeCharge >= COMBO_HEAVY && !(cave.comboSteps > 0 && cave.comboSteps < 3)) { if (w.comboStep !== 2) w.comboCoiled = w.comboChained = false; w.comboStep = 2; }
+      // The Hub rewards the third release. Only a place weapon can charge straight to the spin.
+      if (ownCombo(cave)) w.meleeCharge = w.comboStep === 2 ? 1 : 0;
+      else if (combo && !cave.wandChain && !cancel && w.meleeCharge >= COMBO_HEAVY && !(cave.comboSteps > 0 && cave.comboSteps < 3)) { if (w.comboStep !== 2) w.comboCoiled = w.comboChained = false; w.comboStep = 2; }
       const cast = cave.clubSwing === "cast";
       w.meleeStrikeTime = combo ? (w.comboCoiled && w.comboStep === 2 ? COMBO[2].quick : COMBO[w.comboStep].strike) : cast ? CAST.strike : strikeTime();
       w.meleeTime = cancel ? 0 : w.meleeStrikeTime + MELEE_RECOVER;
@@ -5976,6 +6031,7 @@
       // A tap let go within its own frame still draws up before it strikes.
       if (combo && !cancel) { w.meleeHeldTime = Math.max(w.meleeHeldTime, 1e-4); comboStruck(cave); }
       if (cancel) {
+        clearPrimary(cave);
         w.comboBuffer = false;
         w.meleeReadyTime = 0;
         w.meleePower = 1;
@@ -6458,6 +6514,7 @@
       standPose(cave);
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       const w = cave.weapon;
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -7658,10 +7715,7 @@
       if (!s.attempted) { s.phase = 0; s.other = s.outside = s.outsideId = null; s.obstacle.node = null; }
       s.yaw = damp(s.yaw, s.attempted ? s.targetYaw : 0, 16, dt);
       if (Math.abs(s.yaw) < 1e-5) s.yaw = 0;
-      for (let i = 0; i < cave.root.children.length; i++) {
-        const part = cave.root.children[i];
-        part.poseYaw = (part === cave.parts.head ? (cave.comboTwist || 0) * COMBO_HEAD : s.yaw + (cave.comboTwist || 0) + (cave.castTwist || 0)) + (cave.comboSpin || 0);
-      }
+      poseTurn(cave, s.yaw);
     };
     // Walkers keep swept clearance from scenery and NPCs; players are passable.
     const walkerClear = (cave, x, z) => {
@@ -9699,6 +9753,7 @@
         const w = cave.weapon;
         clearGunBashThrust(cave);
         clearMeleeThrust(cave);
+        clearPrimary(cave);
         w.meleeTime = w.meleeReadyTime = 0;
         w.bashTime = 0;
         w.meleeTarget.node = w.meleeTarget.owner = null;
@@ -9719,6 +9774,7 @@
       cave.rocketJumpTime = 0;
       stopBurst(cave); stopReload(cave, true); releaseSwing(cave, true);
       clearGunBashThrust(cave); clearMeleeThrust(cave);
+      clearPrimary(cave);
       w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
       w.meleeTarget.node = w.meleeTarget.owner = null;
       cave.stunGear.selectedSlot = w.selectedSlot;
@@ -10030,6 +10086,7 @@
       stopReload(cave);
       cave.work.phase = "";
       cave.work.plannedSite = -1; cave.work.targetReady = cave.work.aimReady = false;
+      clearPrimary(cave);
       cave.weapon.primaryEquipped = false;
       cave.weapon.meleeTime = 0;
       cave.weapon.bashTime = 0;
@@ -10483,7 +10540,7 @@
       const meleeRelease = w.meleeStrikeTime + MELEE_RECOVER;
       // Only the forward stroke can hit. Held wind-up and recovery never
       // repeatedly disturb a surface, and idle actors do no contact work.
-      const meleeStep = dt * (cave.traits.nunchaku ? NUNCHAKU_RATE : 1);
+      const meleeStep = dt * (cave.traits.nunchaku && !ownCombo(cave) ? NUNCHAKU_RATE : 1);
       const striking = weaponContactsEnabled() && dt > 0 && (ctx.onMeleeStrike || input.weaponTargets || ctx.fireReachable) && cave === player && w.primaryEquipped && !w.meleeHeld && !w.meleeHit
         && w.meleeTime > MELEE_RECOVER && w.meleeTime - meleeStep < meleeRelease
         && !cave.camp.seat && !cave.bedTravel.mode;
@@ -10510,7 +10567,7 @@
       }
       if (w.meleeHeld) {
         w.meleeHeldTime = Math.min(MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME, w.meleeHeldTime + dt);
-        w.meleeCharge = ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
+        w.meleeCharge = ownCombo(cave) ? 0 : ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
         if (cave.loadCast && !w.loadCast && cave.clubSwing === "combo" && w.comboStep === 0 && w.meleeHeldTime >= LOAD_CAST) {
           w.loadCast = true; w.loadHeld = 0; cave.clubSwing = "cast"; cave.comboSpin = cave.comboStroke = cave.comboTwist = 0;
           w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
@@ -10759,6 +10816,7 @@
         if (cave === player || !w.burstWork) { stopBurst(cave); cave.parts.gunFlash.visible = false; }
         if (cave === player) stopReload(cave, true);
         releaseSwing(cave, true); clearGunBashThrust(cave); clearMeleeThrust(cave);
+        clearPrimary(cave);
         w.meleeTime = w.meleeReadyTime = w.bashTime = 0;
         w.meleeTarget.node = w.meleeTarget.owner = null;
         for (const drop of cave.stunGear.drops) {
@@ -10855,5 +10913,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, posePersonalChair, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, reseatPet, HAT_RIDE, createMagazineModel, poseMagazine, visualState, readPrimary, poseTurn, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, flightLift, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

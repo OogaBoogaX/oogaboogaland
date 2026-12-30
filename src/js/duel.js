@@ -111,6 +111,9 @@
     const clock = hudBox.querySelector(".duel-clock"), note = hudBox.querySelector(".duel-note");
     const targetName = targetBox.querySelector(".duel-target-name"), inviteText = inviteBox.querySelector(".duel-invite-text");
     const challengeButton = targetBox.querySelector('[data-duel="challenge"]');
+    const challengeLabel = targetBox.querySelector('[data-duel="challenge"] span'), face = targetBox.querySelector(".duel-face");
+    const zap = targetBox.querySelector('[data-duel="zap"]'), mute = targetBox.querySelector('[data-duel="mute"]');
+    const profileButton = targetBox.querySelector('[data-duel="profile"]'), volumeValue = targetBox.querySelector("output");
     // Flags, one a duel under way anywhere on the island, from a fixed pool sharing two geometries.
     const flags = Array.from({ length: FLAG_MAX }, () => {
       const node = createNode({ visible: false, sightHidden: true, geometry: flagParts().pole });
@@ -143,12 +146,81 @@
     const bodyOf = (id) => id === selfId() ? pilot.player : remotes.body(id);
     const opponent = () => mine ? (mine.a === selfId() ? mine.b : mine.a) : 0;
 
-    const showTarget = () => {
-      const on = !!target && !mine && !!net.state.duel;
-      targetBox.hidden = !on;
-      if (!on) return;
+    // Bind the shortcuts to the account, as Online Oogas does. A delayed profile reply belongs only
+    // to this selection, even when the visitor picks the same player again after clearing it.
+    let card = null;
+    const currentTarget = () => card && card.player === net.remotes.get(target) && card.login === card.player.login;
+    const paintVoice = () => {
+      const muted = BL.voice.mutedLocally(target), percent = Math.round(BL.voice.volumeOf(target) * 100), name = nameOf(target);
+      if (card.muted === muted && card.percent === percent && card.name === name) return;
+      card.muted = muted; card.percent = percent; card.name = name;
+      mute.setAttribute("aria-pressed", String(muted));
+      mute.title = `${muted ? "Unmute" : "Mute"} ${name} for me`;
+      mute.setAttribute("aria-label", mute.title);
+      const volume = card.volume, words = `${percent}%`;
+      if (volume.valueAsNumber !== percent) volume.valueAsNumber = percent;
+      volume.style.setProperty("--fill", `${percent / BL.voice.VOLUME_MAX}%`);
+      volume.setAttribute("aria-label", `Volume for ${name}`);
+      volume.setAttribute("aria-valuetext", words);
+      volumeValue.value = words;
+    };
+    const refreshTarget = () => {
+      if (!currentTarget()) return select(0);
+      if (targetName.textContent !== nameOf(target)) {
+        targetName.textContent = nameOf(target);
+        paintVoice();
+      }
+    };
+    const bindTarget = (player) => {
+      if (card) {
+        card.request.abort();
+        card.volume.remove();
+        card.stopVoice(); card.stopRoster();
+        BL.profileIsland.dialog.closeTips();
+        card = null;
+      }
+      zap.hidden = true;
+      if (!player) return;
+      const login = player.login, own = net.characterOf(login, player.id);
+      // A login can spell a different account's reserved character handle.
+      const handle = own?.handle || (BL.characters.get(login) ? null : login);
+      const request = new AbortController();
+      // A drag in progress must not carry over when another finger selects a different Ooga.
+      const volume = document.createElement("input");
+      volume.type = "range"; volume.id = "duel-volume";
+      volume.min = "0"; volume.max = String(BL.voice.VOLUME_MAX * 100); volume.step = "5";
+      volumeValue.before(volume);
+      card = { player, login, handle, request, volume, tips: null, stopVoice: BL.voice.subscribe(paintVoice), stopRoster: net.subscribeRoster(refreshTarget) };
+      const release = () => volume.blur();
+      volume.addEventListener("pointerup", release, { signal: request.signal });
+      volume.addEventListener("pointercancel", release, { signal: request.signal });
+      volume.addEventListener("input", () => {
+        if (!currentTarget()) return;
+        BL.voice.setVolume(player.id, volume.valueAsNumber / 100);
+        // Keep the thumb at the saved level if the local preference list is full.
+        if (volume.valueAsNumber !== card.percent) volume.valueAsNumber = card.percent;
+      }, { signal: request.signal });
+      const body = remotes.body(player.id);
+      face.hidden = !body || player.bodyKind !== "ooga";
+      if (!face.hidden) BL.hud.renderFaceIcon(face, body, null, 72);
       targetName.textContent = nameOf(target);
-      challengeButton.textContent = challenging === target ? "Challenge sent…" : "Challenge";
+      targetName.title = "@" + (handle || login);
+      paintVoice();
+      profileButton.hidden = !handle;
+      if (!handle) return;
+      BL.profileIsland.tipAddresses(handle, request.signal).then(tips => {
+        if (request.signal.aborted || !tips || !currentTarget()) return;
+        card.tips = tips;
+        if (!zap.firstElementChild) zap.prepend(BL.characterProfile.qrMark());
+        zap.hidden = false;
+      });
+    };
+    const showTarget = () => {
+      const player = target && !mine && net.state.duel ? net.remotes.get(target) : undefined;
+      if (card?.player !== player) bindTarget(player);
+      targetBox.hidden = !player;
+      if (!player) return;
+      challengeLabel.textContent = challenging === target ? "Sent…" : "Duel";
       challengeButton.disabled = challenging === target;
       BL.hud.placeMic();
     };
@@ -302,7 +374,7 @@
       duels.clear();
       mine = null; hudBox.hidden = true;
       takeBack();
-      challenging = 0; quiet = 0; closeInvite(); showTarget();
+      target = 0; challenging = 0; quiet = 0; closeInvite(); showTarget();
       for (const a of arrows) a.life = 0;
       for (const s of stuns) if (s.left) endStun(s);
       stopShows();
@@ -372,9 +444,9 @@
       }
       if (op === "refused") {
         if (msg.to === challenging) challenging = 0;
-        showTarget();
         // A blow that could not become a challenge (too far, someone busy) passes without a word.
         if (msg.to === quiet) { quiet = 0; if (target === msg.to) select(0); return; }
+        showTarget();
         BL.hud.toast(REFUSED[msg.reason] || "The duel was refused");
         return;
       }
@@ -417,7 +489,11 @@
       if (!button) return;
       if (e.detail) button.blur();
       const what = button.dataset.duel;
+      if (targetBox.contains(button) && !currentTarget()) return select(0);
       if (what === "challenge") challenge(target);
+      else if (what === "profile" && card.handle) BL.profileOpen(card.handle, { player: target });
+      else if (what === "zap" && card.tips) BL.profileIsland.dialog.openTips(card.tips);
+      else if (what === "mute") BL.voice.muteLocal(target, !BL.voice.mutedLocally(target));
       else if (what === "clear") { if (challenging) { net.sendDuel("cancel"); challenging = 0; } select(0); }
       else if (what === "accept") accept();
       else if (what === "decline") decline();
@@ -444,6 +520,7 @@
       provokeAt = performance.now() + PROVOKE_MS;
       if (invite === id) { accept(); return; }
       if (challenging === id) return;
+      if (target && target !== id) select(0);
       quiet = id; target = id;
       net.sendDuel("challenge", id, "hit");
     };
@@ -671,7 +748,6 @@
       if (unsub) { unsub(); unsub = null; }
       if (challenging) net.sendDuel("cancel");
       lostAll();
-      target = 0; showTarget();
       hudBox.hidden = targetBox.hidden = inviteBox.hidden = true;
       clockKey = noteKey = -2; timeKey = Infinity;
       if (active === api) active = null;

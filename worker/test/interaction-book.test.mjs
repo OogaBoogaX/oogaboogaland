@@ -242,7 +242,7 @@ test("contract: outside authority ignores all hit claims and resolves the admitt
   a.yaw = -Math.PI / 2;
   await swing;
   await invoke(a, { op: "hit", kind: "charged" });
-  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96], [100, 86], [100, 76]]);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96], [100, 90], [100, 73]]);
 });
 
 test("regression: a prior crossing is a miss but a crossing at server fire time survives a delayed peer read", async t => {
@@ -329,13 +329,13 @@ test("rule: fresh swings, honest motion and server elapsed time gate melee damag
   await invoke(a, swing);
   await invoke(a, hit);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90]]);
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 83]]);
   await invoke(a, wind);
   f.advance(800);
   a.generation++;
   await invoke(a, swing);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.at(-1).hp, [100, 80]);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 66]);
   await invoke(a, { t: "pose", x: 20, z: 0 });
   await invoke(a, { t: "pose", x: 1, z: 0 });
   await invoke(a, swing);
@@ -347,7 +347,20 @@ test("rule: fresh swings, honest motion and server elapsed time gate melee damag
   await invoke(a, { op: "relax" });
   await invoke(a, swing);
   await invoke(a, hit);
-  assert.deepEqual(b.ws.at(-1).hp, [100, 70]);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 49]);
+  f.advance(430);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 32]);
+  f.wake();
+  f.advance(420);
+  await invoke(a, swing);
+  await invoke(a, hit);
+  assert.deepEqual(b.ws.at(-1).hp, [100, 32], "a wake keeps the time already borrowed for the backhand");
+  f.advance(200);
+  await invoke(a, swing);
+  await invoke(a, { op: "hit", kind: "swing" });
+  assert.equal(b.ws.at(-1).reason, "defeat");
 });
 
 test("contract: a nearby unblocked viewer recovers HP and both participants independently acknowledge a lost end", async t => {
@@ -373,7 +386,7 @@ test("contract: a nearby unblocked viewer recovers HP and both participants inde
   await invoke(a, { t: "swing" });
   await invoke(a, { op: "hit", kind: "swing" });
   await invoke(c);
-  assert.deepEqual(c.ws.at(-2).hp, [100, 90]);
+  assert.deepEqual(c.ws.at(-2).hp, [100, 83]);
   f.lose();
   await invoke(b, { op: "forfeit" });
   f.wake();
@@ -420,10 +433,10 @@ test("contract: two island sockets share consent, hit limits, current health and
   assert.equal(f.replay().code, "duplicate");
   f.wake();
   await invoke(b);
-  assert.deepEqual(b.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  assert.deepEqual(b.ws.findLast(m => m.op === "hp").hp, [100, 83]);
   a.generation++; a.owner = 2;
   await invoke(a);
-  assert.deepEqual(a.ws.findLast(m => m.op === "hp").hp, [100, 80]);
+  assert.deepEqual(a.ws.findLast(m => m.op === "hp").hp, [100, 83]);
   await invoke(b, { op: "forfeit" });
   assert.equal(a.ws.at(-1).winner, a.id);
   assert.equal(b.ws.at(-1).reason, "forfeit");

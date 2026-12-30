@@ -10698,7 +10698,35 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 .duel-invite { width: min(320px, calc(100vw - 32px)); flex-wrap: wrap; justify-content: center; }
 .duel-hud { flex-direction: column; align-items: stretch; gap: 6px; }
 .duel-target[hidden], .duel-invite[hidden], .duel-hud[hidden], .duel-note[hidden] { display: none; }
-.duel-target-name { font-weight: 700; overflow-wrap: anywhere; }
+.duel-target { flex-direction: row; width: auto; max-height: none; }
+.duel-face { flex: none; width: 36px; height: 36px; }
+.duel-target-name { flex: 1; min-width: 0; max-width: 20ch; margin-right: 4px; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+/* Keep Profile and Duel at the ends as the optional QR shortcut arrives. */
+.duel-actions { display: flex; flex: none; gap: var(--ui-gap); width: 298px; }
+#duel-target .menu-button:not([hidden]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px;
+}
+.duel-actions button { flex: 1; min-width: 0; }
+.duel-target svg { flex: none; width: 18px; height: 18px; }
+.duel-target [aria-pressed="false"] .sound-off, .duel-target [aria-pressed="true"] .sound-on { display: none; }
+.duel-volume { flex: none; width: 210px; grid-template-columns: 44px minmax(0, 1fr) 36px; gap: 8px; padding: 0; }
+.duel-volume output { font-size: 13px; }
+#duel-volume { grid-area: 1 / 2; min-width: 0; height: 44px; touch-action: pan-y; }
+@media (max-width: 960px), (pointer: coarse) {
+  .duel-target { flex-wrap: wrap; gap: var(--ui-gap); padding: 6px; }
+  .duel-target-name { margin-right: 0; }
+  .duel-volume { order: 2; flex-basis: 100%; width: 0; }
+}
+@media (max-width: 760px) {
+  .duel-target { width: min(352px, calc(100vw - 32px)); }
+  .duel-target-name { max-width: none; }
+  .duel-actions { order: 1; width: 100%; }
+  #duel-target .duel-actions .menu-button { flex-basis: auto; gap: 4px; padding-inline: 4px; white-space: nowrap; }
+}
+@media (max-width: 340px) {
+  .duel-actions [data-duel="challenge"] svg, .duel-actions [data-duel="profile"] svg { display: none; }
+  .duel-actions [data-duel="zap"] { flex-grow: 1.3; }
+}
 .duel-invite-text { flex-basis: 100%; margin: 0; text-align: center; font-weight: 700; }
 .duel-button, .duel-yield {
   padding: 6px 12px;
@@ -11503,7 +11531,18 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 #duel-stack .duel-invite .duel-button { flex: 1; min-width: 0; }
 #duel-stack .duel-invite-text { overflow-wrap: anywhere; }
 #duel-stack .duel-decline { background: none; border: 0; }
-#duel-target [data-duel="challenge"] { background: var(--ui-on-face); color: var(--ui-on-text); border: 0; }
+#duel-target [data-duel="challenge"] { background: var(--ui-on-face); color: var(--ui-on-text); }
+.profile-qr-methods:not([hidden]) { display: flex; gap: var(--ui-gap); width: 100%; }
+.profile-qr-methods button { flex: 1; min-height: 44px; padding-inline: 6px; }
+.profile-qr-dialog .profile-title { min-width: 0; overflow-wrap: anywhere; }
+/* Keep the address below the code even in short windows. Let long addresses scroll
+   before shrinking the code further. The method buttons cost one extra row and gap. */
+@media (max-height: 510px) {
+  .profile-qr-dialog .profile-head { padding-block: 4px; }
+  .profile-qr-body { gap: var(--ui-gap); padding-bottom: 8px; }
+  .profile-qr-copy { max-width: max(160px, 100dvh - 176px); }
+  .profile-qr-methods:not([hidden]) + .profile-qr-copy { max-width: max(160px, 100dvh - 226px); }
+}
 :root body .greeter-menu:not(.greeter-tour) { max-width: min(390px, calc(100vw - 24px)); }
 :root body .greeter-menu > .greeter-choice { white-space: normal; min-height: 44px; padding: 6px 12px; text-align: left; }
 :root body .greeter-menu .greeter-menu-title { margin: 0 0 4px; font: 700 15px/1.35 var(--ui-font); letter-spacing: normal; }

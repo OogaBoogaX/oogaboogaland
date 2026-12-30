@@ -30,7 +30,8 @@ export const duel = {
   // What a player's attachment keeps of their duels (room.attachment spreads it).
   saved(p) {
     const d = p.duelRec;
-    return { duelInvite: p.duelInvite || null, duelRec: d ? { id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp.slice(), out: d.out.slice() } : null };
+    return { duelInvite: p.duelInvite || null, duelRec: d ? { id: d.id, a: d.a, b: d.b, x: d.x, z: d.z, at: d.at, hp: d.hp.slice(), out: d.out.slice(),
+      cuts: d.hits ? d.hits.map(({ cut, cutAt, cutLead }) => ({ cut, cutAt, cutLead })) : d.cuts } : null };
   },
   save(room, ...players) { for (const p of players) if (p && room.players.get(p.id) === p) room.saveAttachment(p); },
 
@@ -50,6 +51,16 @@ export const duel = {
       const other = room.players.get(d.a === p.id ? d.b : d.a);
       if (!other || !validRec(other.duelRec) || other.duelRec.id !== d.id) { p.duelRec = null; continue; }
       d.hits = hitBuckets(now);
+      if (d.cuts) {
+        for (let i = 0; i < 2; i++) {
+          const saved = d.cuts[i];
+          if (Number.isInteger(saved?.cut) && saved.cut >= 1 && saved.cut <= 3 && Number.isSafeInteger(saved.cutAt) && saved.cutAt <= now) {
+            const cutLead = Number.isInteger(saved.cutLead) && saved.cutLead >= 0 && saved.cutLead <= R.CUT_SLACK ? saved.cutLead : 0;
+            Object.assign(d.hits[i], { cut: saved.cut, cutAt: saved.cutAt, cutLead });
+          }
+        }
+        delete d.cuts;
+      }
       room.duels.set(d.id, d);
       room.duelSerial = Math.max(room.duelSerial, d.id);
     }
@@ -156,6 +167,10 @@ export const duel = {
     if (!q) return duel.finish(room, d, p.id, "left");
     if (!take(d.hits[side], R.HIT_HZ, R.HIT_BURST, now)) return;
     if (apart(p, q) > R.RANGE[kind] || Math.abs(p.y - q.y) > R.RANGE[kind]) return;
+    if (kind === "swing" || kind === "charged") {
+      kind = R.primaryHit(d.hits[side], now);
+      if (!kind) return;
+    } else d.hits[side].cut = 0;
     const other = 1 - side;
     d.hp[other] = Math.max(0, d.hp[other] - R.DAMAGE[kind]);
     room.broadcast({ t: "duel", op: "hp", id: d.id, hp: d.hp.slice(), by: p.id, kind });

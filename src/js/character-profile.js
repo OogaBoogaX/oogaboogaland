@@ -20,6 +20,7 @@
 // fetches it later). On narrow screens the profile follows the preview, before the island's pet and room controls,
 // collection and moderation. `open`'s `aside` holds personal
 // controls below the public profile (even when it can't load) or after Name in the editor.
+// `openTips` and `closeTips` handle the island's QR shortcut without opening the full profile.
 // Returns `{ open(handle), refresh(handle, equipment), confirmAction, close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now, in the
 // outfit given or the one it had. Reads nothing at load but
@@ -60,12 +61,15 @@
   const SVG = "http://www.w3.org/2000/svg";
   const QR_MARK = "M1 1h6v6H1zM2 2v4h4V2zM3 3h2v2H3zM9 1h6v6H9zM10 2v4h4V2zM11 3h2v2h-2zM1 9h6v6H1zM2 10v4h4v-4zM3 11h2v2H3z"
     + "M9 9h2v2H9zM13 9h2v2h-2zM11 11h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z";
-  const qrButton = (cls, label) => {
-    const b = button(`profile-icon profile-qr ${cls}`);
+  const qrMark = () => {
     const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
     svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "profile-qr-mark");
     path.setAttribute("d", QR_MARK); path.setAttribute("fill", "currentColor"); path.setAttribute("fill-rule", "evenodd");
-    svg.append(path); b.append(svg);
+    svg.append(path);
+    return svg;
+  };
+  const qrButton = (cls, label) => {
+    const b = button(`profile-icon profile-qr ${cls}`, qrMark());
     b.setAttribute("aria-label", `Show ${label} QR code`); b.title = "Show QR code";
     return b;
   };
@@ -302,8 +306,8 @@
       return make("li", "", make("span", "profile-label", label), code, qr);
     };
 
-    // The QR pop-up: one small dialog over the profile, the code a wallet scans for one tip and the address in full,
-    // either copying the address when pressed. Built on first use; Escape, ×, or a press outside it closes it and the profile stays open.
+    // The profile opens one address. The island shortcut names the recipient and lets the visitor switch
+    // between their published addresses in the same dialog. Either the code or the address copies it.
     let qrBox = null, qrText = "";
     const buildQr = () => {
       const box = make("dialog", "profile-dialog profile-qr-dialog");
@@ -316,21 +320,28 @@
       canvas.setAttribute("role", "img");
       const shown = copyOnPress("profile-qr-copy", "address", () => qrText, canvas), status = make("p", "profile-status");
       const code = copyOnPress("profile-qr-text", "address", () => qrText);
-      const body = make("div", "profile-qr-body", shown, status, code, make("p", "profile-tips-note", "Scan with your own wallet, or tap to copy. Nothing is sent from here."));
+      const methods = make("div", "profile-qr-methods");
+      methods.setAttribute("role", "group"); methods.setAttribute("aria-label", "Payment method");
+      const body = make("div", "profile-qr-body", methods, shown, status, code, make("p", "profile-tips-note", "Scan with your own wallet, or tap to copy. Nothing is sent from here."));
       box.append(make("header", "profile-head", title, close), body);
       document.body.append(box);
       close.addEventListener("click", () => box.close());
       box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
       box.addEventListener("keydown", (event) => event.stopPropagation());
       box.addEventListener("keyup", (event) => event.stopPropagation());
-      qrBox = { box, title, canvas, shown, code, status };
+      box.addEventListener("close", () => { if (!box.open) methods.replaceChildren(); });
+      qrBox = { box, title, canvas, shown, code, status, methods, shortcut: false };
     };
-    const showQr = async (key, label, value) => {
+    const showQr = async (key, label, value, recipient = "") => {
       if (!qrBox) buildQr();
       const q = qrBox;
+      q.shortcut = !!recipient;
+      q.methods.hidden = !recipient || !q.methods.childElementCount;
+      for (const choice of q.methods.children) choice.setAttribute("aria-pressed", String(choice.dataset.method === key));
       qrText = value;
-      q.title.textContent = `${label} QR code`;
+      q.title.textContent = recipient ? `${q.methods.hidden ? label : "Zap"} · @${recipient}` : `${label} QR code`;
       q.code.textContent = value;
+      delete q.shown.dataset.flash; delete q.code.dataset.flash;
       q.shown.hidden = true; q.status.textContent = "Loading…";
       q.canvas.setAttribute("aria-label", `QR code for ${value}`);
       if (!q.box.open) q.box.showModal();
@@ -341,6 +352,20 @@
       BL.qr.drawTo(q.canvas, SCHEME[key] + value, { scale: 8, light: "#ffffff" });
       q.shown.hidden = false; q.status.textContent = "";
     };
+    const openTips = (tips) => {
+      if (!qrBox) buildQr();
+      const available = TIPS.filter(([key]) => tips[key]);
+      const pick = ([key, label]) => showQr(key, label, tips[key], tips.handle);
+      qrBox.methods.replaceChildren();
+      if (available.length > 1) for (const method of available) {
+        const choice = button("menu-button", method[1]);
+        choice.dataset.method = method[0];
+        choice.addEventListener("click", () => pick(method));
+        qrBox.methods.append(choice);
+      }
+      return pick(available[0]);
+    };
+    const closeTips = () => { if (qrBox?.shortcut && qrBox.box.open) qrBox.box.close(); };
 
     // The editor: built afresh from the profile each time it opens, so nothing it shows is saved until Save.
     let fields = null, start = "";
@@ -660,7 +685,7 @@
       showPreview();
       return true;
     };
-    return { open, refresh, dirty, confirmAction, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, openTips, closeTips, refresh, dirty, confirmAction, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
-  BL.characterProfile = { create };
+  BL.characterProfile = { create, qrMark };
 })();

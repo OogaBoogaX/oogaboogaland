@@ -42,7 +42,7 @@
   // the left stick also presses the d-pad's places, for games that read only arrow keys.
   const FOOT = [
     stick("move", "Move", "click to run", 0), stick("look", "Look and aim", "", 1),
-    native("act", "Jump · use · climb", "Space", ["a"]), native("fire", "Fire · swing", "hold to charge", ["rt"]),
+    native("act", "Jump · use · climb", "Space", ["a"]), native("fire", "Fire · swing", "hold to charge in Valhodl", ["rt"]),
     native("aim", "Aim down sights", "", ["lt"]), native("bash", "Strike with rifle", "combat", ["b"]),
     native("back", "Not now · back", "lobbies", ["b"]),
     native("reload", "Swap magazine", "", ["x"]), native("swapWeapon", "Switch weapon", "", ["y"]),

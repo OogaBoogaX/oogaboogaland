@@ -13148,6 +13148,7 @@
     shared.lounge = headquarters.lounge;
     shared.headCeiling = (x, z, feet) => ceilingAt(x, z, feet + 0.02, null, false, false);
     shared.weaponsEnabled = true;
+    shared.primaryCombo = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;
     shared.autoLedgeJump = cave => !(cloudHopper?.active && cave === cloudHopper.actor);

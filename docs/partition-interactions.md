@@ -158,11 +158,11 @@ It never blocks incoming damage or freezes the player. A reconnect or Room
 wake reinitializes this in-memory check. It bounds implausible movement without
 replacing the physics simulation or verifying every client input.
 
-Club damage needs a distinct, rate-admitted swing in the last 250 ms. A
-numbered home measures the time between `wind` and release. A cancelled,
-shorter than 740 ms or stale windup gives ordinary damage at most. Renewals
-cannot carry a windup onto a replacement socket or a new owner. A rifle bash
-uses its own 280 ms recovery and needs no club windup. The resolver checks
+Club damage needs a distinct, rate-admitted swing in the last 250 ms.
+The writer counts each fighter’s consecutive accepted cuts using the
+[shared duel rules](auth-and-presence.md#duels). Only the third earns
+double damage. Older pages can still send `wind`, `relax` and `charged`
+without changing that count or bonus. A rifle bash has its own 280 ms recovery. The resolver checks
 3.2 m horizontal and 1.8 m vertical reach before applying melee damage.
 
 The staging writer checks torso to muzzle, muzzle to first contact and melee

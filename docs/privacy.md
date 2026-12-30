@@ -22,7 +22,7 @@ memory until the visitor leaves. The room keeps the last 100 accepted texts with
 to recognize retries, clearing them when the room ends. It never saves a transcript or replays messages to
 new arrivals. The Commons has a separate audience and draft.
 
-A signed-in player's Character Profile, whatever of it they chose to publish (display name, bio, sayings, Nostr npub, links and Bitcoin tip details: an LNURL or Lightning Address, an on-chain address, a Silent Payments address), is kept in D1 (`player_profiles`, by account id, with its Ooga's handle and a revision) and shown to anyone who opens that Ooga's profile, signed in or not, with the account's island display name (which elsewhere only signed-in players see). It is read through the account that owns the Ooga now, never by a handle it once held, so a GitHub login given up and taken by someone else shows nothing of the old owner's; it is removed with the account. Nothing in it is sent anywhere else, and no payment is ever made from it.
+A signed-in player's Character Profile, whatever of it they chose to publish (display name, bio, sayings, Nostr npub, links and Bitcoin tip details: an LNURL or Lightning Address, an on-chain address, a Silent Payments address), is kept in D1 (`player_profiles`, by account id, with its Ooga's handle and a revision) and shown to anyone who opens that Ooga's profile, signed in or not, with the account's island display name (which elsewhere only signed-in players see). It is read through the account that owns the Ooga now, never by a handle it once held, so a GitHub login given up and taken by someone else shows nothing of the old owner's; it is removed with the account. The island also reads this public profile when another player becomes your duel target. Zap sats shows their published Lightning, on-chain or Silent Payments address as a QR code generated in your browser. You can copy the address or scan it with your own wallet. The island sends no profile details to a payment service and makes no payment.
 
 A signed-in player's achievements are kept in D1 by account id: each one earned and when (`player_achievements`), and how far they are toward one, such as which lesson pages of the EntropyLab hall they have opened, whether they have started a sweep of it, and when each was last added to (`achievement_steps`). What they earned and the date show to anyone who opens their Ooga's profile, signed in or not; their progress is answered to them alone. Nothing is kept for a signed-out visitor, nothing is kept in the browser, and both go with the account.
 
@@ -296,12 +296,14 @@ addresses are absent from this activity list.
 
 ## Outside interaction pilot
 
+An active duel keeps each fighter’s current cut, last accepted cut time and timing allowance used with the health bars on both socket attachments. They expire with the duel. Other players see the current swing and its progress through the existing pose updates.
+
 The separately gated staging duel service checks a pair of outside players'
 current positions and movement leases through private Room calls. Nearby
 outside observers can see visible pairs, flags, health and results. Invitations
 and result acknowledgements stay private. Its staging SQLite records contain account
 and session IDs, an outgoing challenge (30 seconds) or the accepted flag,
-health, timing, rate counters and result revision (at most 183 seconds).
+health, timing, current cut, rate counters and result revision (at most 183 seconds).
 The result, participant IDs and pending acknowledgement session IDs expire
 after 30 seconds. Each acknowledgement clears its session ID. The page keeps
 up to 64 result IDs during a hub visit to prevent repeated effects. Individual position

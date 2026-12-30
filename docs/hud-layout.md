@@ -17,7 +17,7 @@ If loading fails, the visitor can still retry or reload.
   Ooga; `profile-island.js`); on a touch screen the carry/combat target; then the jetpack and one square weapon button).
   The button shows the Ooga's own melee item or the rifle. The tiny magazine shows the same bananas as the held AK.
   The number in the upper-right corner gives the exact rounds left. Tap or click to switch. Holding the mouse on the
-  icon fires or charges a swing. The matching square beside the rifle shows one or two spare magazines, fullest
+  icon fires the rifle or winds up a swing. In the Hub, release to strike and repeat to chain three cuts. The matching square beside the rifle shows one or two spare magazines, fullest
   first, with a round count for each. Tap it to swap in the fullest spare.
   The row sits beside the rail when it fits and under it when it doesn't (all of it where not even its first two buttons fit). Where the place has its own strip of buttons (its
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
@@ -29,7 +29,13 @@ If loading fails, the visitor can still retry or reload.
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it.
 - **Top centre** starts level with the rail, inside the safe area. Music or Room controls comes first,
-  followed by the microphone note, pet control and duel controls. Each line centres where it fits
+  followed by the microphone note, pet control and player or duel controls. Selecting another player's
+  Ooga shows their name, Profile, Duel and a speaker button to mute them for yourself. The slider beside
+  the speaker changes their voice volume for you and shares the setting with their profile. On touch
+  and narrow screens, the speaker, slider and percentage stay together below the actions. Zap sats appears
+  between Profile and Duel when the player's profile lists a valid Bitcoin tip address. The QR dialog
+  keeps the payment choices above the code and the address below it, even in short windows.
+  On phones the labelled actions sit below the name and close button. Each line centres where it fits
   between equipment and rail or drops under the controls. On touch screens the optional corner map
   stays below the visible actions. The folded action leaves room for the drawer.
   Opening Room controls covers the muted reminder until the card folds again.
@@ -117,9 +123,9 @@ If loading fails, the visitor can still retry or reload.
 - **The bottom** keeps only what is pressed: the Space action, and on a touch screen the move stick. A drag
   looks, so where an Ooga is driven there is no look stick: the Space action (JUMP and the rest) stands centred in its
   place under the right thumb. Shoot! or Hit! stands under it in carry and combat, the pair centred on the same middle (dark
-  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
+  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or wind up (the
   club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
-  button is. Lifting another finger leaves the attack held. In Valhodl, Hit! uses the weapon selected in the yard
+  button is. Lifting another finger leaves the attack held. In the Hub, release Hit! for each cut. In Valhodl, Hit! uses the weapon selected in the yard
   or the halls. Both buttons rise with the stick over an open drawer. Ooga Orbit and
   Ooga Drop keep the right stick, which flies them.
 

@@ -40,13 +40,23 @@
     const c = BL.characters.get(handle);
     return c ? { handle: c.handle, display: c.display || c.handle, revision: 0, equipment: null } : null;
   };
-  const load = async (handle, update = false) => {
+  const load = async (handle, update = false, signal) => {
     if (!served || !net.state.backend) return update ? null : local(handle);
     try {
-      const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
+      const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store", signal });
       const data = res.ok ? await res.json() : null;
       return data && data.profile ? data.profile : update ? null : local(handle);
     } catch { return update ? null : local(handle); }
+  };
+  // The selected player's shortcut uses only an exact public profile match. Never infer a tip from
+  // a display name, the body being driven or a local character file.
+  const tipAddresses = async (handle, signal) => {
+    if (!HANDLE.test(handle)) return null;
+    const profile = await load(handle, true, signal);
+    if (typeof profile?.handle !== "string" || profile.handle.toLowerCase() !== handle.toLowerCase()) return null;
+    const P = BL.profilePolicy;
+    const lnurl = P.lnurl(profile.lnurl), onchain = P.onchain(profile.onchain), silent = P.silentPayment(profile.silent);
+    return lnurl || onchain || silent ? { handle: profile.handle, lnurl, onchain, silent } : null;
   };
   const askX = (method) => fetch("/auth/x/link", { method, credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
   const X = {
@@ -592,5 +602,5 @@
     show();
     if (lead && !shown && !net.state.resolved) stop = net.subscribe(show);
   };
-  BL.profileIsland = { dialog, readSayings, xReturned, updateChat };
+  BL.profileIsland = { dialog, tipAddresses, readSayings, xReturned, updateChat };
 })();
