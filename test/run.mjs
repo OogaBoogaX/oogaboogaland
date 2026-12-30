@@ -51833,32 +51833,42 @@ scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("r
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
 // The new layout's phone screen (the one visitors get) with a block held, upright, sideways and narrow: Drop, the scores and
 // gauges, and the clock stand clear of each other, the weapons and the thumb buttons, and the thumb buttons of the map.
-scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, steps: [{ name: "block phone held block", why: "regression: the score strip covered Drop, the clock covered Sprint and Jet, and sideways the weapons covered the clock and the map stood under Jump and Throw", run: async b => {
+scene("block", { label: "block phone held", query: "ui=next", opts: PHONE_SIZE, steps: [{ name: "block phone held block", why: "regression: the score strip covered Drop, the clock covered Sprint and Jet, sideways the weapons covered the clock and the map stood under Jump and Throw, and upright the weapons and the big words stood over the middle of the view, where the visitor aims", run: async b => {
   if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
   const rows = [];
   // Each size with the panels at their shortest and their longest: the block alone, a rival away with yours where you can
   // still score, and that with a power-up running.
-  for (const [width, height] of [[375,812],[430,932],[320,568],[812,375],[740,360],[667,375],[640,360]]) for (const state of width === 320 ? ["held"] : ["held", "still", "power"]) {
+  for (const [width, height] of [[375,812],[430,932],[390,664],[320,568],[812,375],[844,340],[740,360],[667,375],[640,360]]) for (const state of width === 320 ? ["held", "app"] : width < height ? ["held", "still", "power", "app"] : ["held", "still", "power"]) {
     await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
     rows.push({ width, height, state, bad: await b.evaluate(`(async () => {
       const D=__ooga.block;D.start(604);D.sim.prep=0;const a=D.sim.actors[0];Object.assign(a,{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:60,carrying:"red"});Object.assign(D.sim.flags.red,{state:"carried",carrier:0});
-      if("${state}"!=="held"){const s=D.sim,t=s.actors.find(o=>o.team==="red");for(const o of s.actors)if(o.id)Object.assign(o,{bot:false,x:18,z:o.id*2,y:0,flight:0});s.anyTime=true;t.carrying="blue";Object.assign(s.flags.blue,{state:"carried",carrier:t.id});if("${state}"==="power")a.monkeys=20}
-      __ooga.advance(.05,1/60);const words=document.getElementById("block-own").textContent+" "+document.getElementById("block-power-word").textContent,want={held:/^home/,still:/still score/,power:/still score.*Monkeys/}["${state}"];
-      const note=document.getElementById("block-notice");note.hidden=false;note.textContent="Your side holds both blocks. Bring one home";document.querySelectorAll("#block-feed li").forEach(l=>{l.textContent="CLANKERBILL splatted PORTLANDHODL"});
+      if("${state}"!=="held"&&"${state}"!=="app"){const s=D.sim,t=s.actors.find(o=>o.team==="red");for(const o of s.actors)if(o.id)Object.assign(o,{bot:false,x:18,z:o.id*2,y:0,flight:0});s.anyTime=true;t.carrying="blue";Object.assign(s.flags.blue,{state:"carried",carrier:t.id});if("${state}"==="power")a.monkeys=20}
+      __ooga.advance(.05,1/60);const words=document.getElementById("block-own").textContent+" "+document.getElementById("block-power-word").textContent,want={held:/^home/,app:/^home/,still:/still score/,power:/still score.*Monkeys/}["${state}"];
+      const note=document.getElementById("block-notice");note.hidden=false;note.textContent="Fortify! Crate places one · Lift picks up and stacks";document.querySelectorAll("#block-feed li").forEach(l=>{l.textContent="CLANKERBILL splatted PORTLANDHODL"});
       const box=q=>document.querySelector(q).getBoundingClientRect(),apart=(p,q)=>{const m=box(p),n=box(q);return m.width>0&&n.width>0&&(m.right<=n.left+1||n.right<=m.left+1||m.bottom<=n.top+1||n.bottom<=m.top+1)};
       const strip=["#block-drop","#block-strip .race-hud-left","#block-strip .race-hud-right"],rest=["#block-tools .block-slots","#block-tools .block-actions","#act","#block-paint"];let bad;
+      // Upright once more as the installed app stands, its thumb controls lower by what the browser's bars took.
+      const app="${state}"==="app";document.documentElement.style.setProperty("--home-chrome",app?"36px":"0px");
       // The button row takes a few frames to settle after a turn of the screen (hud.js \`scheduleBanner\`).
       for(let n=0;n<30&&(!bad||bad.length);n++){await new Promise(requestAnimationFrame);bad=[];
         strip.forEach((p,i)=>{for(const q of [...strip.slice(i+1),...rest])if(!apart(p,q))bad.push(p+" under "+q)});
         for(const e of document.querySelectorAll("#block-strip .race-hud,#block-strip .race-hud *")){const p=e.closest(".race-hud").getBoundingClientRect(),q=e.getBoundingClientRect();if(q.width&&(q.right>p.right+1||q.bottom>p.bottom+1||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=="inline"))bad.push("words out of their panel: "+(e.id||e.className))}
         if(!want.test(words))bad.push("words "+words);
+        const big=document.getElementById("block-center");big.hidden=false;big.textContent="BUILD 17";
+        for(const q of ["#block-map","#block-tally","#block-notice","#block-tools .block-actions",...strip.slice(1)])if(!apart("#block-center",q))bad.push("the big words over "+q);
+        for(const e of document.querySelectorAll("#block-tools button")){const q=e.getBoundingClientRect();if(q.width&&Math.abs(q.x+q.width/2-innerWidth/2)<q.width/2+60&&Math.abs(q.y+q.height/2-innerHeight/2)<q.height/2+40)bad.push((e.title||e.textContent)+" over the aim")}
+        if(!apart("#block-tally","#block-tools .block-slots"))bad.push("the tally under the weapons");
+        // The weapons as the chosen one stands, grown; and nothing under a thumb moves as Throw and Ride come and go.
+        for(const p of ["#act","#block-paint"]){if(!apart(p,"#block-tools .block-actions"))bad.push(p+" on Crate");for(const e of document.querySelectorAll(".block-slots button")){const m=box(p),r=e.getBoundingClientRect(),grow=r.width<46?5:0;if(m.left<r.right+grow&&r.left-grow<m.right&&m.top<r.bottom&&r.top-(grow&&14)<m.bottom)bad.push(p+" on "+e.title)}}
+        const still=[...document.querySelectorAll('.block-slots button,.block-tool-crate')],passes=[...document.querySelectorAll(".block-tool-pass")],was=passes.map(e=>e.disabled),spots=[true,false].map(off=>{for(const e of passes)e.disabled=off;return still.map(e=>Math.round(e.getBoundingClientRect().x)).join()});
+        passes.forEach((e,i)=>{e.disabled=was[i]});if(spots[0]!==spots[1])bad.push("Throw and Ride move the other buttons");
         for(const q of ["#act","#block-paint"])if(!apart("#block-map",q))bad.push("#block-map under "+q);
         for(const p of strip.slice(1))for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])if(!apart(p,q))bad.push(p+" under "+q);
         if(innerWidth>innerHeight)for(const q of ["#block-map","#block-feed","#block-tally","#block-notice"])for(const r of rest)if(!apart(q,r))bad.push(q+" under "+r);
         for(const q of [...strip,...rest]){const r=box(q);if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)bad.push(q+" off the screen")}}
       return bad; })()`) });
   }
-  record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other", rows.every(r => !r.bad.length), JSON.stringify(rows));
+  record("block phone: with a block held, upright, sideways and narrow, Drop, the gauges, the clock, the weapons, the map and the thumb buttons stand clear of each other, the big words clear of the panels, nothing to press over the aim, and nothing moving as Throw and Ride come and go, in a browser and in the installed app", rows.every(r => !r.bad.length), JSON.stringify(rows));
 } }] });
 // Paused, and Help open, on every phone shape: the words are a small plate where the weapons were, Help fits and scrolls.
 scene("block", { label: "block phone pause", opts: PHONE_SIZE, steps: [{ name: "block phone pause", why: "regression: the pause message stood a word a line over the whole screen", run: async b => {

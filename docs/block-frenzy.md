@@ -349,7 +349,7 @@ page-wide mute (`sound.js`: Menu → Sound and M when voice is off). Keys only B
 | Q / E, ← / → | Turn; the chase camera swings round behind |
 | X, or a click on the view | Capture the mouse to turn and aim (the island's combat look); X again or Escape lets go |
 | Left click or Enter | Throw the chosen tool at the crosshair (the crate, when holding one) |
-| U | Hide or show the weapons bar (its handle drags it; both remembered on this device; on touch it stays put) |
+| U | Hide or show the weapons bar (its handle drags it; both remembered on this device; on touch it stays put, and on a phone it always shows) |
 | 8, R | With the grappling hook found: 8 picks it (then click fires), R fires it at the crosshair; press again, or jump, to let go |
 | 1 to 7, G | Pick a weapon (paint, grenade, rocket, net, sniper rifle, Golden Dual AKs once won, Ooga AK); G steps through the ones you can use |
 | Right click | Aim, as the island's precision aim: held, the view narrows; with the sniper rifle out it brings up the scope and steps it in (four steps); in the Island view it returns to the chase camera |
@@ -415,9 +415,10 @@ grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
 play and results at portrait, landscape and narrow sizes, including a real touch event on Fire and the
-shared controls reference. Jump and Fire sit together under the right thumb. Upright, the weapons bar is above them,
-the clock and block states stand under the scores and gauges, and the notice is along the bottom. Sideways, the weapons
-bar is along the bottom between the move stick and that pair, with the map left of the pair and the tally beside it. The
+shared controls reference. Jump and Fire sit together under the right thumb. The weapons stand in one row along the bottom, so nothing to press is
+over the aim, and Throw and Ride show only while they can be used, without moving the others. Upright, Crate and Lift are in a row over Jump, the
+clock and block states stand under the scores and gauges, and the notice is over Crate. Sideways, the weapons are between
+the move stick and the thumb pair with Crate and Lift beside or under them, the map left of the pair and the tally beside it. The
 feed, map and tally start under the lower of the two panels (`--block-strip-bottom`, set by `scene-block.js` as their
 size changes), so longer words push them down. A check measures it with a block held, in the "you can still score" state
 and with a power-up running.

@@ -726,9 +726,41 @@ body[data-active-scene="block"] .view-hud {
   .block-feed li:nth-child(3) { display: none; }
 }
 
-/* The notice goes under the thumb controls, where the screen has the room. */
-@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (min-height: 641px) {
-  #block-notice { bottom: calc(8px + var(--safe-bottom)); box-sizing: border-box; width: max-content; }
+/* The middle of the view, where the visitor aims, stays clear: the weapons stand in one row along the foot, and Throw and
+   Ride show only while they can be used. The bar covers nothing there, so it has no button to hide it. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
+  .block-tools {
+    left: 0; right: 0; bottom: calc(8px + var(--safe-bottom)); transform: none; box-sizing: border-box; max-width: none; pointer-events: none;
+    padding-inline: calc(var(--block-bar-side) + var(--safe-left)) calc(var(--block-bar-side) + var(--safe-right));
+  }
+  .block-tools button { pointer-events: auto; }
+  .block-bar-tabs { display: none; }
+  .block-tools[data-min="true"] .block-slots, .block-tools[data-min="true"] .block-actions { display: flex; }
+  .block-slots { flex-wrap: nowrap; width: 100%; margin-top: 0; }
+  .block-slots button { flex: 0 1 44px; min-width: 0; height: 44px; }
+  .block-slot-icon { width: min(36px, 92%); }
+  .block-tool-name { margin-bottom: 14px; padding: 0 6px; font-size: 11px; line-height: 16px; }
+  .block-tool-pass:disabled { visibility: hidden; }
+  #block-center:not([data-paused]) { box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); font-size: 40px; line-height: 1.1; text-align: center; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  #block { --block-bar-side: 8px; }
+  /* In the installed app the thumb controls come down where the browser's bars were, but not onto the weapons. */
+  body[data-active-scene="block"] :is(#block, .joysticks, .bottom-hud) { --stick-bottom: calc(max(72px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom)); }
+  /* Crate and Lift stand in a row over Jump, and Throw and Ride join them on the left, so neither moves. */
+  .block-tool-pass:disabled { display: none; }
+  .block-actions {
+    position: absolute; right: calc(10px + var(--safe-right)); flex-flow: row-reverse nowrap;
+    bottom: calc(var(--stick-bottom) - var(--safe-bottom) + var(--stick-size) / 2 + 56px);
+  }
+  /* The page's messages stand over the notice. */
+  body[data-thumbs]:has(.block-paint[data-shown="paint"]) .message-feed {
+    bottom: calc(max(72px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) / 2 + 152px);
+  }
+  #block-notice { bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 + 116px); box-sizing: border-box; width: max-content; }
+  /* Under the map. */
+  #block-center:not([data-paused]) { top: max(34%, calc(var(--block-below) + 146px)); }
 }
 
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 380px) {
@@ -770,7 +802,7 @@ body[data-active-scene="block"] .view-hud {
 }
 
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
-  #block-center[data-paused] { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 14px + var(--safe-bottom)); max-width: calc(100% - 24px); }
+  #block-center[data-paused] { bottom: calc(var(--stick-bottom) + var(--stick-size) + 14px); max-width: calc(100% - 24px); }
 }
 
 @media (pointer: coarse) and (max-width: 340px), (pointer: coarse) and (max-height: 340px) {
@@ -780,10 +812,11 @@ body[data-active-scene="block"] .view-hud {
 /* Sideways: the two panels share a row, the weapons bar stands along the bottom between the move stick and the Jump and
    Fire pair, the map left of the pair, and the notice between the feed and the tally. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) {
-  #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); }
+  #block { --block-map-right: calc(var(--stick-size) + 28px); --block-feed-width: min(260px, 50vw - 134px); --block-bar-side: calc(var(--stick-size) + 22px); }
+  body[data-thumbs]:has(.block-paint[data-shown="paint"]) .message-feed { bottom: calc(114px + var(--safe-bottom)); }
+  #block-center:not([data-paused]) { left: calc(50% - 28px); top: calc(var(--block-below) + 86px); font-size: min(32px, 4.6vw); }
   #block-strip:not([hidden]) { justify-content: space-between; padding: calc(64px + var(--safe-top)) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
   #block-strip > .race-hud-right { flex: none; max-width: 50%; }
-  .block-tools { bottom: calc(10px + var(--safe-bottom)); width: max-content; max-width: calc(100% - 232px); }
   .block-feed { max-width: var(--block-feed-width); }
   .block-map { width: 62px; height: 104px; }
   #block-notice {
@@ -798,19 +831,19 @@ body[data-active-scene="block"] .view-hud {
   .block-slots { gap: 2px; }
 }
 
-/* Short portrait phones need the tally below the sticks, not over the look pad. */
-@media (pointer: coarse) and (max-width: 520px) and (min-height: 481px) and (max-height: 640px) {
-  .block-tally {
-    top: auto;
-    bottom: calc(16px + var(--safe-bottom));
-    left: calc(12px + var(--safe-left));
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    min-height: 44px;
-    text-align: center;
-    align-content: center;
-  }
-  .block-tally span { grid-row: 1; }
-  .block-tally b { grid-row: 2; text-align: center; }
+/* A wide phone on its side has the room for the weapons and the four buttons in one row; a shorter one stacks them. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 480px) and (min-width: 920px) {
+  .block-tools { flex-direction: row; align-items: flex-end; justify-content: center; }
+  .block-slots { flex: 0 1 auto; width: auto; }
+  .block-slots button { width: 40px; flex-basis: 40px; }
+  .block-actions { flex: none; }
+  .block-actions button { min-height: 44px; }
+}
+
+/* A short upright phone fits the big words left of the tally, and the notice between the map and Crate. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) and (max-height: 700px) {
+  #block-center:not([data-paused]) { left: calc((100% - var(--block-map-right) - 134px) / 2); top: calc(var(--block-below) + 44px); max-width: calc(100% - var(--block-map-right) - 150px); font-size: 26px; }
+  #block-notice { left: calc(10px + var(--safe-left)); transform: none; max-width: calc(100% - var(--block-map-right) - 88px); padding: 5px 8px; letter-spacing: 0; }
 }
 
 /* On a wide screen Block Frenzy's board sits on the left, leaving the right for the Ooga on show, with its name
