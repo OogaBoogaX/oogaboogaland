@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
+import { PAGE as INSPECT_PAGE } from "../src/inspect-page.js";
 import { TOPOLOGY_PAGE } from "../src/topology-page.js";
 import { absorb, cleanReport, LIMITS, STALE_MS } from "../src/inspector-logic.js";
 
@@ -25,6 +26,7 @@ function page(objects, events = []) {
   const send = msg => socket.onmessage({ data: JSON.stringify({ now: clock, events: [], ...msg }) });
   send({ t: "snapshot", objects, events, limits: LIMITS });
   return { elements, text: id => words(elements[id].innerHTML),
+    focus(id) { document.activeElement = elements[id]; },
     choose(id) { elements.player.value = String(id); elements.player.listeners.change(); },
     update(at, upsert = [], lines = [], remove = []) { clock = at; send({ t: "update", upsert, remove, events: lines }); } };
 }
@@ -46,6 +48,43 @@ test("contract: a player the link does not deliver is named, once every server h
   const [one, two] = crowd(START + 23000, 2);
   p.update(START + 23000, [one, two, room("island:3", [player(5, 3, { across: 4 })], START + 23000)]);
   assert.match(p.text("places"), /5 players.*Checking/);
+  // So does one player in another's place, though the old report's count is the right number.
+  const pair = (at, other) => [room("island:1", [player(1, 1, { across: 1 })], at), room("island:2", [player(other, 2, { across: 1 })], at)];
+  const q = page(pair(START, 2));
+  q.update(START + 6000, pair(START + 6000, 2));
+  assert.match(q.text("places"), /All linked/);
+  q.update(START + 7000, [pair(START + 7000, 3)[1]]);
+  assert.match(q.text("places"), /Checking/);
+  q.update(START + 13000, pair(START + 13000, 3));
+  assert.match(q.text("places"), /All linked/);
+  assert.match(page([room("island:1", [], START, { players: 1 })]).text("places"), /Waiting for the servers/);
+});
+
+test("regression: neither page's script names a global the browser's window keeps read-only", () => {
+  // Assigning one throws in strict mode, which stopped both pages before they connected. Node has no window to throw.
+  const kept = ["caches", "clientInformation", "closed", "cookieStore", "credentialless", "crossOriginIsolated", "crypto", "customElements", "document",
+    "documentPictureInPicture", "fence", "history", "indexedDB", "isSecureContext", "launchQueue", "localStorage", "location", "navigation", "navigator",
+    "originAgentCluster", "sessionStorage", "sharedStorage", "speechSynthesis", "styleMedia", "top", "trustedTypes", "window"];
+  for (const html of [INSPECT_PAGE, TOPOLOGY_PAGE]) {
+    const script = [...html.matchAll(/<script [^>]+>([\s\S]*?)<\/script>/g)].at(-1)[1];
+    const names = [...script.matchAll(/^(?:var|let|const|function) .*$/gm)].flatMap(([l]) => [...l.matchAll(/(?:^(?:var|let|const|function)|,) ([\w$]+)(?= ?[=(,;])/g)].map(m => m[1]));
+    assert.ok(names.includes("socket") && names.includes("pinger") && names.includes("onLost") && names.includes("render"));
+    assert.deepEqual(names.filter(n => kept.includes(n)), []);
+  }
+});
+
+test("rule: a line leaves an open page a day after its event, and one sent twice counts once", () => {
+  const DAY = 86400000, move = line(2, "move", 1, START - 1000, { from: "island:1", to: "arcade", home: "island:1", result: "arrived", ms: 40 });
+  const p = page([], [line(1, "join", 1, START - 2000, {}), move]);
+  p.choose(1);
+  p.update(START, [], [move]);
+  assert.match(p.text("tiles"), /1 moves, last hour/);
+  assert.match(p.elements.player.innerHTML, /ooga1/);
+  // The list still has the keyboard: what has expired goes all the same.
+  p.focus("player");
+  p.update(START + DAY);
+  assert.doesNotMatch(p.elements.player.innerHTML, /ooga1/);
+  assert.match(p.text("journey"), /No lines kept/);
 });
 
 test("rule: the check leaves out whoever is held, elsewhere, off the link, without an Ooga or between scenes", () => {

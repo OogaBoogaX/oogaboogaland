@@ -276,7 +276,7 @@ function markMass() {
 }
 
 function renderLog() {
-  S.events = S.events.filter(function (e) { return e.at > now() - 86400000; });
+  expire();
   var q = $("filter").value.trim().toLowerCase(), drops = $("drops").checked, html = "", shown = 0;
   for (var i = S.events.length - 1; i >= 0 && shown < 500; i--) {
     var e = S.events[i], d = describe(e);
@@ -396,7 +396,7 @@ function apply(msg) {
   render();
 }
 
-closed = function () { $("authorities").hidden = true; };
+onLost = function () { $("authorities").hidden = true; };
 $("filter").addEventListener("input", renderLog);
 $("drops").addEventListener("change", renderLog);
 $("read-owners").addEventListener("click", function () {

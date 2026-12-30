@@ -1,6 +1,6 @@
 // What the Inspector's two pages share (inspect-page.js at /inspect, topology-page.js at /topology): the palette and the
 // parts both draw, the appearance switch, the feed at /api/inspect/ws with its rows and log in `S`, and the wording of a
-// log line. Text for a page's own nonced style and script. A page defines `apply(msg)`, may set `closed`, and calls
+// log line. Text for a page's own nonced style and script. A page defines `apply(msg)`, may set `onLost`, and calls
 // `connect()`.
 import { STALE_MS } from "./inspector-logic.js";
 
@@ -128,32 +128,39 @@ function describe(e) {
   }
 }
 
-// The feed's snapshot or update into S. Each page's own apply() calls it, then draws.
+// The Inspector deletes a line a day after its event without telling open pages, so each page drops it too, as it draws.
+function expire() { var from = now() - 86400000; S.events = S.events.filter(function (e) { return e.at > from; }); }
+
+// The feed's snapshot or update into S, handing back an update's new lines. Each page's own apply() calls it, then draws.
+// A page that connects while the Inspector holds a batch gets those lines twice: in the snapshot, then in the update.
 function merge(msg) {
   if (msg.t === "snapshot") {
     S.objects = new Map(); S.events = msg.events.slice(); S.limits = msg.limits; S.you = msg.you;
     msg.objects.forEach(function (row) { S.objects.set(row.key, row); });
-    return;
+    return [];
   }
   msg.remove.forEach(function (key) { S.objects.delete(key); });
   msg.upsert.forEach(function (row) {
     var prev = S.objects.get(row.key);
     if (!prev || row.lastSeen >= prev.lastSeen) S.objects.set(row.key, row);
   });
-  S.events = S.events.concat(msg.events);
+  var held = new Set(S.events.map(function (e) { return e.id; })), lines = msg.events.filter(function (e) { return !held.has(e.id); });
+  S.events = S.events.concat(lines);
   if (S.events.length > 500) S.events = S.events.slice(-500);
+  return lines;
 }
 
 var socket = null, retry = 0, pinger = 0;
 function setFeed(text, cls) { var el = $("feed"); el.textContent = text; el.className = "pill " + cls; }
-var closed = null;
+// What a page does when its feed drops. Not called closed: that is the window's own, and read-only.
+var onLost = null;
 function connect() {
   setFeed(retry ? "Reconnecting" : "Connecting", "warn");
   socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/inspect/ws");
   socket.onopen = function () { retry = 0; setFeed("Live", "ok"); pinger = setInterval(function () { if (socket.readyState === 1) socket.send("ping"); }, 30000); };
   socket.onmessage = function (ev) { if (ev.data === "pong") return; apply(JSON.parse(ev.data)); };
   socket.onclose = function (ev) {
-    if (closed) closed();
+    if (onLost) onLost();
     clearInterval(pinger);
     if (ev.code === 4000) { setFeed("Not allowed", "bad"); return; }
     setFeed("Reconnecting", "warn");

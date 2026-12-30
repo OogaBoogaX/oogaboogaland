@@ -63,7 +63,7 @@ select { font: inherit; padding: 7px 14px; border-radius: 999px; border: 0; box-
   <section class="log" id="journey"></section>
   <h2>Needs a look</h2>
   <section class="list" id="health"></section>
-  <p class="note">This is what each object last said of itself, not Cloudflare's view. Objects report every second while this page is open and players are active, and less often when nothing happens. Game servers report how many are connected, not who. The movement link's own objects do not report here. The log behind journeys and moves holds the last 500 lines for at most 24 hours, so a busy hour can push older ones out. A place shows only whether players are sent to each other, not whether their pages drew them.</p>
+  <p class="note">This is what each object last said of itself, not Cloudflare's view. Objects report every second while this page is open and players are active, and less often when nothing happens. The map shows how many are connected to a game server, not who; a journey shows who joined and left one. The movement link's own objects do not report here. The log behind journeys and moves holds the last 500 lines for at most 24 hours, so a busy hour can push older ones out. A place shows only whether players are sent to each other, not whether their pages drew them.</p>
 </main>
 <script nonce="__NONCE__">
 "use strict";
@@ -71,7 +71,7 @@ ${SCRIPT}
 var SETTLE_MS = 5000, SLOW_MS = 3000, HOUR = 3600000, MOVE_MS = 1400;
 var NAMES = { island: "Central island", "island-hq": "HQ", arcade: "Ooga Arcade", "emberden-casino": "Ember Den casino", "emberden-aquarium": "Ember Den aquarium", "timechain-sphere": "Timechain Sphere", "dsb-studio": "DSB Studio" };
 var PLACES = { outside: "The Island", "byzantine-keep": "Valhodl", none: "Between scenes", "scene-transition": "Between scenes", lab: "EntropyLab", factory: "Lightning Factory", "bifrost.chamber": "₿IFRÖST chamber", "dsb-outside": "DSB Land" };
-var chosen = 0, crowds = new Map(), drawn = Object.create(null);
+var chosen = 0, crowds = new Map(), listed = [], drawn = Object.create(null);
 var named = function (table, key) { return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key; };
 var serverName = function (name) { return /^island:\d+$/.test(name) ? "Island server " + name.slice(7) : named(NAMES, name); };
 var placeOf = function (s) { return s.place || s.zone; };
@@ -211,16 +211,17 @@ function checkPlaces(g, t) {
     list.forEach(function (p) { servers.set(p.room.name, (servers.get(p.room.name) || 0) + 1); });
     linked.forEach(function (p) {
       var due = linked.filter(function (q) { return q.room !== p.room; }).length;
-      if (p.s.across >= due) return;
+      if (!due) return;
+      // Freshness first: a report from before one player replaced another can hold the right count of the wrong people.
       if ((p.room.sampled || p.room.lastSeen) < was.at + SETTLE_MS) waiting++;
-      else short.push({ p: p, due: due });
+      else if (p.s.across < due) short.push({ p: p, due: due });
     });
     out.push({ place: k, list: list, servers: servers, short: short, waiting: waiting,
       apart: servers.size > 1 ? list.filter(function (p) { return !p.s.linked; }) : [] });
   });
   return out.sort(function (a, b) { return b.short.length - a.short.length || b.list.length - a.list.length || (a.place < b.place ? -1 : 1); });
 }
-function renderPlaces(checks) {
+function renderPlaces(checks, partial) {
   put("places", checks.map(function (c) {
     var text = many(c.list.length, "player") + " on " + Array.from(c.servers).map(function (s) { return serverName(s[0]) + " (" + s[1] + ")"; }).join(", ");
     text = esc(text);
@@ -229,15 +230,16 @@ function renderPlaces(checks) {
     var end = c.short.length ? pill("bad", c.short.length + " missing someone") : c.waiting ? pill("mute", "Checking") : c.apart.length ? pill("warn", "Not all linked")
       : pill("ok", c.servers.size > 1 ? "All linked" : "One server");
     return item(named(PLACES, c.place), text, end);
-  }).join("") || '<div class="empty">Nobody is driving an Ooga anywhere right now.</div>');
+  }).join("") || '<div class="empty">' + (partial ? "Waiting for the servers to name their players." : "Nobody is driving an Ooga anywhere right now.") + "</div>");
 }
 
 function renderPlayers(g) {
   var known = new Map();
   S.events.forEach(function (e) { if (e.player && e.login) known.set(e.player, e.login); });
   g.people.forEach(function (p) { known.set(p.s.id, p.s.login); });
-  // An open list stays as it is until it is closed.
-  if (document.activeElement === $("player")) return;
+  // An open list stays as it is until it is closed, unless someone on it has left the log.
+  if (document.activeElement === $("player") && listed.every(function (id) { return known.has(id); })) return;
+  listed = Array.from(known.keys());
   put("player", '<option value="0">Choose a player</option>' + Array.from(known).sort(function (a, b) { return a[1].toLowerCase() < b[1].toLowerCase() ? -1 : 1; })
     .map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + (g.people.has(k[0]) ? "" : " (gone)") + "</option>"; }).join(""));
   $("player").value = String(chosen);
@@ -287,6 +289,7 @@ function renderHealth(g, t, moves) {
 }
 
 function render() {
+  expire();
   var t = now(), g = gather(t), checks = checkPlaces(g, t);
   var moves = S.events.filter(function (e) { return e.kind === "move" && e.at > t - HOUR; });
   var busy = g.rooms.filter(function (r) { return !stale(r, t) && r.state && r.state.players; }).length, missing = 0, waiting = 0;
@@ -295,15 +298,15 @@ function render() {
   put("tiles", [["players", unknown ? "—" : g.people.size], ["servers with players", g.rooms.length ? busy : "—"], ["missing someone", unknown ? "—" : missing || (waiting ? "…" : 0)],
     ["moves, last hour", moves.length], ["failed moves, last hour", moves.filter(function (e) { var r = (e.fields || {}).result; return r !== "arrived" && r !== "replaced"; }).length]]
     .map(function (x) { return '<div class="tile"><b>' + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join(""));
-  renderMap(g, t); renderPlaces(checks); renderPlayers(g); renderJourney(g); renderHealth(g, t, moves);
+  renderMap(g, t); renderPlaces(checks, g.partial.length); renderPlayers(g); renderJourney(g); renderHealth(g, t, moves);
 }
 function apply(msg) {
   S.offset = msg.now - Date.now();
   if (msg.t !== "snapshot" && msg.t !== "update") return;
   if (msg.t === "snapshot") crowds.clear();
-  merge(msg);
+  var lines = merge(msg);
   render();
-  if (msg.t === "update") msg.events.forEach(function (e) { if (e.kind === "move") drawMove(e); });
+  lines.forEach(function (e) { if (e.kind === "move") drawMove(e); });
 }
 function follow(id) { chosen = id; $("player").value = String(id); render(); }
 $("map").addEventListener("click", function (ev) { var b = ev.target.closest("[data-player]"); if (b) follow(Number(b.getAttribute("data-player"))); });
