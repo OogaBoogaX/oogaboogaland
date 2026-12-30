@@ -7,7 +7,8 @@
 // rest of the graph before the director uploads it (`steps`); both leave it to `start` while the snapshot is storing.
 // The island packs its own graph with `steps` too, as it enters (scene-hub.js), which is why this file is not deferred.
 // So does Ember Den (scene-poker.js), whose furnishings are many and small: it asks for every mesh over 100 faces, with its
-// points exact (`least`, `precision`).
+// points exact (`least`, `precision`). Ooga Arcade takes the same with `start`, a few seconds in, so its peak while
+// loading is no higher (scene-arcade.js).
 // `stop()` in `leave`. A packed mesh stays packed (the land's builders keep it across visits), so a later visit packs
 // only what is new. Off with `?compactGeometry=0`, as every packing is.
 (() => {
@@ -52,17 +53,17 @@
     for (const g of found) { C.pack(g, { immutable: true, renderOnly: true }); yield* BL.buildTasks.pause(slice); }
     return value;
   };
-  const start = (root) => {
+  const start = (root, { least = LEAST, precision = 32 } = {}) => {
     const C = BL.compactGeometry, mine = ++run;
     if (!C || !C.enabled) return;
     let todo = null;
     const next = () => {
       if (mine !== run) return;
-      if (BL.keepSnapshot.busy) { setTimeout(next, 1000); return; }
-      if (!todo) todo = [...gather(root, new Set())];
+      if (BL.keepSnapshot?.busy) { setTimeout(next, 1000); return; }
+      if (!todo) todo = [...gather(root, new Set(), null, least)];
       const g = todo.pop();
       if (!g) return;
-      C.pack(g, { immutable: true, renderOnly: true });
+      C.pack(g, { immutable: true, renderOnly: true, precision });
       idle(next);
     };
     idle(next);
