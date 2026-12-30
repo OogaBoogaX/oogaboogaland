@@ -318,6 +318,53 @@
     sign(root, "Block 0 · 03 Jan 2009", 9, y + 2.43, z + 3.14, 0, 1.03, "gold");
   };
 
+  // Register the courtyard pieces only on campus visits. The dressing kit reads
+  // four layers of x, y, z, palette index, in sixteenths of a metre.
+  const solid = 0, lampGlow = 3;
+  const kitPiece = draw => {
+    const layers = [[], [], [], []];
+    draw((layer, x0, x1, y0, y1, z0, z1, color) => {
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+        if (x === x0 || x === x1 || y === y0 || y === y1 || z === z0 || z === z1) layers[layer].push(x, y, z, color);
+      }
+    });
+    return layers.map(list => Int16Array.from(list));
+  };
+  Object.assign(BL.dressing.KIT, {
+    quadBench: () => kitPiece(fill => {
+      for (const x of [-26, 23]) {
+        fill(solid, x, x + 2, 0, 9, -7, 6, 5);
+        fill(solid, x, x + 2, 9, 22, -8, -6, 5);
+      }
+      for (const z of [-7, -2, 3]) fill(solid, -30, 29, 9, 11, z, z + 3, 0);
+      for (const y of [14, 20]) fill(solid, -30, 29, y, y + 3, -6, -5, 1);
+    }),
+    quadLamp: () => kitPiece(fill => {
+      fill(solid, -4, 3, 0, 8, -4, 3, 5);
+      fill(solid, -2, 1, 9, 53, -2, 1, 5);
+      fill(solid, -3, 2, 46, 48, -3, 2, 8);
+      fill(solid, -6, 5, 53, 54, -6, 5, 5);
+      for (const x of [-5, 4]) for (const z of [-5, 4]) fill(solid, x, x, 55, 67, z, z, 5);
+      fill(lampGlow, -4, 3, 55, 67, -4, 3, 9);
+      for (let k = 0; k < 4; k++) fill(solid, -8 + k * 2, 7 - k * 2, 68 + k * 2, 69 + k * 2, -8 + k * 2, 7 - k * 2, 5);
+    }),
+    quadBed: () => kitPiece(fill => {
+      fill(solid, -62, 61, 0, 6, -15, 14, 16);
+      fill(solid, -60, 59, 7, 14, -14, 13, 23);
+      for (let i = 0; i < 14; i++) {
+        const x = -58 + i * 8, h = 16 + (i * 5 % 4), z = i % 2 ? -10 : 4;
+        fill(solid, x, x + 8, 15, h, -10, 9, i % 2 ? 24 : 29);
+        fill(solid, x + 1, x + 6, h + 1, h + 4, z, z + 5, [19, 18, 33][i % 3]);
+      }
+    }),
+    quadPlinth: () => kitPiece(fill => {
+      fill(solid, -32, 31, 0, 6, -32, 31, 25);
+      fill(solid, -29, 28, 7, 12, -29, 28, 16);
+      fill(solid, -25, 24, 13, 34, -25, 24, 39);
+      fill(solid, -30, 29, 35, 39, -30, 29, 16);
+      fill(solid, -26, 25, 40, 42, -26, 25, 34);
+    })
+  });
   // Bake each piece once at the origin. Instances share its meshes and pick radius.
   const furnishings = new Map();
   const grounds = ({ root, groundAt, put, block, pieces }) => {
