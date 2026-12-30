@@ -899,16 +899,22 @@
     // ahead of the fist), the die clasped under the hanging fist. The item's own transform is the driver's (its
     // collision envelope reads it), so its holder takes the difference: holder × item = where it is drawn.
     const placeItem = (r, item, geo, die) => { const K = host.K, s = 1 / (host.scale() * K), grip = Number.isFinite(geo.labGripY) ? geo.labGripY : boundsOf(geo).max[1] * 0.85;
-      // the drawn turn in the fist's frame (qc) and the point of the item at the fist's grip (pa, item units)
-      if (die) { qc[0] = qc[1] = qc[2] = 0; qc[3] = 1; pa[0] = 0; pa[1] = grip; pa[2] = 0; }
-      else { turnOf(r.foreL, r, qb, chain); qc[0] = -qb[0]; qc[1] = -qb[1]; qc[2] = -qb[2]; qc[3] = qb[3];
-        const inspect = state.labWork === "carry" ? 1 - Math.max(state.labReach || 0, state.labRoll || 0) : 0;
-        if (inspect > 0) { const a = Math.sin(state.labPhase * 2.1) * 0.055 * inspect, b = Math.sin(state.labPhase * 1.7) * 0.16 * inspect;
-          qa[0] = Math.sin(a / 2); qa[1] = 0; qa[2] = 0; qa[3] = Math.cos(a / 2); qmul(qc, qc, qa); qa[0] = 0; qa[1] = Math.sin(b / 2); qa[3] = Math.cos(b / 2); qmul(qc, qc, qa); }
-        if (geo.labKind === "beaker") { const bb = boundsOf(geo); pa[0] = 0; pa[1] = bb.max[1] - 0.08; pa[2] = -(bb.max[0] - 0.02); } else { pa[0] = 0; pa[1] = grip; pa[2] = 0; } }
-      // where the item's origin is drawn in the fist's frame: the grip at the fist (its middle; a die's top in the curl)
-      qrot(pb, qc, pa[0] * s, pa[1] * s, pa[2] * s);
-      const fy = die ? FIST.bottom + 0.05 : FIST.y; pb[0] = -pb[0]; pb[1] = fy - pb[1]; pb[2] = FIST.z - pb[2];
+      // The drawn turn in the fist's frame (qc) and the vector from the item's base to the grip (pb).
+      turnOf(r.foreL, r, qb, chain); qc[0] = -qb[0]; qc[1] = -qb[1]; qc[2] = -qb[2]; qc[3] = qb[3];
+      const inspect = state.labWork === "carry" ? 1 - Math.max(state.labReach || 0, state.labRoll || 0) : 0;
+      if (inspect > 0) { const a = Math.sin(state.labPhase * (die ? 7.5 : 2.1)) * (die ? 0.32 : 0.055) * inspect, b = Math.sin(state.labPhase * 1.7) * 0.16 * inspect;
+        qa[0] = Math.sin(a / 2); qa[1] = 0; qa[2] = 0; qa[3] = Math.cos(a / 2); qmul(qc, qc, qa); qa[0] = 0; qa[1] = Math.sin(b / 2); qa[3] = Math.cos(b / 2); qmul(qc, qc, qa); }
+      // Grip the near rim of the beaker. Keep the die under the palm even with the arm extended.
+      if (die) {
+        // The bench die rolls about its centre, while the node's origin is on its original base.
+        // Preserve its landed face when the glove closes on top, whichever face that was.
+        const half = grip * 0.5 * s;
+        qrot(pb, qc, 0, half + 0.1 * s, 0);
+        qmul(qc, qc, item.labRestTurn);
+        qrot(pa, qc, 0, half, 0);
+        pb[0] += pa[0]; pb[1] += pa[1]; pb[2] += pa[2];
+      } else qrot(pb, qc, 0, grip * s, (geo.labGripZ || 0) * s);
+      pb[0] = -pb[0]; pb[1] = FIST.y - pb[1]; pb[2] = FIST.z - pb[2];
       // holder = drawn × item⁻¹, its scale 1 / K so the item keeps its own (world) size
       const iq = item.quaternion || ID, ip = item.position, k = 1 / K, hq = holder.quaternion; qa[0] = -iq[0]; qa[1] = -iq[1]; qa[2] = -iq[2]; qa[3] = iq[3]; qmul(hq, qc, qa);
       qrot(pa, hq, ip.x * k, ip.y * k, ip.z * k); holder.position.x = pb[0] - pa[0]; holder.position.y = pb[1] - pa[1]; holder.position.z = pb[2] - pa[2];

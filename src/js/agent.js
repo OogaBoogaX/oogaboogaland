@@ -571,7 +571,7 @@
       climbMove: 0, climbLean: 0, climbApproach: 0, haul: NaN, haulTop: 0,
       groom: 0, groomBlend: 0, groomSide: 1, groomTime: 0, sitLook: 0, sitShift: 0,
       lab: false, labRunIn: false, coatSplit: false, coatAlong: 0, labWork: "", labPhase: 0, labSide: 1, labReach: 0, labReachGrip: geos.labFlask.labGripY, labPreviewItem: false, labSqueeze: false, labDie: false, labRoll: 0,
-      labPalmLift: 0, labBench: null, labTouchArm: false, labTouchSide: 1,
+      labPalmLift: 0, labBench: null, labTarget: null, labGripZ: 0, labTouchArm: false, labTouchSide: 1,
       labArmOffsetX: 0, labArmOffsetY: 0, labArmOffsetZ: 0,
       suit: false, suitSplit: false, suitAlong: 0, seatLegs: false, officeRise: 0, officeSeat: 0, officeWork: "", officePhase: 0, officeLook: 0, officeSide: 1,
       shrugRX: 0, shrugRY: 0, shrugRZ: 0, shrugLX: 0, shrugLY: 0, shrugLZ: 0, supportOffset: 0
@@ -1273,6 +1273,8 @@
       // of immediately pulling the hand towards the high inspection pose.
       state.labReach = damp(state.labReach, motion ? clamp(motion.labReach || 0, 0, 1) : 0, 12, dt);
       state.labReachGrip = motion && Number.isFinite(motion.labGripY) ? motion.labGripY : labGripY;
+      state.labTarget = state.labWork && motion.labTarget || null;
+      state.labGripZ = motion?.labItemGeometry?.labGripZ || 0;
       if (motion && motion.lab && motion.labWork === "carry") state.labBench = motion.labBench || null;
       state.labSqueeze = !!(motion && motion.labSqueeze);
       state.labDie = !!(motion && motion.labDie);

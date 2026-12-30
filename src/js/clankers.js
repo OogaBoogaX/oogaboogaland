@@ -733,6 +733,7 @@
       e.lab.yielding = 0; e.lab.yieldFor = null; e.lab.yieldReady = false; e.lab.pathPending = e.lab.pathPartial = false; e.lab.squeezeUntil = 0;
       e.lab.coordinationUntil = e.lab.trafficWait = 0;
       e.lab.pathCount = e.lab.pathIndex = 0; e.motion.labWork = ""; e.motion.labReach = 0; e.motion.labSqueeze = false;
+      e.motion.labTarget = null;
       e.motion.labDie = false; e.motion.labRoll = 0;
       e.motion.labBench = null;
     };
@@ -1125,7 +1126,7 @@
     const moveLab = (e, dt, speed = labSpeed(e)) => {
       const p = e.root.position, dx = e.goalX - p.x, dz = e.goalZ - p.z, distance = Math.hypot(dx, dz);
       const carrying = !!e.gorilla.labItem;
-      e.motion.labSqueeze = false;
+      e.motion.labSqueeze = false; e.motion.labTarget = null;
       e.motion.labWork = carrying ? "carry" : "";
       if (!carrying) e.motion.labReach = 0;
       if (!distance) { e.speed = 0; return; }
@@ -2478,7 +2479,7 @@
           sitWait: 3, sitTime: 0, sitLook: 0, sitShift: 0, sitLookTarget: 0, sitShiftTarget: 0,
           office: false, officeRise: 0, officeSeat: 0, officeWork: "", officePhase: i * 0.53, officeLook: 0, officeSide: 1, officeHands: new Float64Array(6),
           lab: false, labRunIn: false, workExit: false, labWork: "", labPhase: i * 0.71, labSide: 1, labDt: 1 / 30, labReach: 0, labGripY: 0.53105, labItemGeometry: null, labSqueeze: false,
-          labDie: false, labRoll: 0, labBench: null },
+          labDie: false, labRoll: 0, labBench: null, labTarget: null },
         climb: { active: false,
           panel: { x: 0, y: 0, z: 0, heading: 0, nx: 0, nz: 1, u: 0, v: 0, depth: 0 },
           autoDirection: -1, descending: false, progress: 0, length: 0, lowerY: 0, upperY: 0, climbs: 0,
@@ -6677,6 +6678,12 @@
       animation.due = !interval || interval < animation.interval || changed || elapsed >= animation.at;
       animation.dt = animation.due ? animation.pending : 0;
       if (animation.due) {
+        // The touchscreen acknowledges only the contact half of the working hand's stroke.
+        if (work === "touch" && e.motion.labTarget) {
+          const phase = e.motion.labPhase * 2.7;
+          e.motion.labTarget.sweep = 0.14 * Math.sin(phase);
+          e.motion.labTarget.pull = 0.13 * Math.max(0, Math.cos(phase));
+        }
         e.gorilla.poseManaged(animation.dt, p.x, p.y, p.z, e.heading, e.speed,
           e.jump.active || e.drive.airborne && !e.drive.passiveFall, e.biped, e.lounge, e.motion);
         if (e.sleep.stage === "asleep") e.gorilla.chest.scale.y = 1 + Math.sin(elapsed * 1.4 + e.index) * 0.018;
@@ -6763,7 +6770,7 @@
         releaseLab(e); e.hasSlot = false; beginTravel(e, labSite); return;
       }
       const wasWorking = !!e.motion.labWork;
-      e.motion.labWork = ""; e.motion.labReach = 0;
+      e.motion.labWork = ""; e.motion.labReach = 0; e.motion.labTarget = null;
       if (job.item >= 0) e.motion.labSqueeze = false;
       e.motion.labDie = false; e.motion.labRoll = 0;
       if (job.stage === "roll") {
@@ -6837,6 +6844,8 @@
       e.compact = compact; e.footprintMode = mode; e.planningLab = false; e.planningLabWork = "";
       if (!ready) return;
       e.motion.labSqueeze = false;
+      // Only a settled worker reaches for equipment. A die's pickup follows its last landing.
+      e.motion.labTarget = station.kind === "carry" ? labEquipment[job.pickup].pickup : station.target;
       if (job.stage === "fetch" || job.stage === "return") {
         e.motion.labWork = "carry"; e.motion.labReach = 1;
         job.reach += dt;

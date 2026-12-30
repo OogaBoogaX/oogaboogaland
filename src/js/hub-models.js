@@ -498,31 +498,92 @@
     box({ w: 0.24, h: 0.3, d: 0.24, color: "#d8892b", offset: { x: 0.2, y: 0.25, z: 0.06 } }),
     box({ w: 0.24, h: 0.2, d: 0.24, color: "#6f9fca", offset: { x: 0.65, y: 0.2, z: 0.02 } })
   ));
+  // The entrance is built in both directions, even before the clean room loads. Carry its deck tiles,
+  // recessed lights and operator mats through the doors, over the island's existing walkable floor.
+  const LAB = { panel: "#f9fbfc", steel: "#a4b3be", dark: "#3c5061", graphite: "#15212c", orange: "#ff9900", led: "#58f0c0" };
+  const labFloor = (room, stations) => {
+    const g = geometry(), half = room.w / 2, door = BL.labDoors.DOOR, back = -room.to + door.inset - door.depth / 2;
+    const paint = (x0, x1, z0, z1, y, color, emissive = 0) => {
+      face(g, [pushVert(g, x0, y, z0), pushVert(g, x0, y, z1), pushVert(g, x1, y, z1), pushVert(g, x1, y, z0)],
+        hexToRgb(color), { emissive });
+    };
+    paint(-half, half, back, 0.5, 0.003, "#424e59");
+    const w = half / 3, d = (0.5 - back) / 6;
+    for (let i = -3; i < 3; i++) for (let j = 0; j < 6; j++) {
+      paint(i * w + 0.008, (i + 1) * w - 0.008, back + j * d + 0.008, back + (j + 1) * d - 0.008,
+        0.006, (i + j) & 1 ? "#697987" : "#647481");
+    }
+    for (const side of [-1, 1]) {
+      const x = side * 0.71;
+      paint(x - 0.02, x + 0.02, back, 0.46, 0.009, LAB.panel);
+      for (const z of [back, -0.58]) {
+        paint(x - 0.07, x + 0.07, z, z + 1.04, 0.012, "#20323f");
+        paint(x - 0.034, x + 0.034, z + 0.035, z + 1.005, 0.015, "#bceaff", 0.86);
+        const end = z === back ? z : z + 0.96;
+        paint(Math.min(x * 1.12, x * 1.9), Math.max(x * 1.12, x * 1.9), end, end + 0.08, 0.009, LAB.orange);
+      }
+    }
+    for (const s of stations) {
+      paint(s.x - 0.33, s.x + 0.33, s.z - 0.53, s.z + 0.53, 0.01, "#293640");
+      for (let i = -2; i <= 2; i++) {
+        const x = s.x + i * 0.12;
+        paint(x - 0.014, x + 0.014, s.z - 0.48, s.z + 0.48, 0.013, "#141b22");
+      }
+    }
+    g.castShadow = false;
+    return g;
+  };
   const labDesk = cached(() => {
     const parts = [
-      box({ w: 1.8, h: 0.12, d: 0.4, color: "#626f70", offset: { y: 1.08 } }),
-      box({ w: 1.7, h: 0.1, d: 0.09, color: "#273437", offset: { y: 0.28, z: -0.14 } }),
-      box({ w: 0.12, h: 0.35, d: 0.12, color: "#273437", offset: { y: 1.3, z: -0.18 } }),
-      box({ w: 1.26, h: 0.78, d: 0.13, color: "#1d2425", offset: { y: 1.78, z: -0.2 } }),
+      box({ w: 1.8, h: 0.12, d: 0.4, color: LAB.panel, offset: { y: 1.08 } }),
+      box({ w: 1.7, h: 0.1, d: 0.09, color: LAB.dark, offset: { y: 0.28, z: -0.14 } }),
+      box({ w: 0.12, h: 0.35, d: 0.12, color: LAB.steel, offset: { y: 1.3, z: -0.18 } }),
+      box({ w: 1.26, h: 0.78, d: 0.13, color: LAB.graphite, offset: { y: 1.78, z: -0.2 } }),
       box({ w: 1.14, h: 0.66, d: 0.006, color: "#050607", offset: { y: 1.78, z: -0.131 } }),
-      box({ w: 0.85, h: 0.055, d: 0.23, color: "#202c2f", offset: { y: 1.17, z: 0.1 } }),
-      box({ w: 0.32, h: 0.68, d: 0.34, color: "#273437", offset: { x: 0.64, y: 0.39 } }),
-      box({ w: 0.16, h: 0.035, d: 0.025, color: "#5de7c7", emissive: 1, offset: { x: 0.64, y: 0.62, z: 0.185 } })
+      box({ w: 0.85, h: 0.055, d: 0.23, color: LAB.dark, offset: { y: 1.17, z: 0.1 } }),
+      box({ w: 0.32, h: 0.68, d: 0.34, color: LAB.panel, offset: { x: 0.64, y: 0.39 } }),
+      box({ w: 0.16, h: 0.035, d: 0.025, color: LAB.led, emissive: 1, offset: { x: 0.64, y: 0.62, z: 0.185 } })
     ];
-    for (const x of [-0.6, 0.6]) parts.push(box({ w: 0.05, h: 0.78, d: 0.018, color: "#303637", offset: { x, y: 1.78, z: -0.12 } }));
-    for (const y of [1.415, 2.145]) parts.push(box({ w: 1.16, h: 0.05, d: 0.018, color: "#303637", offset: { y, z: -0.12 } }));
-    for (const x of [-0.79, 0.79]) for (const z of [-0.14, 0.14]) parts.push(box({ w: 0.1, h: 1.02, d: 0.1, color: "#344446", offset: { x, y: 0.51, z } }));
-    // Display content belongs to createLabScreen. Baked code bars here sat
-    // only 0.001 behind that surface and fought its depth at distant views.
-    for (let row = 0; row < 3; row++) for (let col = 0; col < 9; col++) parts.push(box({ w: 0.064, h: 0.012, d: 0.035, color: "#b8c6bd", offset: { x: (col - 4) * 0.083, y: 1.204, z: 0.03 + row * 0.06 } }));
+    for (const x of [-0.6, 0.6]) parts.push(box({ w: 0.05, h: 0.78, d: 0.018, color: LAB.steel, offset: { x, y: 1.78, z: -0.12 } }));
+    for (const y of [1.415, 2.145]) parts.push(box({ w: 1.16, h: 0.05, d: 0.018, color: LAB.panel, offset: { y, z: -0.12 } }));
+    for (const x of [-0.79, 0.79]) for (const z of [-0.14, 0.14]) parts.push(box({ w: 0.1, h: 1.02, d: 0.1, color: LAB.steel, offset: { x, y: 0.51, z } }));
+    return merge(...parts);
+  });
+  const KEY_Z = 0.58, KEY_Y = 1.264, TOUCH_Y = 2.21;
+  const labKeyboard = cached(() => {
+    const parts = [bevelBox({ w: 0.94, h: 0.05, d: 0.31, bevel: 0.014, color: LAB.graphite, offset: { y: KEY_Y - 0.04 } })];
+    for (let row = -1; row <= 1; row++) for (let col = -5; col <= 5; col++) {
+      parts.push(box({ w: 0.066, h: 0.015, d: 0.057, color: col === 5 ? LAB.orange : row ? LAB.steel : LAB.panel,
+        offset: { x: col * 0.08, y: KEY_Y - 0.0075, z: row * 0.08 } }));
+    }
     return merge(...parts);
   });
   const labBench = cached(() => {
-    const parts = [box({ w: 2.6, h: 0.14, d: 0.8, color: "#c1c6b7", offset: { y: 1.06 } }),
-      box({ w: 2.45, h: 0.9, d: 0.68, color: "#425451", offset: { y: 0.45 } })];
+    const parts = [box({ w: 2.6, h: 0.14, d: 0.8, color: LAB.steel, offset: { y: 1.06 } }),
+      box({ w: 2.45, h: 0.9, d: 0.68, color: LAB.dark, offset: { y: 0.45 } })];
     for (const x of [-0.8, 0, 0.8]) {
-      parts.push(box({ w: 0.7, h: 0.67, d: 0.025, color: "#657671", offset: { x, y: 0.47, z: 0.355 } }));
-      parts.push(box({ w: 0.19, h: 0.035, d: 0.035, color: "#c7d5cc", offset: { x, y: 0.65, z: 0.387 } }));
+      parts.push(box({ w: 0.7, h: 0.67, d: 0.025, color: LAB.panel, offset: { x, y: 0.47, z: 0.355 } }));
+      parts.push(box({ w: 0.19, h: 0.035, d: 0.035, color: LAB.dark, offset: { x, y: 0.65, z: 0.387 } }));
+    }
+    return merge(...parts);
+  });
+  // Washable worktop, recessed strip lights and a service panel on each end. Trim and task lights
+  // live outside the solids so a worker can still reach its own bench over the same clear floor.
+  const labBenchTrim = cached(() => {
+    const parts = [
+      bevelBox({ w: 2.59, h: 0.04, d: 0.79, bevel: 0.012, color: LAB.panel, offset: { y: 1.12 } }),
+      box({ w: 2.44, h: 0.09, d: 0.67, color: LAB.graphite, offset: { y: 0.945 } }),
+      box({ w: 2.3, h: 0.024, d: 0.014, color: "#bceaff", emissive: 0.85, offset: { y: 0.947, z: 0.341 } }),
+      box({ w: 2.54, h: 0.024, d: 0.012, color: LAB.orange, offset: { y: 1.046, z: 0.401 } })
+    ];
+    for (const side of [-1, 1]) {
+      parts.push(bevelBox({ w: 0.046, h: 0.79, d: 0.69, bevel: 0.012, color: LAB.panel, offset: { x: side * 1.245, y: 0.5 } }),
+        box({ w: 0.016, h: 0.28, d: 0.46, color: LAB.graphite, offset: { x: side * 1.27, y: 0.665 } }));
+      for (let j = 0; j < 4; j++) {
+        parts.push(box({ w: 0.01, h: 0.023, d: 0.33, color: LAB.dark, offset: { x: side * 1.27, y: 0.21 + j * 0.056 } }),
+          box({ w: 0.01, h: 0.072 + j * 0.027, d: 0.05, color: j === 3 ? LAB.orange : LAB.led, emissive: 0.75,
+            offset: { x: side * 1.28, y: 0.612 + j * 0.0135, z: -0.125 + j * 0.084 } }));
+      }
     }
     return merge(...parts);
   });
@@ -540,11 +601,11 @@
     return geometry;
   });
   const labTouchscreen = cached(() => {
-    const parts = [box({ w: 1.55, h: 0.98, d: 0.07, color: "#1d2425", offset: { y: 2.27, z: -0.015 } }),
+    const parts = [box({ w: 1.55, h: 0.98, d: 0.07, color: LAB.graphite, offset: { y: 2.27, z: -0.015 } }),
       box({ w: 1.43, h: 0.87, d: 0.006, color: "#050607", offset: { y: 2.27, z: 0.023 } })];
-    for (const x of [-0.755, 0.755]) parts.push(box({ w: 0.04, h: 0.98, d: 0.018, color: "#303637", offset: { x, y: 2.27, z: 0.03 } }));
-    for (const y of [1.8, 2.74]) parts.push(box({ w: 1.47, h: 0.04, d: 0.018, color: "#303637", offset: { y, z: 0.03 } }));
-    for (const x of [-0.55, 0.55]) parts.push(box({ w: 0.09, h: 0.1, d: 0.49, color: "#344446", offset: { x, y: 2.26, z: -0.28 } }));
+    for (const x of [-0.755, 0.755]) parts.push(box({ w: 0.04, h: 0.98, d: 0.018, color: LAB.steel, offset: { x, y: 2.27, z: 0.03 } }));
+    for (const y of [1.8, 2.74]) parts.push(box({ w: 1.47, h: 0.04, d: 0.018, color: LAB.panel, offset: { y, z: 0.03 } }));
+    for (const x of [-0.55, 0.55]) parts.push(box({ w: 0.09, h: 0.1, d: 0.49, color: LAB.steel, offset: { x, y: 2.26, z: -0.28 } }));
     return merge(...parts);
   });
   const LAB_CODE_COLORS = ["#050607", "#47616a", "#b996eb", "#7ad8ec", "#b3d7cb", "#eac679", "#81d4a1"].map(hexToRgb);
@@ -610,11 +671,38 @@
     labScreenRect(geometry, 0, 0, 1, 1, 0, color, 1);
     return geometry;
   });
+  // A folded steel task light, with the same white diffuser and orange end caps on both consoles.
+  const labLight = variants(kind => {
+    const w = kind ? 1.58 : 1.31, y = kind ? 2.805 : 2.215, z = kind ? 0 : -0.13;
+    const parts = [
+      bevelBox({ w, h: 0.09, d: 0.26, bevel: 0.018, color: LAB.panel, offset: { y, z } }),
+      box({ w: w - 0.18, h: 0.03, d: 0.09, color: "#f4f9ff", emissive: 1, offset: { y: y - 0.038, z: z + 0.09 } })
+    ];
+    for (const side of [-1, 1]) parts.push(box({ w: 0.045, h: 0.09, d: 0.26, color: LAB.orange, offset: { x: side * (w / 2 + 0.02), y, z } }));
+    return merge(...parts);
+  });
+  const labSlides = cached(() => merge(...[-0.36, 0.36].map(x =>
+    box({ w: 0.05, h: 0.044, d: 1, color: LAB.steel, offset: { x, y: 1.18, z: 0.5 } }))));
+  const labTouchMark = cached(() => {
+    const g = geometry();
+    for (const x of [-0.21, 0.21]) for (const y of [-0.18, 0.18]) {
+      labScreenRect(g, x < 0 ? x : x - 0.08, y, 0.08, 0.014, 0, 3, 1);
+      labScreenRect(g, x < 0 ? x : x - 0.014, y < 0 ? y + 0.014 : y - 0.06, 0.014, 0.06, 0, 3, 1);
+    }
+    g.castShadow = false;
+    return g;
+  });
   const createLabScreen = (parent, station, kind, codeGeometry) => {
     const { createNode, addChild } = BL.scene;
     const node = createNode({ geometry: labScreenContent(kind), position: { ...parent.position },
       rotation: { ...parent.rotation }, sightHidden: true });
     const markers = [], strips = [], touch = kind === 1, z = touch ? 0.031 : -0.121;
+    addChild(node, createNode({ geometry: labLight(kind) }));
+    const keyboard = touch ? null : createNode({ geometry: labKeyboard(), position: { x: 0, y: 0, z: 0.1 } });
+    const slides = touch ? null : createNode({ geometry: labSlides(), position: { x: 0, y: 0, z: 0.2 }, visible: false });
+    if (keyboard) addChild(node, keyboard, slides);
+    const mark = touch ? createNode({ geometry: labTouchMark(), position: { x: 0, y: 0, z: z + 0.004 }, visible: false }) : null;
+    if (mark) addChild(node, mark);
     const span = LAB_CODE.length * 0.088, clock = station * 3.37 * 0.088 / LAB_SCROLL_SPEED;
     for (let i = 0; i < 2; i++) {
       const strip = createNode({ geometry: codeGeometry, position: { x: 0,
@@ -628,7 +716,7 @@
     marker(touch ? -0.254 : -0.049, touch ? 2.0 : 1.532, 0.009, touch ? 0.031 : 0.038, 5);
     if (touch) for (let i = 0; i < 3; i++) marker(0.16 + i * 0.165, 2.0, 0.09, 0.15 + i * 0.085, i === 1 ? 5 : 6);
     else marker(-0.49, 1.49, 0.16, 0.008, 6);
-    return { station, node, markers, strips, kind, clock, phase: -1 };
+    return { station, node, markers, strips, kind, keyboard, slides, mark, clock, phase: -1 };
   };
   // Cached furniture geometry; each visit owns its graph, solid registrations
   // and local work destinations. The center stays open from the original arch down to the clean room's doors, which
@@ -650,25 +738,30 @@
     for (const side of [-1, 1]) {
       const desk = place(labDesk(), side * (half - DESK_BACK), deskZ, -side * Math.PI / 2), display = createLabScreen(desk, stations.length, 0, codeGeometry[0]);
       addChild(node, display.node); displays.push(display);
-      stations.push({ x: side * (half - DESK_BACK - DESK_WORK), y: 0, z: deskZ, heading: side * Math.PI / 2, kind: "type" });
+      stations.push({ x: side * (half - DESK_BACK - DESK_WORK), y: 0, z: deskZ, heading: side * Math.PI / 2, kind: "type",
+        target: { x: desk.position.x - side * KEY_Z, y: KEY_Y, z: deskZ } });
     }
     // The stations in order: a computer a side, a touchscreen a side, then a carrying job a side.
     const CARRY = stations.length + 2;
-    const sideZ = -Math.max(room.from + 1.4, 2.17);
+    const sideZ = -Math.max(room.from + 1.4, 2.17), carry = [];
     for (const side of [-1, 1]) {
       const facing = -side * Math.PI / 2;
       const bench = place(labBench(), side * (half - 0.47), sideZ, facing);
+      addChild(node, createNode({ geometry: labBenchTrim(), position: { ...bench.position }, rotation: { ...bench.rotation }, sightHidden: true }));
       const screen = place(labTouchscreen(), side * (half - 0.56), -3.1, facing), display = createLabScreen(screen, stations.length, 1, codeGeometry[1]);
       addChild(node, display.node); displays.push(display);
       for (let i = 0; i < 3; i++) {
-        const offset = (i - 1) * 0.9, front = -0.03;
-        const home = { x: bench.position.x + Math.cos(facing) * offset + Math.sin(facing) * front,
-          y: 1.14, z: i === 2 ? side > 0 ? -1.38 : -1.68 : side < 0 ? -2.3 - i * 0.8 : -2.5 - i * 0.68 };
+        // The left hand is toward the entrance on the left bench. Leave shoulder room for
+        // the adjacent touchscreen operator, even with both workers at their stations.
+        const home = { x: bench.position.x + side * 0.03,
+          y: 1.14, z: i === 2 ? sideZ + (side > 0 ? 0.79 : 1.06) : side < 0 ? -2.3 - i * 0.8 : -2.5 - i * 0.68 };
+        if (i === 2) carry.push({ x: home.x - side * 1.213094, y: 0, z: home.z + side * 0.572893, heading: -facing, kind: "carry", side });
         const kind = i === 2 ? side > 0 ? "die" : "beaker" : i === 1 ? "beaker" : "flask";
         const geometry = kind === "die" ? labDie() : kind === "beaker" ? labBeaker(side > 0 ? 1 : 0) : BL.agent.labFlaskGeometry(side > 0 ? 1 : 0);
-        if (kind === "beaker") geometry.labGripY = 0.3;
+        if (kind === "beaker") { geometry.labGripY = 0.3; geometry.labGripZ = -0.15; }
         geometry.labKind = kind;
         const item = createNode({ geometry, position: { ...home }, rotation: { x: 0, y: facing, z: 0 } });
+        if (kind === "die") item.labRestTurn = BL.math.quat.create();
         BL.models.attachGlassShell(item);
         addChild(node, item);
         equipment.push({ node: item, parent: node, bench, home, homeRotation: { x: 0, y: facing, z: 0 }, homeScale: { x: 1, y: 1, z: 1 },
@@ -678,17 +771,37 @@
           // Keep every roll in the front play area, away from the glassware
           // and the touchscreen worker farther along this same bench.
           table: { minX: bench.position.x - 0.4, maxX: bench.position.x + 0.4,
-            minZ: kind === "die" ? -1.95 : sideZ - 1.3, maxZ: sideZ + 1.3, y: 1.13 },
+            minZ: kind === "die" ? -1.95 : sideZ - 1.3, maxZ: sideZ + 1.3, y: home.y },
           pickup: { x: home.x, y: home.y + geometry.labGripY, z: home.z } });
       }
-      stations.push({ x: side * (half - 1.78), y: 0, z: -3.1, heading: side * Math.PI / 2, kind: "touch", side, contact: screen });
+      stations.push({ x: side * (half - 1.78), y: 0, z: -3.1, heading: side * Math.PI / 2, kind: "touch", side, contact: screen,
+        target: { x: screen.position.x - side * 0.031, y: TOUCH_Y, z: screen.position.z, handX: side * 0.38, sweep: 0, pull: 0 } });
     }
-    for (const side of [-1, 1]) stations.push({ x: side * (half - 0.44 - 1.213094), y: 0, z: (side > 0 ? -1.38 : -1.68) + side * 0.572893, heading: side * Math.PI / 2, kind: "carry", side });
-    const updateScreens = (dt, activeMask) => {
+    stations.push(...carry);
+    addChild(node, createNode({ geometry: labFloor(room, stations), sightHidden: true }));
+    const updateScreens = (dt, activeMask, preview = false) => {
+      if (!(dt > 0)) return false;
       let changed = false;
       for (let i = 0; i < displays.length; i++) {
         const display = displays[i];
-        if (!(dt > 0) || !display.strips.length || !(activeMask & (1 << display.station))) continue;
+        const active = activeMask & (1 << display.station);
+        if (display.mark) {
+          const target = stations[display.station].target;
+          const visible = !!active && target.pull === 0;
+          if (display.mark.visible !== visible) changed = true;
+          display.mark.visible = visible;
+          display.mark.position.x = -target.handX;
+          display.mark.position.y = TOUCH_Y + target.sweep;
+        } else {
+          const p = display.keyboard.position, end = active ? KEY_Z : 0.1;
+          if (p.z !== end) {
+            p.z += BL.math.clamp(end - p.z, -dt * 2.4, dt * 2.4);
+            display.slides.visible = p.z > 0.2;
+            display.slides.scale.z = Math.max(0.01, p.z - 0.2);
+            changed = true;
+          }
+        }
+        if (!active && !preview) continue;
         const span = LAB_CODE.length * 0.088;
         display.clock = (display.clock + dt) % (span / LAB_SCROLL_SPEED);
         const top = (display.kind ? 2.59 : 2.04) + display.clock * LAB_SCROLL_SPEED;

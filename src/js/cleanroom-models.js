@@ -25,7 +25,7 @@
     ceiling: ["#dbe3e9", "#d4dde4"], filter: "#778b9b", steel: "#a4b3be", steelDk: "#3c5061", steelLt: "#e6edf2", graphite: "#15212c", slate: "#263947",
     deck: ["#697987", "#647481"], fascia: "#eef2f4", glass: "#d6eef3", frost: "#eaf7f8",
     orange: "#ff9900", amber: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff", teal: "#58f0c0", yellow: "#f5c518", ink: "#0f151c", paper: "#eef6f8",
-    light: "#f4f9ff", mat: "#3f7fd6", rock: ["#3b3f45", "#34383e", "#42464c"], rockFloor: "#e9ecef"
+    light: "#f4f9ff", mat: "#3f7fd6", rock: ["#3b3f45", "#34383e", "#42464c"]
   };
   const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
 
@@ -162,7 +162,7 @@
       }
     }
   };
-  // The lab floor has broad epoxy tiles with sealed joints; the deck and the room past the doors keep wider seams.
+  // The lab floor has broad epoxy tiles with sealed joints. The deck keeps wider seams.
   const tiles = (g, rand, x0, x1, z0, z1, y, tones, size, seam, edge = 0.012) => {
     up(g, x0, x1, z0, z1, y - 0.004, seam);
     for (let x = x0; x < x1 - 0.01; x += size) for (let z = z0; z < z1 - 0.01; z += size) up(g, x + edge, Math.min(x + size, x1) - edge, z + edge, Math.min(z + size, z1) - edge, y, pick(rand, tones));
@@ -495,12 +495,10 @@
   });
 
   // ---- the copy of the island's room, and the lobby ---------------------------------------------------------------
-  // The island lab's room as the doors' far side shows it: its rock walls and roof, its white floor, and its mouth's
-  // passage out to where the island's picture hangs. Its furniture is the island's own (`hubModels.entropyLab`).
+  // The rock walls, roof and passage out to the island's picture. The floor and equipment come
+  // together from the island's own entrance (`hubModels.entropyLab`).
   const copyRoom = (room) => {
-    const C = copyOf(room), rand = mulberry32(31), rock = flat(), floor = flat(), y = DECK.y, hw = C.w / 2, mw = C.mouthW / 2;
-    tiles(floor, rand, -hw, hw, Math.max(C.back, HALL.z1), C.wide, y, [INK.rockFloor, "#e2e6ea"], 1, "#cfd5da");
-    tiles(floor, rand, -mw, mw, C.wide, C.view, y, [INK.rockFloor, "#e2e6ea"], 1, "#cfd5da");
+    const C = copyOf(room), rand = mulberry32(31), rock = flat(), y = DECK.y, hw = C.w / 2, mw = C.mouthW / 2;
     const rough = (paint) => { for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) paint(i / 6, (i + 1) / 6, k / 4, (k + 1) / 4, pick(rand, INK.rock)); };
     for (const s of [-1, 1]) {
       rough((a, b, c, d, color) => faceX(rock, s * hw, C.back + (C.wide - C.back) * a, C.back + (C.wide - C.back) * b, y + C.h * c, y + C.h * d, -s, color));
@@ -511,7 +509,7 @@
     faceZ(rock, C.wide, -mw, mw, y + C.mouthH, y + C.h, -1, INK.rock[0]);
     rough((a, b, c, d, color) => down(rock, -hw + C.w * a, -hw + C.w * b, C.back + (C.wide - C.back) * c, C.back + (C.wide - C.back) * d, y + C.h, color));
     down(rock, -mw, mw, C.wide, C.view, y + C.mouthH, INK.rock[2]);
-    return { rock: noShadow(rock), floor: noShadow(floor), ...C };
+    return { rock: noShadow(rock), ...C };
   };
   // What the island looks like through the room's mouth on a page that never stood there: sky over the meadow.
   const meadow = cached(() => picture(5, 3, 64, (g, W, H) => {

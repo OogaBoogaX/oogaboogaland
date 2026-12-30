@@ -191,10 +191,23 @@
     const knock = (i, fromX, fromZ, power = 20) => {
       position(i, AT);
       const dx = AT.x - fromX, dz = AT.z - fromZ, l = Math.hypot(dx, dz) || 1;
+      // Lift a die clear of the ground and tip it from one side, even when poked from directly overhead.
+      if (tags[i] === "die") {
+        const nx = dx / l, nz = dx || dz ? dz / l : 1;
+        impulseAt(i, AT.x + nz * 0.16, AT.y + 0.18, AT.z - nx * 0.16, nx * power * 0.6, power * 1.25, nz * power * 0.6);
+        return;
+      }
       impulseAt(i, AT.x + dz / l * 0.1, AT.y + 0.15, AT.z - dx / l * 0.1, dx / l * power, power * 0.6, dz / l * power);
     };
 
     // ---- queries ----
+    // The box face pointing most nearly up, numbered as in raycast: -X, +X, -Y, +Y, -Z, +Z.
+    const topFace = (i) => {
+      const r = 9 * i;
+      let axis = Math.abs(R[r + 1]) > Math.abs(R[r + 4]) ? 0 : 1;
+      if (Math.abs(R[r + 7]) > Math.abs(R[r + 3 * axis + 1])) axis = 2;
+      return 2 * axis + (R[r + 3 * axis + 1] > 0 ? 1 : 0);
+    };
     // The nearest body along a ray within `max`: out.body, out.t, out.x/y/z, out.nx/ny/nz; or false.
     const raycast = (ox, oy, oz, dx, dy, dz, max, out) => {
       let best = max, hit = -1, bn = 0;
@@ -810,7 +823,7 @@
     return {
       read, restAt, atHome, place, signature, wake,
       add, addPiece, shot, blow, knock, reset, home, step, sync, settle, impulseAt, explode, shove, raycast, supportAt, clearActors, actor, dispose,
-      position, asleep, displaced, tag: (i) => tags[i], node: (i) => nodes[i], radius: (i) => BR[i],
+      position, topFace, asleep, displaced, tag: (i) => tags[i], node: (i) => nodes[i], radius: (i) => BR[i],
       get count() { return count; }, stats
     };
   };

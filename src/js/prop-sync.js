@@ -141,8 +141,10 @@
         const unit = Math.hypot(TO[t + 3], TO[t + 4], TO[t + 5], TO[t + 6]) || 1;
         for (let k = 3; k < 7; k++) { TO[t + k] /= unit; dot += TO[t + k] * FROM[t + k]; }
         if (dot < 0) for (let k = 3; k < 7; k++) TO[t + k] = -TO[t + k];
+        // Repeated FULL frames while another piece moves must not restart the last ease forever.
+        const alreadyResting = kind === REST && HEARD[i] === REST;
         ACTIVE[i] = 1; AT[i] = 0; HEARD[i] = kind;
-        if (snap || far > SNAP) settle(i);
+        if (snap || far > SNAP || alreadyResting) settle(i);
       }
       if (full) for (let i = 0; i < world.count; i++) if (!SEEN[i] && (ACTIVE[i] || world.displaced(i) || !world.asleep(i))) { ACTIVE[i] = 0; HEARD[i] = HOME; world.home(i); }
       snap = false;
@@ -187,6 +189,9 @@
       return following;
     };
 
+    // Playback holds the body asleep even in mid-air. Wait for the host's stop and the last ease into place.
+    const moving = (i) => following ? HEARD[i] === MOVING || !!ACTIVE[i] : !world.asleep(i);
+
     // ---- this page's own rounds, blows and pokes while it follows: each true when the host was told instead ----
     const tell = (k, a, b, c, d, e, f) => net.sendPropInput(k, a, b, c, d, e, f);
     // The round stops on the first prop on its line as this page shows it (`to` is moved); the host knocks it.
@@ -217,7 +222,7 @@
       hosting = following = false; confirmed = asked = 0; handover = 0;
     };
     const dispose = () => { suspend(); unsubscribe(); world = null; };
-    return { update, publish, shot, blow, knock, reset, suspend, dispose, stats, get following() { return following; }, get hosting() { return hosting; } };
+    return { update, publish, moving, shot, blow, knock, reset, suspend, dispose, stats, get following() { return following; }, get hosting() { return hosting; } };
   };
   BL.propSync = { create, encode, MAGIC, HEADER, RECORD, SEND_S };
 })();

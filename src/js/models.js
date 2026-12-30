@@ -2526,15 +2526,18 @@
   const DIE_PIPS = [[], [[2, 2]], [[1, 1], [3, 3]], [[1, 1], [2, 2], [3, 3]],
     [[1, 1], [1, 3], [3, 1], [3, 3]], [[1, 1], [1, 3], [2, 2], [3, 1], [3, 3]],
     [[1, 1], [1, 2], [1, 3], [3, 1], [3, 2], [3, 3]]];
+  // The same die turned six ways, +X, +Y, +Z. The lab's plain die has five up and three in front.
+  const DIE_FACES = [[2, 3, 1], [1, 4, 2], [6, 5, 3], [5, 6, 4], [4, 1, 5], [3, 2, 6]];
+  const dieFace = (variant, side) => {
+    const value = DIE_FACES[(variant ?? 2) % 6][side >> 1];
+    return side & 1 ? value : 7 - value;
+  };
   const die = ({ size = 0.3, variant = null } = {}) => {
     const n = 5, u = size / n;
     const v = makeVox();
     v.fill(0, n - 1, 0, n - 1, 0, n - 1, 0);
     for (const cx of [0, n - 1]) for (const cy of [0, n - 1]) for (const cz of [0, n - 1]) v.del(cx, cy, cz);
     const dots = geometry(), ink = hexToRgb("#141414"), radius = u * 0.43;
-    const values = variant === null ? [1, 6, 2, 5, 4, 3] :
-      [6 - (variant + 1) % 6, (variant + 1) % 6 + 1, 6 - (variant + 2) % 6,
-        (variant + 2) % 6 + 1, 6 - variant % 6, variant % 6 + 1];
     const pip = (axis, side, a, b) => {
       const ids = [], fixed = side * size * 0.506;
       const ca = (a + 0.5) * u - size / 2, cb = (b + 0.5) * u - size / 2;
@@ -2545,7 +2548,7 @@
       face(dots, (axis === 1 ? -side : side) < 0 ? ids.reverse() : ids, ink);
     };
     for (let axis = 0; axis < 3; axis++) for (let side = -1; side <= 1; side += 2) {
-      const value = values[axis * 2 + (side > 0 ? 1 : 0)];
+      const value = dieFace(variant, axis * 2 + (side > 0 ? 1 : 0));
       for (const [a, b] of DIE_PIPS[value]) pip(axis, side, a, b);
     }
     return merge(voxelGeometry(v, { unit: u, palette: [hexToRgb("#f3efe4")], origin: { x: -size / 2, y: -size / 2, z: -size / 2 } }), dots);
@@ -3191,7 +3194,7 @@
     }
     return deep;
   };
-  BL.models = { packed, deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, scope, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { packed, deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, scope, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieFace, dieRotationFor };
 })();
 
 // Opt-in authoring primitives. The legacy held props and rounded hand geometry

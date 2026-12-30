@@ -309,6 +309,13 @@
           || LAST[k + 9] !== v9 || LAST[k + 10] !== v10 || LAST[k + 11] !== v11 || LAST[k + 12] !== v12) {
           moved = true; LAST[k] = v0; LAST[k + 1] = v1; LAST[k + 2] = v2; LAST[k + 3] = v3; LAST[k + 4] = v4; LAST[k + 5] = v5; LAST[k + 6] = v6; LAST[k + 7] = v7; LAST[k + 8] = v8; LAST[k + 9] = v9; LAST[k + 10] = v10; LAST[k + 11] = v11; LAST[k + 12] = v12; } }
       return moved; };
+    const labReach = (arm, fore, amount) => {
+      reachTo(arm, fore, amount, NaN);
+      // Ease the withdrawal from the hand's actual point of contact. The uncorrected
+      // sample can put the glove through the glass on the first frame after release.
+      pose.set(arm.quaternion, nodes.indexOf(arm) * FIELDS);
+      pose.set(fore.quaternion, nodes.indexOf(fore) * FIELDS);
+    };
     const sync = (parentWorld) => {
       if (!on) return; const ts = now(); TIME.syncs++;
       const tnow = ts || clock + 16, dtSync = Math.min(0.1, Math.max(0, (tnow - clock) / 1000)); clock = tnow;
@@ -362,6 +369,9 @@
       // on the rock and rising into it, upright
       IN.t += (Math.max(IN.t, 0.9) - IN.t) * IN.climb;
       moveOf(lounge);
+      // Lean over the counter using the rig's own stance. Stand back up to inspect the sample.
+      const labTarget = IN.kind === K_LAB && state.labTarget;
+      if (labTarget) IN.t = Math.min(IN.t, state.labWork === "carry" ? 1 - 0.3 * state.labReach : 0.8);
       const dt = Math.min(0.1, posedDt); posedDt = 0;
       const mv = IN.kind * SUBS + IN.sub;
       if (mv !== move) { if (move >= 0) { rig.from.set(pose); fade = 0; } move = mv; }
@@ -449,6 +459,28 @@
         updateWorld(tilt, IDENT);
         reach(r.armR, r.foreR, dparts.armR, retargetK, lounge === "lean-left" || lounge === "lean-back" ? supportY : NaN);
         reach(r.armL, r.foreL, dparts.armL, retargetK, lounge === "lean-right" || lounge === "lean-back" ? supportY : NaN); }
+      // The sampled pose gives the elbow its bend. Finish the stroke at the real work surface, in
+      // the body's frame, before dressing either side of the veil and placing the item in the fist.
+      if (labTarget && (state.labWork !== "carry" || state.labReach > 0.001)) {
+        const p = droot.position, dx = labTarget.x - p.x, dz = labTarget.z - p.z;
+        const c = Math.cos(droot.rotation.y), s = Math.sin(droot.rotation.y), k = ease(fade);
+        const x = c * dx - s * dz, y = labTarget.y - p.y, z = s * dx + c * dz;
+        updateWorld(tilt, IDENT);
+        if (state.labWork === "type") {
+          const tap = Math.sin(state.labPhase * 11), row = 0.06 * Math.cos(state.labPhase * 5.5);
+          HAND[0] = x - 0.24; HAND[1] = y + 0.11 + 0.085 * Math.max(0, tap); HAND[2] = z + row;
+          labReach(r.armR, r.foreR, k);
+          HAND[0] = x + 0.24; HAND[1] = y + 0.11 + 0.085 * Math.max(0, -tap); HAND[2] = z - row;
+          labReach(r.armL, r.foreL, k);
+        } else if (state.labWork === "touch") {
+          const left = state.labSide > 0;
+          HAND[0] = x + labTarget.handX; HAND[1] = y + labTarget.sweep; HAND[2] = z - 0.11 - labTarget.pull;
+          labReach(left ? r.armL : r.armR, left ? r.foreL : r.foreR, k);
+        } else {
+          HAND[0] = x; HAND[1] = y + (state.labDie ? 0.1 : 0); HAND[2] = z + state.labGripZ;
+          labReach(r.armL, r.foreL, k * ease(state.labReach));
+        }
+      }
       // Cancel the final shin turn in the rig frame. The slope lives
       // above this frame, so planted soles still follow inclined ground.
       // Blend out toward all fours to retain the hind foot's toe-off.
@@ -582,9 +614,12 @@
   // matrix is in the body root's frame (the driver's parts' too), up to date for the arm's own pose. A hand to be planted
   // (`ground`, the height under it) goes down onto it, as far out toward the driver's hand as the arm can reach there.
   const reach = (A, F, dpart, k, ground) => { if (!A || !F || !dpart || !dpart.geometry) return;
-    const M4 = BL.math.mat4, b = BL.scene.boundsOf(dpart.geometry), Aw = A.world, Fw = F.world;
-    M4.transformPoint(HAND, dpart.world, b.center[0], b.min[1] + HAND_UP, b.center[2]);
-    M4.transformPoint(PT, Fw, FIST[0], FIST[1], FIST[2]);
+    const b = BL.scene.boundsOf(dpart.geometry);
+    BL.math.mat4.transformPoint(HAND, dpart.world, b.center[0], b.min[1] + HAND_UP, b.center[2]);
+    reachTo(A, F, k, ground); };
+  const reachTo = (A, F, k, ground) => {
+    const Aw = A.world, Fw = F.world;
+    BL.math.mat4.transformPoint(PT, Fw, FIST[0], FIST[1], FIST[2]);
     const sx = Aw[12], sy = Aw[13], sz = Aw[14], ex = Fw[12], ey = Fw[13], ez = Fw[14];
     const ux = sx - ex, uy = sy - ey, uz = sz - ez, vx = PT[0] - ex, vy = PT[1] - ey, vz = PT[2] - ez;
     const L1 = Math.hypot(ux, uy, uz), L2 = Math.hypot(vx, vy, vz); let tx = HAND[0] - sx, ty = HAND[1] - sy, tz = HAND[2] - sz;

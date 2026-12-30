@@ -184,7 +184,7 @@
     // Past the doors: the island's room, its furniture as the island builds it, and the island through its mouth.
     const room = CM.copyRoom(world.cleanroomRoom || null);
     copy = room;
-    add(room.rock, far); add(room.floor, far);
+    add(room.rock, far);
     const furniture = BL.hubModels.entropyLab({ w: room.w, h: room.h, from: room.mouth - room.wide, to: room.mouth - room.back }, DECK.y);
     furniture.node.position.x = 0; furniture.node.position.y = DECK.y; furniture.node.position.z = room.mouth;
     addChild(root, furniture.node);
@@ -659,8 +659,8 @@
     suit.paint();
     holds.forEach(letGo);
     footsteps.update(drivenHere);
-    // The island's room past the doors keeps its screens scrolling.
-    scene.furniture.updateScreens(dt, 15);
+    // Keep the screens scrolling past the doors, with no operator at the keyboards.
+    scene.furniture.updateScreens(dt, 0, true);
     scene.roofGlow.glow = 1;
     hud.updateBoard(elapsed);
     stepTweens(dt);

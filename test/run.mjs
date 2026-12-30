@@ -5136,9 +5136,18 @@ const propSyncChecks = async () => {
     const took = guest.sync.knock(1, -2, 2, 40);
     guest.world.read(1, S);
     const held = Math.abs(S[1] - 0.15) < 1e-9;
-    bus.run(4);
+    let airborne = false, early = false;
+    bus.run(4, () => {
+      guest.world.read(1, S);
+      if (S[1] > 0.4) {
+        airborne = true;
+        if (!guest.sync.moving(1)) early = true;
+      }
+    });
     record("prop sync: a follower's poke is sent to the host, moves nothing here until the host says so, and ends the same on both",
-      took && held && bus.inputs.join("") === "k" && host.world.displaced(1) && resting(host) && same(host, guest), JSON.stringify({ took, held, inputs: bus.inputs, ...apart(host, guest) }));
+      took && held && bus.inputs.join("") === "k" && host.world.displaced(1) && resting(host) && same(host, guest)
+      && airborne && !early && !guest.sync.moving(1) && guest.world.topFace(1) === host.world.topFace(1),
+      JSON.stringify({ took, held, airborne, early, inputs: bus.inputs, ...apart(host, guest) }));
     const from = { x: 3, y: 0.15, z: -5 }, to = { x: 3, y: 0.15, z: 5 }, miss = { x: 40, y: 3, z: 5 };
     const missed = guest.sync.shot({ x: 40, y: 3, z: -5 }, miss), inputs = bus.inputs.length;
     const hit = guest.sync.shot(from, to);
@@ -28624,6 +28633,59 @@ const hubFall = { name: "hub fall", why: "rule: abyss falls return players and N
       && landed(row.reference) && row.landing.frames <= 8 && landed(row.landing)),
     JSON.stringify({ ...r, respawns }));
 } };
+const hubDice = { name: "hub dice", why: "regression: a tap outside EntropyLab announced an unrelated number before the die moved and some dice had duplicate faces", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, world = B.physics, dice = [];
+    world.reset();
+    for (let i = 0; i < world.count; i++) if (world.tag(i) === "die") dice.push(i);
+    // Count the round pip polygons on each plane of the actual mesh. At rest, count those above the box centre.
+    const pips = i => {
+      const node = world.node(i).children[0], m = node.world, g = node.geometry, v = g.verts;
+      const planes = new Map(), center = world.position(i, {}), read = BL.compactGeometry.reader(g);
+      let up = 0;
+      for (let j = 0; j < g.faces.length; j++) {
+        const ids = read(j).i;
+        if (ids.length !== 12) continue;
+        const axis = [0, 1, 2].find(k => ids.every(n => v[n * 3 + k] === v[ids[0] * 3 + k]));
+        const key = axis + "/" + v[ids[0] * 3 + axis];
+        planes.set(key, (planes.get(key) || 0) + 1);
+        if (ids.every(n => m[1] * v[n * 3] + m[5] * v[n * 3 + 1] + m[9] * v[n * 3 + 2] + m[13] > center.y + 0.2)) up++;
+      }
+      return { faces: [...planes.values()].sort().join(""), up };
+    };
+    // Look down at the lone die on the right and roll it out onto the apron.
+    const i = dice.reduce((a, b) => world.position(a, {}).x > world.position(b, {}).x ? a : b);
+    const target = world.position(i, {});
+    B.pilot.look({ target, yaw: Math.PI, pitch: 1.2, dist: 3.5 });
+    B.advance(0.1, 1 / 30);
+    const faces = dice.map(id => pips(id).faces), point = B.project(target.x, target.y, target.z, {});
+    const canvas = document.getElementById("scene"), box = canvas.getBoundingClientRect();
+    const opts = { clientX: box.left + point.x, clientY: box.top + point.y, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true };
+    const result = () => [...document.querySelectorAll("#message-log li span")].find(el => el.textContent.startsWith("Ooga rolls the big die"))?.textContent;
+    // A cave's broad pick sphere overlaps the tap, with its actual mesh behind the die.
+    const behind = BL.scene.createNode({ geometry: world.node(i).children[0].geometry, position: { ...target, y: target.y - 1 } });
+    BL.scene.updateWorld(behind);
+    B.input.add(behind, { kind: "cave", slot: BL.caves.slots[0], priority: 1 }, { radius: 2.6 });
+    const draw = BL.math.randomInt;
+    try {
+      BL.math.randomInt = n => n >> 1;
+      for (const event of ["pointerdown", "pointerup"]) canvas.dispatchEvent(new PointerEvent(event, opts));
+    } finally { BL.math.randomInt = draw; B.input.remove(behind); }
+    let turned = false, early = !!result();
+    for (let step = 0; step < 120 && !world.asleep(i); step++) {
+      B.advance(0.05, 0.05);
+      if (world.node(i).world[5] < 0.5) turned = true;
+      if (!world.asleep(i) && result()) early = true;
+    }
+    const row = { faces, turned, early, asleep: world.asleep(i), up: pips(i).up, result: result() };
+    B.pilot.endLook();
+    world.reset();
+    return row;
+  })()`);
+  record("hub dice: each die has all six faces and the tap reports the upward pips only after a tumble and landing",
+    r.faces.length === 4 && r.faces.every(f => f === "123456") && r.turned && !r.early && r.asleep && r.up > 0
+      && r.result === `Ooga rolls the big die: ${r.up}!`, JSON.stringify(r));
+} };
 // The eraser on the real board: the pixels are what the Node checks cannot see.
 const hubChalkboardEraser = { name: "chalkboard eraser", why: "rule: an eraser pass leaves writing illegible, touches nothing outside its footprint and repaints the same everywhere", run: async (b) => {
   const standAtBoard = () => b.evaluate(`(() => {
@@ -40445,7 +40507,7 @@ const hubOwnBed = {
       r.direct && !r.shared && r.before === "hq" && r.slept && r.resting && r.body < -.01 && r.low >= 0 && r.zone === "hq", JSON.stringify(r));
   }
 };
-scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubVoiceLevels, hubOwnBed] });
+scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubDice, hubVoiceLevels, hubOwnBed] });
 // A fresh page, as the phone run has: after the steps above, the peer tooltip this check measures can read as hidden.
 scene("hub", { label: "live nameplates", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubNameplates] });
 scene("hub", { label: "lab flask approach", query: "solo=1&character=portlandhodl&status=clankin&islandworld=0", steps: [{ name: "gorilla lab exit through Oogas", why: "regression: Ooga occupancy, body sweeps and head support blocked gorillas leaving the lab", run: async (b) => {
@@ -40596,7 +40658,7 @@ scene("hub", { label: "lab flask approach", query: "solo=1&character=portlandhod
     state.entered && !state.retreated && !state.queued && state.inside && state.phase === "work"
     && state.station === -1 && state.settled && !state.lateRecoveries, JSON.stringify(state));
 } }] });
-scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0", steps: [hubWorkingArrival, { name: "lab work rotation", why: "regression: interior waiting bodies blocked equipment, permanent claims left coworkers idle, and rear departures held the doorway before reaching it", run: async (b) => {
+scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0", steps: [hubWorkingArrival, { name: "lab work rotation", why: "regression: workers typed short of the keys, waiting bodies blocked equipment, permanent claims left coworkers idle, and rear departures held the doorway before reaching it", run: async (b) => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, C = B.clankers, lab = B.headquarters.entropyLab, m = lab.mouth, group = C.list.slice(0, 2);
     B.pilot.release(true); C.release();
@@ -40651,12 +40713,34 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
     const display = lab.displays.find(display => display.station === desk);
     prepare(workers.slice(0, 6));
     const used = new Set(); let shared = false, allClaimed = false, beakerWorked = false, dieRolled = false;
+    // Follow the visible fists into the actual keyboard and screen frames. The driver's arms
+    // alone can move correctly while the rendered worker misses the controls.
+    const hand = [], local = [], inverse = BL.math.mat4.create(), contacts = new Set();
+    const contact = (e, part, arm, axis) => {
+      if (contacts.has(e.lab.station + arm)) return;
+      BL.scene.updateWorld(e.root, e.root.parent.world);
+      e.gorilla.grip(arm, hand);
+      BL.math.mat4.invert(inverse, part.world);
+      BL.math.mat4.transformPoint(local, inverse, hand[0], hand[1], hand[2]);
+      const b = BL.scene.boundsOf(part.geometry), gap = local[axis] - b.max[axis];
+      if (gap > 0 && gap < 0.15 && local[0] >= b.min[0] && local[0] <= b.max[0]
+        && local[3 - axis] >= b.min[3 - axis] && local[3 - axis] <= b.max[3 - axis]) contacts.add(e.lab.station + arm);
+    };
     const step = (seconds) => { for (let frame = 0; frame < seconds * 30; frame++) {
       C.update(1 / 30);
+      lab.updateEquipment(1 / 30);
       const claims = new Set();
       for (const e of workers) if (e.active && e.site === site && e.lab.station >= 0) {
         shared ||= claims.has(e.lab.station); claims.add(e.lab.station);
         if (e.motion.labWork && e.lab.arrived) used.add(e.lab.station);
+        if (!e.lab.arrived || contacts.size === 6) continue;
+        const d = lab.displays[e.lab.station], station = lab.stations[e.lab.station];
+        if (e.motion.labWork === "type") {
+          BL.scene.updateWorld(d.node, lab.node.world);
+          contact(e, d.keyboard, "armL", 1); contact(e, d.keyboard, "armR", 1);
+        } else if (e.motion.labWork === "touch" && d.mark.visible) {
+          contact(e, station.contact, station.side < 0 ? "armR" : "armL", 2);
+        }
       }
       allClaimed ||= regular.every(i => claims.has(i));
       beakerWorked ||= lab.equipment.some(item => item.kind === "beaker" && item.holder?.lab.stage === "inspect");
@@ -40730,14 +40814,14 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
     }
     const bunchRecoveries = bunch.reduce((sum, e) => sum + e.stuck.recoveries, 0) - recoveries;
     return { actors: group.length, seconds, strokes: high.map((value, i) => value - low[i]), outside, duplicate,
-      regular: regular.length, used: [...used], six, shared, seventhIn, scroll,
+      regular: regular.length, used: [...used], contacts: [...contacts], six, shared, seventhIn, scroll,
       released, searched, departures: departing.length, left: left.size, beakerWorked, dieRolled,
       turnedAt, soloLeft, bunchLeft: cleared.size, bunchRecoveries };
   })()`);
   record("lab work: exclusive jobs animate correctly, a seventh takes its turn inside, and passive coworkers walk straight out together, without a route search or a doorway stall",
     state.actors === 2 && state.seconds.every(value => value > 2) && state.strokes.every(value => value > 0.03)
     && !state.outside && !state.duplicate && state.regular === 6 && state.six.used && state.six.allClaimed
-    && !state.shared && state.seventhIn && state.scroll
+    && !state.shared && state.seventhIn && state.scroll && state.contacts.length === 6
     && state.released && !state.searched && state.departures === 6 && state.left === state.departures
     && state.beakerWorked && state.dieRolled && state.turnedAt < 0.75 && state.soloLeft
     && state.bunchLeft === 3 && !state.bunchRecoveries, JSON.stringify(state));

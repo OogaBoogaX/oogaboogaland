@@ -909,7 +909,16 @@
     o.next = now + 0.6;
     // A loose piece (physics.js) is where its body lies now, and the poke knocks it away from the view, a die tumbling.
     if (o.body !== undefined && physics) {
-      const power = o.piece === "die" ? 40 : 20;
+      let power = 20;
+      if (o.piece === "die") {
+        // Vary the toss within the relay's cap of 40 and its hundredths of precision.
+        power = 40 - math.randomInt(800) / 100;
+        hudMod.clearToast(o.rollKey);
+        if (!rollingDice.includes(o)) rollingDice.push(o);
+        o.startFace = physics.topFace(o.body);
+        o.turned = false;
+        o.waitUntil = now + 2;
+      }
       if (!propSync || !propSync.knock(o.body, camera.position.x, camera.position.z, power)) physics.knock(o.body, camera.position.x, camera.position.z, power);
       physics.position(o.body, o);
     }
@@ -924,8 +933,7 @@
     const words = PIECES[o.piece];
     if (!words) return;
     fx.burst(o.x, o.y, o.z, words[1] === "spark" ? 10 : 7, [PIECE_BURST[words[1]]], 1.3);
-    // A throwaway roll: nothing rides on it, so Math.random is fine here.
-    hud.toast(words[2] ? words[2][fnv1a(`${o.piece}/${Math.floor(now * 2)}`) % words[2].length] : `Ooga rolls the big die: ${1 + Math.floor(Math.random() * 6)}!`);
+    if (words[2]) hud.toast(words[2][fnv1a(`${o.piece}/${Math.floor(now * 2)}`) % words[2].length]);
   };
   const clampDrag = (p) => {
     const max = island.meadowRadius - 0.5, r = Math.hypot(p.x, p.z);
@@ -1619,13 +1627,31 @@
     placed.push(node);
     const body = world.addPiece({ node, bounds: b, x: px, y: py, z: pz, yaw: m.ry + piece.turns * Math.PI / 2, tag: piece.kind });
     // Still a piece to hover and poke, picked where the ray meets its box as it lies now.
-    addTarget(parts[0], { kind: "piece", piece: piece.kind, variant: piece.variant, node: parts[0], x: px, y: py, z: pz, next: 0, weaponType: "none", body,
-      pickRay: (ray) => physics && physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far, PHYSICS_HIT) && PHYSICS_HIT.body === body ? PHYSICS_HIT.t : NaN },
-      { radius: Math.max(0.35, world.radius(body)) });
+    const owner = { kind: "piece", piece: piece.kind, variant: piece.variant, node: parts[0], x: px, y: py, z: pz, next: 0, weaponType: "none", body,
+      pickRay: (ray) => physics && physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far, PHYSICS_HIT) && PHYSICS_HIT.body === body ? PHYSICS_HIT.t : NaN };
+    if (piece.kind === "die") {
+      owner.precisePick = true;
+      owner.rollKey = `hub-die-${body}`;
+    }
+    addTarget(parts[0], owner, { radius: Math.max(0.35, world.radius(body)) });
     return node;
   };
   const PHYSICS_HIT = { body: -1, t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0 };
   const PHYSICS_AT = { x: 0, y: 0, z: 0 };
+  // One pending result per die tapped here. Watch it tip through another face so a repeat roll counts,
+  // but a poke still on its way to the host (or refused there) never announces the old number.
+  const rollingDice = [];
+  const finishRolls = () => {
+    for (let j = rollingDice.length - 1; j >= 0; j--) {
+      const o = rollingDice[j], i = o.body, face = physics.topFace(i);
+      if (face !== o.startFace) o.turned = true;
+      if (propSync.moving(i) || !o.turned && now < o.waitUntil) continue;
+      if (!o.turned) hud.toast("The die didn't roll. Try again up close.", o.rollKey);
+      else if (!physics.atHome(i)) hud.toast(`Ooga rolls the big die: ${models.dieFace(o.variant, face)}!`, o.rollKey);
+      rollingDice[j] = rollingDice[rollingDice.length - 1];
+      rollingDice.pop();
+    }
+  };
   // A loose prop knocked home by a duel's end or a while left alone comes back with a puff of dust.
   const physicsHome = (i) => {
     const p = physics.position(i, PHYSICS_AT);
@@ -2204,9 +2230,13 @@
         x: m.x + cr * station.x + sr * station.z, y: m.floorY + (station.y || 0),
         z: m.z - sr * station.x + cr * station.z, heading: m.ry + station.heading
       }));
-      for (const item of lab.equipment) {
-        const p = item.pickup, x = p.x, z = p.z;
+      const toWorld = (p) => {
+        const x = p.x, z = p.z;
         p.x = m.x + cr * x + sr * z; p.y += m.floorY; p.z = m.z - sr * x + cr * z;
+      };
+      for (const station of stations) if (station.target) toWorld(station.target);
+      for (const item of lab.equipment) {
+        toWorld(item.pickup);
         item.holder = null;
       }
       entropyLab = { ...lab, group, mouth: m, opening: rim.geometry.openingBounds, stations, phase: null };
@@ -7851,7 +7881,7 @@
     // broad pick spheres, which a bush or prop near the line would win), becomes the duel target.
     if (p) {
       renderer.ray(p.x, p.y, camera, TAP_RAY);
-      if (duels.tap(TAP_RAY, camera.far)) return;
+      if (duels.tap(TAP_RAY, hit?.owner.precisePick ? hit.t : camera.far)) return;
     }
     if (!hit) return;
     const o = hit.owner;
@@ -9617,6 +9647,7 @@
     remotes.update(dt);
     if (knocking.length) stepKnocks(dt);
     updatePhysics(dt);
+    if (rollingDice.length) finishRolls();
     duels.update(dt);
     let petOwner = null, petDistance = Infinity;
     for (let i = 0; i < hammocks.length; i++) {
@@ -11598,7 +11629,7 @@
   };
   const updateLabEquipment = (dt) => {
     let screens = 0;
-    for (const e of clankers.list) if (e.active && e.motion.lab && e.lab.station >= 0
+    for (const e of clankers.list) if (e.active && e.motion.lab && e.lab.arrived && e.lab.station >= 0
       && (e.motion.labWork === "type" || e.motion.labWork === "touch")) screens |= 1 << e.lab.station;
     entropyLab.updateScreens(dt, screens);
     for (const item of entropyLab.equipment) {
@@ -11645,6 +11676,10 @@
     if (!item || item.holder || entry.gorilla.labItem || !entry.motion.lab
       || Math.hypot(p.x - item.pickup.x, p.z - item.pickup.z) > 2.1
       || Math.abs(p.y - entropyLab.mouth.floorY) > 0.2) return false;
+    if (item.kind === "die") {
+      const r = item.homeRotation;
+      math.quat.fromEuler(item.node.labRestTurn, r.x, r.y + entropyLab.mouth.ry - entry.heading, r.z);
+    }
     entry.gorilla.holdLabItem(item.node);
     refreshMirrorObject(entry.root);
     item.holder = entry;
@@ -14172,6 +14207,7 @@
     pilot.controls.reset(); input.reset(); pilot.setActive(true);
   };
   const leave = (destroy = false) => {
+    rollingDice.length = 0;
     bifrostWalk?.reset(); bifrostWalk = null;
     if (arcadeMouth) arcadeMouth.entrance.unbind();
     if (labDoor) labDoor.entrance.unbind();
