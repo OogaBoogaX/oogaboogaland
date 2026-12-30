@@ -87,6 +87,11 @@
   const cabinetHidden = new Map();
   let cabinetFocus = null;
   let captureOnArrival = false;
+  // The still furnishings are packed at idle (keep-pack.js), `PACK_AFTER` seconds into the visit: a phone lets go of what
+  // the build left behind first, so its peak while loading is no higher. The machines' own scenes share these meshes.
+  const PACK_AFTER = 3;
+  const PACK = { least: 100, precision: 64 };
+  let packing = false;
   let leaving = false, openingGame = false, people = null, avatar = null, playerWorld = null, screens = null, shownFrame = -1, prompt = null, promptOccupied = null, promptRail = null;
   // HALLOWEEN: the ghost arena's hunt: its herald before the hunt loads, the hunt, its channel to the room, GAME MODE,
   // the iron fence across the hallway's mouth (how far up), the totems and their lit parts, whether the visitor's Ooga carries its rifle
@@ -2336,6 +2341,7 @@
   let prefetchAt = 0;
   const update = (dt, elapsed) => {
     if (hockeyPlayers) hockeyPlayers.restore();
+    if (!packing && elapsed > PACK_AFTER) { packing = true; BL.keepPack.start(root, PACK); }
     if (queuedCabinet) { const id = queuedCabinet; queuedCabinet = null; open(id); }
     // A scene handoff restores soft mouse-look only. Capture once when the hall
     // is playable again, after the cabinet's return zoom; Escape stays released.
@@ -2528,6 +2534,7 @@
   const leave = () => {
     if (zipline) { zipline.dispose(); zipline = null; }
     promptZip = null;
+    BL.keepPack.stop(); packing = false;
     captureOnArrival = false;
     doors = doorWalk = caveCopy = null;
     if (caveYard) { caveYard.dispose(); caveYard = null; }

@@ -954,7 +954,7 @@
     const compass=dial(lite);
     const block = packetMesh();
     const g = { base, bronze, compass, block, safe:BL.pokerIce.door(lite),
-      channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(lite) };
+      channel:channelMesh(lite), pool:M.packed(entrancePool(lite)), cover:poolCover(lite), lock:glacierLock(lite) };
     cache.set(key, g); return g;
   };
   const amberRain=(columns,rows,rect,lite)=>BL.hubModels.codeRain(columns,rows,rows,1749,rect,

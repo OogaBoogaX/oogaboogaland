@@ -200,7 +200,8 @@
     M.face(paper, top.slice().reverse(), rgb); M.face(paper, bottom, rgb);
     for (let i = 0; i < top.length; i++) { const j = (i + 1) % top.length; M.face(paper, [bottom[i], top[i], top[j], bottom[j]], rgb); }
     for (const f of paper.faces) f.layer = 0;
-    return meshes[key] = M.merge(paper, print);
+    // (`repainted`: `setSuits` colours these faces again in place, so keep-pack.js leaves them plain)
+    return meshes[key] = Object.assign(M.merge(paper, print), { repainted: true });
   };
   // A hole card bent for a peek, face down: the far half lies flat on the felt and the near half (toward -z, its
   // player's side) curls up from a line BEND_AT ahead of the card's middle over BEND_ARC of its length, so a slight
@@ -245,7 +246,7 @@
       const a = s < arc ? s / BEND_R : angle, past = s < arc ? 0 : s - arc;
       out[1] = BEND_R - (BEND_R - d) * Math.cos(a) + past * Math.sin(a); out[2] = BEND_AT - (BEND_R - d) * Math.sin(a) - past * Math.cos(a);
     };
-    return cache[key] = stripCard(c, edge, lean, on);
+    return cache[key] = Object.assign(stripCard(c, edge, lean, on), { repainted: true });
   };
   const stripCard = (c, edge, lean, on) => {
     const geo = M.geometry(), A = [0, 0, 0], B = [0, 0, 0];
