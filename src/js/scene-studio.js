@@ -1023,6 +1023,7 @@
     };
     const draw = async () => {
       const ticket = ++view.ticket, chosen = view.selection, size = view.size, worn = view.worn;
+      view.fitted = false;
       const stale = () => signal.aborted || wardrobe !== view || ticket !== view.ticket;
       try {
         if (chosen && chosen.item !== "none" && !hats.loaded(chosen.item, chosen.version)) await hats.load(chosen.item, chosen.version);
@@ -1037,8 +1038,9 @@
             editBase = view.repo && !published(view.repo) ? null : shown?.digest || null;
         }
         const dressed = BL.characterWardrobe.apply(cave, worn);
-        if (!BL.characterEquipment.apply(cave, chosen, size)) view.status.textContent = "This character needs a hat fitting before it can wear this selection.";
-        else if (!dressed) view.status.textContent = "These pieces could not be put on this Ooga. Try again.";
+        view.fitted = dressed && BL.characterEquipment.apply(cave, chosen, size, true);
+        if (!dressed) view.status.textContent = "These pieces could not be put on this Ooga. Try again.";
+        else if (!view.fitted) view.status.textContent = "That combination does not fit. Try a different piece or a smaller hat.";
         // What the editors allow follows the build now worn (a female face takes no beard).
         display();
       } catch { if (!stale()) view.status.textContent = "This look could not be loaded. Try again."; }
@@ -1056,7 +1058,6 @@
       }
       view.size = Math.max(BL.characterEquipment.minimumSize(cave, view.selection), view.size);
       display();
-      if (!view.dirty) draw();
       // The private list can still name a held or unbuildable revision.
       // Wait for the read and the crew swap, never for a rejected body.
       const digest = published(view.repo), shown = BL.characters.get(state.name);
@@ -1078,6 +1079,7 @@
       if (supported(hatRow) && view.selection && view.selection.item !== "none" && minimum > 80) view.status.textContent += ` Minimum hat size for this Ooga: ${minimum}%.`;
       view.link.hidden = s.supported || document.documentElement.dataset.workerPage === "1";
       view.link.href = `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev/?scene=studio&character=${encodeURIComponent(state.name)}`;
+      if (!view.dirty) draw();
     };
     for (const row of rows) {
       row.select.addEventListener("change", () => {
@@ -1223,6 +1225,7 @@
     };
     view.save.addEventListener("click", async () => {
       if (!owns() || view.committing) return;
+      if (!view.fitted) { view.status.textContent = "Wait for a fitting preview before saving. If the pieces don’t fit, change your selection."; return; }
       feedback.textContent = "";
       const selection = view.selection, size = view.size, worn = view.worn, repo = toRepo();
       const submitted = hatKey(selection) + W.key(worn);

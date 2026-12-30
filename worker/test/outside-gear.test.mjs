@@ -88,4 +88,19 @@ test("rule: a page dresses everyone on the site, and a Room's snapshot of its ow
   remotes.delete(128);
   BL.equipment.receive({ t: "equipment", kind: "snapshot", rows: [row(2)] });
   assert.deepEqual([look(33), look(128)], ["none", null]);
+  // A refused saved fitting still shows the pet supplied by the character's repository.
+  const pet = { item: "custom", size: 110 }, wearer = { id: 33, traits: { name: "ooga" } };
+  Object.assign(BL.equipmentWardrobe, { WORN: ["mask"], choice: (_, value) => value });
+  BL.characterLive = { refresh: noop, pet: () => pet };
+  BL.characterWardrobe = {
+    compose: (_, saved, companion) => ({ ...saved, pet: companion }),
+    apply(cave, value) {
+      if (value.mask) return false;
+      cave.companion = value.pet;
+      return true;
+    }
+  };
+  BL.equipment.receive({ t: "outside-equipment", ...row(33), revision: 2, wardrobe: { mask: { item: "custom" } } });
+  BL.equipment.applyRemote(wearer, 33);
+  assert.equal(wearer.companion, pet);
 });

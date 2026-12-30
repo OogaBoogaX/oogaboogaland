@@ -80,7 +80,7 @@
     }
   };
   // `aloft` says the body is off the ground (flying or in a jump); left out, a crew body's own `hop` answers.
-  const update = (cave, fx, dt, elapsed, lively, aloft) => {
+  const update = (cave, fx, dt, elapsed, lively, aloft, level = BL.characterPower?.detail ?? 2) => {
     const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true, sigil = cave.parts.sigil;
     if (cave.parts.gills) swayGills(cave, dt, elapsed);
     if (!torch && !dusty && !sigil) return;
@@ -97,7 +97,7 @@
       // The circle lies on the ground: it draws in and goes while the body is in the air, and opens again as it lands.
       const up = aloft === undefined ? cave.hop > SIGIL.clear : aloft;
       state.laid = CALM.matches ? (up ? 0 : 1) : Math.max(0, Math.min(1, state.laid + (up ? -1 : 1) * dt / SIGIL.fold));
-      sigil.visible = state.laid > 0.02;
+      sigil.visible = state.laid > 0.02 && level > 0;
       sigil.scale.x = sigil.scale.z = state.laid * state.laid * (3 - 2 * state.laid);
     }
     if (sigil && !CALM.matches) {
@@ -106,21 +106,21 @@
       if (veils) for (let i = 0; i < veils.length; i++) {
         const wave = 0.5 + 0.5 * Math.sin(elapsed * SIGIL.rise + i * 2.1);
         veils[i].scale.y = SIGIL.low + (1 - SIGIL.low) * wave;
-        veils[i].smokeOpacity = SIGIL.veil[0] + (SIGIL.veil[1] - SIGIL.veil[0]) * wave;
+        veils[i].smokeOpacity = level === 2 ? SIGIL.veil[0] + (SIGIL.veil[1] - SIGIL.veil[0]) * wave : 0.14;
       }
     }
-    if (!shown || !fx) return;
+    if (!shown || !fx || !level) return;
     const h = cave.traits.height;
     if (torch && torch.length && drawn(torch[0], cave.root) && (state.spark -= dt) <= 0) {
-      state.spark = SPARK.every * (0.5 + Math.random());
+      state.spark = SPARK.every * (0.5 + Math.random()) * (level === 2 ? 1 : 4);
       M4.transformPoint(AT, torch[0].world, 0, 0.12 * h, 0);
       fx.spawnParticle(pick(SPARK_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * SPARK.drift, between(SPARK.up), (Math.random() - 0.5) * SPARK.drift, between(SPARK.life), 8, -0.5, -1e3);
     }
     if (!dusty) return;
-    state.dust += dt * DUST.rate;
+    state.dust += dt * DUST.rate * (level === 2 ? 1 : 0.25);
     while (state.dust >= 1) {
       state.dust -= 1;
-      const a = Math.random() * Math.PI * 2, r = between(DUST.ring) * h, hip = cave.hip || 0.4375 * h, life = between(DUST.life);
+      const a = Math.random() * Math.PI * 2, r = Math.min(0.89, between(DUST.ring) * h), hip = cave.hip || 0.4375 * h, life = between(DUST.life);
       M4.transformPoint(AT, cave.root.world, Math.cos(a) * r, -hip, Math.sin(a) * r);
       fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, hip * between(DUST.reach) / life, (Math.random() - 0.5) * DUST.drift, life, 0, 0, -1e3);
     }

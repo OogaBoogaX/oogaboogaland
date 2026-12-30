@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import "../../src/js/math.js";
 import "../../src/js/character-baked.js";
 
 const baked = globalThis.BL.characterBaked;

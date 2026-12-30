@@ -155,7 +155,7 @@
         return;
       }
       if (BL.characterWardrobe) BL.characterWardrobe.apply(built, wardrobe);
-      if (BL.characterEquipment) BL.characterEquipment.apply(built, hat, size);
+      if (BL.characterEquipment) BL.characterEquipment.apply(built, hat, size, true);
     };
     // `again` builds it anew even when the handle and outfit are the same, for a revision published since.
     const show = (handle, display, outfit, again = false) => {

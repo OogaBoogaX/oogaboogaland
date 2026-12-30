@@ -207,6 +207,30 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   }
   assert.equal(render.apply(a, null), true); assert.equal(a.equipmentHatNode, null); assert.equal(head.children.length, 1);
   assert.equal(a.headOpen, open); assert.equal(render.selection(a), null);
+  // The shared archive can fit its whole calibration range. An island fitting must also
+  // keep the assembled character within bounds and leave the last good fit intact.
+  const straw = catalog.items.find(item => item.id === "bitcoin-bill-straw");
+  const wear = { item: straw.id, version: straw.current };
+  assert.ok(render.apply(b, wear, 100, true));
+  const node = b.equipmentHatNode, before = headGolden(b.parts.head);
+  assert.equal(render.apply(b, wear, 120, true), false);
+  assert.equal(render.size(b), 100);
+  assert.equal(b.equipmentHatNode, node);
+  assert.equal(headGolden(b.parts.head), before);
+  // The same refusal on a saved revision must look alike to old and new viewers.
+  f.context.document = { getElementById() {}, addEventListener() {} };
+  f.BL.net = { subscribe(fn) { fn({ equipment: true }); } };
+  f.run(read("src/js/equipment.js"));
+  const saved = { t: "equipment", id: 3, selection: wear, size: 120, revision: 1 }, arrived = f.cave("Slim");
+  f.BL.equipment.receive(saved);
+  f.BL.equipment.applyRemote(b, 3);
+  f.BL.equipment.applyRemote(arrived, 3);
+  assert.equal(render.selection(b), null);
+  assert.equal(headGolden(b.parts.head), headGolden(arrived.parts.head));
+  assert.ok(render.apply(b, { item: "none", version: null }));
+  f.BL.equipment.receive({ ...saved, revision: 2 });
+  f.BL.equipment.applyRemote(b, 3);
+  assert.equal(render.selection(b), null);
   // A replacement rig reuses the crew member. Removing its next hat must
   // restore that rig's head, including the portrait and blink geometry.
   const fresh = f.cave("Slim"), row = catalog.items[0];

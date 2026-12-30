@@ -433,7 +433,7 @@
     if (BL.characters.get(name) !== character) return false;
     const base = bases.get(cave) || cave.template, hat = BL.characterEquipment?.detach(cave);
     const done = BL.characterWardrobe.rebuild(cave, base, target);
-    if (hat && !character.filtered) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    if (hat && !character.filtered) BL.characterEquipment.apply(cave, hat.selection, hat.size, true);
     if (!done) { refused.set(cave, character); return true; }
     bases.set(cave, base);
     // At the height the revision was drawn at (a worn height), which the swap has already stood it on.

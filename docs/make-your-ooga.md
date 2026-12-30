@@ -369,7 +369,8 @@ from its player's own repository (section 10); the intake does not take it in a 
 (`signatureKey`) has energy gather round the head and burst it to that many times its own size, and
 the same key brings it back. Indoors, a growing head eases to fit the room's ceiling. Sitting down
 to play poker or blackjack returns it to normal. This only changes how the Ooga is drawn. Its head
-at full power must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
+at full power must pass the bake's reach and [size checks](character-repos.md#size-and-powers).
+An oversized form lasts five seconds and has a thirty-second cooldown. Like `pixieDust` it is for an Ooga baked from
 its player's own repository; the intake does not take it in a cast file yet.
 
 A flame that burns is custom code: build each tongue of flame as a node of its own, its foot

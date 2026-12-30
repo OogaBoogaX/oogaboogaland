@@ -299,7 +299,9 @@
     node.position.z = percent === 100 ? p.z : a.z + (p.z - a.z) * q;
     node.scale.x = s.x * q; node.scale.y = s.y * q; node.scale.z = s.z * q;
   };
-  const apply = (cave, selected, percent = 100) => {
+  // The archive tools fit every hat at its original calibration. In play the assembled outfit
+  // also has to fit the island, before the candidate can replace anything on the wearer.
+  const apply = (cave, selected, percent = 100, checkFit = false) => {
     if (!Number.isInteger(percent) || percent < 80 || percent > 120) return false;
     if (!supported(cave)) return selected === null;
     if (selected !== null && (!selected || !hats.has(selected.item, selected.version)
@@ -309,7 +311,13 @@
     const old = worn.get(cave);
     if (old && old.selection?.item === selected?.item && old.selection?.version === selected?.version) {
       if (old.size !== percent) {
-        if (old.node) resize(old.node, old.fit, percent);
+        if (old.node) {
+          resize(old.node, old.fit, percent);
+          if (checkFit && BL.characterBaked.outfitProblem(cave.template, cave.bareHead(), { hat: old.node, open: cave.headOpen, closed: cave.headClosed, mask: cave.equipmentMaskNode })) {
+            resize(old.node, old.fit, old.size);
+            return false;
+          }
+        }
         old.size = percent;
         BL.crew?.refreshHatRide(cave);
       }
@@ -376,10 +384,12 @@
       fit = { position: { ...node.position }, scale: { ...node.scale }, anchor };
       resize(node, fit, percent);
     }
+    const under = profile === "hood" && (!shell || shell.tuckHood) ? (head) => tuck(head, fit) : (head) => head;
+    const open = under(bare.headOpen || bare.open), shut = under(bare.headClosed || bare.closed);
+    if (checkFit && node && BL.characterBaked.outfitProblem(cave.template, cave.bareHead(), { hat: node, open, closed: shut, mask: cave.equipmentMaskNode })) return false;
     if (own.node) removeChild(head, own.node);
     for (let i = 0; i < native.length; i++) native[i].visible = selected ? false : own.visible[i];
-    const under = profile === "hood" && (!shell || shell.tuckHood) ? (head) => tuck(head, fit) : (head) => head;
-    cave.headOpen = under(bare.headOpen || bare.open); cave.headClosed = under(bare.headClosed || bare.closed);
+    cave.headOpen = open; cave.headClosed = shut;
     cave.portraitHead = under(bare.portraitHead || bare.portrait);
     head.geometry = closed ? cave.headClosed : cave.headOpen;
     if (node) addChild(head, node);

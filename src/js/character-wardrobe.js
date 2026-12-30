@@ -323,19 +323,22 @@
     }
   };
   const MASK_AT = [0, 2.5, 3];
-  const setMask = (cave, state, mask) => {
-    const head = cave.parts.head, native = cave.parts.nativeHeadgear || [], h = cave.traits.height;
+  const maskNode = (mask, h) => {
+    if (!mask || mask.piece === "none") return null;
+    const q = mask.size / 100, u = h / 16, node = createNode({ position: { x: MASK_AT[0] * u * (1 - q), y: MASK_AT[1] * u * (1 - q), z: MASK_AT[2] * u * (1 - q) },
+      scale: { x: h * q, y: h * q, z: h * q } }), meshes = bounded(masks, mask.version, () => mask.piece.nodes.map((n) => meshOf(n.geometry, 1)));
+    mask.piece.nodes.forEach((n, i) => addChild(node, createNode({ position: { x: n.position[0], y: n.position[1], z: n.position[2] },
+      rotation: { x: n.rotation[0], y: n.rotation[1], z: n.rotation[2] }, scale: { x: n.scale[0], y: n.scale[1], z: n.scale[2] }, geometry: meshes[i] })));
+    return node;
+  };
+  const setMask = (cave, state, mask, node = null) => {
+    const head = cave.parts.head, native = cave.parts.nativeHeadgear || [];
     if (state.mask) { removeChild(head, state.mask); state.mask = null; }
     if (mask && !state.nativeVisible) state.nativeVisible = native.map((node) => node.visible);
     if (state.nativeVisible) for (let i = 0; i < native.length; i++) native[i].visible = mask ? false : state.nativeVisible[i];
     if (!mask) state.nativeVisible = null;
-    else if (mask.piece !== "none") {
-      const q = mask.size / 100, u = h / 16, node = createNode({ position: { x: MASK_AT[0] * u * (1 - q), y: MASK_AT[1] * u * (1 - q), z: MASK_AT[2] * u * (1 - q) },
-        scale: { x: h * q, y: h * q, z: h * q } }), meshes = bounded(masks, mask.version, () => mask.piece.nodes.map((n) => meshOf(n.geometry, 1)));
-      mask.piece.nodes.forEach((n, i) => addChild(node, createNode({ position: { x: n.position[0], y: n.position[1], z: n.position[2] },
-        rotation: { x: n.rotation[0], y: n.rotation[1], z: n.rotation[2] }, scale: { x: n.scale[0], y: n.scale[1], z: n.scale[2] }, geometry: meshes[i] })));
-      addChild(head, state.mask = node);
-    }
+    else if (node) addChild(head, state.mask = node);
+    cave.equipmentMaskNode = state.mask;
   };
   // A baked revision made from this page's code of its character (character-baked.js `reproducible`) is that code wearing
   // `made.worn`: the look its owner keeps in their repository, the base any other wardrobe is worn from. Anything
@@ -391,6 +394,10 @@
         target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || OWN, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
       }
     }
+    const template = target || cave.template, changeMask = target || state.maskKey !== r.maskKey;
+    const mask = changeMask ? maskNode(r.mask, template.traits.height) : state.mask;
+    if (changeMask && (mask || target && target !== state.base) &&
+        BL.characterBaked.outfitProblem(template, cave.bareHead.call({ template }), { mask })) return false;
     // The hat is fitted to the head under it and to the headgear left showing, which a mask hides: it comes off while
     // either changes and goes back on once both have.
     const hat = target || state.maskKey !== r.maskKey ? BL.characterEquipment.detach(cave) : null;
@@ -400,10 +407,10 @@
         state.current = target; state.key = r.key;
         cave.traits.stoneAxe = r.axe === undefined ? state.axe : r.axe;
       }
-      if (!done) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
+      if (!done) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size, true); return false; }
     }
-    if (state.maskKey !== r.maskKey) { setMask(cave, state, r.mask); state.maskKey = r.maskKey; }
-    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    if (changeMask) { setMask(cave, state, r.mask, mask); state.maskKey = r.maskKey; }
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size, true);
     if (state.pet !== r.pet || state.species !== r.species) { setSpecies(cave,state,r.species); setPet(cave, state, r.pet); state.pet = r.pet; }
     BL.crew?.refreshBody(cave);
     return true;
@@ -417,11 +424,11 @@
     const state = worn.get(cave);
     if (!state) return true;
     const hat = BL.characterEquipment?.detach(cave);
-    if (state.current !== state.base && !swap(cave, state, state.base)) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
+    if (state.current !== state.base && !swap(cave, state, state.base)) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size, true); return false; }
     cave.template = state.base; cave.traits.stoneAxe = state.axe;
     setMask(cave, state, null); setSpecies(cave,state,""); setPet(cave, state, 0);
     worn.delete(cave);
-    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size, true);
     return true;
   };
   // The Ooga wearing `look` as a baked revision for its owner's repository (the studio's Save): built from this page's

@@ -117,7 +117,7 @@
     };
     const hide = () => { if (filter && started !== Infinity) reset(); if (node.instanceCount) { node.instanceCount = 0; node.instanceVersion++; } };
     // From the cigar's node (its tip `CIGAR_TIP` down its length) and the view `eye` ({ position, target }).
-    const drawPlume = (elapsed, cigarNode, eye, poseRoot = null) => {
+    const drawPlume = (elapsed, cigarNode, eye, poseRoot = null, suppress = false) => {
       if (poseRoot && !updateCigar(cigarNode, poseRoot)) { hide(); return; }
       const T = elapsed + offset, w = cigarNode.world;
       if (state[4]) { state[3] = T - SMOKE_EMIT0; state[4] = 0; }
@@ -125,6 +125,7 @@
       // air keeps the stage till it is gone.
       const cued = state[3], regular = T - T % every;
       const start = state[2] = T - cued < SMOKE_GONE || cued > regular ? cued : regular, t = state[1] = T - start;
+      if (suppress) { hide(); return; }
       BL.math.mat4.transformPoint(TIP, w, 0, 0, tip);
       const tx = TIP[0], ty = TIP[1], tz = TIP[2], h = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
       if (eye && (eye.position.x - tx) ** 2 + (eye.position.z - tz) ** 2 > SMOKE_FAR * SMOKE_FAR) { hide(); return; }
@@ -169,7 +170,8 @@
     // origins and paths and omit wisps between breaths. Both use the same material,
     // size, opacity, curl and dissolve. Work in the batch parent's coordinates.
     const mouth = filter ? { world: BL.math.mat4.create() } : null;
-    const updateFilter = (elapsed, head, eye, poseRoot, height = 1) => {
+    const updateFilter = (elapsed, head, eye, poseRoot, height = 1, level = 2, fade = 1, floorOffset = 0) => {
+      if (!level) { drawPlume(elapsed, mouth, eye, null, true); return; }
       if (!updateCigar(head, poseRoot)) { hide(); return; }
       const w = head.world, m = mouth.world;
       m.set(w);
@@ -187,6 +189,7 @@
         plumeX = tx + .44 * m[8]; plumeY = ty + .44 * m[9]; plumeZ = tz + .44 * m[10];
       }
       if (plume && Math.hypot(tx - plumeX, ty - plumeY, tz - plumeZ) > 1.1 * Math.hypot(m[0], m[1], m[2])) plume = false;
+      const p = poseRoot.position, gain = fade * (level === 2 ? 1 : 0.45);
       let count = 0;
       for (let i = 0; i < node.instanceCount; i++) {
         const o = i * SMOKE_STRIDE;
@@ -223,6 +226,10 @@
           data[o + 13] += (markReleases[slot + 1] - ty + jet * markReleases[slot + 4]) * (1 - blend) + (plumeY - ty) * blend;
           data[o + 14] += (markReleases[slot + 2] - tz + jet * markReleases[slot + 5]) * (1 - blend) + (plumeZ - tz) * blend;
         }
+        if (level === 1 && i % 3) continue;
+        const dx = data[o + 12] - p.x, dz = data[o + 14] - p.z, edge = Math.abs(data[o + 5]) * 0.036;
+        if (dx*dx + dz*dz > (1.5 - edge) ** 2 || data[o + 13] + edge > p.y + 4 - floorOffset) continue;
+        data[o + 18] = -1 + (data[o + 18] + 1) * gain;
         if (count !== i) data.copyWithin(count * SMOKE_STRIDE, o, o + SMOKE_STRIDE);
         count++;
       }
@@ -240,7 +247,7 @@
     return { node, update, hide, dispose, cue, capacity: n, get t() { return state[1]; } };
   };
 
-  const breathe = (cave, root, fx, elapsed, awake = true) => {
+  const breathe = (cave, root, fx, elapsed, awake = true, level = BL.characterPower?.detail ?? 2, fade = 1) => {
     const gear = cave.parts.nativeHeadgear;
     if (fx?.smokeFree || !cave.traits.gasMask || !awake || !cave.root.visible || (gear?.length && !gear[0].visible)) {
       cave.maskBreath?.hide(); return;
@@ -249,7 +256,7 @@
       cave.maskBreath = create({ root, lite: fx?.liteSmoke, seed: BL.math.fnv1a(cave.traits.name), filter: true });
       cave.breathBatch = cave.maskBreath.node;
     }
-    cave.maskBreath.update(elapsed, cave.parts.head, fx?.camera, cave.root, cave.traits.height);
+    cave.maskBreath.update(elapsed, cave.parts.head, fx?.camera, cave.root, cave.traits.height, level, fade, cave.baseY);
   };
   BL.bitcoinSmoke = { create, breathe, markFaces, targets: smokeTargets, constants: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT, MASK_EVERY }) };
 })();

@@ -1,6 +1,6 @@
 // A baked character: an Ooga as plain data, its builder's output written down once, so the game can show it without
 // running the code that made it (docs/character-repos.md). Shared unchanged by the classic page and the Worker:
-// `validate` is the whole check a contributor's file gets, `restore` (page only) turns one back into the template
+// `validate` checks the model, `allowedRevision` pins the one exception. `restore` (page only) turns one back into the template
 // `models.templateFor` would have built, and `bake` (page only, from a build made with compactGeometry off) writes one.
 // `pack`, `unpack` and `read` carry one to the page small and exact to the byte.
 (() => {
@@ -278,7 +278,7 @@
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
     const cost = {};
-    if (validate(data, LIMITS, cost)) return null;
+    if (validate(data, LIMITS, cost) || !allowedRevision(data, digest)) return null;
     const c = data.character, login = (expected.github || expected.handle).toLowerCase(), owner = (c.github || c.handle).toLowerCase();
     if (c.handle === expected.handle) {
       if (owner !== login) return null;
@@ -529,7 +529,196 @@
     }
     return verts > budget.verts || faces > budget.faces ? "character: too detailed" : null;
   };
+  // Actual metres in an unarmed, upright pose. Never price a stride, gesture, companion or weapon as
+  // body bulk. The same vertex walk runs at intake and on a newly dressed template, never on a frame.
+  const PHYSICAL = Object.freeze({
+    body: Object.freeze([2.05, 1.25, 1]), minimum: Object.freeze([0.90, 0.35, 0.25]),
+    standing: Object.freeze([2.40, 1.50, 1.75, 1.35, 1.75]),
+    carried: Object.freeze([2.45, 1.50, 2.20, 1.35, 2.05]),
+    swing: Object.freeze([2.45, 2.20, 2.20, 1.65]),
+    temporary: Object.freeze([3, 2, 2]), seconds: 5, cooldown: 30
+  });
+  const DIMENSIONS = ["height", "width", "depth", "radius", "footprint"];
+  const envelope = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0];
+  const extend = (bounds, extra) => {
+    for (let i = 0; i < 3; i++) bounds[i] = Math.min(bounds[i], extra[i]);
+    for (let i = 3; i < 7; i++) bounds[i] = Math.max(bounds[i], extra[i]);
+  };
+  const dimensions = a => {
+    const w = a[3] - a[0], d = a[5] - a[2];
+    return [a[4] - a[1], w, d, Math.sqrt(a[6]), w * d];
+  };
+  const include = (a, v, m) => {
+    for (let i = 0; i < v.length; i += 3) {
+      const x = v[i], y = v[i + 1], z = v[i + 2];
+      const u = m[0]*x + m[4]*y + m[8]*z + m[12], h = m[1]*x + m[5]*y + m[9]*z + m[13], w = m[2]*x + m[6]*y + m[10]*z + m[14];
+      a[0] = Math.min(a[0], u); a[1] = Math.min(a[1], h); a[2] = Math.min(a[2], w);
+      a[3] = Math.max(a[3], u); a[4] = Math.max(a[4], h); a[5] = Math.max(a[5], w);
+      a[6] = Math.max(a[6], u*u + w*w);
+    }
+  };
+  const outside = (label, values, caps, minima, base = values) => {
+    for (let i = 0; i < caps.length; i++) {
+      const min = minima?.[i] ?? 0, v = base[i] < min - 1e-5 ? base[i] : values[i];
+      if (!(v >= min - 1e-5 && v <= caps[i] + 1e-5))
+        return "character: " + label + " " + DIMENSIONS[i] + " " + v.toFixed(3) + " outside " + min + "–" + caps[i] + (i === 4 ? " m²" : " m");
+    }
+    return null;
+  };
+  const vector = a => ({ x: a[0], y: a[1], z: a[2] });
+  const standing = (data, vertices, power = 1, tint = false, closed = false) => {
+    const { nodes, parts: p, build: b } = data, M = BL.math.mat4;
+    const body = envelope(), full = envelope(), sigil = envelope(), weapon = envelope(), carried = envelope();
+    const bodySkins = envelope(), fullSkins = envelope();
+    const transforms = [], carry = [], group = [], twins = tint ? new Map(b.tint) : null;
+    const gear = new Set([p.club, p.gun, p.snack, p.shield, p.jetpack, p.chuk, ...p.chukTrail || []]);
+    const head = closed ? "headClosed" : "headOpen";
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i], parent = n.parent, m = M.create(), scale = vector(n.scale);
+      let kind = i ? group[parent] : "full";
+      if (kind === "skip" || i === p.dog) { group[i] = "skip"; continue; }
+      if (i === p.torso || i === p.legL || i === p.legR) kind = "body";
+      if (gear.has(i)) kind = "weapon";
+      // The rig undoes arm scale in the hand and restores unit scale on the back.
+      if (b.modelled && (i === p.club || p.chukTrail?.includes(i))) {
+        const least = Math.max(1, 1 / b.armScale);
+        scale.x = Math.max(least, Math.abs(scale.x));
+        scale.y = Math.max(least, Math.abs(scale.y));
+        scale.z = Math.max(least, Math.abs(scale.z));
+      }
+      if (i === p.sigil) { kind = "sigil"; scale.x = scale.z = 1; }
+      if (i === p.head) { scale.x *= power; scale.y *= power; scale.z *= power; }
+      if (n.visible === false && (kind === "full" || kind === "body") && i !== p.board) { group[i] = "skip"; continue; }
+      group[i] = kind;
+      const pos = vector(n.position), rot = vector(n.rotation);
+      if (!i) { pos.x = pos.z = 0; rot.x = rot.y = rot.z = 0; }
+      if (i === p.armR || i === p.armL) { rot.x = rot.y = 0; rot.z = i === p.armR ? -0.12 : 0.12; }
+      if (b.modelled && (i === p.forearmR || i === p.forearmL)) rot.x = -b.elbow.rest;
+      if (n.quaternion) {
+        const length = Math.hypot(...n.quaternion);
+        M.fromTQS(m, pos, Float32Array.from(n.quaternion, x => x / length), scale);
+      } else M.fromTRS(m, pos, rot, scale);
+      // The gun is baked at the origin and the axe in the hand. Price their resting silhouette
+      // with the rifle slung behind the back and the axe planted upright beside the right foot.
+      // Keep the unplanted geometry for the separate motion check.
+      if (kind === "weapon" && power === 1) {
+        if (i === p.gun) {
+          const q = BL.math.quat, turn = q.create(), grip = q.create(), h = b.height;
+          q.fromEuler(turn, 0, 0, -0.45);
+          q.fromEuler(grip, -Math.PI / 2, Math.PI, -Math.PI / 2);
+          q.multiply(turn, turn, grip);
+          const size = nodes[p.gunBody].visible === false ? 1 : 0.8;
+          const at = { x: 0.06 * h, y: 0.24 * h, z: b.modelled ? -b.back - 0.047 * h * size : -0.245 * h };
+          const sling = carry[i] = M.create();
+          M.fromTQS(sling, at, turn, { x: size, y: size, z: size });
+          M.multiply(sling, transforms[0], sling);
+        } else if (i === p.club && data.character.look.stoneAxe) {
+          const arm = nodes[p.armR], plant = carry[i] = M.create();
+          const e = b.elbow, forward = b.modelled ? b.armScale * (e.z * Math.cos(0.3) - e.y * Math.sin(0.3) + e.length) : 0.4 * b.height;
+          const at = { x: arm.position[0], y: 3 / 16 * b.height - b.hip, z: arm.position[2] + forward };
+          M.fromTRS(plant, at, { x: 0, y: Math.PI / 2, z: 0 }, { x: 1, y: 1, z: 1 });
+          M.multiply(plant, transforms[0], plant);
+        } else if (carry[parent]) {
+          M.multiply(carry[i] = M.create(), carry[parent], m);
+        } else if (i === p.club && b.modelled) {
+          const c = b.clubCarry, e = b.elbow, lean = c.y ? c.z : c.x;
+          const flex = Math.max(e.rest, Math.min(Math.PI / 2 - lean, 1.5)), angle = Math.min(lean, Math.PI / 2 - flex);
+          const at = { x: 0, y: e.y - e.length * Math.cos(flex), z: e.z + e.length * Math.sin(flex) };
+          const hand = carry[i] = M.create(), arm = nodes[p.armR], raised = M.create();
+          M.fromTRS(raised, vector(arm.position), { x: e.walk === undefined ? -0.2 : 0.31, y: 0, z: -0.1 }, vector(arm.scale));
+          M.fromTRS(hand, at, { x: c.y ? 0 : angle, y: c.y || 0, z: c.y ? angle : c.z }, scale);
+          M.multiply(hand, raised, hand);
+          M.multiply(hand, transforms[0], hand);
+        } else if (group[parent] !== "weapon" && i !== p.snack && !p.chukTrail?.includes(i)) {
+          M.multiply(carry[i] = M.create(), transforms[parent], m);
+        }
+      }
+      if (i) M.multiply(m, transforms[parent], m);
+      transforms[i] = m;
+      // A skin never replaces the drawn mesh for measurement. Count alternatives towards
+      // the maximum only, so an unused skin cannot make a tiny body meet the minimum.
+      const base = i === p.head ? b[head] : n.geometry;
+      const skins = i === p.club ? b.skins.club : i === p.gunBody ? b.skins.gun : null;
+      const variants = [base];
+      if (n.skins && i !== p.head) variants.push(...Object.values(n.skins));
+      if (skins) variants.push(...Object.values(skins));
+      if (i === p.head && data.geometries) variants.push(n.geometry);
+      // Seated legs point forward (body-frame-v2.js). Their toes count towards the
+      // whole silhouette, without adding a seated stride to the upright body's height.
+      let seated;
+      if ((i === p.legR || i === p.legL) && n.skins) {
+        seated = M.create();
+        rot.x = -Math.PI / 2;
+        M.fromTRS(seated, pos, rot, scale);
+        M.multiply(seated, transforms[parent], seated);
+      }
+      const count = variants.length;
+      for (let j = 0; j < variants.length; j++) {
+        const id = variants[j];
+        if (id === undefined || variants.indexOf(id) !== j) continue;
+        const g = twins?.get(id) ?? id, v = vertices[g];
+        const pointing = data.geometries?.[g].pointing;
+        if (j < count && pointing !== undefined) variants.push(pointing);
+        if (seated && (id === n.skins.ground || id === n.skins.seated)) {
+          include(fullSkins, v, seated);
+          if (j && id !== n.skins.stand && id !== n.skins.thigh) continue;
+        }
+        if (kind === "sigil") { include(sigil, v, m); continue; }
+        if (kind === "weapon") {
+          include(weapon, v, m);
+          if (carry[i]) include(carried, v, carry[i]);
+          continue;
+        }
+        include(j ? fullSkins : full, v, m);
+        if (kind === "body" || i === p.head) {
+          const bare = i === p.head && data.bare ? data.bare[head] : id;
+          include(j ? bodySkins : body, vertices[twins?.get(bare) ?? bare], m);
+        }
+      }
+    }
+    const baseBody = dimensions(body), baseFull = dimensions(full);
+    extend(body, bodySkins);
+    extend(full, fullSkins);
+    // Both gear checks include the wearer, so a narrow attachment sticking out on one side
+    // still counts against the width of the complete silhouette.
+    extend(carried, full);
+    extend(weapon, full);
+    return { baseBody, baseFull, body: dimensions(body), full: dimensions(full), sigil, weapon: dimensions(weapon), carried: dimensions(carried) };
+  };
+  const fits = s => outside("body", s.body, PHYSICAL.body, PHYSICAL.minimum, s.baseBody) ||
+    outside("standing", s.full, PHYSICAL.standing, PHYSICAL.minimum, s.baseFull);
+  const profiles = new WeakMap();
+  // The exception travels with this one published file. Ownership and the digest of the bytes
+  // are checked independently by both the reader and publisher.
+  const GIGABRAIN = "197ae029ca029dd8e39c1cba7691d14093d5446126e48c95b15bd56d44219458";
+  const allowedRevision = (data, digest) => !profiles.get(data)?.giant || digest === GIGABRAIN;
+  const physicalProblem = (data, vertices) => {
+    const look = data.character.look, power = look.power || 1;
+    const giant = data.character.handle === "portlandhodl" && power === 20;
+    let temporary = false;
+    for (let t = 0; t <= (data.build.tint?.length ? 1 : 0); t++) for (let closed = 0; closed <= 1; closed++) {
+      const s = standing(data, vertices, 1, t, closed);
+      const issue = fits(s) || outside("carried gear", s.carried, PHYSICAL.carried) || outside("weapon motion", s.weapon, PHYSICAL.swing);
+      if (issue) return issue;
+      if (look.shell?.extend && !look.power) {
+        const lift = Math.max(0, 1.71 - data.build.hip - data.nodes[data.parts.head].position[1] - look.shell.eye * data.build.height / 16);
+        // A shell can have leaves and other headwear in the same mesh. Count the entire lifted silhouette.
+        if (s.full[0] + lift > PHYSICAL.standing[0] + 1e-5) return "character: extended legs exceed 2.40 m";
+      }
+      if (s.sigil[6] > 1.00001 || s.sigil[4] > 0.50001 || s.sigil[1] < -0.01) return "character: ground aura must fit a 1 m radius and 0.5 m height";
+      if (power === 1) continue;
+      const form = standing(data, vertices, power, t, closed);
+      const problem = outside("power", form.full, giant ? [9.80, 12.88, 10.02, 7.63] : PHYSICAL.temporary, PHYSICAL.minimum, form.baseFull) ||
+        outside("powered body", form.body, giant ? [9.80, 12.88, 10.02] : PHYSICAL.temporary, PHYSICAL.minimum, form.baseBody);
+      if (problem) return problem;
+      if (!giant && fits(form)) temporary = true;
+    }
+    profiles.set(data, { temporary, giant });
+    return null;
+  };
+  const powerProfile = data => profiles.get(data);
   const validate = (data, budget = LIMITS, cost = null) => {
+    profiles.delete(data);
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -558,7 +747,7 @@
     if (!Array.isArray(G) || G.length > LIMITS.geometries || !Array.isArray(N) || N.length < 1 || N.length > LIMITS.nodes) return fail("counts");
     const geo = (i) => Number.isInteger(i) && i >= 0 && i < G.length, node = (i) => Number.isInteger(i) && i >= 0 && i < N.length;
     // Each mesh's furthest corner from its own origin.
-    const radius = new Float64Array(G.length), corners = new Uint32Array(G.length), detail = new Uint32Array(G.length);
+    const radius = new Float64Array(G.length), corners = new Uint32Array(G.length), detail = new Uint32Array(G.length), vertices = [];
     let verts = 0, faces = 0;
     for (let g = 0; g < G.length; g++) {
       const x = G[g], where = "geometry " + g;
@@ -573,7 +762,19 @@
         at += sizes[f];
       }
       if (at !== index.length) return fail(where + " index length");
-      for (let i = 0; i < index.length; i++) if (index[i] >= v.length / 3) return fail(where + " index range");
+      // Spare vertices in a mesh cannot prop up a tiny body's minimum dimensions. Keep the
+      // original counts for the resource budget and the full radius for the existing reach check.
+      const used = new Uint8Array(v.length / 3);
+      for (let i = 0; i < index.length; i++) {
+        if (index[i] >= used.length) return fail(where + " index range");
+        used[index[i]] = 1;
+      }
+      let end = 0;
+      for (let i = 0; i < used.length; i++) if (used[i]) {
+        if (end !== 3 * i) v.copyWithin(end, 3 * i, 3 * i + 3);
+        end += 3;
+      }
+      vertices.push(v.subarray(0, end));
       if (x.emissive !== undefined) {
         const e = fromBase64(x.emissive, Float64Array);
         if (!e || e.length !== sizes.length || !e.every((n) => n === -1 || (n >= 0 && n <= 4))) return fail(where + " emissive");
@@ -680,16 +881,21 @@
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
     if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
     if (cost) { cost.verts = verts; cost.faces = faces; }
-    return drawnProblem(data, budget, radius, corners, detail, cost);
+    return drawnProblem(data, budget, radius, corners, detail, cost) || physicalProblem(data, vertices);
   };
 
   // ---- baking (page only) ----
-  const bake = (template, bare, character, worn, exact = false) => {
+  const bake = (template, bare, character, worn, exact = false, trial = null) => {
     const geos = new Map(), G = [], nodes = new Map(), N = [];
     const geoId = (g) => {
       if (!g) return undefined;
       let id = geos.get(g);
       if (id !== undefined) return id;
+      if (trial) {
+        id = G.length; geos.set(g, id);
+        G.push(BL.compactGeometry?.storageOf(g)?.verts || g.verts);
+        return id;
+      }
       if (!Array.isArray(g.verts) && !ArrayBuffer.isView(g.verts)) throw new Error("bake: no vertices");
       id = G.length; geos.set(g, id);
       const out = {}; G.push(out);
@@ -716,11 +922,20 @@
       nodes.set(n, id); N.push(out);
       if (n.quaternion) out.quaternion = Array.from(n.quaternion);
       if (n.geometry) out.geometry = geoId(n.geometry);
-      const defaults = BL.scene.createNode();
-      // A number the builder leaves infinite (a magazine banana's pop time) is a starting value the restore puts back.
-      for (const k of NODE_NUMBERS) if (Number.isFinite(n[k]) && n[k] !== defaults[k]) out[k] = n[k];
-      for (const k of NODE_FLAGS) if (n[k] !== undefined && n[k] !== defaults[k]) out[k] = n[k];
-      for (const k of NODE_OBJECTS) if (n[k] !== undefined) out[k] = JSON.parse(JSON.stringify(n[k]));
+      if (trial) {
+        out.visible = n.visible && !(trial.hat && template.parts.nativeHat?.includes(n)) && !(trial.mask && template.parts.nativeHeadgear?.includes(n));
+        if (n === template.parts.head) {
+          if (trial.hat) visit(trial.hat, id);
+          if (trial.mask) visit(trial.mask, id);
+        }
+      }
+      if (!trial) {
+        const defaults = BL.scene.createNode();
+        // A number the builder leaves infinite (a magazine banana's pop time) is a starting value the restore puts back.
+        for (const k of NODE_NUMBERS) if (Number.isFinite(n[k]) && n[k] !== defaults[k]) out[k] = n[k];
+        for (const k of NODE_FLAGS) if (n[k] !== undefined && n[k] !== defaults[k]) out[k] = n[k];
+        for (const k of NODE_OBJECTS) if (n[k] !== undefined) out[k] = JSON.parse(JSON.stringify(n[k]));
+      }
       if (n.skins) out.skins = Object.fromEntries(Object.entries(n.skins).map(([k, g]) => [k, geoId(g)]));
       for (const child of n.children) visit(child, id);
     };
@@ -744,6 +959,15 @@
       // its eyes, its seat) reads this one.
       height: template.traits.height, slim: !!template.traits.slim };
     for (const k of Object.keys(build)) if (build[k] === undefined) delete build[k];
+    if (trial) {
+      if (trial.hat) { build.headOpen = geoId(trial.open); build.headClosed = geoId(trial.closed); }
+      const body = bare && { headOpen: geoId(bare.headOpen), headClosed: geoId(bare.headClosed) };
+      const data = { nodes: N, parts, build, bare: body, character };
+      const issue = physicalProblem(data, G);
+      if (issue) return issue;
+      if (profiles.get(data).temporary && !profiles.get(template.traits.baked)?.temporary) return "character: outfit makes a persistent power oversized";
+      return null;
+    }
     // A bare head the same as the ordinary one is the ordinary one's mesh, not a second copy.
     const same = (a, b) => a === b || (!!a && !!b && a.verts.length === b.verts.length && a.faces.length === b.faces.length
       && a.verts.every((v, i) => v === b.verts[i]) && a.faces.every((f, i) => f.emissive === b.faces[i].emissive && f.color.join() === b.faces[i].color.join() && f.i.join() === b.faces[i].i.join()));
@@ -847,7 +1071,15 @@
 
   // The registry row a baked file stands for: its character with the hooks it was baked from, by name only.
   // `digest`, the SHA-256 of its JSON, is what the Worker publishes it under (character-live.js compares it).
-  const entry = (data, digest) => ({ ...data.character, look: visualLook(data), dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
+  const entry = (data, digest) => {
+    // Inline bakes have already passed the build check, but still need their runtime timing profile.
+    if (data.character.look?.power && !profiles.has(data)) {
+      const problem = validate(data);
+      if (problem) throw new Error(problem);
+    }
+    if (!allowedRevision(data, digest)) throw new Error("Gigabrain requires the original published revision");
+    return { ...data.character, look: visualLook(data), dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) };
+  };
 
   // Hosted pages stage baked revisions under /art/ so main.js stays lean: keep the coded rig ready for frame 1,
   // record the digest only once the data is validated and applied, ask character-live to retry on failure,
@@ -876,5 +1108,7 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, sha256, entry, visualLook, reproducible, publishDeferred });
+  // Inspect a proposed outfit once, without serialising it or mutating the actor's current pose.
+  const outfitProblem = (template, bare, trial) => bake(template, bare, { handle: template.traits.name, look: template.traits }, null, false, trial);
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, PHYSICAL, powerProfile, allowedRevision, outfitProblem, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, sha256, entry, visualLook, reproducible, publishDeferred });
 })();

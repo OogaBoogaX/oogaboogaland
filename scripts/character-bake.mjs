@@ -17,10 +17,16 @@ export const sourceOf = (text) => createHash("sha256").update(text.trim().replac
 // The validator alone, as the Worker runs it: no page, no models.
 export const checkBaked = (text) => {
   const context = vm.createContext({});
+  vm.runInContext(readFileSync(join(root, "src/js/math.js"), "utf8"), context, { filename: "math.js" });
   vm.runInContext(readFileSync(join(root, "src/js/character-baked.js"), "utf8"), context, { filename: "character-baked.js" });
   if (Buffer.byteLength(text) > context.BL.characterBaked.LIMITS.bytes) return "character: too large";
   context.text = text;
-  return vm.runInContext("(() => { let data; try { data = JSON.parse(text); } catch { return 'character: not JSON'; } return BL.characterBaked.validate(data); })()", context, { timeout: 5000 });
+  const problem = vm.runInContext("let data; try { data = JSON.parse(text); } catch {} data === undefined ? 'character: not JSON' : BL.characterBaked.validate(data)", context, { timeout: 5000 });
+  if (problem) return problem;
+  const data = vm.runInContext("data", context), baked = context.BL.characterBaked;
+  if (baked.powerProfile(data).giant && !baked.allowedRevision(data, createHash("sha256").update(JSON.stringify(data)).digest("hex")))
+    return "character: Gigabrain requires the original published revision";
+  return null;
 };
 
 export const bakeIn = (name, exact = false) => {

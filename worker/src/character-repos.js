@@ -30,6 +30,7 @@ import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./reposi
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import { occupiedRooms } from "./world-homes.js";
+import "../../src/js/math.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
 import fallbackPins from "../../src/character-fallbacks.json" with { type: "json" };
@@ -201,6 +202,12 @@ const validatedCharacter = (text, handle, login, open) => {
 export const checkCharacter = (text, handle, login, open = false) => {
   const data = validatedCharacter(text, handle, login, open);
   return { text: JSON.stringify(data), body: data.body };
+};
+const checkedPublication = async (raw, handle, login, open) => {
+  const data = validatedCharacter(raw, handle, login, open);
+  const text = JSON.stringify(data), digest = await digestOf(text);
+  if (!baked.allowedRevision(data, digest)) throw refusal("Only Portland’s original Gigabrain has a size exception");
+  return { text, body: data.body, digest };
 };
 
 const tellRoom = (env, changes) => {
@@ -467,8 +474,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
             if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { skipped = true; kept.add(handle.toLowerCase()); continue; }
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
-              const digest = await digestOf(text);
+              const { text, body, digest } = await checkedPublication(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const old = await env.DB.prepare("SELECT player_id, digest, movements, pets FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
               kept.add(handle.toLowerCase());
@@ -984,7 +990,7 @@ export const saveCharacter = async (request, env, player) => {
   let checked;
   try {
     checked = preset ? parseOutfits(JSON.stringify({ format: 1, outfits: [body.outfit] }))[0]
-      : body.character ? checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env)) : null;
+      : body.character ? await checkedPublication(JSON.stringify(body.character), body.handle, player.login, openJoining(env)) : null;
   }
   catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
   const handle = body.handle, held = await heldBack(env, player.id);
@@ -1124,7 +1130,7 @@ export const saveCharacter = async (request, env, player) => {
       const commit = await writeLook(token, full, branch, head, files, `Update ${handle}'s companion in Ooga Booga Land`);
       if (!commit) return json({ error: "GitHub declined the update. Refresh your look and check the branch before trying again." }, 409);
       const result = await syncRepository(env, player, { force: true });
-      const latest = await status(env, player.id), saved = checked ? await digestOf(checked.text) : current.digest;
+      const latest = await status(env, player.id), saved = checked ? checked.digest : current.digest;
       const shown = latest.characters.find(row => row.handle === handle);
       if (result.error || shown?.digest !== saved || !shown.pets || equipmentWardrobe.encode(shown.pets) !== equipmentWardrobe.encode(book))
         return json({ ...latest, error: "Saved on GitHub. Reload to check the latest published look." }, 409);

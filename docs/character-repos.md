@@ -1602,6 +1602,40 @@ a pause or after a [daily limit](open-joining.md) is reached.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.
 
+### Size and powers
+
+The baker, publication service and game check a standing pose in metres. The
+height in a look scales the builder, so changing that number alone cannot tell
+you whether a design fits. A rejected publication keeps the last accepted look.
+
+| Check | Height | Width | Depth | Horizontal radius | Width × depth |
+| --- | --- | --- | --- | --- | --- |
+| Bare head, torso and legs | 0.90–2.05 | 0.35–1.25 | 0.25–1.00 | | |
+| With relaxed arms and accessories | 2.40 | 1.50 | 1.75 | 1.35 | 1.75 m² |
+| With carried gear | 2.45 | 1.50 | 2.20 | 1.35 | 2.05 m² |
+| Weapon in motion | 2.45 | 2.20 | 2.20 | 1.65 | |
+| Temporary transformation | 3.00 | 2.00 | 2.00 | | |
+
+Single values are upper limits. Measure the horizontal radius from the
+centre between the feet. The standing check leaves out companions, weapons
+and the stride of a moving Ooga. The check includes the drawn mesh and its
+alternate skins, with seated legs pointing forward. A modelled weapon counts
+at the scale it can reach in the hand or on the back.
+Extended apple legs count the leaf in the
+full silhouette. A ground sigil may reach one metre out and half a metre up.
+
+An alternate form within the standing limits can stay on. A larger one
+returns automatically after five seconds. Wait thirty seconds after it ends
+before using it again. Only the original published Gigabrain revision has
+an exception. Changing the file requires a design within the regular limits.
+
+The game supplies and times the animations. A normal burst fits a two-metre
+radius for up to three seconds. A mask mark fits a 1.50 m radius and fades
+within seven seconds. Both stay within four metres of the floor below the
+Ooga. Small foot sparks can travel up to 2.70 m from the body's position at
+emission and last up to 2.2 seconds. A twirl lasts up to two seconds.
+Repeating a gesture uses the same animation slot. See [crowd effects](auth-and-presence.md#crowd-effects).
+
 ### The packed copy
 
 A mesh ordinarily stores its `verts` as base64 Float32 positions. In a

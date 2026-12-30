@@ -20,6 +20,7 @@ import { RULES } from "../src/tess-rules.js";
 import "../../src/js/highscore-rules.js";
 import "../../src/js/arcade-cabinets.js";
 import "../../src/js/cloud-hopper-replay-codec.js";
+import "../../src/js/math.js";
 import "../../src/js/character-baked.js";
 import "../../src/js/character-movements.js";
 import { GAME_KINDS, gameName } from "../src/games.js";

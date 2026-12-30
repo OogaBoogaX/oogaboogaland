@@ -398,6 +398,20 @@ through a closed panel. Overhead cutaways keep a
 rock ceiling over other players’ rooms and entrance passages. Glass and
 open doors still give a natural view from outside.
 
+### Crowd effects
+
+Each viewer ranks visible effects after selecting the full player models.
+The local Ooga retains its own slot. Three nearby players can show full
+effects and eight more can show reduced effects. Further away, the form
+and pose remain visible without the extra particles. The viewer's camera
+can soften a burst or bring an obstructing oversized head back toward
+its ordinary size. Rapid colour changes are spaced out on other screens.
+Collision, targeting and the shared pose are unchanged.
+
+Online Oogas → Advanced settings → Ooga effects chooses Full, Reduced or
+Minimal for the current visit. Reduced motion takes priority. No preference
+or particle positions are sent to other players.
+
 ### Online Oogas across rooms
 
 The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v7 creates `SiteRoster` and the

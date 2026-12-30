@@ -66,6 +66,11 @@
   pause.addEventListener("click", () => net.bedroomCommand({ op: "pause", on: !BL.bedroomSession.manual }));
   auto.addEventListener("change", () => net.bedroomCommand({ op: "auto", on: auto.checked }));
   const muteDuels = $("players-mute-duels");
+  const effects = $("players-effects");
+  effects.addEventListener("change", () => {
+    BL.characterPower.detail = Number(effects.value);
+    effects.blur();
+  });
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
   // The slider's stops run RADIUS_MIN..RADIUS_MAX metres, and one more stop past them is no limit.

@@ -48,18 +48,32 @@
     addChild(cave.root, node);
     return node;
   };
-  const pose = (node, head, size, unit, t) => {
-    const data = node.instanceData, m = head.world, reach = REACH * size * unit, charging = t < CHARGE;
-    const k = charging ? t / CHARGE : (t - CHARGE) / (END - CHARGE), thick = 0.035 * Math.sqrt(size) * unit;
+  // The head transform is independent of the flash. Reserve the original reach only for the
+  // reviewed Gigabrain. Other rings fit inside 2 m even at their widest, including link ends.
+  const pose = (node, cave, size, unit, t, level, giant, fade) => {
+    const m = cave.parts.head.world;
+    if (!giant || level < 2) {
+      const p = cave.root.position, offset = Math.hypot(m[12] - p.x, m[14] - p.z);
+      const above = m[13] - p.y + (cave.baseY || 0);
+      // Allow for the corners of the ring links and the thickest shard. Stop drawing if even
+      // the centre would be outside the cylinder (for instance, while crossing a portal).
+      const extent = Math.min((1.94 - offset) / 1.70, (3.90 - above) / (MIDDLE + 3.55 * REACH));
+      if (!(extent > 0)) { node.visible = false; return; }
+      size = Math.min(size, extent / unit);
+      unit = Math.min(1.4, unit);
+    }
+    const data = node.instanceData, reach = REACH * size * unit, charging = t < CHARGE;
+    const k = charging ? t / CHARGE : (t - CHARGE) / (END - CHARGE), thick = 0.035 * Math.sqrt(size) * unit * fade;
     const x = m[12], y = m[13] + MIDDLE * size * unit, z = m[14];
-    for (let i = 0; i < SHARDS; i++) {
+    node.instanceCount = level === 2 ? COUNT : 12;
+    for (let i = 0; i < SHARDS; i += level === 2 ? 1 : 4) {
       const lag = (i * 7 % 18) / 18, up = 1 - 2 * (i + 0.5) / SHARDS, flat = Math.sqrt(1 - up * up);
       const p = charging ? clamp(k * 1.5 - lag * 0.5) : clamp(k * 1.25 - lag * 0.25);
       const turn = i * GOLDEN + (charging ? 7 * k * k : 7 + 2.5 * (1 - (1 - k) ** 2));
       const r = reach * (charging ? 2.6 - 1.45 * p * p : 1.15 + 2.4 * ease(p)), w = thick * (charging ? 0.4 + 1.2 * p : 1.8 * (1 - p));
-      put(data, i, x + Math.cos(turn) * flat * r, y + up * r, z + Math.sin(turn) * flat * r, turn, w, w * 2.4, w, 0.7 + 0.3 * p);
+      put(data, level === 2 ? i : i / 4, x + Math.cos(turn) * flat * r, y + up * r, z + Math.sin(turn) * flat * r, turn, w, w * 2.4, w, (level === 2 ? 0.7 + 0.3 * p : 0.35) * fade);
     }
-    for (let j = 0; j < RINGS; j++) {
+    for (let j = 0; level === 2 && j < RINGS; j++) {
       // Gathering, the rings climb the head and tighten; bursting, they run out from it one after another.
       const p = charging ? (k * 2 + j / RINGS) % 1 : clamp((k - j * 0.12) / (0.8 - j * 0.12));
       const r = reach * (charging ? 2.2 - p : 1 + 3 * ease(p)), lift = charging ? reach * 1.4 * (p - 0.5) : reach * 0.5 * (j - 1);
@@ -83,10 +97,14 @@
     if (!s) return;
     fit(cave, 1);
     if (s.node) s.node.visible = false;
-    s.on = false; s.from = s.to = 1; s.t = END;
+    if (s.on && BL.characterBaked?.powerProfile?.(cave.traits.baked)?.temporary) {
+      s.cooldown = BL.characterBaked.PHYSICAL.cooldown;
+      cave.powered = false;
+    }
+    s.held = 0; s.on = false; s.from = s.to = 1; s.t = END;
   };
   // Whether a change is still under way: the key waits for it.
-  const busy = (cave) => !!cave.power && cave.power.t < CHARGE + BURST;
+  const busy = (cave) => !!cave.power && (cave.power.t < CHARGE + BURST || cave.power.cooldown > 0);
   // Reuse the pitch envelope measured by crew.bodyHeightOf at rest, including the hat. A worn wardrobe
   // refreshes that measurement. Only the pivot moves with the live pose.
   const fitted = (cave, most, ceiling) => {
@@ -95,11 +113,33 @@
     const pivot = cave.root.position.y + cave.parts.head.position.y;
     return reach > 0 ? Math.max(1, Math.min(most, (ceiling - GAP - pivot) / reach)) : most;
   };
-  const update = (cave, on, dt, ceiling = Infinity) => {
+  // A held remote flag cannot re-arm an expired form. The local copy drops the flag too, so
+  // peers see the return even if they arrived partway through the change.
+  const update = (cave, on, dt, ceiling = Infinity, level = CALM.matches ? 0 : detail, fade = 1) => {
     if (!cave.traits.power) { rest(cave); cave.power = null; return; }
-    const to = on ? fitted(cave, cave.traits.power, ceiling) : 1;
     let s = cave.power;
-    if (!s) s = cave.power = { on, from: to, to, t: END, node: null };
+    const first = !s;
+    if (!s) s = cave.power = { on: false, from: 1, to: 1, t: END, node: null, held: 0, cooldown: 0, blocked: false, relief: fade };
+    const profile = BL.characterBaked?.powerProfile?.(cave.traits.baked);
+    if (profile?.temporary) {
+      const limits = BL.characterBaked.PHYSICAL;
+      s.cooldown = Math.max(0, s.cooldown - dt);
+      if (!on) s.blocked = false;
+      // A peer can receive the new press just before its own cooldown ends. Only an
+      // unbroken hold through expiry needs a release before we accept another press.
+      if (on && (s.cooldown > 0 || s.blocked)) on = cave.powered = false;
+      if (s.on && !on) s.cooldown = limits.cooldown;
+      // A manual return is part of the same five seconds, even if released at the last moment.
+      if (on || s.on || s.t < END) s.held += dt;
+      else s.held = 0;
+      if (s.held >= limits.seconds - 1e-6) {
+        rest(cave);
+        s.blocked = on;
+        on = cave.powered = false;
+      }
+    }
+    const to = on ? fitted(cave, cave.traits.power, ceiling) : 1;
+    if (first) { s.on = on; s.from = s.to = to; }
     else if (s.on !== on) {
       s.from = sizeOf(s); s.to = to; s.on = on;
       s.t = CALM.matches || cave.root.visible === false ? END : 0;
@@ -110,12 +150,20 @@
     }
     if (s.t < END) s.t = Math.min(END, s.t + dt);
     const size = sizeOf(s), head = cave.parts.head;
-    fit(cave, size, s.t < CHARGE ? 0.06 * (s.t / CHARGE) ** 2 : 0, s.t);
-    if (s.t >= END) { if (s.node) s.node.visible = false; return; }
+    const relief = profile?.giant || profile?.temporary ? fade : 1;
+    s.relief = CALM.matches ? relief : s.relief + (relief - s.relief) * Math.min(1, dt * 12);
+    let shown = size > 1 ? 1 + (size - 1) * s.relief : size;
+    if (profile?.temporary && !CALM.matches) shown = 1 + (shown - 1) * ease(clamp((BL.characterBaked.PHYSICAL.seconds - s.held) / BURST));
+    fit(cave, shown, s.t < CHARGE && level === 2 ? 0.06 * (s.t / CHARGE) ** 2 : 0, s.t);
+    if (s.t >= END || !level || fade <= 0 || cave.root.visible === false) { if (s.node) s.node.visible = false; return; }
     if (!s.node) s.node = energyOf(cave);
     s.node.visible = true;
     s.node.cameraHidden = head.cameraHidden;
-    pose(s.node, head, size, cave.template.parts.head.scale.y, s.t);
+    pose(s.node, cave, size, cave.template.parts.head.scale.y, s.t, level, profile?.giant, fade);
   };
-  BL.characterPower = { update, rest, busy, CHARGE, BURST, END };
+  let detail = 2;
+  BL.characterPower = { update, rest, busy, CHARGE, BURST, END,
+    get detail() { return CALM.matches ? 0 : detail; },
+    set detail(value) { detail = value === 0 || value === 1 ? value : 2; }
+  };
 })();

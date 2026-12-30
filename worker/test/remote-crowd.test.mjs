@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 function scene(options = {}) {
-  const BL = { contributorIdentities: { formerOf() {} }, weaponTargets: { create() {} } };
+  const BL = { contributorIdentities: { formerOf() {} }, weaponTargets: {
+    create(targets) { return { ray() { BL.targets = targets; return false; } }; }
+  } };
   const page = createContext({ window: { BL, addEventListener() {}, matchMedia: () => ({ matches: false }) } });
   for (const name of ["math", "scene", "characters", "models", "remote-crowd", "remote-players"])
     runInContext(readFileSync(new URL("../../src/js/" + name + ".js", import.meta.url), "utf8"), page, { filename: name });
@@ -24,8 +26,72 @@ function scene(options = {}) {
     } });
   const put = id => remotes.set(id, { id, body: "gorilla:guest-" + id, zone: "outside",
     outsideGeneration: 1, x: id, y: 0, z: 0, yaw: .5 });
-  return { root, ghosts, crew, pool, remotes, put, self, state: BL.net.state, BL };
+  return { root, ghosts, crew, pool, remotes, put, self, state: BL.net.state, BL, page };
 }
+
+test("rule: in a crowd of 100 the nearest bursts get priority, and reducing effects preserves every player", () => {
+  const { root, pool, remotes, self, crew, BL, page } = scene();
+  Object.assign(page, { URLSearchParams, location: { search: "" }, BL });
+  BL.pilot = { WALK: { speed: 7.75, gravity: 9.8 } };
+  BL.net.serverNow = () => 0;
+  crew.headCeiling = () => Infinity;
+  for (const name of ["hero-body", "caves", "contributor-identities", "activity-repos", "roster-panel", "contributors", "sign-glyphs", "hub-models", "crew", "character-power"])
+    runInContext(readFileSync(new URL("../../src/js/" + name + ".js", import.meta.url), "utf8"), page, { filename: name });
+  BL.characters.add({ handle: "Spark", joined: 1, lastCommit: 1, look: { power: 1 } });
+  for (let id = 99; id; id--) remotes.set(id, { id, body: "Spark", zone: "outside", x: id / 10, y: 0, z: 0, yaw: 0, signature: 0 });
+  const step = () => { pool.update(1 / 60); BL.scene.updateWorld(root); };
+  const count = id => {
+    const node = pool.body(id).power.node;
+    return node?.visible ? node.instanceCount : 0;
+  };
+  step();
+  for (const rec of remotes.values()) rec.signature = 1;
+  step();
+  assert.deepEqual([1, 3, 4, 11, 12, 32].map(count), [120, 120, 12, 12, 0, 0]);
+  self.x = 1.5;
+  step();
+  assert.equal(count(15), 120);
+  assert.equal(count(1), 0);
+  BL.characterPower.detail = 1;
+  step();
+  assert.equal(count(15), 12);
+  BL.characterPower.detail = 0;
+  step();
+  assert.equal(count(15), 0);
+  assert.equal(pool.body(15).power.on, true);
+  assert.equal(pool.stats().visiblePlayers, 99);
+  assert.equal(pool.stats().missingPlayers, 0);
+  // A twirl falls below the detail budget and then regains its place. The
+  // ray picker must receive the same active geometry even at minimal detail.
+  const cave = pool.body(1), rec = remotes.get(1), parts = cave.parts;
+  cave.traits = { ...cave.traits, nunchaku: true };
+  const trails = parts.chukTrail = [0, 1].map(() => BL.scene.createNode({ geometry: parts.club.geometry }));
+  for (const trail of trails) BL.scene.addChild(parts.armR, trail);
+  rec.visual = new Int16Array(24);
+  rec.visualAt = 0; rec.visual[3] = 1; rec.visual[14] = 1000;
+  const twirl = (drawn, active = true) => {
+    step();
+    pool.pick({}, 0, 0, 0, 0, 0, 1, 10);
+    for (const [i, trail] of trails.entries()) {
+      assert.equal(trail.visible, i < drawn, "all passes, including shadows and mirrors");
+      assert.equal(BL.targets.some(({ node }) => (node.pickSource || node) === trail && node.visible && !node.cameraHidden), active);
+    }
+  };
+  twirl(0);
+  BL.characterPower.detail = 2;
+  twirl(0);
+  self.x = .5;
+  twirl(1);
+  self.x = 0;
+  twirl(2);
+  BL.characterPower.detail = 1;
+  twirl(1);
+  BL.characterPower.detail = 0;
+  twirl(0);
+  rec.visual[14] = 0;
+  twirl(0, false);
+  pool.dispose();
+});
 
 test("contract: 199 others share one bounded hub view, promote without duplicates and release their ghosts", () => {
   const { root, ghosts, pool, remotes, put, self, state, BL } = scene();

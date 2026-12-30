@@ -109,6 +109,18 @@
   // A chat bubble over a raised hand stands this much higher, its tail clear over the hand.
   const HAND_ROOM = 26;
   const CALM = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // Viewer only. A free camera may be looking through a nearby power at a different player.
+  // Ease it away as its centre approaches the line between the lens and the point of interest.
+  const clearance = (cave, camera) => {
+    if (!camera?.position || !camera.target) return 1;
+    const eye = camera.position, end = camera.target, p = cave.root.position;
+    const x = end.x - eye.x, y = end.y - eye.y, z = end.z - eye.z;
+    const dx = p.x - eye.x, dy = p.y + cave.parts.head.position.y - eye.y, dz = p.z - eye.z;
+    const t = Math.max(0, Math.min(1, (dx*x + dy*y + dz*z) / (x*x + y*y + z*z || 1)));
+    const distance = Math.hypot(dx - t*x, dy - t*y, dz - t*z);
+    const reach = BL.characterBaked?.powerProfile?.(cave.traits.baked)?.giant ? 7.65 : 1.1;
+    return Math.min(1, Math.max(0, (distance - reach * 0.42) / (reach * 0.58)));
+  };
   // The pool of the scene that updated last: only the active scene's pool updates.
   let activePool = null;
   // The scenes' cabinet levers by seat (arcadeModels.joystick): a scene registers each of its cabinets' while it shows
@@ -149,6 +161,10 @@
       (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(measurePlate, { timeout: 3000 });
     }
     const bodies = new Map();
+    // Only visible actors currently emitting an effect compete. Rank after posing to use this
+    // frame's positions, including newly promoted bodies. Never change the network shortlist.
+    const emitters = new Array(MAX), keys = new Float64Array(MAX), order = new Uint32Array(MAX), scratch = BL.math.sortScratch(MAX);
+    let emitting = 0;
     let crowd = null;
     const origin = { x: 0, y: 0, z: 0 };
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
@@ -178,13 +194,16 @@
     // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
     const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
-      if (!node.visible || node.broadcastProp) return;
       const cave = owner.cave, head = cave.power && node === cave.parts.head;
-      if (head || parentPick || cave.legForm) {
+      // The picker sees the whole active twirl regardless of which copies get drawn.
+      const trail = cave.twirlActive && cave.parts.chukTrail.includes(node);
+      if (!node.visible && !trail || node.broadcastProp) return;
+      if (head || parentPick || cave.legForm || trail) {
         let pick = formPicks.get(node);
         if (!pick) {
           pick = Object.create(node);
           pick.pickSource = node;
+          if (trail) pick.visible = true;
           pick.local = BL.math.mat4.create();
           pick.world = BL.math.mat4.create();
           formPicks.set(node, pick);
@@ -326,7 +345,7 @@
       if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
       const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.visualHeight; }, top: NaN, dTop: 0,
-        fuelTarget: 1, fuelTime: 0,
+        fuelTarget: 1, fuelTime: 0, nextTint: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: ry, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
         react: "", reactT: 0, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
@@ -417,7 +436,11 @@
     const signature = (entry, rec) => {
       const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
       if (cave.traits.power) cave.powered = !!(flags & 1);
-      else if (cave.tint && !BL.crew.stretches(cave)) BL.crew.wearTint(cave, flags & 1);
+      else if (cave.tint && !BL.crew.stretches(cave) && jetClock >= entry.nextTint && (cave.tintState | 0) !== (flags & 1)) {
+        // Sample the latest colour. A flurry of remote toggles must not flash on another screen.
+        BL.crew.wearTint(cave, flags & 1);
+        entry.nextTint = jetClock + (CALM.matches ? 1 : 0.5);
+      }
       if (count === entry.puffs) return;
       if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
       entry.puffs = count;
@@ -484,11 +507,6 @@
       entry.jetNode.visible = (jet & 1) === 1 || rocket;
       flame.visible = entry.jetNode.visible && (power > 0 || rocket);
       if (flame.visible) flame.scale.y = (0.7 + Math.sin(jetClock * 40 + entry.id) * 0.3) * (rocket ? 1 : power / 2);
-      // Its sparks, as its own page sparks them (`crew.jetSparks`), only while its body shows here.
-      if (flame.visible && cave.root.visible && fx && (entry.puff -= dt) <= 0) {
-        entry.puff = BL.crew.JET_PUFF;
-        BL.crew.jetSparks(fx, cave, power);
-      }
     };
     // The same third-person grip, sling, recoil and reload poses as the local crew. Timers are sampled
     // state, aged on the room's clock; a late join never starts an obsolete action from its beginning.
@@ -702,6 +720,30 @@
       if (entry && !entry.gorilla) entry.swing = SWING_TIME;
     };
 
+    const drawEffects = (dt) => {
+      const preference = CALM.matches ? 0 : BL.characterPower?.detail ?? 2;
+      if (emitting > 3) BL.math.sortByKey(order, 0, emitting, keys, 1, 0, scratch);
+      let shown = 0;
+      for (let rank = 0; rank < emitting; rank++) {
+        const id = order[rank], entry = emitters[id], cave = entry.cave, parts = cave.parts;
+        emitters[id] = null;
+        const fade = clearance(cave, fx?.camera);
+        const level = !fade ? 0 : Math.min(preference, shown < 3 ? 2 : shown < 11 ? 1 : 0);
+        if (fade) shown++;
+        // The spin itself remains visible. Only its trailing copies compete with other effects.
+        if (cave.twirlActive && level < 2) for (let i = level; i < parts.chukTrail.length; i++) parts.chukTrail[i].visible = false;
+        if (entry.jetFlame?.visible && fx && level && (entry.puff -= dt) <= 0) {
+          entry.puff = BL.crew.JET_PUFF * (level === 2 ? 1 : 4);
+          BL.crew.jetSparks(fx, cave, cave.presentationJet.power || 1);
+        }
+        if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, fx, jetClock, true, level, fade);
+        if (parts.torch || parts.sigil || parts.gills || cave.traits.pixieDust)
+          BL.characterAura.update(cave, fx, dt, jetClock, true, cave.presentationJet?.power > 0, level);
+        if (cave.traits.power || cave.power)
+          BL.characterPower.update(cave, !!cave.powered, dt, crew ? crew.headCeiling(cave) : Infinity, level, fade);
+      }
+      emitting = 0;
+    };
     const update = (dt) => {
       jetClock += dt;
       activePool = pool;
@@ -807,11 +849,21 @@
           const seat = seatOf(rec.id);
           if (seat) playCabinet(entry, seat, dt);
           else unplayCabinet(entry);
-          if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
-            BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud);
+          const cave = entry.cave, parts = cave.parts, power = cave.power;
+          const mask = cave.traits.gasMask && !fx?.smokeFree && (!parts.nativeHeadgear?.length || parts.nativeHeadgear[0].visible);
+          const active = mask || parts.sigil || parts.torch || cave.twirlActive || cave.traits.pixieDust || entry.jetFlame?.visible ||
+            (power && (power.t < BL.characterPower.END || !power.blocked && !power.cooldown && power.on !== !!cave.powered));
+          if (active && cave.root.visible) {
+            const at = eye || (Number.isFinite(net.state?.self?.x) ? net.state.self : fx?.camera?.position || origin);
+            keys[emitting] = (entry.x - at.x) ** 2 + (entry.y - at.y) ** 2 + (entry.z - at.z) ** 2;
+            order[emitting] = emitting;
+            emitters[emitting++] = entry;
+          } else {
+            if (cave.maskBreath) cave.maskBreath.hide();
+            if (parts.gills) BL.characterAura.update(cave, fx, dt, jetClock, false, false, 0);
+            if (cave.traits.power || power)
+              BL.characterPower.update(cave, !!cave.powered, dt, crew ? crew.headCeiling(cave) : Infinity, 0, clearance(cave, fx?.camera));
           }
-          if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.parts.gills || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud, (rec.jet >> 1) > 0);
-          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt, crew ? crew.headCeiling(entry.cave) : Infinity);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -848,6 +900,7 @@
         actor.radius = entry.gorilla ? entry.cave.bodyRadius : BODY_RADIUS;
         actor.height = height;
       }
+      drawEffects(dt);
       actorList.length = 0;
       for (let i = 0; i < n; i++) actorList.push(actorPool[i]);
       if (cloudSeat) seatClouds(dt);

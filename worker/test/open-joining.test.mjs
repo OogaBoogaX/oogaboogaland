@@ -56,10 +56,26 @@ test("rule: pausing joining stops new accounts and nobody who has joined", async
 });
 
 const BAKED = JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
-// Use the cast rig with small stand-ins for its detailed head and pet meshes.
+// Keep the original head's dimensions with a low-detail stand-in. A snack in place
+// of the head would leave the joining fixture below the island's minimum stature.
 // The newcomer budget is smaller than the one for the original cast file.
 const small = BAKED.geometries[BAKED.nodes[BAKED.parts.snack].geometry];
-for (const id of [BAKED.build.headOpen, BAKED.build.headClosed, BAKED.nodes[BAKED.parts.dog].geometry]) BAKED.geometries[id] = small;
+BAKED.geometries[BAKED.nodes[BAKED.parts.dog].geometry] = small;
+for (const id of [BAKED.build.headOpen, BAKED.build.headClosed]) {
+  const head = Buffer.from(BAKED.geometries[id].verts, "base64"), mesh = Buffer.from(small.verts, "base64");
+  const coords = buf => new Float32Array(buf.buffer, buf.byteOffset, buf.length / 4);
+  const extents = (v, axis) => {
+    let low = Infinity, high = -Infinity;
+    for (let i = axis; i < v.length; i += 3) { low = Math.min(low, v[i]); high = Math.max(high, v[i]); }
+    return [low, high - low];
+  };
+  const v = coords(mesh);
+  for (let axis = 0; axis < 3; axis++) {
+    const [start, length] = extents(v, axis), [at, span] = extents(coords(head), axis);
+    for (let i = axis; i < v.length; i += 3) v[i] = at + (v[i] - start) * span / length;
+  }
+  BAKED.geometries[id] = { ...small, verts: mesh.toString("base64") };
+}
 const character = (handle, poke = "hi") => {
   const data = structuredClone(BAKED);
   data.character = { ...data.character, handle, voice: { ...data.character.voice, poke } };
