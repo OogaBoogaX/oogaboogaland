@@ -291,6 +291,14 @@ test("contract: a crossing between Rooms leaves one line saying from where, to w
   await Promise.all([dial(6), dial(6)]);
   assert.deepEqual(await moves(), [back], "the second is a reconnect");
 
+  // One whose seat is gone by the time its turn comes: where they were is no longer known.
+  const { verify } = seat;
+  let asked = 0;
+  seat.verify = async who => ++asked < 3 && verify(who);
+  await Promise.all([dial(6), dial(6)]);
+  assert.deepEqual(await moves(), [{ room: "island:1", id: 6, from: "unknown", to: "island:1", home: "island:1", result: "refused", why: "Admission expired" }]);
+  seat.verify = verify;
+
   // A crossing whose key is not the one the player's present page was given: an older tab's.
   await dial(6, "?room=arcade&arrival=00000000-0000-4000-8000-000000000001");
   assert.deepEqual(await moves(), [{ room: "arcade", id: 6, ...out, result: "replaced" }]);

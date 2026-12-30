@@ -26,6 +26,7 @@ import { GAME_KINDS, gameName } from "../src/games.js";
 import * as inspectReport from "../src/inspect-report.js";
 import * as cpuModel from "../src/cpu-model.js";
 import { PAGE } from "../src/inspect-page.js";
+import { TOPOLOGY_PAGE } from "../src/topology-page.js";
 import * as equipmentModel from "../src/equipment-model.js";
 import { equipmentHatArchive, equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
@@ -76,7 +77,7 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const replays = load("cloud-hopper-replays", { ...http, ...replayStore, ...highscores }, ["handleCloudHopperReplays", "createReplayHandler"]);
   const plays = load("arcade-plays", http, ["handleArcadePlays", "createPlaysHandler", "countPlay", "readPlays"]);
   const reports = load("connection-reports", http, ["handleConnectionReports", "createConnectionReportHandler", "validConnectionReport", "pruneConnectionReports"]);
-  const inspect = load("inspect", { ...http, ...inspectReport, PAGE }, ["handleInspect"]);
+  const inspect = load("inspect", { ...http, ...inspectReport, PAGE, TOPOLOGY_PAGE }, ["handleInspect"]);
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);

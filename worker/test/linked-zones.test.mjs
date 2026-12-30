@@ -405,7 +405,7 @@ test("contract: each home counts who it sends a player, its own and the other ho
     const now = rows();
     return people.every(p => {
       const near = others(p, p.p.zone), here = near.filter(q => q.home === p.home).length, r = now.get(p.id);
-      return r.home === p.home && r.linked && r.here === here && r.across === near.length - here;
+      return r.home === p.home && r.place === protocol.sightOf(p.p.zone) && r.linked && r.here === here && r.across === near.length - here;
     });
   };
   await w.until(right, "all six in Valhodl");

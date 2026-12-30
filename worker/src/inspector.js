@@ -1,5 +1,5 @@
 // The Inspector: one Durable Object ("global") that every other object reports to (inspect-report.js) and that the
-// admin page at /inspect (inspect.js) watches over one hibernatable socket. It keeps one row per object (its last state,
+// admin pages at /inspect and /topology (inspect.js) watch over one hibernatable socket each. It keeps one row per object (its last state,
 // rates, when it was first and last heard from, how often it woke) and a log of the last LOG_KEEP events for up to a
 // day, both in SQLite, so a drop that happened while nobody watched is still there to read. Rules in
 // inspector-logic.js.
@@ -15,6 +15,8 @@ import { LIMITS, RECENT_MS, WATCH_MS, absorb, cleanReport, nextAlarm, expiredEve
 
 const BATCH_MS = 250;
 const CLOSE_KICK = 4000;
+// A log line as the pages get it: `id` is the line's own number, `player` the account it is about (0 for none).
+const numbered = (e, id) => ({ ...e, player: e.id, id });
 
 export class Inspector extends DurableObject {
   // Private binding only. This method has no browser frame or public route.
@@ -35,7 +37,7 @@ export class Inspector extends DurableObject {
       sql.exec("create table if not exists object (key text primary key, row text not null)");
       sql.exec("create table if not exists event (id integer primary key autoincrement, row text not null)");
       for (const r of sql.exec("select row from object")) { const row = JSON.parse(r.row); this.rows.set(row.key, row); }
-      for (const r of sql.exec("select id, row from event order by id")) this.events.push({ ...JSON.parse(r.row), id: r.id });
+      for (const r of sql.exec("select id, row from event order by id")) this.events.push(numbered(JSON.parse(r.row), r.id));
     });
   }
 
@@ -48,7 +50,7 @@ export class Inspector extends DurableObject {
       const sql = this.ctx.storage.sql;
       for (const e of events) {
         sql.exec("insert into event (row) values (?)", JSON.stringify(e));
-        const added = { ...e, id: sql.exec("select last_insert_rowid() as id").one().id };
+        const added = numbered(e, sql.exec("select last_insert_rowid() as id").one().id);
         this.events.push(added);
         this.added.push(added);
       }

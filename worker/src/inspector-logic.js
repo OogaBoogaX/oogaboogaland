@@ -69,7 +69,7 @@ function venueRows(list, state) {
         typeof p.login !== "string" || typeof p.zone !== "string" || !finite(p.since) || !finite(p.heard))
       return undefined;
     seen.add(p.id);
-    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), held: !!p.held,
+    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), place: str(p.place, 96), held: !!p.held,
       body: str(p.body, 80) || null, hub: !!p.hub, visible: !!p.visible, since: p.since,
       heard: p.heard, voice: str(p.voice, 12), muted: !!p.muted, pulled: finite(p.pulled) ? p.pulled : 0, host: !!p.host,
       home: str(p.home, 16) || null, linked: !!p.linked, here: finite(p.here) ? p.here : 0, across: finite(p.across) ? p.across : 0 });
