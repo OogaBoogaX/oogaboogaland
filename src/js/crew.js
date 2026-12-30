@@ -1258,7 +1258,7 @@
     }
     return depth;
   };
-  const SLEEP_COMPRESSION = 0.025, SLEEP_SIDE_COMPRESSION = 0.16;
+  const SLEEP_COMPRESSION = 0.025, SLEEP_DEEP_COMPRESSION = 0.16;
   const SLEEP_BOUNDS = { min: Infinity, headMin: Infinity, coreMin: Infinity, feetMin: Infinity };
   const SLEEP_BASE = math.quat.create(), SLEEP_TILT = math.quat.create(), SLEEP_INVERSE = math.quat.create();
   const LOOK_ROTATION = math.quat.create();
@@ -1340,6 +1340,10 @@
     }
     for (const child of node.children) measureSleeper(child, head || child === headNode, headNode, feet || child === legR || child === legL, legR, legL);
   };
+  // On the back or stomach the pillow can give way completely. Only tilt the body
+  // for a large head if it would sink deeper into the mattress than a shoulder.
+  const flatSupport = () => Math.min(SLEEP_BOUNDS.coreMin, SLEEP_BOUNDS.headMin + SLEEP_DEEP_COMPRESSION - SLEEP_COMPRESSION);
+  const flatSleep = pose => pose === "back" || pose === "stomach";
   const measureSleepPitch = (cave, pitch) => {
     BL.characterPower.rest(cave);
     const scale = cave.parts.torso.scale.y;
@@ -4188,7 +4192,7 @@
         bedroll: null,
         // Where the island's world puts it (island-world.js `follow`: x, z, heading, act, site) and the state it gives.
         follow: null, followAct: -1, followGait: 0, worldState: null,
-        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromHeadX: 0, fromHeadY: 0, fromHeadZ: 0, fromPose: "left", fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0, headDrop: 0, headDropX: 0, headDropY: 0, headDropZ: 0 },
+        bedTravel: { mode: "", route: null, plan: null, index: 0, surface: 0, toBed: false, bed: null, manual: false, pose: "left", roll: 1, phase: 0, blocked: 0, retry: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, fromPose: "left", fromHeadYaw: 0, headYaw: 0, fromArmRX: 0, fromArmLX: 0, fromArmRZ: 0, fromArmLZ: 0, fromElbow: 0, armRX: 0, armLX: 0, armRZ: 0, armLZ: 0, elbow: 0, compression: SLEEP_COMPRESSION, fromCompression: SLEEP_COMPRESSION, restY: 0, restZ: 0, pitch: 0 },
         sleepHead: { x: 0, y: 0, z: 0 },
         sleepWeapons: createNode({ visible: false }),
         headLookRotation: math.quat.create(), headLookPosition: { x: 0, y: 0, z: 0 },
@@ -7013,15 +7017,15 @@
       parts.armR.rotation.x = parts.armL.rotation.x = lerp(-0.2, 0, k);
       parts.armR.rotation.z = lerp(-0.12, travel.armRZ, k);
       parts.armL.rotation.z = lerp(0.12, travel.armLZ, k);
+      if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = -travel.elbow;
       const bag = cave.bedroll.interior?.sleepSeat;
       if (!bag && shellRig(cave)) shellRest(cave, k, 0, 0);
       if (bag && cave.legForm) parts.legR.seatHeight = bag.y - bag.floor + cave.traits.height * .08;
       poseSeatedLegs(parts, bag && k > .5 ? (cave.legForm ? "seated" : "ground") : "stand");
       parts.legR.rotation.z = parts.legL.rotation.z = 0;
-      parts.head.position.x = cave.sleepParts.headX + travel.headDropX * k;
-      parts.head.position.y = cave.sleepParts.headY + travel.headDropY * k;
-      parts.head.position.z = cave.sleepParts.headZ + travel.headDropZ * k;
-      parts.head.rotation.x = parts.head.rotation.y = 0;
+      setVec(parts.head.position, cave.sleepParts.headX, cave.sleepParts.headY, cave.sleepParts.headZ);
+      parts.head.rotation.x = 0;
+      parts.head.rotation.y = travel.headYaw * k;
       if (bag) {
         if (!cave.legForm || k <= .5) parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 * k;
         lounge(cave, bag, k);
@@ -7037,15 +7041,15 @@
       clearHeadLook(cave);
       BL.characterAura.restGills(cave);
       const travel = cave.bedTravel, bed = cave.bedroll, r = cave.root;
-      const px = r.position.x, py = r.position.y, pz = r.position.z, hx = cave.parts.head.position.x, hy = cave.parts.head.position.y, hz = cave.parts.head.position.z, ax = cave.parts.armR.position.x, bx = cave.parts.armL.position.x;
+      const px = r.position.x, py = r.position.y, pz = r.position.z, ax = cave.parts.armR.position.x, bx = cave.parts.armL.position.x;
       const az = cave.parts.armR.rotation.z, bz = cave.parts.armL.rotation.z, side = pose === "left" || pose === "right";
-      travel.headDrop = travel.headDropX = travel.headDropY = travel.headDropZ = 0;
+      travel.headYaw = 0;
       travel.armRX = cave.sleepParts.armRX; travel.armLX = cave.sleepParts.armLX;
       if (bed.interior?.sleepingBag) {
         // Keep the lower rest ID and a single existing wire pose. Each
         // viewer fits that pose to the beanbag instead of a mattress.
         travel.pose = "back";
-        travel.armRZ = -.12; travel.armLZ = .12;
+        travel.armRZ = -.12; travel.armLZ = .12; travel.elbow = LYING_ELBOW;
         travel.pitch = travel.compression = 0;
         travel.restY = bed.interior.sleepSeat.y - bed.y + cave.traits.height * .08;
         travel.restZ = bed.interior.bagZ;
@@ -7054,6 +7058,9 @@
         return;
       }
       travel.armRZ = side ? 0.35 : 0; travel.armLZ = -travel.armRZ;
+      // Set before the body is measured, so what held the weapons never props it off the bed. On its side, where the arms
+      // come across it, the elbows bend until the fists rest in front of it and not in it.
+      travel.elbow = side && cave.modelled ? cave.elbow.clear : LYING_ELBOW;
       sleepParts(cave, 1);
       r.quaternion = null;
       setVec(r.position, 0, 0, 0);
@@ -7084,12 +7091,23 @@
         math.quat.fromAxisAngle(SLEEP_TILT, 0, 1, 0, bed.node.rotation.y);
         math.quat.multiply(cave.sleepTargetRotation, SLEEP_TILT, cave.sleepTargetRotation);
         setVec(r.position, px, py, pz);
-        cave.parts.head.position.x = hx; cave.parts.head.position.y = hy; cave.parts.head.position.z = hz;
         cave.parts.armR.position.x = ax; cave.parts.armL.position.x = bx;
         cave.parts.armR.rotation.z = az; cave.parts.armL.rotation.z = bz;
         r.quaternion = cave.sleepRotation;
         travel.pose = pose;
         return;
+      }
+      // If a face or mask would pass through the mattress, try resting on a cheek
+      // before tilting the whole body. Turn at the neck without moving the joint.
+      if (pose === "stomach" && SLEEP_BOUNDS.min - SLEEP_BOUNDS.headMin > bed.sleep.surface - SLEEP_COMPRESSION) {
+        const straight = SLEEP_BOUNDS.headMin;
+        cave.parts.head.rotation.y = Math.PI * 5 / 12;
+        measureSleepPitch(cave, 0);
+        if (SLEEP_BOUNDS.headMin > straight) travel.headYaw = cave.parts.head.rotation.y;
+        else {
+          cave.parts.head.rotation.y = 0;
+          measureSleepPitch(cave, 0);
+        }
       }
       // Leave room for a deep body's crown in every roll, including the pillow contact solve.
       const pillowZ = bed.sleep.pillowZ + (models.deepBody(cave) ? 0.4 : 0);
@@ -7109,21 +7127,20 @@
           else hi = pitch;
         }
         pitch = hi;
-      } else if (SLEEP_BOUNDS.feetMin > SLEEP_BOUNDS.coreMin) {
+      } else if (SLEEP_BOUNDS.feetMin > flatSupport()) {
         let lo = 0, hi = Math.PI / 3;
         for (let i = 0; i < 20; i++) {
           pitch = (lo + hi) / 2;
           measureSleepPitch(cave, pitch);
-          if (SLEEP_BOUNDS.feetMin > SLEEP_BOUNDS.coreMin) lo = pitch;
+          if (SLEEP_BOUNDS.feetMin > flatSupport()) lo = pitch;
           else hi = pitch;
         }
         pitch = hi;
       }
       measureSleepPitch(cave, pitch);
       travel.pitch = pitch;
-      travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - (side ? SLEEP_BOUNDS.feetMin : SLEEP_BOUNDS.min);
-      // Keep legs straight; tilt the body only as far as the actual feet require.
-      // Only head faces over the pillow give support; overhanging hair may rest lower on the sheet.
+      travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - (side ? SLEEP_BOUNDS.feetMin : Math.min(SLEEP_BOUNDS.feetMin, flatSupport()));
+      // Centre the head over the pillow without shifting it relative to the shoulders.
       const q = cave.sleepTargetRotation;
       math.quat.rotateVec(MUZZLE, q, cave.sleepParts.headX, cave.sleepParts.headY + cave.traits.height * 3.5 / 16, cave.sleepParts.headZ);
       travel.restZ = pillowZ - MUZZLE[2];
@@ -7133,21 +7150,15 @@
         const arm = pose === "left" ? cave.parts.armL : cave.parts.armR;
         SLEEP_BOUNDS.min = Infinity;
         measureSleeper(arm, false, cave.parts.head);
-        const tuck = Math.max(0, bed.sleep.surface - SLEEP_SIDE_COMPRESSION - travel.restY - SLEEP_BOUNDS.min) / Math.cos(pitch);
+        const tuck = Math.max(0, bed.sleep.surface - SLEEP_DEEP_COMPRESSION - travel.restY - SLEEP_BOUNDS.min) / Math.cos(pitch);
         if (pose === "left") arm.position.x = travel.armLX -= tuck;
         else arm.position.x = travel.armRX += tuck;
         measureSleepPitch(cave, pitch);
         travel.compression = Math.max(SLEEP_COMPRESSION, bed.sleep.surface - travel.restY - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin));
-      } else {
-        travel.headDrop = pillowMinimum(cave, bed, true) - (bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6);
-        SLEEP_INVERSE[0] = -q[0]; SLEEP_INVERSE[1] = -q[1]; SLEEP_INVERSE[2] = -q[2]; SLEEP_INVERSE[3] = q[3];
-        math.quat.rotateVec(MUZZLE, SLEEP_INVERSE, 0, -travel.headDrop, 0);
-        travel.headDropX = MUZZLE[0]; travel.headDropY = MUZZLE[1]; travel.headDropZ = MUZZLE[2];
       }
       math.quat.fromAxisAngle(SLEEP_TILT, 0, 1, 0, bed.node.rotation.y);
       math.quat.multiply(q, SLEEP_TILT, q);
       setVec(r.position, px, py, pz);
-      cave.parts.head.position.x = hx; cave.parts.head.position.y = hy; cave.parts.head.position.z = hz;
       cave.parts.armR.position.x = ax; cave.parts.armL.position.x = bx;
       cave.parts.armR.rotation.z = az; cave.parts.armL.rotation.z = bz;
       r.quaternion = cave.sleepRotation;
@@ -7179,9 +7190,10 @@
       const travel = cave.bedTravel;
       if (travel.pose === pose) return;
       travel.fromX = cave.root.position.x; travel.fromY = cave.root.position.y; travel.fromZ = cave.root.position.z;
-      travel.fromHeadX = cave.parts.head.position.x; travel.fromHeadY = cave.parts.head.position.y; travel.fromHeadZ = cave.parts.head.position.z;
+      travel.fromHeadYaw = cave.parts.head.rotation.y;
       travel.fromArmRX = cave.parts.armR.position.x; travel.fromArmLX = cave.parts.armL.position.x; travel.fromCompression = travel.compression;
       travel.fromArmRZ = cave.parts.armR.rotation.z; travel.fromArmLZ = cave.parts.armL.rotation.z;
+      if (cave.modelled) travel.fromElbow = -cave.parts.forearmR.rotation.x;
       math.quat.copy(cave.sleepFromRotation, cave.sleepRotation);
       travel.fromPose = travel.pose;
       fitSleepPose(cave, pose);
@@ -8201,14 +8213,14 @@
           math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
           math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
           setVec(p, lerp(travel.fromX, bed.x + Math.sin(bed.node.rotation.y) * travel.restZ, k), lerp(travel.fromY, bed.y + travel.restY, k) + Math.sin(k * Math.PI) * 0.09, lerp(travel.fromZ, bed.z + Math.cos(bed.node.rotation.y) * travel.restZ, k));
-          cave.parts.head.position.x = lerp(travel.fromHeadX, cave.sleepParts.headX + travel.headDropX, k);
-          cave.parts.head.position.y = lerp(travel.fromHeadY, cave.sleepParts.headY + travel.headDropY, k);
-          cave.parts.head.position.z = lerp(travel.fromHeadZ, cave.sleepParts.headZ + travel.headDropZ, k);
+          cave.parts.head.rotation.y = lerp(travel.fromHeadYaw, travel.headYaw, k);
           cave.parts.armR.position.x = lerp(travel.fromArmRX, travel.armRX, k);
           cave.parts.armL.position.x = lerp(travel.fromArmLX, travel.armLX, k);
           cave.parts.armR.rotation.z = lerp(travel.fromArmRZ, travel.armRZ, k);
           cave.parts.armL.rotation.z = lerp(travel.fromArmLZ, travel.armLZ, k);
-          if (shellRig(cave)) {
+          if (cave.modelled) cave.parts.forearmR.rotation.x = cave.parts.forearmL.rotation.x = -lerp(travel.fromElbow, travel.elbow, k);
+          const rigid = shellRig(cave);
+          if (rigid) {
             const a = travel.fromPose, b = travel.pose;
             shellRest(cave, lerp(+(a === "left"), +(b === "left"), k),
               lerp(+(a === "right"), +(b === "right"), k), lerp(+(a === "back"), +(b === "back"), k));
@@ -8218,8 +8230,11 @@
           SLEEP_BOUNDS.min = SLEEP_BOUNDS.headMin = Infinity;
           measureSleeper(cave.root, false, cave.parts.head);
           const compression = lerp(travel.fromCompression, travel.compression, k);
-          const lift = Math.max(0, bed.y + bed.sleep.surface - compression - Math.min(SLEEP_BOUNDS.min, SLEEP_BOUNDS.headMin), bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6 - pillowMinimum(cave, bed, false));
-          p.y += lift;
+          const surface = bed.y + bed.sleep.surface;
+          const headLift = !rigid && (flatSleep(travel.fromPose) || flatSleep(travel.pose))
+            ? surface - Math.max(compression, SLEEP_DEEP_COMPRESSION) - SLEEP_BOUNDS.headMin
+            : Math.max(surface - compression - SLEEP_BOUNDS.headMin, bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6 - pillowMinimum(cave, bed, false));
+          p.y += Math.max(0, surface - compression - SLEEP_BOUNDS.min, headLift);
         }
       }
       if (!cave.animation || cave.animation.due) {
@@ -8315,6 +8330,7 @@
       r.quaternion = null;
       r.rotation.x = r.rotation.z = 0;
       setVec(parts.head.position, rest.headX, rest.headY, rest.headZ);
+      parts.head.rotation.y = 0;
       parts.armR.position.x = rest.armRX; parts.armL.position.x = rest.armLX;
       parts.torso.scale.y = 1;
       parts.head.geometry = cave.headOpen;
@@ -10256,7 +10272,7 @@
         LOOK_ROTATION[0] = -viewRotation[2]; LOOK_ROTATION[1] = viewRotation[3]; LOOK_ROTATION[2] = viewRotation[0]; LOOK_ROTATION[3] = -viewRotation[1];
         SLEEP_INVERSE[0] = -q[0]; SLEEP_INVERSE[1] = -q[1]; SLEEP_INVERSE[2] = -q[2]; SLEEP_INVERSE[3] = q[3];
         math.quat.multiply(LOOK_ROTATION, SLEEP_INVERSE, LOOK_ROTATION);
-        math.quat.fromEuler(look, 0, 0, 0);
+        math.quat.fromEuler(look, 0, head.rotation.y, 0);
         math.quat.slerpTo(look, LOOK_ROTATION, mix);
         setVec(player.headLookPosition, head.position.x, head.position.y, head.position.z);
         // Rotate about the face centre so the eye anchor and authored pillow contact survive close-view exit.

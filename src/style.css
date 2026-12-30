@@ -109,12 +109,11 @@ body {
 .curtain {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  z-index: 1001; /* Above the HUD, including restored windows and the voice switch prompt. */
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  pointer-events: none;
   background: #12261a;
   transition: opacity .45s ease;
 }
@@ -122,7 +121,6 @@ body {
 .curtain[data-open="true"] { opacity: 0; background: transparent; }
 .curtain-label { max-width:94vw; }
 .curtain-label .sign { max-width:75vw; }
-.curtain[data-failed="true"] { pointer-events: auto; }
 .curtain[data-failed="true"] .curtain-label { visibility: visible; }
 
 .curtain-half {

@@ -10,7 +10,7 @@
 // profile shows them. A synchronized public row can keep voice controls across a door.
 // Local duel eligibility always requires a matching local player.
 // The owner connects an X account by signing in with it (worker/src/x-link.js): the page leaves for X and comes back with
-// `?xlink=<result>`, which `xReturned` (the director's, at the first drawn frame) says over their open profile.
+// `?xlink=<result>`, which the director passes to `xReturned` after the loading curtain lifts, to show over their profile.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};

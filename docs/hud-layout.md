@@ -6,6 +6,10 @@ actions when the studio is served with sign-in. Pose, Test scene, Camera & play 
 
 The game, the studio and browser regression checks use the same layout.
 
+At startup the jungle curtain covers restored windows, notices and account prompts.
+The donation link and sign-in or X linking results open their dialogs once the curtain has lifted.
+If loading fails, the visitor can still retry or reload.
+
 ## What goes where
 
 - **Top left**: the equipment row (the driven Ooga's face first, a square with the face in its middle, which

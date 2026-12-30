@@ -927,6 +927,12 @@
     // The Worker build marks its pages so a failed account lookup cannot turn a real tip into a demo.
     const workerPage = document.documentElement.dataset.workerPage === "1";
     const openFeed = () => {
+      // /donate can arrive during construction. Only the visit that requested it may open the dialog.
+      const curtain = $("curtain");
+      if (curtain) {
+        curtain.addEventListener("uncovered", openFeed, { once: true, signal });
+        return;
+      }
       if (!BL.donations.real && (workerPage || BL.net.state.backend)) {
         toast("Donations are unavailable right now. Try again shortly.");
         return;

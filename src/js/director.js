@@ -534,7 +534,7 @@
   };
   document.addEventListener("pointerdown", focusWorld, true);
   const heldEvent = (e) => {
-    if (!inputHeld || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
+    if ((!inputHeld && !curtain.isConnected) || e.target.closest && e.target.closest("#reload-notice, .cabinet-exit")) return;
     if (e.type === "keydown" && e.key === "Escape" && cabinetView.active) cabinetView.route("arcade");
     if (e.cancelable && e.type !== "touchstart" && e.type !== "touchmove") e.preventDefault();
     e.stopImmediatePropagation();
@@ -558,6 +558,7 @@
     if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
+    if (!t) curtain.remove();
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
     $("reload-notice").querySelector("button").focus({ preventScroll: true });
     reportError(error);
@@ -934,11 +935,8 @@
       navigator.mediaDevices?.enumerateDevices?.().catch(() => {});
       if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
-    }
-    if (drawn && !firstDraw) {
-      firstDraw = true;
-      mark("drawn");
-      openCurtain();
+      // Native modal dialogs paint above the curtain regardless of its z-index.
+      curtain.dispatchEvent(new Event("uncovered"));
       if (window.BL.hud.REFUSALS[params.get("signin")]) {
         window.BL.hud.openRecipe(params.get("signin"));
         params.delete("signin");
@@ -951,6 +949,11 @@
         const back = new URL(location.href); back.searchParams.delete("xlink");
         history.replaceState(history.state, "", back.pathname + back.search + back.hash);
       }
+    }
+    if (drawn && !firstDraw) {
+      firstDraw = true;
+      mark("drawn");
+      openCurtain();
     }
     if (!drawn && renderer.failure && !params.has("canvas2d")) {
       console.warn("WebGL2 programs failed, reloading with the Canvas 2D fallback", renderer.failure);
@@ -1029,7 +1032,10 @@
     try { step(dt, now); frameErrors = 0; }
     catch (error) {
       if (++frameErrors === 1) reportError(error);
-      if (frameErrors === FRAME_ERRORS_MAX) window.BL.hud.offerReload("Ooga Booga Land hit a problem");
+      if (frameErrors === FRAME_ERRORS_MAX) {
+        curtain.remove();
+        window.BL.hud.offerReload("Ooga Booga Land hit a problem");
+      }
     }
   };
 
@@ -1353,7 +1359,7 @@
       } catch (error) {
         BL.terrainCache?.discard?.();
         models.release(first.id, []);
-        if (!destroyed) { failBootDonations(); entryFailed(null, error); openCurtain(); }
+        if (!destroyed) { failBootDonations(); entryFailed(null, error); }
         return;
       }
     }
@@ -1380,8 +1386,7 @@
       }
       if (destroyed) { models.release(first.id, []); return; }
     }
-    // Nothing has drawn yet, so a failed boot lifts the curtain off the Reload notice entryFailed offers.
-    const bootFailed = (error) => { failBootDonations(); entryFailed(null, error); openCurtain(); };
+    const bootFailed = (error) => { failBootDonations(); entryFailed(null, error); };
     if (first.buildSteps) {
       try {
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
