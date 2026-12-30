@@ -461,10 +461,10 @@
       });
       const error = make("p", "profile-error profile-form-error");
       error.setAttribute("role", "alert");
-      const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", "Save");
-      save.type = "submit";
-      const saved = make("p", "profile-saved");
+      const saved = make("span", "profile-saved");
       saved.setAttribute("role", "status");
+      const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", saved, make("span", "", "Save"));
+      save.type = "submit";
       const group = (head, ...kids) => make("fieldset", "profile-group slab", make("legend", "profile-section-head", head), ...kids);
       const github = githubRow(p);
       ui.form.replaceChildren(
@@ -472,7 +472,7 @@
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
         group("Links", github, x, npub.wrap, links, addLink),
         group("Bitcoin tips", make("p", "profile-help", "Shown with a QR code, and copied with a tap. Mainnet only."), ...tips.map((f) => f.wrap)),
-        error, make("div", "profile-actions", saved, discard, save));
+        error, make("div", "profile-actions", discard, save));
       fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
         if (sayings.children.length >= P.SAYINGS_MAX) return;
@@ -540,7 +540,7 @@
       const changed = JSON.stringify(value) !== start;
       f.save.disabled = bad || f.saving || !changed;
       f.discard.disabled = f.saving || !changed;
-      if (changed) f.saved.textContent = "";
+      if (changed && !f.saving) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
       if (!server) f.error.textContent = f.conflict || "";
       return !bad;
@@ -548,12 +548,12 @@
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
-      f.saving = true; f.discard.disabled = f.save.disabled = true; f.save.textContent = "Saving…";
+      f.saving = true; f.discard.disabled = f.save.disabled = true; f.saved.textContent = "Saving…";
       f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
       if (fields !== f) return;
-      f.saving = false; f.save.textContent = "Save";
+      f.saving = false; f.saved.textContent = "";
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
         if (host.saved) host.saved(answer.profile);

@@ -17,12 +17,18 @@ test("staging and production move every Durable Object onto new code the moment 
   }
 });
 
-test("rule: every release asks quiet microphones to send almost nothing", () => {
+test("rule: every release keeps the silence setting its config gives, on or off", () => {
   const profiles = [{ mode: "roster" }, ...["partitioned", "drain"].map((mode) => ({ mode, siteLimit: 128, capacity: 128, venues: ["casino", "arcade", "studio", "sphere", "hq"] }))];
   const sha = "a".repeat(40);
   for (const env of ["staging", "production"]) {
-    assert.equal(readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url)).vars.VOICE_DTX, "1", env);
-    for (const profile of profiles) assert.equal(releaseConfigs(env, { ...profile, sha }, { sha }).island.vars.VOICE_DTX, "1", `${env} ${profile.mode}`);
+    const config = () => readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url));
+    // "0" has to pass too: turning it off is the way back from a voice problem.
+    assert.match(config().vars.VOICE_DTX ?? "missing", /^[01]$/, env);
+    for (const profile of profiles) for (const value of ["0", "1"]) {
+      const base = config();
+      base.vars.VOICE_DTX = value;
+      assert.equal(releaseConfigs(env, { ...profile, sha }, { sha, base }).island.vars.VOICE_DTX, value, `${env} ${profile.mode}`);
+    }
   }
 });
 

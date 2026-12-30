@@ -352,6 +352,21 @@ test("regression: hiding the tab keeps only confirmed study seats while the game
     assert.equal(await act(p, -1), undefined);
   }
   assert.equal(await renewal, undefined);
+  // A dropped socket keeps this bag only on the held player record. The
+  // hidden source tab may verify its old seat, never take another one.
+  interiors.hold(room, owner);
+  owner.held = {};
+  assert.ok(interiors.expired(owner.interior, Date.now() + 12001));
+  assert.equal(await act(owner, -1), undefined);
+  move(visitor, 1.17, 2.13);
+  assert.equal((await act(visitor, 18)).ok, false);
+  move(visitor, 2.65, -.4);
+  owner.held = null;
+  interiors.pose(room, owner);
+  assert.equal(await act(owner, 17), undefined);
+  assert.deepEqual((await act(owner, -1)).taken, [[18, owner.id], [17, guest.id]]);
+  assert.equal(owner.interior.until, null);
+  assert.equal(await act(owner, -1), undefined);
   assert.equal((await act(visitor, 17)).ok, false);
   assert.equal(interiors.usingMovedItem(guest, key, ["sofa"]), true);
   assert.equal(interiors.usingMovedItem(owner, key, ["bed"]), true);

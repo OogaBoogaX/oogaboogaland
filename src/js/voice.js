@@ -444,6 +444,13 @@
     stats.rail = !!on;
     try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* the choice holds this page */ }
   };
+  // What a wall between two players lets through, from 0 to 1.
+  const throughWalls = (id) => {
+    const transmission = BL.mainRoom?.transmission;
+    if (!transmission) return 1;
+    const s = BL.net.state, source = BL.net.remotes.get(id), world = BL.voiceBlend.world;
+    return world(s.zone) && source && world(source.zone) && source.poseZone === source.zone && s.self.zone === s.zone ? transmission(s.self, source) : 1;
+  };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
     // A link takes precedence even while the room also lists that partner on the rail.
@@ -465,12 +472,7 @@
     } else if (casino && s.pokerVoice == null) share = casinoShare(id);
     // Local acoustic preview only. Mutual links already took their own path
     // above. The room still attenuates sound at unlimited hearing range.
-    const transmission = BL.mainRoom?.transmission;
-    if (transmission && share && BL.voiceBlend.world(zone)) {
-      const source = BL.net.remotes.get(id);
-      if (source && BL.voiceBlend.world(source.zone) && source.poseZone === source.zone && s.self.zone === zone)
-        share *= transmission(s.self, source);
-    }
+    if (share) share *= throughWalls(id);
     if (!share || !stats.radius || outdoorSource(id)) return share;
     const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
@@ -540,7 +542,9 @@
     changed = false;
     levelsOn = false;
     readMeter(micMeter);
-    if (nearestWanted() && performance.now() >= nearestAt && chooseNearest()) schedule();
+    // A lost socket empties the places and the links but not the list, so the choice holds until the room lists voices again.
+    if (BL.net.state.room !== "live") nearestAt = Infinity;
+    else if (nearestWanted() && performance.now() >= nearestAt && chooseNearest()) schedule();
     subs.forEach(listenSub);
     subs.forEach(nearSub);
     const self = stats.publishing && !!(micMeter && micMeter.speaking) && !stats.muted && !outdoorHeld;
@@ -1724,34 +1728,39 @@
   // The nearest voices only (voice-nearest.js), once the room allows more than `net.state.voiceNearest`. Linked partners,
   // the listener's own table, public speakers and a duel's opponent always play. In the Studio everyone does.
   const NEAREST_MS = 2000, FADED_MS = 1500;
-  let withheld = new Set(), nearestAt = 0;
+  let withheld = new Set(), chosen = new Set(), nearestAt = 0;
   const nearestWanted = () => BL.net.state.voiceNearest > 0 && BL.net.state.zone !== "dsb-studio" && desired.length > BL.net.state.voiceNearest;
   const alwaysPlays = id => byLink(id) || outdoorSource(id) || duels.partner(id, preferenceOwner) ||
     BL.net.state.pokerVoice != null && !BL.net.state.rail.has(id);
-  // Nobody who would play silent takes a place from someone who can be heard.
+  // Nobody silenced by a wall or a duel takes a place from someone who can be heard. What a visitor sets for themselves
+  // (a mute, a volume, the hearing range, the rail) never moves the choice, or the Room could read it from the pulls.
+  // Suppression already asks for no muted voice, so there one gives its place up.
   const voiceDistance = id => {
     const s = BL.net.state, rec = BL.net.remotes.get(id), pref = preferences.get(id);
-    if (!rec || rec.poseZone !== rec.zone || s.self.zone !== s.zone || pref?.muted || pref?.volume === 0 || mutedByDuel(id) || !withinRange(id)) return Infinity;
+    if (!rec || rec.poseZone !== rec.zone || s.self.zone !== s.zone || suppress && (pref?.muted || pref?.volume === 0) || mutedByDuel(id) || !throughWalls(id)) return Infinity;
     const frame = BL.voiceBlend.sameFrame(rec.zone, s.zone) || BL.zoneMap.sharedFrame(rec.zone, s.zone) || rec.zone === s.blendTo || rec.blendTo === s.zone;
     const d = frame ? BL.zoneMap.distance(s.self, rec, s.localOffset) : Infinity;
     return Number.isFinite(d) ? d : Infinity;
   };
   // Chooses again, and says whether anyone came or went. Whoever goes keeps their track while they fade.
   const chooseNearest = () => {
+    if (BL.net.state.room !== "live") return false;
     if (!nearestWanted()) {
       const some = withheld.size > 0;
+      chosen = new Set(desired);
       if (some) withheld = new Set();
       return some;
     }
     nearestAt = performance.now() + NEAREST_MS;
-    const next = BL.voiceNearest.leaveOut(desired, BL.net.state.voiceNearest, alwaysPlays, voiceDistance, withheld), was = withheld;
+    const next = BL.voiceNearest.leaveOut(desired, BL.net.state.voiceNearest, alwaysPlays, voiceDistance, chosen), was = withheld;
     let moved = false;
     withheld = next;
+    chosen = new Set(desired.filter(id => !next.has(id)));
     for (const id of desired) if (next.has(id) !== was.has(id)) {
       moved = true;
       const s = subs.get(id);
       if (!s) continue;
-      s.warmUntil = next.has(id) && s.el.srcObject ? performance.now() + FADED_MS : 0;
+      s.warmUntil = next.has(id) && s.el.srcObject ? Math.max(s.warmUntil || 0, performance.now() + FADED_MS) : 0;
       if (s.warmUntil) armDelivery(s.warmUntil);
     }
     return moved;

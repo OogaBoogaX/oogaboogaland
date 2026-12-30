@@ -2855,6 +2855,8 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 :is(.mic-note, .pet-note):enabled:hover { background: #2a2723; border-color: var(--paper); }
 :is(.mic-note, .pet-note):enabled:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .arcade-game .mic-note[data-look="join"] { display: none; }
+/* The open room card covers the mute reminder. The rail still shows the mic state. */
+.mic-note.room-open[data-muted="true"] { display: none; }
 
 .mic-note[data-muted="true"] {
   color: #ffb3a6;
@@ -7665,7 +7667,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
   outline: none;
 }
 .menu-panel.banner-panel {
-  max-height: calc(100dvh - var(--mic-top, var(--banner-controls-bottom, calc(58px + var(--safe-top)))) - 12px - var(--safe-bottom));
+  max-height: calc(100dvh - var(--mic-top, var(--banner-controls-bottom, calc(58px + var(--safe-top)))) - var(--room-tail, 0px) - 12px - var(--safe-bottom));
   overflow: auto; overscroll-behavior: contain;
 }
 .sound-mixer-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; }
@@ -7840,7 +7842,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 .notifications-close:hover, .notifications-clear:hover:not(:disabled) { background: var(--stone-lt); }
 .notifications-clear:disabled { opacity: 0.45; cursor: default; }
 .notifications :is(button, a):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.notifications-slab { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 6px 14px; scrollbar-width: thin; scrollbar-color: rgba(243, 239, 228, 0.2) transparent; }
+.notifications-slab { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; margin-right: -8px; padding: 4px 8px 6px 14px; scrollbar-width: thin; scrollbar-color: rgba(243, 239, 228, 0.2) transparent; }
 .notifications-here { margin: 8px 0 4px; font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; color: rgba(243, 239, 228, 0.5); }
 .notifications-here[hidden], .notifications-empty[hidden] { display: none; }
 .notifications-list { margin: 0; padding: 0; list-style: none; }
@@ -7865,9 +7867,12 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 }
 :is(a, button).notification-link { cursor: pointer; }
 :is(a, button).notification-link:hover { background: rgba(243, 239, 228, 0.07); }
-.notification-review .notification-link { padding-right: 30px; }
+/* The list's × takes its own space beside the link. Line up the first line with its centre. */
+.notifications-list .notification-review .notification-link { padding-block: 12px 8px; }
+.notification-drop { align-self: flex-start; }
 /* A review not yet read: an amber dot in the margin, as the list opens. */
 .notification-review[data-seen="false"]::before { content: ""; position: absolute; left: -11px; top: 21px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.notifications-list .notification-review[data-seen="false"]::before { top: 26px; }
 .notification-face {
   flex: none;
   display: grid;
@@ -7893,6 +7898,7 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 .notification-title { font-size: 12px; line-height: 1.35; color: rgba(243, 239, 228, 0.82); overflow-wrap: anywhere; }
 .notification-chip {
   align-self: flex-start;
+  overflow-wrap: anywhere;
   margin-top: 2px;
   padding: 2px 7px;
   border: 1px solid rgba(243, 239, 228, 0.25);
@@ -7907,22 +7913,6 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 .notification-chip[data-tone="good"] { border-color: #22c55e; background: rgba(34, 197, 94, 0.14); color: #a6f0bf; }
 .notification-chip[data-tone="bad"] { border-color: var(--danger); background: rgba(229, 83, 61, 0.18); color: #ffc0b4; }
 .notification-review[data-seen="true"] :is(.notification-face, .notification-chip) { opacity: 0.72; }
-.notification-drop {
-  position: absolute;
-  top: 8px;
-  right: 2px;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: rgba(243, 239, 228, 0.55);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-.notification-drop:hover { background: rgba(243, 239, 228, 0.1); color: var(--paper); }
 /* An island row's mark, a column as tall as its line: a dot for a sign-in or sign-out, The Commons' icon for messages. */
 .notification-island .notification-link { align-items: center; gap: 9px; padding: 6px; font-size: 12px; line-height: 1.35; }
 .notification-mark { flex: none; display: grid; place-items: center; width: 12px; height: 16px; }
@@ -7975,8 +7965,6 @@ body[data-active-scene] :is(.mic-note, .pet-note) { top: var(--hub-equipment-bot
 .notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
 @media (pointer: coarse) {
-  .notification-drop { top: 0; right: 0; }
-  .notification-review .notification-link { padding-right: 48px; }
   .notification-link { min-height: 40px; }
   .notification-move-go { min-height: 40px; padding: 9px 14px; }
 }
@@ -10997,6 +10985,9 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
   color: #1b1006;
 }
 
+:root body #minimap-full-orient:has(canvas) { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; }
+#minimap-full-orient canvas { width: 40px; height: 40px; flex: none; pointer-events: none; }
+
 .minimap-full-bar .modal-close {
   margin: 0;
 }
@@ -11007,7 +10998,7 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
     grid-row: 2;
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: 1fr 1fr auto auto;
+    grid-template-columns: 1fr 1.5fr auto auto;
   }
 }
 
@@ -11238,8 +11229,12 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
   box-sizing: border-box;
   background: #101613f5; border-left: 1px solid #ffffff1f; color: #ece9e2;
   font: 500 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow-anchor: none; scrollbar-gutter: stable; overscroll-behavior: contain; scroll-padding-top: 56px;
 }
-.minimap-tabs { display: flex; gap: 4px; flex: none; }
+.minimap-tabs {
+  display: flex; gap: 4px; flex: none; position: sticky; top: 0; z-index: 1;
+  background: #101613; box-shadow: 0 -12px #101613, 0 4px #101613;
+}
 .minimap-tabs button {
   flex: 1; min-height: 40px; border: 0; border-bottom: 2px solid transparent; background: none;
   color: #a9a59c; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer;
@@ -11261,7 +11256,11 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
   color: #ece9e2; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer;
 }
 .minimap-layers button[aria-pressed="true"] { background: #2f7d4f; border-color: #4cc47a; }
-.minimap-list { flex: 1 1 auto; min-height: 60px; overflow-y: auto; margin: 6px -4px 0; padding: 0 4px; }
+/* One scroll area for the list and settings. A short list can still hold its last expanded row in place. */
+.minimap-list { --open-face: #f2c14e24; flex: 1 0 auto; min-height: 60px; margin: 6px -4px 0; padding: 0 4px; }
+.minimap-list::after { content: ""; display: block; height: var(--after, 0); }
+#minimap-places > section:not([hidden]) { display: flex; flex-direction: column; }
+#minimap-places > section > h3 { margin-top: 8px; line-height: 16px; }
 .minimap-list[hidden] { display: none; }
 .minimap-list section[hidden] { display: none; }
 .minimap-list h3 { margin: 12px 6px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a9a59c; }
@@ -11273,8 +11272,36 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 }
 .minimap-list button[hidden] { display: none; }
 .minimap-list button:hover { background: #ffffff0f; }
-.minimap-list button[aria-pressed="true"] { background: #f2c14e24; }
-.minimap-list button[aria-current="true"] { box-shadow: inset 2px 0 0 #f3efe480; }
+/* The open card already gives distance and tracking status. Keep the row's width stable. */
+.minimap-list button[data-player]:not([data-player=""])[aria-expanded="true"] small { visibility: hidden; }
+.minimap-list button[aria-expanded]::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin: 0 4px 3px 2px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: 0.75; transform: rotate(45deg);
+}
+.minimap-list button[aria-expanded="true"]::after { transform: rotate(225deg); }
+/* aria-current still identifies the camera preset. The stripe belongs to the expanded row alone. */
+#minimap-full .minimap-list button[aria-expanded="true"], #minimap-full .minimap-list .minimap-card {
+  background: var(--open-face); box-shadow: inset 2px 0 var(--ui-gold-bright);
+}
+.minimap-list button[aria-expanded="true"] { border-radius: 8px 8px 0 0; }
+#minimap-full .minimap-list .minimap-card {
+  margin: 0; padding: 0 14px 6px 44px; border: 0; border-radius: 0 0 8px 8px;
+}
+#minimap-full .minimap-list .minimap-card :is(.minimap-card-kicker, h3) { display: none; }
+#minimap-full .minimap-list .minimap-card p { font: 500 13px/18px var(--ui-font); }
+#minimap-full .minimap-list .minimap-card .actions { margin: 0; gap: 0 12px; }
+#minimap-full .minimap-list .minimap-card .actions :is(button, a) {
+  display: inline-flex; align-items: center; flex: 0 1 auto; width: auto; min-width: 44px; min-height: 44px; padding: 0;
+  background: none; border: 0; box-shadow: none; color: var(--ui-gold-bright);
+  font: 600 13px/1.3 var(--ui-font); text-decoration: none;
+}
+#minimap-full .minimap-list .minimap-card .actions [hidden] { display: none; }
+#minimap-full .minimap-list .minimap-card .actions :is(button:enabled, a):hover { text-decoration: underline; }
+@media (prefers-reduced-motion: no-preference) {
+  .minimap-list button[aria-expanded]::after { transition: transform 140ms ease; }
+  .minimap-list .minimap-card:not([hidden]) { animation: minimap-reveal 140ms ease-out; }
+  @keyframes minimap-reveal { from { opacity: 0; transform: translateY(-3px); } }
+}
 .minimap-list button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .minimap-list button small { flex: none; color: #a9a59c; font-size: 12px; }
 .minimap-list button svg {
@@ -11286,10 +11313,8 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 .minimap-list button[data-bunk="vacant"] svg { stroke: currentColor; background: #191d1e; }
 .minimap-list button[data-bunk="occupied"] { color: #d5efff; font-weight: 700; }
 .minimap-list button[data-bunk="occupied"] svg { stroke: currentColor; background: #204867; }
-.minimap-list button i {
-  flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  background: #13262a; border: 2px solid #5df58a; color: #ece9e2; font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1; font-style: normal;
-}
+/* Give the face room for its ring while keeping the name aligned with the details below. */
+.minimap-list button[data-player] canvas { flex: none; width: 32px; height: 32px; margin-inline: -3px; }
 .minimap-settings { flex: none; margin: 8px -12px 0; padding: 12px 12px 0; border-top: 1px solid #ffffff1a; }
 .minimap-icons { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .minimap-icons b { margin-right: auto; font-size: 14px; }
@@ -11526,7 +11551,6 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 }
 :root body[data-active-scene="hub"] .commons-emoji[aria-expanded="true"] .poker-emote-line { color: var(--ui-on); }
 :root body[data-active-scene="hub"] .pad-row:is(.lit, .capture),
-:root body[data-active-scene="hub"] .minimap-list button[aria-pressed="true"],
 :root body[data-active-scene="hub"] #destination-map-list button[aria-pressed="true"] {
   background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: inset 3px 0 var(--ui-on);
 }
@@ -11558,7 +11582,8 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
 :root body[data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
-  .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
+  .minimap-panel > .minimap-card .minimap-card-go, .minimap-panel > .minimap-card .minimap-card-go[hidden] + button,
+  .board-filter-done, .profile-dialog .panel-primary,
   .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
 ):enabled,
 :root body :is(.menu-button, .menu-panel nav button).primary:enabled {
@@ -11591,8 +11616,8 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
   background: var(--ui-glass); border-color: var(--ui-edge); overscroll-behavior: contain;
 }
 @media (max-width: 800px) {
-  /* The map canvas uses this same inset. A selected card needs room above the list and the two settings rows. */
-  :root body[data-active-scene="hub"] .minimap-full:has(.minimap-card:not([hidden])) {
+  /* Only freestanding marker cards need more space. Inline details keep the map and tapped row still. */
+  :root body[data-active-scene="hub"] .minimap-full:has(.minimap-panel > .minimap-card:not([hidden])) {
     --panel-h: min(540px, max(48dvh, 100dvh - 168px));
   }
   :root body[data-active-scene="hub"] #minimap-switch::before { content: ""; position: absolute; inset: -8px 0; }
@@ -11615,10 +11640,20 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
   :root body[data-active-scene="hub"] .chalk-tool { justify-content: center; }
 }
 
-@media (max-width: 560px) and (max-height: 730px) {
-  :root body[data-active-scene="hub"] .minimap-full-bar { grid-template-columns: minmax(0, 1fr) auto; }
-  :root body[data-active-scene="hub"] .minimap-full-tools { grid-row: 1; grid-column: 1; }
+/* The hub shares one row between all five controls on short screens. */
+@media (max-width: 560px) and (max-height: 730px), (min-width: 640px) and (max-width: 1024px) and (max-height: 500px) {
+  :root body[data-active-scene="hub"] .minimap-full-bar {
+    grid-template-columns: minmax(0, 1fr) auto; gap: 4px;
+    padding-inline: calc(6px + var(--safe-left)) calc(6px + var(--safe-right));
+  }
+  :root body[data-active-scene="hub"] .minimap-full-tools {
+    grid-row: 1; grid-column: 1; display: grid; grid-template-columns: max-content 1fr auto auto; gap: 4px;
+  }
+  :root body[data-active-scene="hub"] :is(#minimap-full-center, #minimap-full-orient) { padding-inline: 2px; gap: 2px; }
+  :root body[data-active-scene="hub"] #minimap-full-orient canvas { width: 34px; height: 34px; }
   :root body[data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
+}
+@media (max-width: 560px) and (max-height: 730px) {
   :root body[data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
     max-height: max(150px, 60dvh - var(--stick-size, 0px) - 100px); overflow-y: auto;
   }
@@ -11736,9 +11771,7 @@ body:has(.duel-stack > [data-shown="duel"]) #destination-waypoint:not(.expeditio
     inset: 0 0 0 auto; height: auto; width: var(--panel-w); border-radius: 0;
     padding: 6px calc(10px + var(--safe-right)) 8px 10px;
   }
-  :root body[data-active-scene="hub"] .minimap-full-bar { right: var(--panel-w); grid-template-columns: 1fr auto; }
-  :root body[data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
-  :root body[data-active-scene="hub"] .minimap-full-tools { flex-wrap: nowrap; }
+  :root body[data-active-scene="hub"] .minimap-full-bar { right: var(--panel-w); }
   :root body[data-active-scene="hub"] .minimap-settings {
     position: fixed; inset: auto var(--panel-w) 0 0; margin: 0; height: var(--panel-h);
     padding: 6px 10px 0 calc(10px + var(--safe-left)); background: var(--ui-glass);
@@ -12267,7 +12300,8 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 #notification-pops .notification-island .notification-pop-close { inset: 50% 4px auto auto; transform: translateY(-50%); width: 44px; height: 44px; }
 #notification-pops .notification-island .notification-link { margin-right: 44px; padding-right: 6px; }
 #notifications .notification-mark, .notification-pop .notification-mark { width: 18px; }
-#notifications .notification-when { font: 12px/1.3 var(--ui-font); font-variant-numeric: tabular-nums; }
+#notifications .notification-when { font: 12px/1.3 var(--ui-font); font-variant-numeric: tabular-nums; color: var(--ui-muted); }
+#notifications .notification-island .notification-when { margin-right: var(--ui-close-size); }
 #notifications .notifications-here { font-size: 11px; }
 #recipe .recipe-actions button { min-height: 44px; }
 #equipment-update div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -12276,7 +12310,7 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 #game-menu, #sound-mixer, #notifications {
   --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-border: 0px;
 }
-:is(#game-menu, #sound-mixer, #notifications) :is(.game-menu-close, .sound-mixer-close, .notifications-close):not(:hover, :focus-visible, .virtual-hover) {
+:is(#game-menu, #sound-mixer, #notifications) :is(.game-menu-close, .sound-mixer-close, .notifications-close, .notification-drop):not(:hover, :focus-visible, .virtual-hover) {
   --close-face: transparent;
 }
 

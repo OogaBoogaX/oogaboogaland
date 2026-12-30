@@ -35,6 +35,7 @@
     && Object.hasOwn(s, "item") && Object.hasOwn(s, "version") && (s.item === "none" ? s.version === null : ITEM.test(s.item) && HASH.test(s.version));
   const validSize = (value) => Number.isInteger(value) && value >= 80 && value <= 120;
   const sizeOf = (value) => Object.hasOwn(value, "size") ? validSize(value.size) ? value.size : null : 100;
+  const validTrip = (r) => r.trip === undefined || Number.isSafeInteger(r.trip) && Math.abs(r.trip) <= r.revision;
   const record = (r) => !!r && selection(r.selection) && Number.isSafeInteger(r.revision) && r.revision >= 0
     && (r.wardrobe === undefined || r.wardrobe === null || typeof r.wardrobe === "object" && !Array.isArray(r.wardrobe))
     && sizeOf(r) !== null
@@ -43,7 +44,7 @@
   const emit = () => { notice(); for (const fn of subscribers) fn(state); };
   const adopt = (r, move = 0) => {
     if (!record(r) || r.revision < state.record.revision) return false;
-    if (r.trip !== undefined && (!Number.isSafeInteger(r.trip) || Math.abs(r.trip) > r.revision)) return false;
+    if (!validTrip(r)) return false;
     // A pet-only save must also carry slots added since this page loaded, even ones it cannot draw.
     savedWardrobe = r.wardrobe || null;
     const live = state.loaded && move && move === r.trip ? move : 0;
@@ -174,6 +175,10 @@
       return write({ wardrobe: Object.keys(rest).length ? rest : null }, revision);
     };
   };
+  // A numbered island home can hold 64 players. A venue sends a site-sized snapshot.
+  const HOME_SEATS = 64;
+  const appearance = row => row && Number.isSafeInteger(row.id) && row.id > 0 && Number.isSafeInteger(row.revision)
+    && row.revision >= 0 && validTrip(row) && selection(row.selection) && sizeOf(row) !== null;
   const receive = (msg) => {
     if (!state.supported || !msg || msg.t !== "equipment" && msg.t !== "outside-equipment") return;
     if (msg.kind === "home") { BL.petPresence.receive(msg); return; }
@@ -184,13 +189,13 @@
       return;
     }
     if (msg.kind === "snapshot") {
-      if (!Array.isArray(msg.rows) || msg.rows.length > (msg.venue === true ? SEEN : 32)) return;
+      if (!Array.isArray(msg.rows) || msg.rows.length > (msg.venue === true ? SEEN : HOME_SEATS)) return;
       const next = new Map();
       for (const row of msg.rows) {
         // The shared snapshot includes the recipient. Only the private owner
         // message may change this page's saved wardrobe.
         if (msg.venue === true && row?.id === account) continue;
-        if (!row || !Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.revision) || row.revision < 0 || !selection(row.selection) || sizeOf(row) === null) return;
+        if (!appearance(row)) return;
         const old = remotes.get(row.id);
         next.set(row.id, old && old.revision > row.revision ? old : { ...row, size: sizeOf(row), wardrobe: wardrobeOf(row.wardrobe) });
       }
@@ -199,8 +204,8 @@
       remotes.clear();
       for (const [id, row] of next) { remotes.set(id, row); ensure(row.selection); if (!wardrobeReady(row.wardrobe)) loadWardrobe(); }
     } else if (msg.kind === "remove") {
-      if (Array.isArray(msg.ids) && msg.ids.length <= 32) for (const id of msg.ids) remotes.delete(id);
-    } else if (Number.isSafeInteger(msg.id) && msg.id > 0 && Number.isSafeInteger(msg.revision) && msg.revision >= 0 && selection(msg.selection) && sizeOf(msg) !== null) {
+      if (Array.isArray(msg.ids) && msg.ids.length <= HOME_SEATS) for (const id of msg.ids) remotes.delete(id);
+    } else if (appearance(msg)) {
       if (msg.id === account) {
         if (msg.equipment) adopt(msg.equipment, msg.move);
         else if (msg.revision > state.record.revision) adopt({ selection: msg.selection, size: sizeOf(msg), revision: msg.revision, declined: null, update: null, trip: msg.trip, wardrobe: msg.wardrobe });
@@ -222,7 +227,7 @@
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
     const renewed = BL.characterLive?.refresh(cave, true);
-    if (cave.traits.filtered) { value = null; absent = false; }
+    if (cave.traits.filtered) value = null;
     // The repository can change just the pet, leaving the equipment and body untouched.
     const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);
@@ -248,10 +253,14 @@
     applied.set(cave, { value, pet, absent, geometryEpoch, pending: false });
   };
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
+  // A body can be in view before its equipment arrives, or across a room boundary.
+  // Its follower and its roster ghost must agree. A live recall beats an older roster.
+  const absentFor = (name, live) => live ? live.trip > 0 : away.has(name);
+  const petAway = (name, id) => absentFor(name, id === account ? state.record : remotes.get(id));
   const applyRemote = (cave, id, track) => {
     const value = remotes.get(id);
     if (track && remoteTracks.get(track) !== id) remoteTracks.set(track, id);
-    apply(cave, value || EMPTY);
+    apply(cave, value || EMPTY, absentFor(cave.traits.name, value));
   };
   // The hub restores real geometry before the crew steps. Change the track
   // there, never while its translucent meshes are in place after a draw.
@@ -260,7 +269,7 @@
     const live = cave.localBody && account && state.supported ? state.record
       : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
-    const absent = live ? live.trip > 0 : away.has(cave.traits.name);
+    const absent = absentFor(cave.traits.name, live);
     if (value || absent || applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, value || EMPTY, absent);
     if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
@@ -337,6 +346,6 @@
       if (account && supported) refresh();
     }
   });
-  BL.equipment = { state, setAway: away => write({ away }), refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, watchRoster, applyRoster, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
+  BL.equipment = { state, setAway: away => write({ away }), petAway, refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, watchRoster, applyRoster, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
     subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
 })();

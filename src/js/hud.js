@@ -503,6 +503,7 @@
           if (!action) return;
           mount.disconnect();
           bannerResize.observe(action);
+          bannerResize.observe(document.querySelector(".banner-panel"));
         };
         const mount = new MutationObserver(attach);
         mount.observe(document.body, { childList: true });
@@ -530,6 +531,7 @@
         for (const property of ["--hub-equipment-scale", "--hub-equipment-left", "--hub-equipment-top"]) el.equipment.style.removeProperty(property);
         el.messageStack.style.removeProperty("--hub-equipment-bottom");
         el.micNote.style.removeProperty("--hub-equipment-bottom");
+        el.micNote.classList.remove("room-open");
         document.body.style.removeProperty("--banner-controls-bottom");
         document.body.style.removeProperty("--banner-foot");
         el.equipmentRow.style.removeProperty("--hub-equipment-wrap");
@@ -2273,11 +2275,20 @@
     const note = $("mic-note"), pet = $("pet-note"), duel = $("duel-stack");
     const action = document.querySelector(".banner-action"), panel = document.querySelector(".banner-panel");
     const den = $("poker-now");
+    const expanded = panel && !panel.hidden;
+    note.classList.toggle("room-open", !!expanded);
     measureLine(middle[0], den && !den.hidden ? den : $("keep-now"));
-    measureLine(middle[1], note);
-    measureLine(middle[2], pet);
-    measureLine(middle[3], action);
+    measureLine(middle[1], expanded ? panel : action);
+    measureLine(middle[2], note);
+    measureLine(middle[3], pet);
     measureLine(middle[4], duel);
+    // Let a long room card scroll before it pushes the notices off the screen.
+    if (middle[1].node && middle[1].node === panel) {
+      let tail = 0;
+      for (let i = 2; i < middle.length; i++) if (middle[i].node) tail += middle[i].height + 6;
+      const space = tail + "px";
+      if (panel.style.getPropertyValue("--room-tail") !== space) panel.style.setProperty("--room-tail", space);
+    }
     const { top, bottom, below, right, width } = micRow, mid = width / 2;
     let y = top, foot = micRow.foot, edge = micRow.controls;
     for (const line of middle) {
@@ -2291,15 +2302,13 @@
       positionLine(node, x + "px", y + "px", fits ? "banner" : "below");
       y += line.height + 6;
       // The drawer and movable windows must leave the folded action reachable too.
-      if (node === action) {
+      if (action && !action.hidden && node !== duel) {
         foot = Math.max(foot, y);
         edge = Math.max(edge, Math.ceil(x + line.width / 2));
       }
       line.node = null;
     }
     clearMinimap(y);
-    // An open panel scrolls in the space left below both the actions and the side controls.
-    if (panel) positionLine(panel, "50%", Math.max(y, below) + "px", "below");
     const limit = Math.ceil(foot) + "px";
     if (document.body.style.getPropertyValue("--banner-foot") !== limit) document.body.style.setProperty("--banner-foot", limit);
     micRow.setBanner(Math.ceil(foot), Math.round(bottom + top), edge);

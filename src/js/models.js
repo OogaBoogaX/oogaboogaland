@@ -757,6 +757,11 @@
     read.clear = entry.clear;
     return read;
   };
+  // A finished mesh its builder keeps, packed (compact-geometry.js): what keeps it and every copy spread from it then
+  // share one set of lists. Points stay exact, for what is walked on, fitted or measured; a piece that is only drawn
+  // takes 32, the graphics card's own precision, as keep-pack.js gives it. A caller that wants a loose copy to move
+  // takes `merge(geo)`.
+  const packed = (geo, precision = 64) => (BL.compactGeometry?.enabled ? BL.compactGeometry.pack(geo, { immutable: true, renderOnly: true, precision }) : geo);
   const variants = (build) => {
     const cache = [], entries = [];
     return (i = 0) => {
@@ -1704,6 +1709,8 @@
     let modelled = false, elbow = null, back = 0, armScale = 1, fist = null;
     // The face button's head, built the first time something shows it (only a face icon does).
     let facePending = null;
+    // A modelled body's is one it has already. Made out here, so that it keeps nothing of the refining below alive.
+    const faceMade = (face, bake) => () => { if (bake) bakes.push(bake); return face; };
     // A modelled body dressed from its authored blocks, and how to dress it again from another palette (see tint).
     let worn = null, rewear = null, wearing = null;
     {
@@ -2244,16 +2251,14 @@
         if (model.frameV2) BL.bodyFrameV2.stride(k, model);
         if (model.headOpen) {
           headOpen = model.headOpen; headClosed = model.headClosed || model.headOpen; portraitHead = model.portrait || model.headOpen; parts.head.geometry = headOpen;
-          const face = portraitHead;
-          facePending = () => face;
+          facePending = faceMade(portraitHead);
         }
       }
       if (model && !model.headOpen) {
         // A modelled body that keeps its character's block head keeps it as it was authored, in blocks a unit across
         // (as w-s-bitcoin's apple is), not in the refined body's fine cells. Its face button is the authored one too,
         // whose bake the second colourway's twin is made from.
-        const face = portraitHead, bake = bakeOf.get(face);
-        facePending = () => { if (bake) bakes.push(bake); return face; };
+        facePending = faceMade(portraitHead, bakeOf.get(portraitHead));
       }
       if (!model) {
       headOpen = head(headOpen, "head");
@@ -2333,24 +2338,26 @@
     for (const weapon of Object.values(skins)) for (const skin of Object.values(weapon)) characterGeometry(skin);
     headOpen.characterPart = headClosed.characterPart = true;
     if (tint) for (const twin of tint.keys()) twin.characterPart = true;
-    // Only this builder's completed voxel bakes are immutable here. Dress hooks and both colourways finish
-    // first; separately authored weapons, equipment and other geometry stay in their original representation.
+    // Dress hooks and both colourways have finished with every mesh here: each is fixed from now on, and packed. Two
+    // stay as they are: one that moves as it is drawn, and the arms each clone welds its own elbows from (ooga-rig.js).
     if (BL.compactGeometry?.enabled) {
       const live = new Set([headOpen, headClosed]);
       const visit = (node) => {
         if (node.geometry) live.add(node.geometry);
+        if (node.skins) for (const skin of Object.values(node.skins)) live.add(skin);
         for (const child of node.children) visit(child);
       };
       visit(root);
-      for (const bake of bakes) if (live.has(bake.geo)) {
-        BL.compactGeometry.pack(bake.geo, { immutable: true, renderOnly: true, precision: 64 });
-        const twin = tint?.get(bake.geo);
-        if (twin) BL.compactGeometry.pack(twin, { immutable: true, renderOnly: true, precision: 64 });
-      }
+      for (const weapon of Object.values(skins)) for (const skin of Object.values(weapon)) live.add(skin);
+      if (BL.oogaRig?.jointed(parts)) for (const key of ["armR", "armL", "forearmR", "forearmL"]) live.delete(parts[key].geometry);
+      if (tint) for (const geo of [...live]) if (tint.has(geo)) live.add(tint.get(geo));
+      for (const geo of live) if (geo && geo.faces && !geo.dynamic) BL.compactGeometry.pack(geo, { immutable: true, renderOnly: true, precision: 64 });
     }
     // The fine maps the parts were baked from are done with; the face button bakes its own when it is first asked for,
     // with its twin in the second colourway.
     bakes.length = 0;
+    // So are the authored blocks the body was dressed from, which these hold.
+    worn = rewear = wearing = null;
     let face = null;
     const faceHead = () => {
       if (!face) {
@@ -2424,6 +2431,7 @@
         const node = baked.parts.gunBody;
         if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
           node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
+          BL.compactGeometry?.pack(node.geometry, { immutable: true, renderOnly: true, precision: 64 });
         }
         const look = traits.baked.character.look;
         headFinish(baked, look);
@@ -3183,7 +3191,7 @@
     }
     return deep;
   };
-  BL.models = { deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, scope, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { packed, deepBody, cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, painted, track, scope, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, standIn, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), forgetCharacter, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();
 
 // Opt-in authoring primitives. The legacy held props and rounded hand geometry

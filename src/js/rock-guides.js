@@ -21,6 +21,22 @@
   const BUILDS = new WeakMap(), round = (n) => Math.round(n / EPS);
   // STATION_ORDERS: room, ramp and common walls in station order, keyed by the shared sample order.
   const STATION_ORDERS = new WeakMap();
+  // An outline's triangles, nine numbers each, meet at few distinct heights and lines: `values` lists every one once,
+  // and `codes` says which each corner's x, y and z are, a byte apiece where the list is short enough.
+  const codeSteps = function* (faces, slice = null) {
+    const values = [], known = new Map(), codes = new Uint32Array(faces.length);
+    for (let i = 0; i < faces.length; i++) {
+      if (i % 1024 === 0) yield* pause(slice);
+      const v = faces[i];
+      // A fan's corners mostly repeat the corner or the triangle before.
+      if (i > 2 && faces[i - 3] === v) { codes[i] = codes[i - 3]; continue; }
+      if (i > 8 && faces[i - 9] === v) { codes[i] = codes[i - 9]; continue; }
+      let code = known.get(v);
+      if (code === undefined) { code = values.length; values.push(v); known.set(v, code); }
+      codes[i] = code;
+    }
+    return { values: new Float32Array(values), codes: values.length <= 256 ? new Uint8Array(codes) : values.length <= 65536 ? new Uint16Array(codes) : codes };
+  };
   // A generator so a released hub's return can build it in slices behind the fade (`prepareSteps`), and the hub's boot
   // after its first paint (`createSteps`); `create` drains it.
   const buildSteps = function* (island, slice = null) {
@@ -78,7 +94,7 @@
       const floor = kind === "ramp" ? source.to.y : source.floor;
       const height = kind === "ramp" ? basement ? H.basement.height : 3.5 : source.ceiling - floor;
       const ceiling = kind === "ramp" ? source.samples[0].y + height : source.ceiling;
-      const context = { kind, index, basement, source, sx, sz, floor, ceiling, height, windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surface: null, surfaceCount: 0, surfaceGroupCount: 0, lines: null, count: 0, bounds: new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), searchBounds: new Float64Array([Infinity, floor - 0.4, Infinity, -Infinity, ceiling + 0.4, -Infinity]) };
+      const context = { kind, index, basement, source, sx, sz, floor, ceiling, height, windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surfaceCodes: null, surfaceValues: null, surfaceCount: 0, surfaceGroupCount: 0, lines: null, count: 0, bounds: new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]), searchBounds: new Float64Array([Infinity, floor - 0.4, Infinity, -Infinity, ceiling + 0.4, -Infinity]) };
       context.walls = []; context.wallMap = new Map(); context.surfaceWallGroups = []; context.surfaceSamples = [];
       const search = context.searchBounds;
       const outlooks = kind === "common" ? (basement ? H.basement : H).outlooks : null;
@@ -668,8 +684,10 @@
       }
       context.count = accepted;
       context.lines = new Float32Array(context.count * 6);
-      context.surface = new Float32Array(context.surfaceFaces);
-      context.surfaceCount = context.surface.length / 9;
+      const faces = new Float32Array(context.surfaceFaces);
+      const coded = yield* codeSteps(faces, budget);
+      context.surfaceCodes = coded.codes; context.surfaceValues = coded.values;
+      context.surfaceCount = faces.length / 9;
       context.surfaceGroups = new Uint16Array(context.surfaceGroups);
       context.surfaceWallGroups = new Uint8Array(context.surfaceWallGroups);
       context.surfaceColumns = new Uint16Array(context.surfaceColumns);
@@ -690,13 +708,14 @@
       // Per-visit fields keep their places here; arm() fills them for each visit.
       context.surfacePhases = null; context.surfaceWholePhases = null; context.surfacePerceived = null; context.surfaceSections = null; context.surfaceTerrainSeen = null; context.surfaceTargets = null;
       context.surfaceEye = null; context.surfacePosition = null; context.surfaceActor = null; context.surfaceOcclusion = -1; context.surfaceCamera = null; context.surfaceView = null; context.surfaceHidden = null; context.surfaceAperture = null;
-      context.surfaceGroupBounds = new Float32Array(context.surfaceGroupCount * 6);
-      for (let group = 0; group < context.surfaceGroupCount; group++) context.surfaceGroupBounds.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], group * 6);
-      for (let at = 0; at < context.surface.length; at += 9) {
+      // Only a room's windows ask for its patches' boxes.
+      context.surfaceGroupBounds = context.windows.length ? new Float32Array(context.surfaceGroupCount * 6) : null;
+      if (context.surfaceGroupBounds) for (let group = 0; group < context.surfaceGroupCount; group++) context.surfaceGroupBounds.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], group * 6);
+      if (context.surfaceGroupBounds) for (let at = 0; at < faces.length; at += 9) {
         if (due(budget, 255)) yield* pause(budget);
         const group = context.surfaceGroups[at / 9] * 6, bounds = context.surfaceGroupBounds;
         for (let n = 0; n < 9; n += 3) for (let axis = 0; axis < 3; axis++) {
-          const value = context.surface[at + n + axis]; bounds[group + axis] = Math.min(bounds[group + axis], value); bounds[group + axis + 3] = Math.max(bounds[group + axis + 3], value);
+          const value = faces[at + n + axis]; bounds[group + axis] = Math.min(bounds[group + axis], value); bounds[group + axis + 3] = Math.max(bounds[group + axis + 3], value);
         }
       }
       context.apertures = null;
@@ -1039,10 +1058,10 @@
           }
           // Bounds can overlap a window while all of a patch's actual triangles miss it.
           // Those patches retain normal visibility.
-          if (context.apertures.count) for (let at = 0; at < context.surface.length; at += 9) {
+          if (context.apertures.count) for (let at = 0; at < context.surfaceCodes.length; at += 9) {
             const group = context.surfaceGroups[at / 9];
             if (context.surfaceAperture[group] !== 2) continue;
-            for (let aperture = 0; aperture < context.apertures.count; aperture++) if (context.apertures.clip(aperture, context.surface, at).count) { context.surfaceAperture[group] = 1; break; }
+            for (let aperture = 0; aperture < context.apertures.count; aperture++) if (context.apertures.clip(aperture, context.surfaceValues, context.surfaceCodes, at).count) { context.surfaceAperture[group] = 1; break; }
           }
           for (let group = 0; group < context.surfaceGroupCount; group++) {
             if (context.surfaceAperture[group] === 2) context.surfaceAperture[group] = 0;
@@ -1134,5 +1153,5 @@
   const prepareSteps = function* (island, slice) {
     if (!BUILDS.has(island)) BUILDS.set(island, yield* buildSteps(island, slice));
   };
-  BL.rockGuides = { create, createSteps, prepareSteps, built: (island) => BUILDS.has(island) };
+  BL.rockGuides = { create, createSteps, prepareSteps, codeSurface: (faces) => drain(codeSteps(faces)), built: (island) => BUILDS.has(island) };
 })();

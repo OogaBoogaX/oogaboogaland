@@ -1,5 +1,5 @@
-// The island's NPC ghost tracks. While a player drives a contributor's Ooga or gorilla as a separate body (this page's
-// own, signed in or out, crew.js/clankers.js `separateBodies`, or another page's, shown by remote-players.js), the roster NPC of that
+// The island's NPC ghost tracks. A contributor online elsewhere keeps their Ooga ghosted even without a body here.
+// While a player drives an Ooga or gorilla (this page's own, signed in or out, or another page's), the roster NPC of that
 // name stays the same object on its own track: its route, fire seat, bed, work and status beams go on as before,
 // an Ooga through the room's one NPC host, a gorilla companion on each page from that host's Ooga states and plan/hit
 // events (npc-sync.js carries no companion poses). It is only drawn as a Cloud Hopper replay ghost (`ghostStyle`: cyan,
@@ -7,17 +7,17 @@
 // actor, reserves or frees a seat or bed, changes collision or authority, or sets `humanControlled`/`remoteControlled`;
 // the one mark is `ghostTrack`, which the roster dot, possession refusals and the work-round presentation read.
 // A guest's own likeness has no NPC track at all (crew.js `avatar`), so it never comes here.
-// Frame order: the scene calls `restore` before anything simulates, so every system reads the real models (head
+// Frame order: the scene calls `prepare` before anything simulates, so every system reads the real models (head
 // swaps, colourways, gear), and `paint(dt)` once the frame's poses are final. Restoring walks the nodes painted, not
 // the ghosts' trees, so a part moved off a ghost meanwhile gets its own model back too.
 // A twin is made once per source geometry. Every PRUNE seconds (and on each change of who is a ghost) the twins no
 // ghost wore in that frame are released, unless a round flew in one within the last LINGER seconds; so equipment or
-// colourway changes leave no history behind, and nothing is released while still drawn. At most MAX ghosts: the
-// remote pool's cap plus the visitor's own.
+// colourway changes leave no history behind, and nothing is released while still drawn. The bound is the cast and
+// its companions, including the possible temporary contributor, independent of the number of live rigs.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const MAX = (BL.remotePlayers?.MAX || 32) + 1, LINGER = 1, PRUNE = 2;
+  const MAX = 2 * ((BL.contributors?.roster.length ?? 32) + 1), LINGER = 1, PRUNE = 2;
   const create = ({ renderer }) => {
     const ghosts = new Set(), twins = new Map(), sources = new Map(), rounds = new Map(), used = new Set();
     const painted = [], hiddenPets = [];
@@ -78,8 +78,8 @@
       }
       used.clear();
     };
-    const set = (actor, on) => {
-      if (disposed || !actor || !actor.root) return false;
+    const show = (actor, on) => {
+      if (disposed || !actor?.root || actor.avatar) return false;
       if (on) {
         if (ghosts.has(actor)) return true;
         if (ghosts.size >= MAX) return false;
@@ -94,6 +94,60 @@
       if (wasPainted) for (const ghost of ghosts) paintActor(ghost);
       pruneIn = Math.min(pruneIn, LINGER);
       return true;
+    };
+    // A body (including a cloud speaker) and the online list can each keep the same NPC ghosted.
+    // Dropping the rig at a doorway must not end the track, nor may a roster repair release a live rig.
+    const driven = new Set(), online = new Map();
+    const set = (actor, on) => {
+      if (on) {
+        if (!show(actor, true)) return false;
+        driven.add(actor);
+        return true;
+      }
+      return driven.delete(actor) && (online.has(actor) || show(actor, false));
+    };
+    let unwatch = null, dirty = true;
+    const changed = () => {
+      dirty = true;
+      if (!BL.net.state.siteRoster?.rows && !BL.net.remotes.size) online.clear();
+    };
+    const mark = (crew, character, id) => {
+      const cave = character && crew.cavemen.get(character.handle);
+      if (cave && !cave.avatar && cave !== crew.player && !cave.localBody) online.set(cave, id);
+    };
+    const prepare = (crew) => {
+      restore();
+      const net = BL.net;
+      if (!unwatch) unwatch = net.subscribeRoster(changed);
+      if (!dirty) return;
+      dirty = false;
+      const rows = net.state.siteRoster?.rows;
+      // A transfer or a private room can omit the public profile. Keep an existing match only
+      // while that account is still listed. A display name alone never identifies an NPC.
+      for (const [cave, id] of online) {
+        const row = rows?.get(id);
+        if (!row || row.profile || net.remotes.has(id)) online.delete(cave);
+      }
+      if (rows) for (const row of rows.values()) {
+        if (row.profile && !net.remotes.has(row.id)) mark(crew, BL.characters.get(row.profile), row.id);
+      }
+      // The room knows the owner even in a game with no body. A driven gorilla has its own track.
+      for (const rec of net.remotes.values()) {
+        if (rec.bodyKind !== "gorilla") mark(crew, net.characterOf(rec.login, rec.id), rec.id);
+      }
+      for (const cave of ghosts) {
+        if (!driven.has(cave) && !online.has(cave) && show(cave, false)) crew.refreshRosterRow(cave);
+      }
+      for (const cave of online.keys()) {
+        if (!ghosts.has(cave) && show(cave, true)) crew.refreshRosterRow(cave);
+      }
+    };
+    const suspend = () => {
+      if (unwatch) unwatch();
+      unwatch = null; dirty = true;
+      restore();
+      for (const cave of ghosts) if (!driven.has(cave)) show(cave, false);
+      online.clear();
     };
     const paint = (dt) => {
       if (disposed) return;
@@ -112,13 +166,13 @@
     const liveGeometry = (out) => { for (const geometry of twins.values()) out.add(geometry); };
     const dispose = () => {
       if (disposed) return;
-      restore();
+      suspend();
       for (const actor of ghosts) actor.ghostTrack = false;
-      ghosts.clear();
+      ghosts.clear(); driven.clear();
       for (const geometry of [...twins.values()]) release(geometry);
       used.clear(); disposed = true;
     };
-    return { set, restore, paint, shotLook, liveGeometry, dispose, has: (actor) => ghosts.has(actor),
+    return { set, prepare, suspend, restore, paint, shotLook, liveGeometry, dispose, has: (actor) => ghosts.has(actor),
       stats: () => ({ ghosts: ghosts.size, twins: twins.size, painted: painted.length }) };
   };
   BL.npcGhosts = { create, MAX };

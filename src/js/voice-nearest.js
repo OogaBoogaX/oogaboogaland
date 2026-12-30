@@ -4,15 +4,15 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  // Someone new must be this much nearer than a voice already playing, so two players at one distance never trade places.
+  // Someone new must be this much nearer than a voice chosen last time, so two players at one distance never trade places.
   const KEEP = 0.8;
 
   /** The ids of `ids` left out: all but those `always` names and the `limit` nearest others. `distance` is Infinity for
-   *  someone with no known place or who would play silent, and they come last. `withheld` is the last answer. */
-  const leaveOut = (ids, limit, always, distance, withheld) => {
+   *  someone with no known place, and they come last. `chosen` holds whoever was not left out last time. */
+  const leaveOut = (ids, limit, always, distance, chosen) => {
     const rows = [];
     for (const id of ids) if (!always(id)) {
-      const held = !withheld.has(id), d = distance(id);
+      const held = chosen.has(id), d = distance(id);
       rows.push({ id, held, d: held ? d * KEEP : d });
     }
     if (rows.length <= limit) return new Set();

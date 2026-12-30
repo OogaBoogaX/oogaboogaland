@@ -3949,8 +3949,9 @@
     if (newYear || !(Number.isFinite(newYearParam) || at >= NEW_YEAR_FROM && at < NEW_YEAR_UNTIL)) return;
     const start = () => {
       if (newYear || root !== here || !timechainIsland || !jumbotron) return;
-      newYear = BL.newYear.create({ root, site: timechainIsland.site, jumbotron, fx, hud, reduced: reduceMotion,
-        pieces: () => renderer.quality === "high" && !matchMedia("(pointer: coarse)").matches ? 150 : 60, preview: newYearParam });
+      const coarse = matchMedia("(pointer: coarse)"), full = () => renderer.quality === "high" && !coarse.matches;
+      newYear = BL.newYear.create({ root, camera, site: timechainIsland.site, clouds, jumbotron, fx, hud, reduced: reduceMotion,
+        pieces: () => full() ? 150 : 60, sparks: () => full() ? 1800 : 1200, flat: renderer.kind === "canvas2d", preview: newYearParam });
     };
     const fetched = BL.deferred.load("new-year");
     if (fetched) fetched.then(start, () => {}); else start();
@@ -9314,7 +9315,7 @@
   const update = (dt, elapsed) => {
     if (rockGuidesSteps) advanceRockGuides();
     // Every system reads the real models; the ghosts are painted back once the frame's poses are final.
-    npcGhosts.restore();
+    npcGhosts.prepare(crew);
     cloudHopper?.preUpdate(dt);
     if (cloudPlaying()) {
       cloudMask();
@@ -9540,7 +9541,7 @@
     if (timechainIsland) {
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
       timechainIsland.show(dt);
-      if (newYear && !newYear.update()) newYear = null;
+      if (newYear && !newYear.update(cloudPlaying())) newYear = null;
       // The doorway's walks steer the Ooga before the crew moves it.
       if (!cloudPlaying()) timechainIsland.gate.update(dt);
     }
@@ -12551,6 +12552,8 @@
     if (bifrostIsle) bifrostIsle.snap = false;
     // Heimdall's horn closes its sound as a full leave does; his next blast opens it again.
     if (bifrostIsle) bifrostIsle.heimdall.dispose();
+    // So do the New Year's bangs; a show still on when the visitor is back opens them again.
+    if (newYear) newYear.hush();
     // The director clears every tween after leave without running its `done`. The pile's fruit in the air goes back
     // to its queue; the island's other tweens (a prop's wobble, a crate opening, a build coming down) finish now, so
     // nothing is left tilted, busy or half-shrunk for the next visit.
@@ -12577,6 +12580,7 @@
     timechainIsland.gate.dispose();
     islandGuide.suspend();
     chalkboard.suspend();
+    npcGhosts.suspend();
     clankerPlay.dispose();
     duels.dispose();
     remotes.dispose();

@@ -167,8 +167,8 @@
     orbit.tPitch=seat.adult ? .32 : .38;
     orbit.tDist=2.68;
   };
-  // The doorway owns the camera hold, so leaving the desk or standing up
-  // keeps the view clear. Track the parts in case the driven body changes.
+  // Keep gear clear of the furniture and the close desk view. Track the
+  // parts in case the driven body changes during either interaction.
   let stowed=null;
   const gear = (parts,on) => {
     const hide=BL.scene.hideFromCamera;
@@ -203,11 +203,11 @@
       gate=BL.hq21Door(root,room,solidProps);
     }
     const x=(dx*modelToWorld[0]+dz*modelToWorld[2])/fit.x,z=(dx*modelToWorld[8]+dz*modelToWorld[10])/fit.z;
-    if (actor?.camp?.seat?.hearthChair || actor?.bedroll===bed) feet=room.floor;
+    const resting=actor?.camp?.seat?.hearthChair || actor?.bedroll===bed;
+    if (resting) feet=room.floor;
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
     inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:room.width/2+.35);
-    stow(inside && actor ? actor.parts : null);
     if (inside && pass) {
       if (!terminal) {
         try { terminal=pass.enter(); }
@@ -216,6 +216,7 @@
       desk=ready && actor && x> -1.78-wallShift && x<.25-wallShift && Math.abs(z-1.75)<1.1 ? terminal : null;
       terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
     } else if (terminal) leaveDesk();
+    stow(inside && actor && (resting || desk?.action.reading) ? actor.parts : null);
     // The bed cat stands in for the owner's follower. The crew restores normal
     // visibility before this step each frame, including the first step outside.
     if (inside && pass && actor?.pet && !actor.pet.drive && (actor.npc || actor).homeBed===bed)

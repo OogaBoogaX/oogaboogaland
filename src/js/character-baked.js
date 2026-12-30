@@ -784,6 +784,8 @@
     data.geometries.forEach((x, i) => {
       if (x.pointing !== undefined) { const hand = G[x.pointing]; G[i].pointing = () => hand; }
       if (x.tinted !== undefined) G[i].tinted = G[x.tinted];
+      // Nothing edits a restored mesh, so each is held packed, at the exact points the file has.
+      if (!G[i].dynamic) BL.compactGeometry?.pack(G[i], { immutable: true, renderOnly: true, precision: 64 });
     });
     const N = data.nodes.map((x) => {
       const n = createNode({ position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: x.rotation[0], y: x.rotation[1], z: x.rotation[2] },

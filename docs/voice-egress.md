@@ -43,8 +43,9 @@ links in both directions.
 
 `VOICE_NEAREST` (24 in both configs) limits how many voices each listener receives at once, not whom they may hear.
 See **The nearest 24** in [auth-and-presence.md](auth-and-presence.md). Traffic then grows with the crowd rather than
-with its square. Each change costs a pull with its answer and later a close, and the page chooses at most every two
-seconds, so walking through a crowd stays inside `VOICE_LIMITER`. `worker/test/voice-nearest.test.mjs` holds that.
+with its square. Each change costs a pull with its answer and later a close. The page chooses every two seconds and when
+the room's list changes, and its queue spaces the requests out (`paced`), so walking through a crowd stays inside
+`VOICE_LIMITER`. `worker/test/voice-nearest.test.mjs` holds that.
 
 ## Explicit listener silence on staging
 

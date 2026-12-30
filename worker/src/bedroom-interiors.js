@@ -1,5 +1,5 @@
-// The island serializes occupancy at the point of assignment. Only mechanism
-// positions outlive a connection. Neither a pose nor a door key grants access.
+// The island serializes occupancy at the point of assignment. A study seat
+// may follow a held player. Neither a pose nor a door key grants access.
 import { interiors as enabled, privacy, editing, personalArt } from "./bedroom-features.js";
 import { bedroomFrame, insideBedroom, roomKeys } from "./main-room.js";
 import { canHost, pilot } from "./bedroom-laptop.js";
@@ -28,9 +28,10 @@ const chair = i => i >= 16 && i < 20;
 const USE_MS = 20000;
 const lowerBed = seat => seat?.i === 20 || seat?.i === 18 && seat.bagSeat;
 export const expired = (seat, now) => seat?.until != null && seat.until <= now;
-const present = p => !p.cabinet && p.visible && p.inHub && !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
-const nearby = (p, key) => {
-  if (!present(p)) return false;
+const present = (p, background = false) => !p.cabinet && (p.visible && p.inHub || background && !p.visible) &&
+  !p.held && p.bedroomPose && p.body && !p.body.startsWith("gorilla:");
+const nearby = (p, key, background = false) => {
+  if (!present(p, background)) return false;
   const f = bedroomFrame(key);
   return f && f.zone === p.zone && p.y >= f.floor - .9 && p.y < f.floor + 4.25 &&
     Math.abs(p.x * f.cos + p.z * f.sin) < 5 &&
@@ -177,6 +178,15 @@ export const leave = (room, p) => {
   if (p.ws.readyState === 1) room.saveAttachment(p);
   publish(room, seat.key, seat.revision);
 };
+// Preserve only a confirmed study seat on the short server-held record.
+// An old page which never checks back in cannot leave a hidden claim behind.
+export const hold = (room, p) => {
+  p.interiorBusy = null;
+  const seat = p.interior, now = Date.now();
+  if (!seat?.bagSeat || expired(seat, now)) return leave(room, p);
+  seat.until = Math.min(seat.until ?? Infinity, now + 12000);
+  seat.reconnecting = true;
+};
 // The hub stops stepping in a hidden tab. Pause only a live study seat's
 // renewal deadline until the page returns. The socket, admission and NPC
 // checks still own the seat, and no hidden page can request a new one.
@@ -185,8 +195,8 @@ export const presence = (room, p) => {
   if (p.visible && p.inHub) {
     if (seat?.until === null) seat.until = Date.now() + USE_MS;
   } else if (!p.visible && seat?.bagSeat && !expired(seat, Date.now())) {
-    p.interiorBusy = null;
-    seat.until = null;
+    if (!seat.reconnecting || p.interiorBusy?.i !== -1) p.interiorBusy = null;
+    if (!seat.reconnecting) seat.until = null;
   } else leave(room, p);
 };
 // A renewal can beat the roster refresh when an earlier slot goes away.
@@ -207,7 +217,9 @@ export const refreshBags = async (room, hiddenOnly = false) => {
   const bags = [];
   for (const p of room.players.values()) {
     const seat = p.interior;
-    if (seat?.bagSeat && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
+    // Admission is deliberately empty between hold and the restored pose.
+    // The returning sitter has a bounded deadline and its own fresh read.
+    if (seat?.bagSeat && !seat.reconnecting && (!hiddenOnly || seat.until === null)) bags.push({ p, seat });
   }
   if (!bags.length) return;
   const readSeat = room.env.DB.prepare(query(room.env, -1));
@@ -215,7 +227,7 @@ export const refreshBags = async (room, hiddenOnly = false) => {
   for (let i = 0; i < bags.length; i++) {
     const { p, seat } = bags[i], row = rows[i].results[0];
     const revision = await roomRevision(row, seat.key);
-    if (room.players.get(p.id) === p && p.interior === seat) checkUse(room, p, row, revision);
+    if (room.players.get(p.id) === p && p.interior === seat && !seat.reconnecting) checkUse(room, p, row, revision);
   }
 };
 // Admission can survive a grant change at a public door. Release a book
@@ -251,7 +263,7 @@ export const refreshLayout = (room, key, activeSlot) => {
 export const pose = (room, p) => {
   const seat = p.interior;
   if (!seat) return;
-  if (!admitted(room, p, seat.key) || !nearby(p, seat.key) || Math.hypot(p.x - seat.x, p.z - seat.z) > (seat.i >= 20 ? 2.3 : 2.4))
+  if (!admitted(room, p, seat.key) || !nearby(p, seat.key, seat.bagSeat) || Math.hypot(p.x - seat.x, p.z - seat.z) > (seat.i >= 20 ? 2.3 : 2.4))
     leave(room, p);
   else if (p.r && p.r[0] !== seat.rest) p.r = 0;
 };
@@ -285,8 +297,12 @@ export const command = async (room, p, m) => {
     if (p.interior?.key === m.key) leave(room, p);
     return;
   }
-  const live = () => room.players.get(p.id) === p && nearby(p, m.key) && p.interiorBusy === m;
-  if (p.interiorBusy || !nearby(p, m.key) || room.interiorEdits?.has(m.key) && m.i >= 0) return;
+  // The source tab can still be in front on resume. Allow only a read
+  // of that player's existing bag, never a new action from a hidden tab.
+  const renewal = m.i === -1 && m.on && p.interior?.bagSeat && p.interior.key === m.key &&
+    p.interior.revision === m.revision && p.interior.reconnecting;
+  const live = () => room.players.get(p.id) === p && nearby(p, m.key, renewal) && p.interiorBusy === m;
+  if (p.interiorBusy || !nearby(p, m.key, renewal) || room.interiorEdits?.has(m.key) && m.i >= 0) return;
   for (const peer of room.players.values()) if (expired(peer.interior, Date.now())) leave(room, peer);
   const reply = fields => room.send(p.ws, { t: "interior", key: m.key, revision: m.revision, seq: m.seq, ...fields });
   p.interiorBusy = m;
@@ -304,10 +320,16 @@ export const command = async (room, p, m) => {
     }
     if (!live()) return;
     const seat = p.interior;
-    if (seat?.key === m.key) checkUse(room, p, row, revision);
+    if (seat?.key === m.key) {
+      // A normal read (including an older page's) means the page never
+      // kept this seat. A grant could have been lost along with the socket.
+      if (expired(seat, Date.now()) || seat.reconnecting && !renewal) leave(room, p);
+      else checkUse(room, p, row, revision);
+    }
     if (revision !== m.revision) return reply({ denied: true });
     if (p.interior?.key === m.key) {
-      seat.until = Date.now() + USE_MS;
+      seat.reconnecting = false;
+      seat.until = p.visible ? Date.now() + USE_MS : null;
       room.saveAttachment(p);
     }
     const laptop = i >= 0 && pilot(room.env, row.owner);
@@ -355,7 +377,7 @@ export const command = async (room, p, m) => {
         ok = true;
       }
     }
-    if (room.players.get(p.id) === p && nearby(p, m.key)) {
+    if (room.players.get(p.id) === p && nearby(p, m.key, renewal)) {
       const inside = admitted(room, p, m.key);
       reply({ ok, operate: inside && !!row.operate, bits: row.bits, version: row.version, slot: row.slot,
         home: inside && atHome(room, m.key), taken: inside ? occupancy(room, m.key, revision) : [] });

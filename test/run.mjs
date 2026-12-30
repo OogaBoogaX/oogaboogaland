@@ -2579,6 +2579,8 @@ const { lifehashProbe } = (() => {
 const { rampOutlineSectionsProbe } = (() => {
   // Real ramp exits distinguish continuous wall guides from stepped roof faces.
   const rampOutlineSectionsProbe = () => {
+    // Each corner, as written out from its code into the context's list of values.
+    const plain = new Map(), cornersOf = context => plain.get(context) || plain.set(context, Float32Array.from(context.surfaceCodes, code => context.surfaceValues[code])).get(context);
     const BL = window.BL, B = window.__ooga, island = B.island, H = island.headquarters, guides = B.headquarters.rockGuides;
     const ramps = guides.contexts.filter((context) => context.kind === "ramp");
     const outdoors = guides.contexts.filter((context) => context.kind === "surface" || context.kind === "front");
@@ -2586,7 +2588,7 @@ const { rampOutlineSectionsProbe } = (() => {
     const fail = (kind, detail) => { if (failures.length < 12) failures.push({ kind, ...detail }); };
     const column = { floor: 0, ceiling: 0 }, geometry = { ramps: ramps.length, triangles: 0, nonvertical: 0, wrongOwner: 0, ceilingSteps: 0, aboveCeiling: 0, maxCeilingError: 0, exteriorSamples: 0, buriedExterior: 0, coveredExterior: 0 };
     for (const context of ramps) {
-      const v = context.surface;
+      const v = cornersOf(context);
       for (let at = 0; at < v.length; at += 9) {
         const ax = v[at + 3] - v[at], ay = v[at + 4] - v[at + 1], az = v[at + 5] - v[at + 2];
         const bx = v[at + 6] - v[at], by = v[at + 7] - v[at + 1], bz = v[at + 8] - v[at + 2];
@@ -2639,14 +2641,14 @@ const { rampOutlineSectionsProbe } = (() => {
     const planeKey = (axis, plane) => `${axis}:${Math.round(plane * 1e5)}`;
     const bucketKey = (axis, plane, horizontal) => `${planeKey(axis, plane)}:${Math.floor(horizontal / unit)}`;
     const triangleContains = (entry, horizontal, y) => {
-      const v = entry.context.surface, at = entry.at, h = entry.horizontal;
+      const v = cornersOf(entry.context), at = entry.at, h = entry.horizontal;
       const x = v[at + h], py = v[at + 1], bx = v[at + 3 + h] - x, by = v[at + 4] - py, cx = v[at + 6 + h] - x, cy = v[at + 7] - py, determinant = bx * cy - by * cx;
       if (Math.abs(determinant) < 1e-9) return false;
       const u = ((horizontal - x) * cy - (y - py) * cx) / determinant, w = (bx * (y - py) - by * (horizontal - x)) / determinant;
       return u >= -1e-5 && w >= -1e-5 && u + w <= 1 + 1e-5;
     };
-    for (const context of guides.contexts) for (let at = 0; at < context.surface.length; at += 9) {
-      const v = context.surface, axis = Math.abs(v[at] - v[at + 3]) + Math.abs(v[at] - v[at + 6]) < 1e-5 ? 0
+    for (const context of guides.contexts) for (let at = 0; at < context.surfaceCodes.length; at += 9) {
+      const v = cornersOf(context), axis = Math.abs(v[at] - v[at + 3]) + Math.abs(v[at] - v[at + 6]) < 1e-5 ? 0
         : Math.abs(v[at + 2] - v[at + 5]) + Math.abs(v[at + 2] - v[at + 8]) < 1e-5 ? 2 : -1;
       if (axis < 0) continue;
       const horizontal = axis === 0 ? 2 : 0, low = Math.min(v[at + horizontal], v[at + 3 + horizontal], v[at + 6 + horizontal]), high = Math.max(v[at + horizontal], v[at + 3 + horizontal], v[at + 6 + horizontal]);
@@ -2694,14 +2696,14 @@ const { rampOutlineSectionsProbe } = (() => {
         }
       }
     }
-    for (const context of fronts) for (let at = 0; at < context.surface.length; at += 9) {
-      const v = context.surface, axis = Math.abs(v[at] - v[at + 3]) + Math.abs(v[at] - v[at + 6]) < 1e-5 ? 0 : 2, horizontal = axis === 0 ? 2 : 0;
+    for (const context of fronts) for (let at = 0; at < context.surfaceCodes.length; at += 9) {
+      const v = cornersOf(context), axis = Math.abs(v[at] - v[at + 3]) + Math.abs(v[at] - v[at + 6]) < 1e-5 ? 0 : 2, horizontal = axis === 0 ? 2 : 0;
       const h = (v[at + horizontal] + v[at + 3 + horizontal] + v[at + 6 + horizontal]) / 3, y = (v[at + 1] + v[at + 4] + v[at + 7]) / 3;
       const originals = sourcePlanes.get(planeKey(axis, v[at + axis])) || [];
       if (!originals.some((face) => h >= face.low - 1e-5 && h <= face.high + 1e-5 && y >= face.bottom - 1e-5 && y <= face.top + 1e-5)) coverage.fabricated++;
     }
     for (const context of fronts) for (let wall = 0; wall < 2; wall++) {
-      const front = H.fronts[context.index], v = context.surface;
+      const front = H.fronts[context.index], v = cornersOf(context);
       let low = Infinity, high = -Infinity;
       for (let at = 0; at < v.length; at += 9) if (context.surfaceWallGroups[context.surfaceGroups[at / 9]] === wall) for (let corner = 0; corner < 9; corner += 3) {
         const across = (v[at + corner] - front.center.x) * front.tangent.x + (v[at + corner + 2] - front.center.z) * front.tangent.z;
@@ -2813,6 +2815,8 @@ const { rampOutlineSectionsProbe } = (() => {
 const { slopeOutlineSectionsProbe } = (() => {
   // Stair faces belong to a hillside side; its crest remains a sight barrier.
   const slopeOutlineSectionsProbe = () => {
+    // Each corner, as written out from its code into the context's list of values.
+    const plain = new Map(), cornersOf = context => plain.get(context) || plain.set(context, Float32Array.from(context.surfaceCodes, code => context.surfaceValues[code])).get(context);
     const BL = window.BL, B = window.__ooga, island = B.island, guides = B.headquarters.rockGuides;
     const failures = [], fail = (kind, detail = {}) => { if (failures.length < 12) failures.push({ kind, ...detail }); };
     const synthetic = { risers: 0, treads: 0, joined: 0, excluded: 0, terraceCells: 0, terraceEndsJoined: false, oppositeSides: false, diagonalJoined: false, cacheReused: false };
@@ -2922,9 +2926,9 @@ const { slopeOutlineSectionsProbe } = (() => {
         }
       }
       if (hasRiser && hasTread) geometry.mixedSides++;
-      for (let at = 0; at < context.surface.length; at += 9) {
+      for (let at = 0; at < context.surfaceCodes.length; at += 9) {
         geometry.triangles++;
-        const v = context.surface, ux = v[at + 3] - v[at], uy = v[at + 4] - v[at + 1], uz = v[at + 5] - v[at + 2], vx = v[at + 6] - v[at], vy = v[at + 7] - v[at + 1], vz = v[at + 8] - v[at + 2];
+        const v = cornersOf(context), ux = v[at + 3] - v[at], uy = v[at + 4] - v[at + 1], uz = v[at + 5] - v[at + 2], vx = v[at + 6] - v[at], vy = v[at + 7] - v[at + 1], vz = v[at + 8] - v[at + 2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, length = Math.hypot(nx, ny, nz);
         if (length <= 1e-8 || Math.abs(ny) > length * 0.1 && Math.abs(ny) < length * 0.9) geometry.invalid++;
       }
@@ -2986,7 +2990,7 @@ const { slopeOutlineSectionsProbe } = (() => {
     try {
       for (const row of fixtures) {
         const context = row.context, wall = context.walls[0], s = context.surfaceSamples, seenAt = row.seen * 3;
-        const buffers = [context.surface, context.surfacePhases, context.surfaceWholePhases, context.surfacePerceived, context.surfaceHidden, context.surfaceTerrainSeen];
+        const buffers = [context.surfaceCodes, context.surfacePhases, context.surfaceWholePhases, context.surfacePerceived, context.surfaceHidden, context.surfaceTerrainSeen];
         const update = (eye, dt) => { Object.assign(actor.root.position, { x: eye.x, y: eye.y - 1.1, z: eye.z }); guides.updateSurface(context, eye.x, eye.y, eye.z, camera, dt, actor); };
         guides.resetSurface();
         Object.assign(camera.position, { x: row.lower.x, y: row.lower.y - 1.35, z: row.lower.z });
@@ -3016,7 +3020,7 @@ const { slopeOutlineSectionsProbe } = (() => {
         const version = context.surfaceVersion, rays = guides.stats.surfaceRays;
         for (let frame = 0; frame < 12; frame++) update(row.upper, 0);
         runtime.cacheStable &&= context.surfaceVersion === version && guides.stats.surfaceRays === rays;
-        runtime.buffersStable &&= buffers.every((buffer, index) => buffer === [context.surface, context.surfacePhases, context.surfaceWholePhases, context.surfacePerceived, context.surfaceHidden, context.surfaceTerrainSeen][index]);
+        runtime.buffersStable &&= buffers.every((buffer, index) => buffer === [context.surfaceCodes, context.surfacePhases, context.surfaceWholePhases, context.surfacePerceived, context.surfaceHidden, context.surfaceTerrainSeen][index]);
         update(row.lower, 0.025);
         if (wall.target === 0 && wall.phase > 0 && wall.phase < target) runtime.partialFadeOut++; else fail("slope disappeared without fade", { side: row.side, phase: wall.phase, target: wall.target });
         uniform(context, row.lower);
@@ -5603,8 +5607,8 @@ const characterSourceFor = async (handle) => {
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" } };
+  for (const name of ["compact-geometry", ...CONTRIBUTOR_SOURCES]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5630,12 +5634,20 @@ const characterChecks = async () => {
     for (const geo of geometries) mirrorGeometries.add(geo);
     for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) mirrorGeometries.add(skin);
     const palette = [...geometries].every(geo => geo.faces.every(face => face.color && face.color.length === 3 && face.color.every(Number.isFinite)));
+    // Every fixed mesh of a finished Ooga, built here or restored, is held packed: its loose faces cost a phone about
+    // 15 MB across the island's crew. A jointed body's arms stay plain, since each clone welds its own elbows from them.
+    const bends = BL.oogaRig?.jointed(rebuilt.parts) ? ["armR", "armL", "forearmR", "forearmL"].map((key) => rebuilt.parts[key].geometry) : [];
+    for (const weapon of Object.values(rebuilt.skins)) for (const skin of Object.values(weapon)) geometries.add(skin);
+    (function skins(node) { if (node.skins) for (const skin of Object.values(node.skins)) geometries.add(skin); node.children.forEach(skins); })(rebuilt.root);
+    const loose = [...geometries].filter((geo) => geo.faces.length && !geo.dynamic && !bends.includes(geo) && !BL.compactGeometry.storageOf(geo)).length;
     BL.models.release("character-rebuild", []); BL.models.setScope(null);
-    return { palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
+    return { loose, bends: bends.length > 0, baked: !!rebuilt.template?.baked, palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
       parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked && !c.source ? c.dress[key] === true : typeof c.dress[key] === "function")),
       tint, voice: !c.voice || typeof c.voice.poke === "string" && Array.isArray(c.voice.idle),
       display: c.display === undefined || typeof c.display === "string" && !!c.display.trim() && c.display.length <= 39 };
   });
+  record("characters: a finished Ooga's fixed meshes are all packed, built or restored, but for arms its clones weld", rows.every((row) => !row.loose) && rows.some((row) => row.baked) && rows.some((row) => !row.baked),
+    JSON.stringify(rows.filter((row) => row.loose).map((row) => [row.handle, row.loose])) + ` jointed ${rows.filter((row) => row.bends).length}, restored ${rows.filter((row) => row.baked).length} of ${rows.length}`);
   const unique = new Set(all.map((c) => c.handle.toLowerCase())).size === all.length;
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CHARACTER_FILES.length && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
@@ -5678,6 +5690,22 @@ const characterChecks = async () => {
   for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
+  // What a builder keeps for good is held packed, and what cuts or copies it again leaves no loose faces behind on it:
+  // loose, the island's fitted clothes, signs and walking shapes cost a phone about 14 MB.
+  {
+    const C = BL.compactGeometry, D = BL.clankerDress, H = BL.hubModels, kept = [];
+    for (const outfit of ["suit0", "suit1", "poker", "jazz", "quartet", "waiter"]) {
+      const walk = (node, rig) => { if (node.geometry?.outline?.faces.length === 0 && node.geometry.characterPart && node !== rig.sleeveNode) kept.push(["worn " + outfit, node.geometry]); for (const child of node.children) walk(child, rig); };
+      const rig = D.look("ape:" + outfit, () => {});
+      walk(rig.root, rig);
+    }
+    const clothes = kept.length, sign = H.caveSign("Ooga Drop"), board = H.postSign("Ooga Drop", 0.42, 0.5);
+    kept.push(["sign", sign], ["tree", H.tree(0).collisionGeometry]);
+    const loose = kept.filter(([, geo]) => !C.storageOf(geo) || C.storageOf(geo).legacy.size).map(([name]) => name);
+    const scaled = board.verts[0] === sign.verts[0] * 0.42 && !C.storageOf(board) && board.faces.length > sign.faces.length;
+    record("kept pieces: fitted clothes, signs and walking shapes stay packed, and a copy of a sign is its own loose mesh", clothes > 20 && !loose.length && scaled,
+      JSON.stringify({ clothes, loose, scaled }));
+  }
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
@@ -24578,7 +24606,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     await b.sleep(40);
     await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
   }
-  const result = await b.evaluate(`(async () => {
+  const { rooms, ...result } = await b.evaluate(`(async () => {
     const { claim, claimed, seats, bed, sleep, boxes, count, player } = __hearth, B = __ooga;
     const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
     const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
@@ -24588,13 +24616,15 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const room = bed.room, pet = player.pet;
     const {club, gun, gunFlash} = player.parts;
     const hidden = () => club.cameraHidden && gun.cameraHidden && gunFlash.cameraHidden;
-    const released = () => !club.cameraHidden && !gun.cameraHidden && !gunFlash.cameraHidden;
+    const carrying = () => club.visible && gun.visible && !BL.scene.hiddenFromCamera(club) && !BL.scene.hiddenFromCamera(gun)
+      && !gunFlash.cameraHidden && !player.parts.chukTrail?.some(node => node.cameraHidden);
     const visit = (at, turn = 0) => {
       B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle + turn, pitch: .2, dist: 3 });
       B.advance(.2, 1 / 30);
       return pet.node.visible;
     };
-    const companion = !pet.node.visible && hidden() && visit(room.approach) && released() && !visit(room) && hidden();
+    // Crossing the doorway used to hide the driven Ooga's weapons only on its own page.
+    const companion = !pet.node.visible && carrying() && visit(room.approach) && carrying() && !visit(room) && carrying();
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
     visit(atDesk, Math.PI/2);
@@ -24620,7 +24650,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading && hidden();
     const fire = player.camp.seat?.fire;
     press();
-    const stood = !player.camp.seat && hidden();
+    const stood = !player.camp.seat && carrying();
     // Standing up used to put the tall backrest between the player's eyes and the fire.
     // Stop just in front of the grate, which is itself solid.
     const spot = player.root.position;
@@ -24638,7 +24668,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     press(); B.advance(.9, 1/30);
     const before = desk && position();
     B.advance(2, 1/30);
-    const back = desk && !desk.action.reading && !player.root.cameraHidden && hidden() && distance() > 1 && position() > before;
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && carrying() && distance() > 1 && position() > before;
     press(); B.advance(1.5, 1/30);
     desk?.step(60, player, -1.4/.94, 1.75/.96);
     const scrolled = desk?.cursor[2] > 0;
@@ -24653,13 +24683,13 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     B.advance(2, 1/30);
     const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
       && !BL.hq21.desk && !desk.action.reading
-      && !player.root.cameraHidden && hidden() && !document.body.classList.contains("hq21-reading");
+      && !player.root.cameraHidden && carrying() && !document.body.classList.contains("hq21-reading");
     visit(room.approach);
     const exit = desk.cursor.slice(), lastPage = desk.revision;
     B.advance(2, 1/30);
-    const idle = released() && !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    const idle = carrying() && !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
     visit(atDesk, Math.PI/2);
-    const resumed = hidden() && BL.hq21.desk === desk && !desk.action.reading;
+    const resumed = carrying() && BL.hq21.desk === desk && !desk.action.reading;
     const returned = position();
     B.advance(2, 1/30);
     const outside = idle && resumed && position() > returned;
@@ -24684,10 +24714,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
       && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
     const woke = B.crew.wakePlayer();
     B.advance(.3, 1/30);
-    const weapons = stowed && woke && hidden() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+    const weapons = stowed && woke && carrying() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    const restored = released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+    const restored = carrying() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count;
     // The portable hearth can move to the formerly fixed HQ4. A repeated
     // accepted feed must retain the wider mattress's fitted sleep geometry.
@@ -24699,12 +24729,33 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     for (let n=0;n<120&&!fitted.hearth;n++) {await new Promise(r=>setTimeout(r,40));B.advance(.025,1/60);}
     const fitSleep=fitted.sleep, fitBoxes=fitted.collisionBoxes;
     await claim(moved,true);
-    const movedStable=fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    const movedStable=carrying()&&fitted.hearth&&fitted.sleep===fitSleep&&fitted.collisionBoxes===fitBoxes&&fitSleep.pillowTop===fitBoxes[10];
+    // Keep the hearth active while visiting every door, including a furnished basement room.
+    const layout = { ...BL.bedroomInteriors.fixture().rooms[0].layout, room: "B1-10" };
+    await claim([...moved, { owner: "reader", key: layout.room, layout }], true);
+    const walk = type => window.dispatchEvent(new KeyboardEvent(type, { key: "w", code: "KeyW", bubbles: true }));
+    const failures = [], visited = [];
+    for (const { room: r } of H.roomSigns) {
+      B.pilot.navigate({ position: { x: r.x, y: r.floor, z: r.z }, yaw: -r.angle, pitch: .2, dist: 3 });
+      B.advance(.1, 1/30);
+      const p = player.root.position, x = p.x, z = p.z;
+      const standing = B.pilot.view === "orbit" && carrying();
+      walk("keydown");
+      try { B.advance(.1, 1/30); } finally { walk("keyup"); }
+      const walking = B.pilot.view === "orbit" && carrying() && Math.hypot(p.x - x, p.z - z) > .01;
+      if (!standing || !walking) failures.push({ key: r.roomKey, standing, walking, view: B.pilot.view });
+      visited.push(r.roomKey);
+    }
+    const furnished = !!H.mainRooms.sites.get(BL.scenes.hub.bedroom(layout.room))?.group;
     await claim([],true);
-    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable };
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored, movedStable,
+      rooms: { visited, failures, furnished } };
   })()`);
-  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides inside, carried weapons stay visible and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
+  const { roomKeys } = await import("../worker/src/main-room.js");
+  record("regression: the driven Ooga keeps both weapons in third person while standing and walking in every HQ and basement bedroom",
+    rooms.furnished && !rooms.failures.length && roomKeys.every(key => rooms.visited.includes(key)), JSON.stringify(rooms));
 } };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
 const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
@@ -24778,7 +24829,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         return { ok: true, json: async () => data };
       };
       await access.show("tester", true);
-      const [lock, pane, dnd, suspend, away, knocks] = access.panel.querySelectorAll(".ui-switch");
+      const [lock, pane, dnd, away, suspend, knocks] = access.panel.querySelectorAll(".ui-switch");
       const settings = lock.closest("details"), guests = access.panel.querySelector(".bedroom-guests");
       const folded = !settings.open && settings.contains(knocks) && !guests.open;
       settings.querySelector("summary").click();
@@ -24961,6 +25012,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       media.receive({ key, owner: true, level: 0 });
       if (card.hidden) controls.click();
       const panel = card.querySelector(".bedroom-media");
+      const hostVolume = card.querySelector("#bedroom-volume")?.offsetWidth > 0;
       const hall = { x: 0, z: 0 };
       const inHall = (where, floor) => {
         net.zone = where;
@@ -24968,12 +25020,56 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         return !card.hidden && panel && card.contains(panel) && !panel.hidden && !!choice("Share screen");
       };
       const roaming = inHall("hq", room.floor) && inHall("hq-basement", H.basement.floor) && ops.join() === "watch";
+      // A dropout may reuse a live capture only after a fresh owner reply
+      // and publication. Exercise the real controls without opening a picker.
+      const capture = BL.screenShare, source = document.createElement("canvas").captureStream(0);
+      let picks = 0, forward, renew, recovered;
+      try {
+        BL.screenShare = { ...capture, select: async () => { picks++; return source; },
+          create: ({ send, watch }) => {
+            forward = send;
+            renew = watch;
+            return { volume() {}, update() {}, dispose() {} };
+          } };
+        await choice("Share screen").onclick();
+        const shared = { key, owner: true, media: { op: "tab", audio: false }, viewers: 1, listeners: 0, level: 2, projecting: true };
+        media.receive({ ...shared, at: 1 });
+        media.pause();
+        const sent = [];
+        const reconnect = () => media.connect(data => sent.push(typeof data === "string" ? JSON.parse(data).op : "frame"), true);
+        reconnect();
+        // A slow watch reply crosses a renewal tick. Keep one outstanding
+        // watch so a second empty reply cannot cancel the new publication.
+        const clock = Date.now, late = clock() + 3100;
+        try { Date.now = () => late; renew(); } finally { Date.now = clock; }
+        forward(new ArrayBuffer(4));
+        media.receive({ key, owner: true, level: 0 });
+        forward(new ArrayBuffer(4));
+        // The old publication is gone. The new one starts with the
+        // projector off, then acknowledges the host's restore command.
+        media.receive({ ...shared, at: 2, projecting: false });
+        media.receive({ ...shared, at: 2 });
+        forward(new ArrayBuffer(4));
+        const restored = source.active && media.sharing && picks === 1 && sent.join() === "watch,tab,project,frame";
+        media.pause();
+        document.querySelector(".bedroom-live button").click();
+        reconnect();
+        recovered = restored && !source.active && !media.sharing && sent.length === 4 && ops.join() === "watch,tab";
+      } finally {
+        BL.screenShare = capture;
+        for (const track of source.getTracks()) track.stop();
+      }
+      media.connect(data => ops.push(JSON.parse(data).op));
+      M.step(-1, hall, H.basement.floor);
+      media.receive({ key, owner: true, level: 0 });
+      const remounted = card.querySelector(".bedroom-media");
       card.querySelector(".modal-close").click();
       const basement = card.hidden && !controls.closest("[hidden]");
+      const away = !document.querySelector(".hq-room-bar #bedroom-volume");
       controls.click();
       // Resting in a vacant bunk stops capture even without a furnished room.
       M.step(-1, hall, H.basement.floor, 0, null, null, 12, "hq-basement", true);
-      const resting = !card.hidden && !card.contains(panel) && ops.at(-1) === "leave";
+      const resting = !card.hidden && remounted && !card.contains(remounted) && !card.contains(panel) && ops.at(-1) === "leave";
       M.step(-1, hall, H.basement.floor);
       const left = ["disc", "rainforest", "outside"].every(where => {
         if (card.hidden) {
@@ -24985,8 +25081,26 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
         // lip of the window can still be within the room bounds.
         M.step(-1, where === "rainforest" ? room.back : hall, room.floor, 0, null, null, 12, where);
         return card.hidden && !!controls.closest("[hidden]") && ops.at(-1) === "leave";
-      }) && resting && ops.join() === "watch,leave,watch,leave,watch,leave,watch,leave";
+      }) && recovered && resting && ops.join() === "watch,tab,watch,leave,watch,leave,watch,leave,watch,leave";
+      // A visitor can set their own level before playback, with no host actions or socket command.
+      rooms[0].owner = other;
+      account = {};
+      await visit(room);
+      media.receive({ key, owner: false, level: 0 });
+      const fader = document.querySelector(".hq-room-bar #bedroom-volume"), before = ops.length;
+      const expand = fader.parentNode.querySelector('[aria-label="Fullscreen for me"]');
+      const idle = fader.offsetWidth > 0 && fader.value === "70" && !expand.offsetWidth && !controls.offsetWidth;
+      fader.value = 36;
+      fader.dispatchEvent(new Event("input"));
+      const mute = fader.parentNode.querySelector("button");
+      mute.click();
+      const muted = fader.value === "0";
+      media.receive({ key, owner: false, level: 2, at: 1, media: { op: "tab", audio: false } });
+      mute.click();
+      const personalVolume = hostVolume && away && idle && muted && fader.value === "36" && expand.offsetWidth > 0 &&
+        !controls.offsetWidth && card.hidden && !card.querySelector(".bedroom-project") && ops.length === before;
       media.connect(null);
+      account = { home: key, offers: [] };
       rooms = [{ key, owner }];
       vacant = keys.filter(k => k !== dest);
       await visit(target);
@@ -25038,7 +25152,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const swap = change?.action === "accept" && change.source === dest && change.room === key && change.token === "latest" &&
         canEdit && choice("Edit room")?.disabled;
       account = {}; rooms = []; await M.refresh();
-      return { roaming, basement, left, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
+      return { roaming, basement, left, personalVolume, nearby, replacementOnly, review, cancel, move, guestBar, offer, stale, safeFocus, swap, all, mapped, single, home, movedDen, returned, persistent, free, restarted, protectedHold,
         restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
@@ -26264,13 +26378,30 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
       const pet = owner.pet.jet, fill = pet.jetFuel;
       const matched = pet.visible && fill.visible && fill.scale.y === owner.jet.jetFuel.scale.y && fill.scale.y === .5;
       sim.fuel = 0; update(0, 0);
-      return { rows, pet: { matched, empty: !fill.visible && !owner.jet.jetFuel.visible } };
+      const empty = !fill.visible && !owner.jet.jetFuel.visible;
+      // The field has its own companion rig. Give this seat a live player's equipment stream.
+      const E = BL.equipment, supported = E.state.supported, id = 930006;
+      try {
+        E.state.supported = true;
+        owner.playerId = id;
+        E.receive({t:"equipment", id, revision:1, trip:1, selection:null});
+        update(0, 0);
+        const hidden = !owner.pet.node.visible;
+        E.receive({t:"equipment", id, revision:2, trip:-2, selection:null});
+        update(0, 0);
+        return { rows, pet: { matched, empty, hidden, recalled: owner.pet.node.visible } };
+      } finally {
+        E.receive({t:"equipment", kind:"remove", ids:[id]});
+        E.state.supported = supported;
+        delete owner.playerId;
+      }
     } finally { S.update = update; D.showBoard(); }
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
   record("block modelled jetpacks: regular, slim and wide Oogas carry a pack seated on their back and a flying pet matches its owner's tank",
     pet.matched && pet.empty && rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify({ pet, packs: rows.filter(r => r.jet) }));
+  record("regression: a live Block Frenzy seat hides and recalls its flying pet", pet.hidden && pet.recalled, JSON.stringify(pet));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -35198,29 +35329,50 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
 const hubNewYear = { name: "hub new year", why: "rule: the block, the count and the confetti follow the visitor's own midnight, reduced motion gets neither movement nor confetti, and nothing is left on 2 January", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const N=BL.newYear, site=BL.scenes.hub.debug.timechainIsland.site, clock=Date.now;
-    const night=(matches)=>{
-      const root=BL.scene.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
-      const show=N.create({root,site,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
+    const S=BL.scene, sky=S.createNode({geometry:BL.hubModels.cloud(1),position:{x:site.place.x,y:60,z:site.place.z}}), logos=(count)=>site.logoBatches.every(b=>b.node.drawInstanceCount===count);
+    const night=(matches,sparks=400,flat=false)=>{
+      const root=S.createNode(), seen={thrown:0,toasts:0,notices:0,board:null};
+      const show=N.create({root,site,flat,clouds:[{node:sky}],camera:{position:{x:0,y:12,z:0},target:{x:site.place.x,y:50,z:site.place.z}},sparks:()=>sparks,reduced:{matches},pieces:()=>60,hud:{toast(){seen.toasts++;}},
         fx:{spawnParticle(){seen.thrown++;}},jumbotron:{setNotice(paint){seen.board=paint;seen.notices++;}}});
-      const at=(s)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update();return {on,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length};};
+      const at=(s,away)=>{Date.now=()=>N.MIDNIGHT+s*1000;const on=show.update(away);return {on,up:root.children.filter(n=>n.visible).length,pictures:root.children.some(n=>n.geometry?.imageSurface)||!!show.works,y:show.node.position.y,board:!!seen.board,thrown:seen.thrown,kids:root.children.length,sparks:show.works?.sparks,year:show.dress?.year};};
       return {seen,at};
     };
     try {
       Date.now=()=>N.MIDNIGHT-3600000;
-      const a=night(false), hang=a.at(-3600), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      S.hideFromCamera(sky,"flight",true);
+      const a=night(false), hang=a.at(-3600), dressed=logos(0), half=a.at(-30), sameSecond=a.seen.notices, again=a.at(-29.9).on&&a.seen.notices-sameSecond, last=a.at(-.1), land=a.at(.1), shower=[a.at(1),a.at(2),a.at(3)].pop(), day=a.at(43200), over=a.at(86400);
+      const undressed=logos(undefined)&&sky.cameraHidden; S.hideFromCamera(sky,"flight",false);
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const g=night(false), gone=[g.at(-1),g.at(.1,true),g.at(2,true),g.at(4)], flat=night(false,400,true).at(2);
+      const shared={dressed,undressed:undressed&&!!sky.cameraHidden,gone,flat}; g.at(86400);
       Date.now=()=>N.MIDNIGHT-3600000;
       const c=night(true), still=[c.at(-3600).y,c.at(-30).y,c.at(-1).y], stood=c.at(.1), calm=c.at(5).thrown;
       Date.now=()=>N.MIDNIGHT+3600000;
       const late=night(false), missed=late.at(3601);
-      return {hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
+      Date.now=()=>N.MIDNIGHT-3600000;
+      const F=BL.fireworks, burst=(matches,sparks)=>{const n=night(matches,sparks), before=n.at(-30).sparks;let most=0,dark=0;for(let s=.25;s<F.SHOW-1;s+=.25){const k=n.at(s).sparks;most=Math.max(most,k);dark+=!k;}return {before,most,dark,after:n.at(F.SHOW+1).sparks};};
+      const light=burst(false,F.LITE), full=burst(false,F.FULL), none=burst(true,F.FULL);
+      let alone;
+      const W=BL.newYearSphere;
+      BL.fireworks=BL.newYearSphere=undefined;
+      try { const n=night(false); alone=[n.at(-1),n.at(.1),n.at(2),n.at(86400)]; } finally { BL.fireworks=F; BL.newYearSphere=W; }
+      return {light,full,none,alone,shared,caps:[F.LITE,F.FULL],hang,half,again,last,land,shower,day,over,toasts:a.seen.toasts,still,stood,calm,missed};
     } finally { Date.now=clock; }
   })()`);
-  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line, until 2 January clears it",
+  record("hub new year: the block hangs, comes down through the last minute and stays landed, with the board's line and the year on the Sphere, until 2 January clears it",
     !r.hang.board && r.half.board && r.again <= 1 && r.hang.y > r.half.y && r.half.y > r.last.y && r.last.y >= r.day.y && r.day.on && !r.day.board && r.toasts === 1
-      && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
+      && r.last.year === 2026 && r.land.year === 2027 && r.day.year === 2027 && !r.over.on && !r.over.board && r.over.kids === 0, JSON.stringify(r));
   record("hub new year: only a page that saw midnight throws confetti, capped, and reduced motion neither moves nor throws",
     r.last.thrown === 0 && r.shower.thrown === 60 && r.missed.on && r.missed.thrown === 0 && r.missed.y === r.day.y
       && r.still.every(y => y === r.still[0]) && r.stood.y === r.day.y && r.calm === 0, JSON.stringify(r));
+  record("hub new year: the fireworks fill their 27 seconds and no more, within a phone's cap and the full one, and reduced motion gets none",
+    [r.light, r.full].every((s, i) => s.before === 0 && s.dark === 0 && s.after === 0 && s.most <= r.caps[i]) && r.full.most > r.caps[0] && r.none.most === 0,
+    JSON.stringify([r.light, r.full, r.none, r.caps]));
+  record("hub new year: the dress hides the painted ₿s and gives them and a cloud another owner hides back as they were, Cloud Hopper's empty sky shows and throws nothing, and Canvas 2D gets no batch of pictures",
+    r.shared.dressed && r.shared.undressed && r.shared.gone[0].up > 0 && r.shared.gone.slice(1, 3).every(s => s.up === 0 && s.sparks === 0 && s.thrown === 0) && r.shared.gone[3].up > 0 && r.shared.gone[3].thrown === 0
+      && r.shared.flat.up > 0 && !r.shared.flat.pictures && r.shared.gone[0].pictures, JSON.stringify(r.shared));
+  record("hub new year: the block, the count and the confetti run without the fireworks or the Sphere's dress",
+    r.alone[0].board && r.alone[1].on && r.alone[2].thrown === 60 && !r.alone[3].on && r.alone[3].kids === 0, JSON.stringify(r.alone));
 } };
 scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects, hubNewYear] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
@@ -35563,9 +35715,16 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
       const join = box(note), returned = box(reopen), mapReturned = box(radar);
       reopen.click();
       BL.hud.placeMic();
-      const open = box(card);
-      return { alone, held, stacked, join, returned, open, rail, mapAlone, mapStacked, mapReturned,
-        fits: [alone, held, stacked, returned, open].every(clear),
+      BL.hud.showMic({ micWanted: true, publishing: true, muted: true }, true, true);
+      const covered = !note.offsetHeight && !card.hidden;
+      card.querySelector(".modal-close").click();
+      BL.hud.placeMic();
+      const restored = card.hidden && (${phone} ? !note.offsetHeight : note.offsetHeight > 0 && box(note).top >= box(reopen).bottom);
+      reopen.click();
+      BL.hud.showMic({ micWanted: true, held: true }, false, true);
+      const open = box(card), below = box(note);
+      return { alone, held, stacked, join, returned, open, below, covered, restored, rail, mapAlone, mapStacked, mapReturned,
+        fits: [alone, held, stacked, returned, open, below].every(clear),
         shared: card.matches(".menu-panel") && document.getElementById("sound-mixer").matches(".menu-panel") &&
           card.querySelector("nav button").offsetHeight > 0 && !reopen.offsetHeight };
     } finally {
@@ -35613,11 +35772,12 @@ const roomBanner = phone => ({ name: "room banner", why: "regression: the folded
     } finally { await turn(PHONE_SIZE.w, PHONE_SIZE.h); }
   }
   record("room banner: visible actions take the first free row, the card clears the controls and the touch radar fits below Menu on rotation",
-    result.fits && result.shared && held.height > 0 && stacked.top >= held.bottom && open.top >= returned.top &&
+    result.fits && result.shared && held.height > 0 && held.top >= stacked.bottom && open.top >= returned.top &&
+    result.covered && result.restored && result.below.top >= open.bottom && stacked.top === alone.top &&
     (phone ? !join.width && returned.top === alone.top && result.mapAlone.width > 0 && result.mapAlone.top >= alone.bottom &&
-      result.mapStacked.top >= stacked.bottom && result.mapReturned.top === result.mapAlone.top &&
+      result.mapStacked.top >= held.bottom && result.mapReturned.top === result.mapAlone.top &&
       result.portrait && result.range && result.landscape && result.short && result.drawer.shown && result.drawer.top >= result.drawer.button
-      : alone.top === rail.top && join.top === rail.top && returned.top >= join.bottom),
+      : alone.top === rail.top && returned.top === rail.top && join.top >= returned.bottom),
     JSON.stringify(result));
 } });
 // Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
@@ -36363,7 +36523,8 @@ const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock
       BL.scene.updateWorld(actor);
       // Give the right side one more panel so stale cached masks can never pass.
       surface.push(1.5, 1, 0, 2.2, -1, 0, 2.2, 1, 0);
-      const wall = { surface, surfaceCount: 3, surfaceGroups: [0, 0, 0], surfacePhases: [1], surfaceActive: true, surfaceVersion: 1 };
+      const coded = BL.rockGuides.codeSurface(new Float32Array(surface));
+      const wall = { surfaceCodes: coded.codes, surfaceValues: coded.values, surfaceCount: 3, surfaceGroups: [0, 0, 0], surfacePhases: [1], surfaceActive: true, surfaceVersion: 1 };
       const guides = { rockOnly: true, structures: [wall], count: 0 }, rock = [128, 128, 128];
       const draw = (side, outside = false) => {
         ctx.clearRect(0, 0, 320, 180);
@@ -37799,9 +37960,12 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
       return h >>> 0;
     };
+    // A packed shape hashed as the plain lists it holds, so the baselines below stay those of the loose one.
+    const plain = g => { const u = BL.compactGeometry.storageOf(g) ? BL.compactGeometry.unpack(g) : g; return { ...u, verts: Array.from(u.verts) }; };
     let inward = 0, outward = 0, paired = true, winding = true, logoInner = 0, paintInner = Infinity;
     for (const node of site.outer.children) {
-      const g = node.geometry; if (!g) continue;
+      if (!node.geometry) continue;
+      const g = plain(node.geometry);
       const front = [], back = [];
       for (const f of g.faces) {
         const points = f.i.map(i => g.verts.slice(i * 3, i * 3 + 3)), normals = f.i.map(i => g.normals.slice(i * 3, i * 3 + 3));
@@ -37843,11 +38007,11 @@ const sphereInnerSurface = { name: "timechain inner surface", why: "regression: 
       site.view({ x: T.worldX(x, z), y: T.place.y + y, z: T.worldZ(x, z) });
       views.push({ place, hidden: entrance.every(n => BL.scene.hiddenFromCamera(n) === hidden),
         visible: entrance.every((n, i) => n.visible === visible[i]), paintVisible: !BL.scene.hiddenFromCamera(site.outer) });
-      if (place === "hollow") hiddenCollisionHash = hash(site.shell.geometry.collisionGeometry);
+      if (place === "hollow") hiddenCollisionHash = hash(plain(site.shell.geometry.collisionGeometry));
     }
     site.view(__ooga.camera.position);
     return { inward, outward, paired, winding, logoInFront: logoInner > 0 && logoInner < paintInner,
-      exteriorHash: hash(exterior), collisionHash: hash(site.shell.geometry.collisionGeometry), masks, views, hiddenCollisionHash };
+      exteriorHash: hash(exterior), collisionHash: hash(plain(site.shell.geometry.collisionGeometry)), masks, views, hiddenCollisionHash };
   })()`);
   // Baselines from the previous one-sided shell, rounded only to avoid engine-specific last-bit trig differences.
   record("timechain inner surface: inward paint and logos face the eye with correct layer order, while exterior geometry and collision remain unchanged", result.inward === result.outward && result.inward > 0 && result.paired && result.winding && result.logoInFront && result.exteriorHash === 804869805 && result.collisionHash === 2719609463, JSON.stringify(result));
@@ -42505,6 +42669,22 @@ const hallsMemory = { name: "keephalls memory", why: "regression: a phone arrivi
     return { packer: BL.keepSnapshot.busy, faces, plain, ships: [...BL.keepLongship.kit.base().looks.lists.keys()] }; })()`);
   record("keephalls memory: the halls arrive packed, with no ship built but the visitor's own", !r.packer && r.faces > 5e5 && r.plain <= 500 && r.ships.length > 0 && r.ships.every((key) => key.split(" ")[1] === "own"), JSON.stringify(r));
 } };
+const hallsPeer = { name: "keephalls another player", why: "regression: the keep's white mages read a player's character name as their body, so every frame threw and the page froze for anyone sharing the keep with another player", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, N = BL.net, L = BL.keepHallsLayout, id = 990139, name = "${KEEP_OOGA}" === "timechainb" ? "mhodl" : "timechainb", out = [];
+    try {
+      for (const floor of new Set(L.SEATS.map((q) => q.floor || 0))) {
+        const q = L.SEATS.find((seat) => (seat.floor || 0) === floor);
+        B.pilot.navigate({ position: { x: q.x + 1.5, y: floor, z: q.z + 1.5 }, yaw: 0, pitch: 0.3, dist: 6 }); B.advance(0.2, 1 / 60);
+        N.remotes.set(id, { id, login: "keep-peer", display: "Keep peer", body: name, bodyKind: "ooga", bodyName: name, zone: N.state.zone, poseZone: N.state.zone, x: q.x, y: floor, z: q.z, yaw: 0 });
+        let error = null; try { B.advance(0.2, 1 / 60); } catch (e) { error = e.message; }
+        const body = BL.remotePlayers.body(id);
+        out.push({ floor, shown: !!body && body.root.visible, error }); if (error) break;
+        N.remotes.delete(id); B.advance(0.1, 1 / 60);
+      }
+    } finally { N.remotes.delete(id); }
+    return out; })()`);
+  record("keephalls another player: the keep runs on with another player on each of its seated levels, their Ooga shown", r.length > 1 && r.every((v) => v.shown && !v.error), JSON.stringify(r));
+} };
 // What Valhodl's builders made, by name: read in its halls, and again once the visitor is elsewhere.
 const KEEP_MADE = `(() => { const lite = false, G = BL.keepGalleon; return {
   mountain: BL.keepStorjMountain.tiles(lite), hologram: BL.keepStall.holo("mallet"), guns: BL.keepCannon.gunsFar(G.gunsAt(), "galleon"), lids: G.lids(),
@@ -42516,7 +42696,7 @@ const keepLetsGo = { name: "keep lets go", why: "regression: Valhodl's caves, mo
   await keepGo(b, "keephalls");
   record("keep lets go: what Valhodl's builders made is made once a visit and let go when its visitor leaves", r.steady && !r.kept.length, JSON.stringify(r));
 } };
-scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, keepLetsGo, trip("keephalls", null, "keep")] });
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}`, steps: [hallsMemory, hallsPeer, keepLetsGo, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -57493,6 +57673,29 @@ const fogVeilChecks = BL => {
       && byShape(pic.cutout) && byShape(pic.alpha) && pic.opaque.fog.length === 1 && halfIn(pic.opaque.fog[0]) && pic.opaque.over.length === 0, JSON.stringify(pic));
 };
 
+// regression: a mesh that keeps the steps between its points had them made again inside a Canvas 2D frame after every
+// collection, 28 of Valhodl's at once (40 ms), since that renderer reads them each frame and held none.
+const keptPointsChecks = async BL => {
+  setFlagsFromString("--expose-gc");
+  const C = BL.compactGeometry, S = BL.scene, noop = () => {}, fills = [], gc = runInNewContext("gc"), made = { drawn: 0, control: 0 };
+  // A weak reference lets go only between jobs.
+  const collect = async () => { for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 0)); gc(); } };
+  const make = () => Float32Array.of(-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0);
+  const wall = name => { const spread = () => { made[name]++; return make(); }; spread.byteLength = 13;
+    return C.packQuads({ lines: [] }, { positions: make(), spread, kinds: [{ color: [229, 66, 50], emissive: 0 }], kind: new Uint16Array(1), most: 1 }); };
+  const ctx = { ...document.createElement("canvas").getContext("2d"), canvas: { width: 64, height: 48 }, save: noop, restore: noop, clip: noop, transform: noop, setTransform: noop, fillStyle: "", fill() { fills.push(this.fillStyle); }, fillRect: noop };
+  const scene = S.createNode(), camera = S.createCamera({ fov: 60, near: .1, far: 200 }), control = wall("control"), rows = [];
+  camera.position = { x: 0, y: 0, z: 0 }; camera.target = { x: 0, y: 0, z: -1 };
+  S.addChild(scene, S.createNode({ geometry: wall("drawn"), position: { x: 0, y: 0, z: -8 } }));
+  const R = BL.canvasRenderer.createRenderer({ width: 0, height: 0, style: {}, getContext: () => ctx }, { width: 64, height: 48 });
+  const frame = () => { fills.length = 0; R.render(scene, camera, { clear: [0, 0, 0] }); rows.push([fills.length, made.drawn]); };
+  frame();
+  for (let i = 0; i < 2; i++) { await collect(); frame(); }
+  const undrawn = control.verts.length;
+  R.dispose();
+  record("canvas 2d kept points: a mesh that keeps only its steps is drawn frame after frame without its points being made again, though a collection takes an undrawn one's", undrawn === 12 && made.control === 1 && rows.every(([drawn]) => drawn > 0) && rows[0][1] === rows[2][1], JSON.stringify({ rows, made }));
+};
+
 // Rule: exterior dressing must preserve the exact support surface and usable routes at every tier.
 // rule: the visitor hears only their own Ooga's footsteps (#181): one on each foot plant of the driven Ooga's walk,
 // none standing, in the air, on a ladder or afloat, and none for an Ooga it does not drive.
@@ -62298,12 +62501,15 @@ const roomSocketChecks = async BL => {
     closedToReturn && asked && kept, JSON.stringify({ code: firstSocket.closeCode, url: again && again.url, resumes: h.voice.resumes, restarts: h.voice.restarts - restartsBefore }));
   // A tab switch used to send an explicit release and stand the sitter up.
   const study = netFixture(BL, reply);
-  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"), { window: { BL: study.BL }, document: study.document });
+  runInNewContext(readFileSync(join(root, "src/js/bedroom-use.js"), "utf8"),
+    { window: { BL: study.BL }, document: study.document, setTimeout, clearTimeout });
   await study.net.start();
-  const page = study.sockets[0], receive = msg => page.onmessage({ data: JSON.stringify(msg) });
+  let page = study.sockets[0];
+  const receive = msg => page.onmessage({ data: JSON.stringify(msg) });
   page.onopen();
   study.net.setHub(true);
-  receive({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true });
+  const studyWelcome = { t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [], interiors: true, resume: "study-1" };
+  receive(studyWelcome);
   let stood = 0;
   const chair = study.BL.bedroomUse.create({ key: "HQ-12", revision: "study" }, () => {}, () => stood++, () => {}, true);
   const snapshot = taken => receive({ ...study.sent.at(-1), ok: true, taken });
@@ -62328,6 +62534,43 @@ const roomSocketChecks = async BL => {
   record("room socket: a tab switch keeps the beanbag until a fresh snapshot says it is gone",
     messages.map(m => m.t).join() === "visible,hub,hub,visible,interior" && messages.at(-1).i === -1 &&
     seated && chair.held === -1 && stood === 1, JSON.stringify({ messages, seated, stood }));
+  // Regression: a network interruption stood up a confirmed sitter.
+  chair.request(17, true, () => true);
+  snapshot([[17, 71]]);
+  study.net.setBody("YellowBrokeIt");
+  study.net.setZone("hq");
+  const bagPose = new Int16Array(23);
+  const returnToStudy = resumed => {
+    page.onclose({ code: 1006, wasClean: false });
+    chair.step(1, true, true);
+    const waiting = !chair.ready && chair.held === 17 && !chair.allowed(18);
+    study.timers.at(-1).fn();
+    page = study.sockets.at(-1);
+    page.onopen();
+    receive({ ...studyWelcome, resumed });
+    return waiting;
+  };
+  const poses = [1002, 1003, 1142].map(gait => {
+    bagPose[17] = gait;
+    study.net.sendPose(2, -12, -37, 0, null, 0, 0, bagPose);
+    switchTab(true);
+    study.sent.length = 0;
+    const waiting = returnToStudy(true) && study.sent.at(-1).i === -1 && study.sent.at(-1).on && !chair.ready;
+    const seated = study.sent.some(m => m.t === "pose" && m.v?.[17] === gait);
+    snapshot([[17, 71]]);
+    const hidden = !chair.ready && !study.BL.bedroomUse.recovering && chair.held === 17;
+    switchTab(false);
+    study.sent.length = 0;
+    chair.step(0, true, true);
+    const read = study.sent.at(-1);
+    if (read?.i === -1) snapshot([[17, 71], [18, 72]]);
+    const fresh = read?.i === -1 && !read.on && chair.taken[18] === 72 && !chair.allowed(18);
+    return { gait, waiting, seated, hidden, fresh, kept: chair.held === 17 && stood === 1 && chair.ready };
+  });
+  const freshLogin = returnToStudy(false);
+  record("room socket: only a resumed page with a confirmed study seat stays seated, even in the source tab",
+    poses.every(p => p.waiting && p.seated && p.hidden && p.fresh && p.kept) && freshLogin && chair.held === -1 && stood === 2,
+    JSON.stringify({ poses, freshLogin, held: chair.held, stood }));
   // Regression #624: the old path discarded close/leave reasons, so a brief removal could not be classified.
   const capture = netFixture(BL, reply, 0);
   const D = capture.net, observed = [];
@@ -64420,6 +64663,56 @@ const integrationChecks = async BL => {
     record("integration npc ghosts: a ghost Ooga or gorilla reads its own clank, chill or sleep under the cursor while live bodies stay online, and only a shown live body in plain sight with whatever gear it shows now, never its ghost, the visitor's own name, one behind cover or gear hidden, replaced or taken off it, is found along a sight line; none once it leaves",
       picked&&ghostSkipped&&blocked&&lateGear&&detached&&ownSkipped&&ghostActivity&&companionActivity&&solidAgain,JSON.stringify({picked,ghostSkipped,blocked,lateGear:{gearFound,gearHidden,gearCameraHidden,gearBlocked,gearReplaced,gearMoved,gearBack,gearOff},detached,ownSkipped,ghostActivity,companionActivity,solidAgain,distance:liveHit.distance}));
   }
+  // A contributor in a different Room can appear in the site roster alone.
+  {
+    const saved = BL.net, site = fixture(() => ({ ok: true, headers: { get: () => "application/json" },
+      json: async () => ({ player: { id: 71, login: "YellowBrokeIt" } }) }));
+    runInNewContext(await readFile(join(root, "src/js/site-roster.js"), "utf8"), { BL: site.BL });
+    await site.net.start();
+    BL.net = site.net;
+    const send = frame => site.sockets[0].onmessage({ data: JSON.stringify(frame) });
+    const name = "w-s-bitcoin", row = { id: 73, generation: 1, display: "Visitor", zone: "arcade", profile: name.toUpperCase() };
+    const npc = BL.models.caveman(BL.contributors.traitsFor(name)), head = npc.parts.head, source = head.geometry;
+    const crew = { cavemen: new Map([[name, npc]]), refreshRosterRow() {}, headCeiling: () => Infinity };
+    const ghosts = BL.npcGhosts.create({ renderer: { releaseGeometry() {} } });
+    const pool = BL.remotePlayers.create({ root: BL.scene.createNode(), crew, visible: () => true, ghost: ghosts.set });
+    const frame = () => {
+      ghosts.prepare(crew); pool.update(.1); ghosts.paint(.1);
+      return npc.ghostTrack && head.geometry.glass === .3 && head.geometry !== source;
+    };
+    try {
+      send({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["site-roster-v1"], players: [],
+        siteRoster: { full: true, revision: 1, changes: [row] } });
+      const away = frame() && !pool.body(row.id);
+      send({ t: "join", p: { id: row.id, login: name, body: name, zone: "outside", x: 2, y: 0, z: 1, yaw: 0 } });
+      const here = frame() && pool.body(row.id)?.parts.head.geometry === source;
+      send({ t: "leave", id: row.id });
+      send({ t: "site-roster", revision: 2, changes: [{ ...row, zone: "sphere-0", profile: undefined }] });
+      const crossed = frame() && !pool.body(row.id);
+      send({ t: "site-roster", revision: 3, changes: [{ id: row.id, generation: 1, left: true }] });
+      const gone = !frame() && !npc.ghostTrack && head.geometry === source;
+      send({ t: "join", p: { id: row.id, login: name, body: null, zone: "none" } });
+      const game = frame() && !pool.body(row.id);
+      ghosts.suspend(); pool.dispose();
+      const resumed = !npc.ghostTrack && frame();
+      send({ t: "leave", id: row.id });
+      send({ t: "site-roster", revision: 4, changes: [{ id: 74, generation: 4, display: name, zone: "sphere-0" }] });
+      const solid = !frame() && !npc.ghostTrack && head.geometry === source;
+      // A replacement snapshot can include more contributors than the mainland's full rigs.
+      const cast = BL.contributors.roster.filter(c => !c.local && c.name !== "YellowBrokeIt").slice(0, BL.remotePlayers.MAX + 2);
+      const changes = cast.map((c, i) => {
+        if (c.name !== name) crew.cavemen.set(c.name, { root: BL.scene.createNode() });
+        return { ...row, id: 100 + i, generation: 5, profile: c.name };
+      });
+      send({ t: "site-roster", full: true, revision: 5, changes }); frame();
+      const all = cast.every(c => ghosts.has(crew.cavemen.get(c.name))) && !pool.actors().length;
+      site.sockets[0].onclose({ code: 1006 }); frame();
+      const offline = ghosts.stats().ghosts === 0;
+      record("regression: a mainland NPC stays ghosted across rooms and games until its owner goes offline, regardless of display name",
+        away && here && crossed && gone && game && resumed && solid && all && offline,
+        JSON.stringify({ away, here, crossed, gone, game, resumed, solid, all, offline }));
+    } finally { pool.dispose(); ghosts.dispose(); site.net.dispose(); BL.net = saved; }
+  }
 };
 
 // Staging must preserve exact recordings and hash the final script, including literal replacement tokens.
@@ -64516,7 +64809,9 @@ const keepSnapshotChecks = () => {
   record("keep snapshot: a truncated coordinate stream is refused", rejected);
   // On a page the faces never stand as objects: they are read straight into the columns `pack` would have made of them.
   // Both in one context: `pack` takes plain records of its own.
-  const page = { URLSearchParams, TextEncoder, TextDecoder };
+  // `forget` stands for a collection: nobody was holding what a weak reference held.
+  let forget = false;
+  const page = { URLSearchParams, TextEncoder, TextDecoder, WeakRef: class { constructor(held) { this.held = held; } deref() { return forget ? undefined : this.held; } } };
   runInNewContext(`${readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8")}\nvar window = { BL, location: { search: "" } };\n${readFileSync(join(root, "src/js/compact-geometry.js"), "utf8")}`, page);
   const C = page.window.BL.compactGeometry, P = page.BL.keepSnapshot, quads = 700, many = { verts: [], faces: [], lines: [], voxel: [0.35, -3.1, 0.2, 7.7], castShadow: false };
   const looks = [{ color: [10, 20, 30], emissive: 0 }, { color: [10, 20, 30], emissive: 0.6, water: "lava" }, { color: [1.5, 20, 30, -1], emissive: 0 }, { emissive: 0, color: [9, 9, 9], road: true, note: undefined }];
@@ -64527,10 +64822,31 @@ const keepSnapshotChecks = () => {
   }
   const saved = S.open(S.pack({ many }, "test"), "test"), direct = P.unpack(saved, "many", C.packQuads).next().value;
   const packed = C.pack(P.unpack(saved, "many").next().value, { immutable: true, renderOnly: true });
-  const plain = (g) => { const { faces, legacy, ...data } = g.compactGeometry; return { ...g, faces: g.faces.length, compactGeometry: data }; };
-  record("keep snapshot: a page's faces arrive packed, column for column what packing the restored mesh makes, and none stands as an object",
-    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
+  // A page's corners count up, a face wound the other way round having its points in that order instead.
+  const plain = (g) => { const { faces, legacy, offsets, indices, positions, owner, byteLength, ...data } = g.compactGeometry; return { ...g, verts: Array.from(indices).flatMap((i) => Array.from(positions.subarray(i * 3, i * 3 + 3))), offsets: Array.from(offsets), faces: g.faces.length, compactGeometry: data }; };
+  record("keep snapshot: a page's faces arrive packed, column for column and corner for corner what packing the restored mesh makes, and none stands as an object",
+    C.storageOf(direct) && isDeepStrictEqual(plain(direct), plain(packed)) && direct.compactGeometry.indices.every((i, n) => i === n) && direct.compactGeometry.legacy.size === 0 && direct.compactGeometry.count === quads
       && direct.compactGeometry.colorExtras.size > 0 && direct.compactGeometry.columns.length === 4, JSON.stringify(direct.compactGeometry && direct.compactGeometry.columns.map(({ key, values }) => [key, values])));
+  // Valhodl's points cost a phone 25 MB while its meshes held them; hardly anything reads them once they are drawn.
+  const held = direct.verts, same = direct.verts === held && direct.compactGeometry.positions === held, copy = { ...direct };
+  forget = true;
+  const again = direct.verts, exact = again !== held && again.length === held.length && new Uint32Array(again.buffer).every((word, n) => word === new Uint32Array(held.buffer)[n]);
+  const known = C.storageOf(direct) === direct.compactGeometry;
+  forget = false;
+  const borrowed = C.storageOf({ ...direct }) === direct.compactGeometry && C.storageOf({ ...copy, verts: [0, 0, 0] }) === null;
+  let refused = false;
+  try { Object.assign(direct, { verts: [] }); } catch { refused = true; }
+  record("keep snapshot: a page keeps the steps between a mesh's points, not the points: they last while something holds them and come back bit for bit, and the mesh stays itself",
+    same && exact && known && borrowed && refused && direct.compactGeometry.byteLength < packed.compactGeometry.byteLength - held.byteLength / 2, JSON.stringify({ same, exact, known, borrowed, refused, bytes: [direct.compactGeometry.byteLength, packed.compactGeometry.byteLength, held.byteLength] }));
+  // The lab's repeated outfits and character parts alone cost a phone 27 MB while every mesh held its own.
+  const lists = ["positions", "offsets", "indices", "colors", "flags", "kinds"], twin = (move = 0) => { const g = P.unpack(saved, "many").next().value; g.verts[4000] += move; return C.pack(g, { immutable: true, renderOnly: true }); };
+  const first = twin(), second = twin(), moved = twin(0.35), of = (g, k) => C.storageOf(g)[k], cut = { lines: [], refilled: true };
+  const one = lists.filter((k) => of(first, k) !== of(second, k) && of(first, k).buffer !== of(second, k).buffer), apart = lists.filter((k) => of(first, k) !== of(moved, k) && of(first, k).buffer !== of(moved, k).buffer);
+  C.select(cut, first, [...many.faces.keys()]);
+  const before = JSON.stringify(Array.from(of(first, "colors"))); C.select(cut, first, [5, 4, 3, 2, 1]);
+  const own = lists.slice(1, 5).filter((k) => of(cut, k).buffer === of(first, k).buffer), whole = JSON.stringify(Array.from(of(first, "colors"))) === before;
+  record("packed meshes: lists that hold the same numbers are held once, one that differs keeps its own, and a mesh chosen again in place never writes into a shared one",
+    first !== second && !one.length && apart.join() === "positions" && !own.length && whole && of(direct, "indices").buffer.byteLength >= quads * 8, JSON.stringify({ one, apart, own, whole }));
 };
 
 const distributionAudioChecks = async () => {
@@ -65020,6 +65336,25 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     valid: floor.indices.BYTES_PER_ELEMENT === 4 && floor.count === 65535 && floor.plainCount === floor.count &&
       floor.farCount === 3 && floor.indices[floor.count] === 65535 && floor.indices.at(-1) === 65537 });
   record("mesh indices: boundary faces and joined rigs retain their last corner without a primitive restart, and plainCount counts indices", rows.every(row => row.valid), JSON.stringify(rows));
+};
+const mirrorBodyChecks = async () => {
+  const context = { window: {} };
+  for (const name of ["math", "scene", "models", "mirror-body"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const BL = context.window.BL, scene = BL.scene.createNode();
+  const add = (geometry, x, z) => { const node = BL.scene.createNode({ geometry, position: { x, y: 0, z } }); BL.scene.addChild(scene, node); return node; };
+  const glass = BL.models.box({ w: 2, h: 2, d: 0.01, color: "#ffffff" }), panes = [add(glass, 0, 0), add(glass, 10, 0)];
+  const body = add(BL.models.box({ w: 0.5, h: 1, d: 0.5, color: "#ffffff" }), 0, 2);
+  const [near, far] = panes.map(node => BL.mirrorBody.create(node, new Map()));
+  near.track(body, 2); far.track(body, 2);
+  const blank = near.pixels.slice(), shared = near.pixels === far.pixels, step = z => { body.position.z = z; for (const pane of [near, far]) pane.update(1 / 30); };
+  for (let z = 2; z > 0; z -= .1) step(z);
+  const touched = near.pixels, drawn = touched !== far.pixels && touched.some((v, i) => v !== blank[i]) && near.contacts === 1;
+  for (let n = 0; n < 60; n++) step(2);
+  const kept = near.pixels === touched && near.contacts === 0, still = far.pixels.every((v, i) => v === blank[i]) && far.version === 0;
+  near.pause(true); near.pause(false);
+  const cleared = near.pixels.every((v, i) => v === blank[i]);
+  record("mirror contact: panes share one blank picture until a body touches one, whose own picture never shows on another and clears again",
+    shared && drawn && kept && still && cleared, JSON.stringify({ shared, drawn, kept, still, cleared }));
 };
 const raceRigChecks = async () => {
   const context = { window: {}, location: { search: "?debug=1&rain=0" }, URLSearchParams, crypto: webcrypto };
@@ -70910,6 +71245,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const emptyPeers = await emptyPeerPreviewProof();
   record("gorilla body previews: preserve exact poses and peer rejection; limbs overlap scenery and stay attached without affecting animation", emptyPeers.cases === 291 && emptyPeers.failures === 0 && emptyPeers.samples > 0 && emptyPeers.callbacks > 0 && emptyPeers.contact.length === 4 && emptyPeers.arms.length === 4 && emptyPeers.rollback.length === 6, JSON.stringify(emptyPeers));
   await raceRigChecks();
+  await mirrorBodyChecks();
   await buildSliceChecks();
   meshIndexChecks();
   await qualityFramebufferChecks();
@@ -71138,6 +71474,7 @@ const unitChecks = async () => {
   walletShareChecks(BL);
   footstepChecks(BL);
   farmerChecks(BL);
+  await keptPointsChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
@@ -72318,7 +72655,7 @@ const unitChecks = async () => {
     const packedWalls = walls(rockGuides), plainWalls = walls(plainGuides);
     const wallDiff = packedWalls.flatMap((c, n) => {
       const p = plainWalls[n];
-      return p && c.kind === p.kind && c.index === p.index && c.basement === p.basement && isDeepStrictEqual(c.surface, p.surface)
+      return p && c.kind === p.kind && c.index === p.index && c.basement === p.basement && isDeepStrictEqual([c.surfaceCodes, c.surfaceValues], [p.surfaceCodes, p.surfaceValues])
         ? [] : [{ kind: c.kind, index: c.index, basement: c.basement, packed: c.surfaceCount, plain: p?.surfaceCount }];
     });
     const wallsMatch = packedWalls.length > 0 && packedWalls.length === plainWalls.length && !wallDiff.length;
@@ -72626,6 +72963,17 @@ const unitChecks = async () => {
     const renewed = fresh.stats.surfaceWitnessBytes === bytes && fresh.contexts.every((context, i) => context.surfaceVoxelWitness !== storage[i] && context.surfaceVoxelWitness.every(value => value === -1));
     fresh.dispose();
     record("terrain camera witnesses: one four-byte slot per authored sample stays bounded and is released and rearmed across visits", bytes === expected && bytes > 0 && stable && released && renewed, JSON.stringify({ bytes, expected, stable, released, renewed }));
+    // The outlines hold their corners as short codes into each section's few distinct numbers.
+    const trips = [200, 5000, 70000].map((distinct) => {
+      const points = Float32Array.from({ length: distinct * 2 * 9 }, (_, i) => Math.fround(i * 7919 % distinct * .37 - 40)), { codes, values } = BL.rockGuides.codeSurface(points);
+      return { width: codes.BYTES_PER_ELEMENT, values: values.length === distinct, same: codes.length === points.length && points.every((v, i) => v === values[codes[i]]) };
+    });
+    const corners = contexts.reduce((sum, c) => sum + c.surfaceCodes.length, 0), held = contexts.reduce((sum, c) => sum + c.surfaceCodes.byteLength + c.surfaceValues.byteLength, 0);
+    const sound = contexts.every((c) => c.surfaceCodes.length === c.surfaceCount * 9 && c.surfaceCodes.every((code) => code < c.surfaceValues.length));
+    const boxed = contexts.filter((c) => c.surfaceGroupBounds);
+    record("rock outlines: every corner comes back exactly from its code, sections hold under two bytes a coordinate, and only rooms with windows keep patch boxes",
+      trips.map((t) => t.width).join() === "1,2,4" && trips.every((t) => t.values && t.same) && corners > 2e6 && sound && held < corners * 1.5 && boxed.length > 0 && boxed.every((c) => c.windows.length > 0),
+      JSON.stringify({ trips, corners, held, sound, boxed: boxed.length }));
   }
 
   {
@@ -75081,13 +75429,13 @@ const equipmentAppChecks = async () => {
         E.applyRemote(peer,72,track);E.applyRoster(track);
         const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
         E.receive({t:"equipment",kind:"roster",away:["w-s-bitcoin","getfoxy"]});
-        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
+        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRemote(peer,72,track);E.applyRoster(track);
         const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
         const native=BL.models.caveman(BL.contributors.traitsFor("getfoxy"));
         E.applyRoster(native);
-        const absent=track.petAway && native.petAway;
-        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRoster(track);E.applyRoster(native);
-        const recalled=!track.petAway && !native.petAway;
+        const absent=track.petAway && native.petAway && peer.petAway;
+        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRemote(peer,72,track);E.applyRoster(track);E.applyRoster(native);
+        const recalled=!track.petAway && !native.petAway && !peer.petAway;
         E.clear(peer);E.clear(native);
         return {offline,local,remote,away,absent,recalled};
       } finally {stop();E.clear(track);}
@@ -75095,6 +75443,36 @@ const equipmentAppChecks = async () => {
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
       writes.length === beforeOutfits && personal.outfits[1].name === "Second" && isDeepStrictEqual(personal.outfits[1].selection, straw)
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
+    const follower = await b.evaluate(`(() => {
+      const E=BL.equipment, pool=BL.remotePlayers.create({root:BL.scene.createNode(),visible:()=>true});
+      const id=73, rec={id,login:"timechainb",body:"timechainb",zone:"outside",x:0,y:0,z:0,yaw:0,jet:0,weapon:0};
+      const visible=()=>{pool.update(1/60);return pool.body(id).pet.node.visible;};
+      const row={t:"equipment",id,revision:1,trip:1,selection:null};
+      try {
+        BL.net.remotes.set(id,rec);
+        const following=visible();
+        const rows=Array.from({length:62},(_,i)=>({id:100+i,revision:0,selection:null}));
+        E.receive({t:"equipment",kind:"snapshot",rows:[...rows,row]});
+        const hidden=!visible();
+        E.receive({...row,revision:2,trip:-2});
+        const recalled=visible();
+        E.receive(row);
+        const ordered=visible();
+        E.receive({...row,revision:3,trip:3});
+        const live=!visible();
+        E.receive({t:"equipment",kind:"remove",ids:[id]});
+        rec.outsidePeer=true;
+        E.receive({...row,t:"outside-equipment",revision:4,trip:4});
+        E.receive({t:"equipment",kind:"snapshot",rows:[]});
+        const outside=!visible();
+        E.receive({...row,t:"outside-equipment",revision:5,trip:-5});
+        return {following,hidden,recalled,ordered,live,outside,back:visible()};
+      } finally {
+        BL.net.remotes.delete(id);pool.dispose();E.receive({t:"equipment",kind:"snapshot",rows:[]});
+      }
+    })()`);
+    record("regression: a stationary remote Ooga's pet follows Hide and Show in a full home and across homes",
+      Object.values(follower).every(Boolean), JSON.stringify(follower));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
     personal.characters[0].digest = await b.evaluate(`(async () => {

@@ -27,8 +27,8 @@
   const FIELD = "#3f8cff", FIELD_LT = "#bfe3ff", FIELD_DK = "#0b1a44", PASSAGE = "#10245e", CLOTH = "#1a2130";
 
   // The hall: its radius to the wall's inner face, the wall's height to the dome, the dome's crown, and the wall's
-  // thickness in blocks of `unit`.
-  const HALL = { r: 12.5, wall: 8.25, apex: 13, thick: 1.5, unit: 0.75 };
+  // thickness in blocks of `unit`. Scale the radius for half as much floor again at the same doorway height.
+  const HALL = { r: 12.5 * Math.sqrt(1.5), wall: 8.25, apex: 13, thick: 1.5, unit: 0.75 };
   // The way in: an arched opening `halfW` either side, its round top springing at `spring`, and the tunnel out along
   // +z to the field, which stands `field` from the middle of the hall. The island's gate will join it there.
   const ENTRY = { halfW: 2, spring: 2.4, field: HALL.r + 7, beyond: 1.2 };
@@ -60,13 +60,18 @@
   // beforehand. A world left by another of its scenes too names it in `via`, so the
   // traveller comes back out of its window all the same.
   const WINDOWS = [
+    { id: "southwest", kind: "mirror" },
+    { id: "west", kind: "mirror" },
     { id: "keep", kind: "travel", scene: "keep", via: ["keephalls"], name: "Valhodl", label: "VALHODL", tint: "#a56bff", stand: KEEP_STAND, lazy: true, art: "valhodl" },
     { id: "dsb", kind: "travel", scene: "dsb", name: "DSB Land", label: "DSB", tint: "#3f8cff", stand: DSB_STAND },
     { id: "poker", kind: "travel", scene: "poker", name: "The Ember Den", label: "EMBER DEN", instant: true, look: () => pokerLook() },
-    { id: "east", kind: "mirror" }
+    { id: "east", kind: "mirror" },
+    { id: "east-side", kind: "mirror" },
+    { id: "southeast", kind: "mirror" }
   ];
-  const SLOTS = [-1.95, -2.75, 2.75, 1.95];
-  if (WINDOWS.length !== SLOTS.length) throw new Error("₿IFRÖST has a window without a slot");
+  // The tunnel takes the first equal share of the wall at zero. Follow the windows round from its left.
+  const SLOT_STEP = TAU / (WINDOWS.length + 1);
+  const SLOTS = WINDOWS.map((_, i) => (i < WINDOWS.length / 2 ? -1 - i : WINDOWS.length - i) * SLOT_STEP);
   // A window's frame: on the wall's face at its bearing, turned so local +z looks into the hall and x runs across.
   const frameOf = (i) => {
     const b = SLOTS[i];
@@ -395,7 +400,9 @@
     [6.1, 7.75, 36, ["#6d645b", "#665d55", "#736a60"]],
     [7.75, 9.4, 44, ["#5f574f", "#685f56", "#5a524b"]],
     [9.55, 11.2, 52, ["#4f4842", "#57504a", "#4b453f"]],
-    [11.2, HALL.r + 0.8, 60, ["#5b534c", "#534c46", "#615951"]]
+    [11.2, 12.85, 60, ["#5b534c", "#534c46", "#615951"]],
+    [12.85, 14.5, 68, ["#4f4842", "#57504a", "#4b453f"]],
+    [14.5, HALL.r + 0.8, 76, ["#5b534c", "#534c46", "#615951"]]
   ];
   const BANDS = [[4.3, 4.45, BRONZE], [5.95, 6.1, BRASS], [9.4, 9.55, BRONZE]];
   const floor = () => {
@@ -573,14 +580,21 @@
     rims.set(key, geo);
     return geo;
   };
-  // A label's board hangs from the wall on two brass rods, `w` wide, its middle at y 0, the rods climbing `up` and back
-  // `back` to the wall.
-  const hangers = BL.models.scopedMap();
-  const hanger = (w, up, back) => {
-    const key = `${w.toFixed(2)}|${up}|${back}`;
-    if (!hangers.has(key)) hangers.set(key, merge(...[-w / 2 + 0.12, w / 2 - 0.12].map((x) => FM.beam(x, 0.3, -0.02, x, up, -back, 0.04, BRASS))));
-    return hangers.get(key);
-  };
+  // The island's cave lettering, raised on a dark board hung from the wall by two brass rods.
+  // Keep the same letter height across the hall, shrinking only a name too long for its arch.
+  const windowSign = variants((i) => {
+    const text = WINDOWS[i].label, cell = Math.min(0.1, 2 * (WINDOW.halfW + FRAME.band) / BL.poolModels.carveCells(text));
+    const line = BL.poolModels.carve(text, { cell, joined: true, color: BL.hubModels.SIGN_INK, emissive: 1 });
+    const w = line.width + 0.44, z = FRAME.front + 0.2;
+    const board = merge(
+      ...[-w / 2 + 0.12, w / 2 - 0.12].map((x) => FM.beam(x, 0.3, -0.02, x, 1.35, -z, 0.04, BRASS)),
+      bevelBox({ w, h: 0.9, d: 0.16, color: "#998e7c", emissive: 0.45, bevel: 0.03, offset: { z: 0.03 } }),
+      box({ w: w - 0.1, h: 0.8, d: 0.04, color: "#0d0b0a", offset: { z: 0.11 } }),
+      // Leave just the tips of the strokes proud so the gaps stay open when looking up from nearby.
+      moved(line.geometry, cell - line.width / 2, 2 * cell, -0.05)
+    );
+    return noShadow(moved(board, 0, WINDOW_TOP + FRAME.band + 1.15, z));
+  });
   const passage = cached(() => {
     const { halfW, spring, depth, flare, rise } = WINDOW, geo = geometry(), glow = [], near = halfW + 0.05, far = halfW + flare, h0 = spring + halfW + 0.05, h1 = h0 + rise;
     // The walls and roof look in, toward the passage's middle; the floor is a slate quad of its own, faintly lit.
@@ -999,9 +1013,10 @@
   // The court's lamp posts round the dais, as the concept rings it, clear of the ways to the windows and the tunnel;
   // benches of timber round the middle of the hall facing in; and stone planters of bushes flanking each window. The
   // scene stands a bush on each planter and on each pilaster's capital.
-  const COURT = [25, 70, 135, 180, -135, -70, -25].map((d) => d * Math.PI / 180), COURT_R = 3.8;
-  const BENCHES = [75, 135, -135, -75].map((d) => d * Math.PI / 180), BENCH_R = 7.4;
-  const PLANTERS = SLOTS.flatMap((b) => [b - 0.32, b + 0.32]), PLANTER_R = 11, PLANTER_TOP = 0.62;
+  const COURT = [20, 60, 140, -140, -60, -20].map((d) => d * Math.PI / 180), COURT_R = 3.8;
+  const BENCHES = [60, 140, -140, -60].map((d) => d * Math.PI / 180), BENCH_R = 7.4;
+  const PLANTER_R = HALL.r - 1.8, PLANTER_TOP = 0.62, flank = Math.asin(3.6 / PLANTER_R);
+  const PLANTERS = SLOTS.flatMap((b) => [b - flank, b + flank]);
   const courtPosts = cached(() => merge(...COURT.flatMap((a) => {
     const x = Math.sin(a) * COURT_R, z = Math.cos(a) * COURT_R;
     return [
@@ -1040,7 +1055,7 @@
   // what the walkers step round: [kind, x, z, turns, variant, radius].
   const DRESS = [
     ["runeStone", -3.4, HALL.r - 1.6, 0, 0, 0.6], ["runeStone", 3.4, HALL.r - 1.6, 0, 1, 0.6],
-    ["crate", -6.2, 10.2, 1, 0, 0.6], ["barrel", -7.2, 9.4, 0, 1, 0.45], ["crate", 6.4, 10, 0, 1, 0.6]
+    ["crate", -3.1, HALL.r - 3.4, 1, 0, 0.6], ["barrel", -4.2, HALL.r - 4.3, 0, 1, 0.45], ["crate", 3.2, HALL.r - 3.5, 0, 1, 0.6]
   ];
   const dressing = cached(() => {
     const set = BL.dressing.set();
@@ -1488,7 +1503,7 @@
 
   BL.bifrostModels = {
     HALL, ENTRY, WINDOW, WINDOW_TOP, FRAME, CORE, WINDOWS, SLOTS, PILLARS, PILLAR_R, NAME, MIRROR_Z, COURT, BENCHES, BENCH_R, PLANTERS, PLANTER_R, PLANTER_TOP,
-    frameOf, inArch, lookOf, hall, pillars, tunnel, entryField, archStone, archGlow, RIM_STEPS, portalRim, hanger, passage, pictureQuad, standIn, mirror, name,
+    frameOf, inArch, lookOf, hall, pillars, tunnel, entryField, archStone, archGlow, RIM_STEPS, portalRim, windowSign, passage, pictureQuad, standIn, mirror, name,
     SKY, TWINKLE_EMISSIVE, sky, starship, coreBase, coreGlyph, coreRings, coreBeam, shockwave, CHARGE_STEPS, charged, courtPosts, bench, planter, lighting, dressing, fieldSheet, fieldSparkles, archRing, banner,
     supportAt, clearAt, walkable, word, GLYPHS, gateWindow,
     PALETTE: { STONE, STONE_DK, STONE_LT, BRONZE, BRONZE_DK, BRASS, GOLD, GOLD_DK, TIMBER, TIMBER_DK, FIELD, FIELD_LT, FIELD_DK, PASSAGE, CLOTH },

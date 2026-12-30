@@ -333,12 +333,13 @@
         if (busy) return;
         search.value = query;
         search.readOnly = true;
-        const page = await request({ action: "bans", after, search: query }, "Loading banned players…");
+        status.textContent = "";
+        const page = await request({ action: "bans", after, search: query }, "Loading banned players…", count);
         search.readOnly = false;
         if (!panel.open) return;
         list.replaceChildren(); pages.replaceChildren();
         reset.hidden = !query;
-        if (!page) { count.textContent = ""; return; }
+        if (!page) return;
         const describe = () => {
           const n = list.childElementCount;
           if (after || page.next) count.textContent = `${n} on this page`;
@@ -438,6 +439,7 @@
   // Re-check the live player on click, including after a model refresh or an account change.
   const petButton = document.createElement("button"), petHint = document.createElement("p");
   petButton.className = "menu-button"; petButton.type = "button";
+  petButton.setAttribute("aria-live", "polite");
   petHint.className = "profile-voice-away"; petHint.setAttribute("role", "status");
   petBox.append(petButton, petHint);
   const petOwner = () => {
@@ -452,8 +454,9 @@
     if (!c) return;
     const s = BL.equipment.state;
     petButton.disabled = !c.pet || !s.loaded || s.busy;
-    petButton.textContent = s.record.trip > 0 ? "Show pet" : "Hide pet";
-    petHint.textContent = s.busy ? "Saving…" : s.error || (!c.pet ? "No pet selected" : "");
+    const label = s.busy ? "Saving…" : s.record.trip > 0 ? "Show pet" : "Hide pet";
+    if (petButton.textContent !== label) petButton.textContent = label;
+    petHint.textContent = s.error || (!c.pet ? "No pet selected" : "");
     petHint.hidden = !petHint.textContent;
   };
   petButton.addEventListener("click", async () => {

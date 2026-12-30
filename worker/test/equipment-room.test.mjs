@@ -96,9 +96,34 @@ test("equipment Room: a fresh join whose equipment read fails is admitted in its
   assert.equal(ws.sent.some(m => m.t === "kick"), false);
   assert.ok(ws.sent.some(m => m.t === "welcome"));
   assert.equal(h.room.players.get(1).ws, ws);
+  const peer = (await h.join(2)).ws;
+  await h.wake();
   await h.room.equipmentFor(1, h.accounts[0].session.token_hash, null);
   assert.equal(h.room.players.get(1).equipment.revision, 1);
   assert.deepEqual(plain(h.room.players.get(1).equipment.selection), hat());
+  await h.save(1, { revision: 1, away: true });
+  assert.equal(frames(peer).findLast(m => m.id === 1).trip, 2, "a missing attachment cannot silence the recovered player");
+});
+
+test("regression: a stationary player's pet changes for nearby players, later arrivals and the connected Arcade", async t => {
+  const h = await host(t), a = (await h.join()).ws, b = (await h.join(2)).ws;
+  const owner = h.room.players.get(1);
+  owner.body = "owner1";
+  const trip = ws => frames(ws).findLast(m => m.id === 1)?.trip;
+  await h.save(1, { revision: 0, away: true });
+  assert.equal(trip(b), 1);
+  const c = (await h.join(3)).ws;
+  assert.equal(frames(c).find(m => m.kind === "snapshot").rows.find(r => r.id === 1).trip, 1);
+  await h.save(1, { revision: 1, away: false });
+  assert.deepEqual([trip(b), trip(c)], [-2, -2]);
+  await h.save(1, { revision: 2, away: true });
+  assert.deepEqual([trip(b), trip(c)], [3, 3]);
+  h.send(a, { t: "zone", name: "arcade.hall" });
+  h.send(b, { t: "zone", name: "arcade.haunt" });
+  h.send(c, { t: "zone", name: "ghost-arena" });
+  await h.save(1, { revision: 3, away: false });
+  assert.deepEqual([trip(b), trip(c)], [-4, -4]);
+  assert.deepEqual(h.errors, []);
 });
 
 test("equipment Room: appearance is scoped to visibility, catches up on entry and leaves on exit", async t => {

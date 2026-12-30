@@ -553,11 +553,16 @@
     outlook.refused = -1;
     send(JSON.stringify({ t: "outlook", i, mode }));
   };
-  const setRoom = (room) => {
+  const setRoom = (room, interruption = false) => {
     if (room !== "live") outlook = null;
-    if (room !== "live" && state.interiors) { state.interiors = false; BL.bedroomUse.reset(); }
     const lost = state.room === "live" && room !== "live";
-    if (lost) BL.bedroomMedia?.connect(null);
+    if (room !== "live" && state.interiors) {
+      state.interiors = false;
+      if (interruption) BL.bedroomUse.hold();
+      else BL.bedroomUse.reset();
+    }
+    if (lost && interruption) BL.bedroomMedia?.pause();
+    else if (lost) BL.bedroomMedia?.connect(null);
     state.room = room;
     if (room !== "connecting") state.changingZone = false;
     if (room !== "paused") state.pauseReason = "";
@@ -1066,12 +1071,10 @@
       state.outsideCorrection = null;
       state.correctionRevision = 0;
       retryTurn = false;
+      const samePlayer = msg.resumed === true && state.selfId === msg.you.id;
       state.selfId = msg.you.id;
       state.interiors = msg.interiors === true && !!BL.bedroomUse;
       state.bedReporter = msg.bedReporter || 0;
-      BL.bedroomMedia?.connect(msg.laptop ? data => {
-        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
-      } : null);
       outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
         ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
@@ -1141,8 +1144,12 @@
         if (visualKnown) {
           visualSent[3] &= 7;
           visualSent.fill(0, 4, 15);
-          // In a bed the gait and mix locate the sleeper within the current turn.
-          if (!restActive || !restSent[0]) visualSent.fill(0, VISUAL_BODY);
+          // A hidden sitter cannot send another gait after this pose.
+          // Remote beanbag rendering also requires the room's occupancy.
+          const gait = visualSent[VISUAL_BODY];
+          const seated = samePlayer && state.interiors && BL.bedroomUse.recovering &&
+            (gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199);
+          if (!seated && (!restActive || !restSent[0])) visualSent.fill(0, VISUAL_BODY);
         }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
@@ -1161,8 +1168,15 @@
       // A fresh room record starts at full health; the next report sends ours if it differs.
       hpSent = 100; koSent = false; hpAt = 0;
       hubSent = visibleSent = null;
+      if (document.hidden) sendVisible();
       sendHub();
-      sendVisible();
+      if (!document.hidden) sendVisible();
+      // Recheck admission against the restored pose, including when the
+      // browser is showing the source tab and the island isn't stepping.
+      BL.bedroomUse?.resume(samePlayer && state.interiors);
+      BL.bedroomMedia?.connect(msg.laptop ? data => {
+        if (typeof data === "string" || ws?.bufferedAmount < 98304) send(data);
+      } : null, samePlayer);
       // A record the room held for this page still has its voice sessions: voice still up stays as it is.
       if (crossing && msg.voiceTransferred === true) BL.voice.resumed(msg.voiceMids, msg.voicePublishing, true);
       else if (!crossing && resumed) BL.voice.resumed(null, null, msg.you.voice === true);
@@ -1499,7 +1513,13 @@
     hubSent = null;
     // Out of the room for good (signed out, another tab, full): voice goes with it.
     if (room !== "connecting") BL.voice.stop();
-    setRoom(room);
+    const interruption = !!resumeKey && (why === "heartbeat" || why === "network" ||
+      why === "socket" && (code === CLOSE_RECONNECT || !clean && code < 4000));
+    if (!interruption && state.room !== "live") {
+      BL.bedroomUse?.resume(false);
+      BL.bedroomMedia?.connect(null);
+    }
+    setRoom(room, interruption);
     if (!stopped && room === "connecting") schedule();
   };
 

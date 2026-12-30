@@ -32,16 +32,19 @@ function listener() {
   ctx.BL = window.BL;
   ctx.BL.net = { state, remotes };
   ctx.duels = ctx.BL.duelListening.create();
-  runInNewContext(part("  const nearness =", "  // The Ember Den shares one") + part("  const inEarshot =", "  const localVolume =") +
+  const polled = part("    // A lost socket empties", "    subs.forEach(listenSub)");
+  runInNewContext(part("  const nearness =", "  // The Ember Den shares one") + part("  const throughWalls =", "  const withinRange =") + part("  const inEarshot =", "  const localVolume =") +
     part("  const setPeers =", "  // One fast rebuild") + part("  const requested = id", "  // Whether a voice this page receives") +
-    "\nObject.assign(globalThis, { setPeers, apply, nearness, inEarshot, chooseNearest });", ctx);
+    "\nconst choose = () => {\n" + polled + "};\nObject.assign(globalThis, { setPeers, apply, nearness, inEarshot, choose });", ctx);
   return { ctx, state, remotes, linked, actions,
     add(id, x, z = 0) { remotes.set(id, { x, y: 0, z, zone: "outside", poseZone: "outside" }); },
     playing: () => [...ctx.subs.keys()].filter(id => ctx.nearness(id) > 0).sort((a, b) => a - b),
     // What poll() does when its turn comes, then the queued pass.
     async step(ms) {
       now += ms;
-      const moved = ctx.chooseNearest();
+      const before = ctx.scheduled;
+      ctx.choose();
+      const moved = ctx.scheduled > before;
       for (const t of timers) if (t.fn && t.at <= now) { const { fn } = t; t.fn = null; fn(); }
       await ctx.apply(1);
       return moved;
@@ -61,16 +64,17 @@ test("rule: of 128 people each listener receives the nearest 24 and their links,
   assert.deepEqual(w.actions.map(a => a[0]), ["pull"]);
   assert.equal(w.ctx.desired.length, 127, "who may hear this microphone is not narrowed");
   assert.deepEqual([w.ctx.inEarshot(25), w.ctx.inEarshot(26), w.ctx.inEarshot(120)], [true, false, true]);
-  // Someone with no known place comes last, and so does someone this visitor muted.
+  // Someone with no known place comes last.
   w.remotes.get(2).poseZone = "";
-  w.ctx.preferences.set(3, { muted: true, volume: 1 });
   await w.step(2000);
-  assert.deepEqual(w.playing(), [...nearest.slice(2), 26, 27, 110, 120]);
-  // The Studio, a list that fits, and the setting off each play everyone.
+  assert.deepEqual(w.playing(), [...nearest.slice(1), 26, 110, 120]);
+  // The Studio, a list that fits, and the setting off each play everyone, from the list that comes with the change.
   w.state.zone = "dsb-studio";
+  w.ctx.setPeers(people, gens);
   await w.step(2000);
   assert.equal(w.ctx.subs.size, 127);
   w.state.zone = "outside"; w.state.voiceNearest = 0;
+  w.ctx.setPeers(people, gens);
   assert.equal(await w.step(2000), false);
   assert.equal(w.ctx.subs.size, 127);
   w.state.voiceNearest = 24;
@@ -101,6 +105,60 @@ test("rule: a voice leaves by fading, and two people at about one distance do no
   assert.equal(w.ctx.subs.size, 24);
 });
 
+test("rule: what a visitor mutes or how far they hear never shows in what their page asks the room for", async () => {
+  const w = listener();
+  for (const id of people) w.add(id, id);
+  w.ctx.setPeers(people, gens);
+  await w.ctx.apply(1);
+  w.ctx.preferences.set(3, { muted: true, volume: 1 });
+  w.ctx.preferences.set(4, { muted: false, volume: 0 });
+  w.ctx.withinRange = id => id < 10 ? 1 : 0;
+  for (let i = 0; i < 3; i++) assert.equal(await w.step(2000), false);
+  assert.deepEqual(w.actions.map(a => a[0]), ["pull"]);
+  // Suppression (staging) asks for no muted voice, and theirs is a place for someone else. Their warm time is kept.
+  w.ctx.suppress = true;
+  const warm = w.ctx.subs.get(3).warmUntil = w.ctx.performance.now() + 7000;
+  await w.step(2000);
+  assert.ok(w.playing().includes(26) && w.playing().includes(27));
+  assert.equal(w.ctx.subs.get(3).warmUntil, warm);
+});
+
+test("regression: a lost socket silences nobody, a linked partner least of all", async () => {
+  const w = listener();
+  for (const id of people) w.add(id, id);
+  w.linked.add(128);
+  w.ctx.setPeers(people, gens);
+  await w.ctx.apply(1);
+  const before = w.playing(), places = [...w.remotes];
+  // What net.js does on the way to `connecting`: no places and no links, and the list as it was.
+  w.state.room = "connecting"; w.remotes.clear(); w.linked.clear();
+  for (let i = 0; i < 5; i++) await w.step(2000);
+  assert.deepEqual(w.playing(), before);
+  // Back, but the room has not listed voices yet.
+  w.state.room = "live";
+  await w.step(2000);
+  assert.deepEqual(w.playing(), before);
+  for (const [id, rec] of places) w.remotes.set(id, rec);
+  w.linked.add(128);
+  w.ctx.setPeers(people, gens);
+  await w.step(2000);
+  assert.deepEqual(w.playing(), before);
+  assert.equal(w.actions.length, 1);
+});
+
+test("rule: someone the room has only just listed has to be clearly nearer too", async () => {
+  const w = listener();
+  for (const id of people) w.add(id, id <= 24 ? id : 40);
+  w.ctx.setPeers(people.slice(0, 24), gens.slice(0, 24));
+  await w.ctx.apply(1);
+  w.add(2, 39); w.add(60, 38);
+  w.ctx.setPeers([...people.slice(0, 24), 60], gens.slice(0, 25));
+  assert.ok(w.playing().includes(2) && w.playing().includes(25) && w.ctx.nearness(60) === 0);
+  w.add(60, 10);
+  await w.step(2000);
+  assert.ok(w.playing().includes(60));
+});
+
 test("rule: a listener crossing the crowd stays within the limit on voice requests", async () => {
   const w = listener();
   for (const id of people) w.add(id, (id * 37 % 127) - 63, (id * 53 % 41) - 20);
@@ -118,10 +176,16 @@ test("rule: a listener crossing the crowd stays within the limit on voice reques
   assert.ok(requests <= 100, requests + " requests");
 });
 
-test("rule: every release limits each listener to the nearest 24 voices", () => {
+test("rule: every release keeps the number of nearest voices its config gives, or 0 for everyone", () => {
   const sha = "a".repeat(40), venues = ["casino", "arcade", "studio", "sphere", "hq"];
-  for (const env of ["staging", "production"]) for (const profile of [{ mode: "roster" }, ...["partitioned", "drain"].map(mode => ({ mode, siteLimit: 128, capacity: 128, venues }))]) {
-    assert.equal(readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url)).vars.VOICE_NEAREST, "24", env);
-    assert.equal(releaseConfigs(env, { ...profile, sha }, { sha }).island.vars.VOICE_NEAREST, "24", `${env} ${profile.mode}`);
+  for (const env of ["staging", "production"]) {
+    const config = () => readJsonc(new URL(`../../wrangler.${env}.jsonc`, import.meta.url));
+    // "0" has to pass too: playing everyone is the way back from a voice problem.
+    assert.match(config().vars.VOICE_NEAREST ?? "missing", /^(0|[1-9]\d*)$/, env);
+    for (const profile of [{ mode: "roster" }, ...["partitioned", "drain"].map(mode => ({ mode, siteLimit: 128, capacity: 128, venues }))]) for (const value of ["0", "24"]) {
+      const base = config();
+      base.vars.VOICE_NEAREST = value;
+      assert.equal(releaseConfigs(env, { ...profile, sha }, { sha, base }).island.vars.VOICE_NEAREST, value, `${env} ${profile.mode}`);
+    }
   }
 });

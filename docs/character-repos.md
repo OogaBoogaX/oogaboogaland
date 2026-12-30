@@ -1140,8 +1140,10 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
-Every HQ and B1 bedroom has **Room controls** at the top of the screen.
-Open it for sound levels and the actions available to you in that room.
+In HQ and B1, open **Room controls** at the top of the screen for available room actions.
+Use **Menu → Sound** for game audio and voices.
+Guests in a [screen sharing room](bedroom-laptop.md) can adjust their own volume and go fullscreen
+directly from the bar. The room button appears when they have a room or a door action.
 If you own a room, the card follows you throughout HQ and B1. At another
 door, choose **Nearby room** to see its actions and **My room** to return.
 Closing the card also returns it to your room. Holding the door open and
@@ -1236,9 +1238,9 @@ at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face
 the computer and press Space (tap WATCH) for a closer look over your shoulder.
 Move or press Space again (tap BACK) to return without interrupting the
-typing. Your weapons stay out of view throughout the room and reappear
-when you leave. The assigned Ooga sleeps on the flat pillow on the right
-side of the bed.
+typing. Your weapons stay visible as you walk or stand in the room.
+They tuck away while you sit, sleep or watch the computer up close.
+The assigned Ooga sleeps on the flat pillow on the right side of the bed.
 Canvas and failed loads keep the ordinary room.
 
 HQ 33 also has a built-in interior on WebGL for its owner's active permanent
@@ -1338,7 +1340,7 @@ active **Pan** button has focus. Zooming back to 100% recentres the room.
 your placement, active layout and undo history alone.
 
 With bedroom access enabled, open **My Room** in your profile to see your
-saved layouts and which one is active. Choose **Preview** to look around.
+saved layouts and which one is active. Choose a layout by name in the **Preview** row to look around.
 **Use layout** asks for confirmation before it changes the room. Viewing
 other designs leaves the selection alone. Visit your room to move furniture.
 

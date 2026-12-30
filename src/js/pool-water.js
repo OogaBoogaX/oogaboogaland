@@ -23,7 +23,7 @@
   const { math, models, poolLayout: L, poolModels: P } = BL;
   const { createNode, addChild, removeChild } = BL.scene;
   const { clamp, lerp, hexToRgb, quat } = math;
-  const { box, merge, noShadow, cached, pushVert, face } = models;
+  const { box, merge, noShadow, cached, packed, pushVert, face } = models;
   const TAU = Math.PI * 2;
   const WATER = P.WATER, FOAM = P.FOAM, WATER_RGB = WATER.map(hexToRgb), FOAM_RGB = hexToRgb(FOAM), CALM = WATER_RGB[1];
 
@@ -142,7 +142,7 @@
       face(geo, r === 1 ? [rows[r][s], rows[r][next], rows[0][0]] : [rows[r][s], rows[r][next], rows[r - 1][next], rows[r - 1][s]], CALM, { emissive: 0.9 });
     }
     for (const f of geo.faces) f.lake = true;
-    return glass(geo, 0.78, both);
+    return packed(glass(geo, 0.78, both), 32);
   }));
   const flood = [false, true].map((both) => cached(() => {
     const geo = { verts: [], faces: [], lines: [] }, sectors = both ? 96 : 192, outer = L.RING.lowland + 0.25, step = both ? 0.5 : 0.2;
@@ -154,7 +154,7 @@
       face(geo, [at(a, radius), at(b, radius), at(b, inner), at(a, inner)], CALM, { emissive: 0.9 });
     }
     for (const f of geo.faces) f.lake = true;
-    return glass(geo, 0.78, both);
+    return packed(glass(geo, 0.78, both), 32);
   }));
   const stream = (channel, both) => {
     const geo = { verts: [], faces: [], lines: [] }, sectors = both ? 96 : 192, outer = L.RING.lowland + 0.25, step = both ? 0.5 : 0.2;

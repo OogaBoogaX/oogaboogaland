@@ -1168,11 +1168,17 @@
       profile[k + 3] = lerp(bottom, top, (i + 1) / CLUB_SLICES);
       profile[k + 4] = Infinity; profile[k + 5] = -Infinity;
     }
-    for (const face of geometry.faces) {
+    const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
+    const ids = [];
+    for (let f = 0, count = geometry.faces.length; f < count; f++) {
+      // Copied out of the cursor once a face: every slice below reads them again.
+      const from = (cursor ? BL.compactGeometry.readFace(geometry, f, cursor) : geometry.faces[f]).i;
+      ids.length = from.length;
+      for (let i = 0; i < ids.length; i++) ids[i] = from[i];
       for (let k = 0; k < profile.length; k += 6) {
         const low = profile[k + 2], high = profile[k + 3];
-        for (let i = 0; i < face.i.length; i++) {
-          const a = face.i[i] * 3, b = face.i[(i + 1) % face.i.length] * 3, ay = verts[a + 1], by = verts[b + 1];
+        for (let i = 0; i < ids.length; i++) {
+          const a = ids[i] * 3, b = ids[(i + 1) % ids.length] * 3, ay = verts[a + 1], by = verts[b + 1];
           if (ay >= low && ay <= high) {
             profile[k] = Math.min(profile[k], verts[a]); profile[k + 1] = Math.max(profile[k + 1], verts[a]);
             profile[k + 4] = Math.min(profile[k + 4], verts[a + 2]); profile[k + 5] = Math.max(profile[k + 5], verts[a + 2]);
