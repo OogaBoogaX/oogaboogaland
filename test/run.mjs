@@ -43420,6 +43420,24 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
 const btcuWalk = { name: "btcu survey", why: "playthrough: walk the quad, cross College Bridge into town and return to the university window", run: async b => {
   const keys = await walkKeys(b, "portlandhodl", 0, 235, [0, 2.2], 0.5);
   record("btcu walking: W A S D follow the screen from two camera angles", allWalk(keys), JSON.stringify(keys));
+  // The axial walk ends at the stone rim. A corner of its old square obstacle
+  // must also be passable, so a walker can follow the curve to either side.
+  await b.evaluate(`(() => {
+    const B = __ooga;
+    B.pilot.navigate({ position: { x: 0, y: B.island.surfaceAt(0, 154), z: 154 }, yaw: 0, pitch: 0.2, dist: 6 });
+    B.advance(0.3);
+  })()`);
+  await walkToward(b, 0, -1, 1);
+  const rim = await b.evaluate("__ooga.pilot.player.root.position.z");
+  record("btcu fountain: the basin stops the walker at the south rim", rim >= 149 && rim < 150, String(rim));
+  await b.evaluate(`(() => {
+    const B = __ooga;
+    B.pilot.navigate({ position: { x: 10, y: B.island.surfaceAt(10, 152), z: 152 }, yaw: 0, pitch: 0.2, dist: 6 });
+    B.advance(0.3);
+  })()`);
+  await walkToward(b, 0, -1, 0.7);
+  const corner = await b.evaluate("__ooga.pilot.player.root.position.z");
+  record("btcu fountain: walk around the curved edge", corner < 148, String(corner));
   await b.evaluate(`(() => {
     const B = __ooga, [x, z] = BL.btcuLayout.bridges[0];
     B.pilot.navigate({ position: { x: x - 34, y: B.island.surfaceAt(x - 34, z - 34), z: z - 34 },

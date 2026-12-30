@@ -1,4 +1,4 @@
-// ₿TCU Phase 1 (#1251). Only the survey is open, including the walk back out through South Gate.
+// ₿TCU Phase 2 (#1251). Outdoor walkthrough, with the return to ₿IFRÖST through South Gate.
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene, { clamp } = BL.math;
@@ -40,16 +40,26 @@
     p.y = Math.max(p.y, land.groundAt(p.x, p.z) + 0.4);
   };
   const clampCamera = p => {
-    p.y = Math.max(p.y, land.groundAt(p.x, p.z) + 0.45);
+    const ground = land.groundAt(p.x, p.z);
+    p.y = Math.max(p.y, ground + 0.45);
+    // The passage is open at walking height. Keep a raised follow camera below the arch and pendant.
+    if (Math.abs(p.z - destinations.gate[2]) < 3.5 && Math.abs(p.x) < 6 && p.y < ground + 14.2) {
+      p.y = Math.min(p.y, ground + Math.min(8.25, 11.4 - 0.92 * Math.abs(p.x)));
+    }
     const b = land.solid(p.x, p.z, 0.25, p.y);
     if (b) {
       const dx = p.x - b.x, dz = p.z - b.z;
-      if (b.hw - Math.abs(dx) < b.hd - Math.abs(dz)) p.x = b.x + Math.sign(dx || 1) * (b.hw + 0.3);
+      if (b.round) {
+        const dist = Math.hypot(dx, dz);
+        p.x = b.x + (dist ? dx / dist : 1) * (b.hw + 0.3);
+        p.z = b.z + (dist ? dz / dist : 0) * (b.hw + 0.3);
+      } else if (b.hw - Math.abs(dx) < b.hd - Math.abs(dz)) p.x = b.x + Math.sign(dx || 1) * (b.hw + 0.3);
       else p.z = b.z + Math.sign(dz || 1) * (b.hd + 0.3);
     }
   };
   const preset = name => {
     if (leaving || !Object.hasOwn(destinations, name)) return false;
+    if (name === "fountain") land.presets.fountain.dist = innerWidth < innerHeight * 0.8 ? 33 : destinations.fountain[3];
     pilot.goPreset(name);
     hud.setDetachedView(name, true);
     return true;
@@ -66,7 +76,7 @@
     if (leaving || e.repeat || e.metaKey || e.altKey || e.ctrlKey) return false;
     if (BL.controls.matches(e, "resetView")) return pilot.resetCamera();
     if (BL.controls.matches(e, "view")) return pilot.modeAction("mode-toggle");
-    return false;
+    return BL.crew.signatureKeyDown(e, crew);
   };
   const enter = ctx => {
     ({ world, game, go } = ctx);
@@ -115,12 +125,12 @@
       crew = shared.crew = BL.crew.create(shared);
       pilot.bind(shared);
       const avatar = crew.cavemen.get(picked.name);
-      const position = { x: 0, y: land.groundAt(0, 292), z: 292 };
+      const position = { x: 0, y: land.groundAt(0, 302), z: 302 };
       Object.assign(avatar.root.position, position);
       avatar.root.position.y += avatar.baseY;
       avatar.root.rotation.y = Math.PI;
       pilot.arrive(avatar);
-      pilot.navigate({ position, yaw: 0, pitch: 0.16, dist: 7 });
+      pilot.navigate({ position, yaw: 0, pitch: 0.1, dist: 10 });
     }
     remotes = BL.remotePlayers.create({ root, crew, fx, unarmed: true, visible: rec => BL.zoneMap.groupOf(rec.zone) === "btcu" });
     footsteps = BL.footsteps.create();
@@ -153,6 +163,7 @@
     light.shadowCenter.y = focus.y;
     light.shadowCenter.z = focus.z;
     light.time = light.windTime = elapsed;
+    land.updateFountain(elapsed, camera.position);
     // Canvas projects faces on the CPU. Bound its ground pass around the current view.
     if (canvasOnly) {
       const reach = Math.max(240, pilot.orbit.dist * 1.5);
@@ -207,6 +218,7 @@
       return true;
     },
     navigationLooking: () => !!pilot?.looking, navigationReturn: () => pilot?.endLook(),
-    controlsHelp: touch => pilot.controlsHelp(touch), controlsHelpHold: on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); }
+    controlsHelp: touch => BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch),
+    controlsHelpHold: on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); }
   });
 })();

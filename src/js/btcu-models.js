@@ -1,4 +1,4 @@
-// Survey masses for the walkthrough. A footprint and its collision come from the same row.
+// Campus assembly. The academic core and survey masses share the same walk and camera obstacles.
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene, M = BL.models;
@@ -11,8 +11,8 @@
     S.addChild(root, node);
     return node;
   };
-  const sign = (root, title, x, y, z, yaw, height) => {
-    const plate = BL.factoryModels.label(title, "", { height, keep: false });
+  const sign = (root, title, x, y, z, yaw, height, style = "plain") => {
+    const plate = BL.factoryModels.label(title, "", { height, style, keep: false });
     put(root, plate.back, x, y, z, yaw);
     put(root, plate.face, x, y, z, yaw);
   };
@@ -47,10 +47,10 @@
   function* buildSteps() {
     const land = yield* BL.btcuTerrain.buildSteps();
     const { root, groundAt, heightAt, slice } = land;
-    // Bucket the blockout's static obstacles. A walk step needs only its destination cell.
+    // Bucket the campus's static obstacles. A walk step needs only its destination cell.
     const blocks = new Map(), cell = (x, z) => Math.floor(x / 30) + Math.floor(z / 30) * 100;
-    const block = (x, z, w, d, top) => {
-      const item = { x, z, hw: w / 2, hd: d / 2, top };
+    const block = (x, z, w, d, top, round = false, roof = null) => {
+      const item = { x, z, hw: w / 2, hd: d / 2, top, round, roof };
       for (let i = Math.floor((x - w / 2 - 2) / 30); i <= Math.floor((x + w / 2 + 2) / 30); i++)
         for (let j = Math.floor((z - d / 2 - 2) / 30); j <= Math.floor((z + d / 2 + 2) / 30); j++) {
           const key = i + j * 100;
@@ -58,11 +58,16 @@
           blocks.get(key).push(item);
         }
     };
+    const covers = (b, x, z, r) => {
+      const dx = x - b.x, dz = z - b.z;
+      return b.round ? dx * dx + dz * dz < (b.hw + r) ** 2
+        : Math.abs(dx) < b.hw + r && Math.abs(dz) < b.hd + r;
+    };
     const solid = (x, z, radius, y) => {
       const list = blocks.get(cell(x, z));
       if (list) for (let i = 0; i < list.length; i++) {
         const b = list[i];
-        if (y < b.top && Math.abs(x - b.x) < b.hw + radius && Math.abs(z - b.z) < b.hd + radius) return b;
+        if (y < b.top && covers(b, x, z, radius) && (!b.roof || y < b.roof(x, z))) return b;
       }
       return null;
     };
@@ -76,7 +81,10 @@
       }
       return onBridge(x, z, r) || heightAt(x, z) >= WATER + 0.25;
     };
+    const core = new Set();
+    const updateFountain = yield* BL.btcuArchitecture.buildSteps({ root, groundAt, put, sign, block, slice, core });
     for (const [i, site] of sites.entries()) {
+      if (core.has(site)) continue;
       const [name, x, z, w, d, h] = site, y = groundAt(x, z);
       if (!h) {
         for (const a of [-1, 1]) for (const b of [-1, 1]) {
@@ -88,33 +96,15 @@
       const rise = Math.min(h * 0.52, w * 0.32);
       put(root, mass(w, h, d, colors[i % colors.length], rise), x, y, z);
       block(x, z, w, d, y + h + rise);
-      const east = x < -100, north = z > 400;
-      sign(root, name, east ? x + w / 2 + 0.4 : x, y + Math.min(h / 2, 7),
-        east ? z : z + (north ? -1 : 1) * (d / 2 + 0.4), east ? Math.PI / 2 : north ? Math.PI : 0, h > 16 ? 4.6 : 3.2);
+      const north = z > 400;
+      sign(root, name, x, y + Math.min(h / 2, 7),
+        z + (north ? -1 : 1) * (d / 2 + 0.4), north ? Math.PI : 0, h > 16 ? 4.6 : 3.2);
       yield* BL.buildTasks.pause(slice);
     }
     const span = bridge();
     for (const [x, z] of bridges) put(root, span, x, DECK, z, Math.PI / 4);
     const tennis = court();
     for (let i = 0; i < 4; i++) put(root, tennis, 623 + i * 22, groundAt(623 + i * 22, -164), -164);
-    // The fountain and four empty plinths mark the axes, without choosing any likenesses.
-    const fountain = M.merge(
-      M.lathe({ profile: [[11, 0], [11, 0.8], [0, 0.8]], color: "#dcc293", segments: 32 }),
-      M.lathe({ profile: [[10, 0.81], [0, 0.81]], color: "#60b8c4", segments: 32 }),
-      M.lathe({ profile: [[2, 0.8], [1, 3], [4, 3.8], [0, 3.8]], color: "#59978a", segments: 16 }));
-    put(root, fountain, 0, groundAt(0, 138), 138);
-    block(0, 138, 22, 22, groundAt(0, 138) + 4);
-    for (const x of [-49, 49]) for (const z of [74, 201]) {
-      put(root, box(4, 2, 4, "#d7bb93", 0, 1, 0), x, groundAt(x, z), z);
-      block(x, z, 4, 4, groundAt(x, z) + 2);
-    }
-    for (const x of [-9, 9]) {
-      put(root, mass(6, 12, 6, "#984535", 3), x, groundAt(x, 278), 278);
-      block(x, 278, 6, 6, groundAt(x, 278) + 15);
-    }
-    put(root, box(13, 3, 3, "#913f32", 0, 0, 0), 0, groundAt(0, 278) + 10, 278);
-    for (const side of [-1, 1]) sign(root, side > 0 ? "₿TCU" : "₿IFRÖST", 0, groundAt(0, 278) + 10,
-      278 + side * 1.6, side > 0 ? 0 : Math.PI, 2.5);
     // Low wayfinding boards on the verge, clear of the centre line and cycle loop.
     for (const [x, z, yaw, text] of [
       [8, 244, 0, "↑ Library    ↗ Gambit Hall"],
@@ -148,11 +138,25 @@
       }
       if ((n & 63) === 0) yield* BL.buildTasks.pause(slice);
     }
+    // Broadleaf avenue through the quad.
+    for (const x of [-19, 19]) for (const z of [32, 68, 93, 177, 199, 250, 268, 296]) {
+      if (!isPath(x, z, 6) && !solid(x, z, 4, -Infinity)) tree(x, z);
+    }
     const presets = {};
     for (const [name, [, x, z, dist]] of Object.entries(destinations)) {
       presets[name] = { target: { x, z, y: groundAt(x, z) }, yaw: -0.2, pitch: 0.82, dist };
     }
-    return { root, groundAt, walkable, solid, presets, tiles: land.tiles };
+    // Frame the three façades from their entrance paths. Waypoints stay at walking height.
+    Object.assign(presets.gate, { yaw: 0, pitch: 0.18, dist: 36 });
+    presets.gate.target.y += 6;
+    Object.assign(presets.fountain, { yaw: -0.24, pitch: 0.22 });
+    presets.fountain.target.z = 138;
+    presets.fountain.target.y += 2.4;
+    Object.assign(presets.library, { yaw: 0.12, pitch: 0.19, dist: 105 });
+    presets.library.target.y += 24;
+    Object.assign(presets.college, { yaw: Math.PI / 2 - 0.16, pitch: 0.28, dist: 158 });
+    presets.college.target.y += 11;
+    return { root, groundAt, walkable, solid, presets, updateFountain, tiles: land.tiles };
   }
   BL.btcuModels = { buildSteps };
 })();

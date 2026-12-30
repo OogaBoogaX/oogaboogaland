@@ -29,6 +29,7 @@
   ];
   const destinations = {
     gate: ["South Gate", 0, 278, 75], quad: ["Founders’ Quad", 0, 160, 185],
+    fountain: ["Quad fountain", 0, 153, 21],
     library: ["Great Library", 0, 23, 140], gambit: ["Gambit Hall", 120, 57, 108],
     college: ["College Hall", -114, 138, 175], ridge: ["North Ridge", 0, -484, 285],
     golf: ["Golf valley", -523, -52, 565], meadow: ["Disc golf meadow", -402, 354, 245],
@@ -62,6 +63,10 @@
   path(7, -18, 130, -8, 120, 8, 120, 18, 130, 18, 146, 8, 156, -8, 156, -18, 146, -18, 130);
   path(6, 0, 278, 158, 308, 225, 182);
   for (const z of [57, 219]) path(5, -128, z, -110, z);
+  for (const z of [97.5, 178.5]) {
+    path(4, -188, z, -110, z);
+    path(4, -183, z, -183, z - 9, -133, z - 9, -133, z + 9, -183, z + 9, -183, z);
+  }
   // Russet cycle loop joins both bridges and passes outside the academic core.
   path(8, 0, 278, -186, 305, -253, 243, -253, -46, -83, -84, 194, -84, 365, -111,
     501, -111, 560, -118, 578, -62, 717, 77, 761, 224, 759, 391, 705, 501, 449, 491, 451, 391);
