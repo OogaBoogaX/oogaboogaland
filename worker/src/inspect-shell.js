@@ -1,7 +1,7 @@
 // What the Inspector's two pages share (inspect-page.js at /inspect, topology-page.js at /topology): the palette and the
-// parts both draw, the appearance switch, the feed at /api/inspect/ws with its rows and log in `S`, and the wording of a
-// log line. Text for a page's own nonced style and script. A page defines `apply(msg)`, may set `onLost`, and calls
-// `connect()`.
+// parts both draw, the appearance switch, the feed at /api/inspect/ws with its rows and log in `S`, an object's plain
+// name, what counts as active or as a problem, and the wording of a log line. Text for a page's own nonced style and
+// script. A page defines `apply(msg)`, may set `onLost`, and calls `connect()`.
 import { STALE_MS } from "./inspector-logic.js";
 
 export const THEME_BOOT = String.raw`// The appearance this browser chose (System, Light or Dark; localStorage ooga-theme, which the World Map at /map
@@ -79,14 +79,59 @@ var label = function (key) { var i = key.indexOf(":"); return key.slice(i + 1) +
 var BUSY = { live: 1, running: 1, open: 1 };
 var STALE_MS = ${STALE_MS};
 
+var drawn = Object.create(null);
+// Writes a section only when it changed, and gives the keyboard back the button it was on.
+function put(id, html) {
+  if (drawn[id] === html) return false;
+  drawn[id] = html;
+  var el = $(id), at = document.activeElement, held = at && el.contains && el.contains(at) && at.getAttribute("data-focus");
+  el.innerHTML = html;
+  if (held) { var again = el.querySelector('[data-focus="' + held + '"]'); if (again) again.focus(); }
+  return true;
+}
+
+var NAMES = { island: "Central island", "island-hq": "HQ", arcade: "Ooga Arcade", "emberden-casino": "Ember Den casino", "emberden-aquarium": "Ember Den aquarium", "timechain-sphere": "Timechain Sphere", "dsb-studio": "DSB Studio" };
+var PLACES = { outside: "The Island", "byzantine-keep": "Valhodl", none: "Between scenes", "scene-transition": "Between scenes", lab: "EntropyLab", factory: "Lightning Factory", "bifrost.chamber": "₿IFRÖST chamber", "dsb-outside": "DSB Land" };
+var GAMES = { island: "Island world", keep: "Valhodl", poker: "Poker", blackjack: "Blackjack", "dsb-rescue": "DSB rescue", slots: "Slots", "ghost-hunt": "Ghost hunt" };
+var named = function (table, key) { return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key; };
+var serverName = function (name) { return /^island:\d+$/.test(name) ? "Island server " + name.slice(7) : named(NAMES, name); };
+var many = function (n, one, more) { return n + " " + (n === 1 ? one : more || one + "s"); };
+var pill = function (cls, text) { return '<span class="pill ' + cls + '">' + esc(text) + "</span>"; };
+// An object's name in plain words. The kinds with one table each go by the kind alone.
+function titleOf(row) {
+  if (row.cls === "Room") return serverName(row.name);
+  if (row.cls === "Worker") return "Worker edge";
+  var parts = row.name.split(":");
+  if (row.cls === "Audience") return parts[0] === "chat" ? "Hosted chat " + parts[1] : "Ooga Chat";
+  var kind = named(GAMES, parts[0]);
+  return (parts[0] === "poker" || parts[0] === "blackjack") && parts[1] ? kind + " " + parts[1].replace(/^(blackjack|table)-/, "table ") : kind;
+}
+
 // The Inspector marks busy rows stale on an alarm. Age them here too if the viewer loses its feed.
 function stale(row, t) {
   return row.status === "stale" || (BUSY[row.status] && t - row.lastSeen >= STALE_MS);
 }
+// In use now: heard from lately, and it has a connection or says it is at work. Wider than BUSY, which decides who may go
+// stale: Ooga Chat with people in it is active, and a quiet one is not a fault.
+function active(row, t) {
+  return !stale(row, t) && t - row.lastSeen < STALE_MS && (!!BUSY[row.status] || !!(row.state && row.state.sockets));
+}
+// What is wrong with one object by its own last report, as both pages list it. A silent one's other numbers are old.
+function problemsOf(row, t) {
+  var st = row.state || {}, c = st.crossing, list = [];
+  var add = function (cls, word, title, text) { list.push({ cls: cls, word: word, title: title, text: text }); };
+  if (stale(row, t)) { add("warn", "silent", "No word", "last reported " + dur(t - row.lastSeen) + " ago while busy"); return list; }
+  if (st.relay && !st.relay.ready) add("warn", "local only", "Site roster", "shows only its own players in Online Oogas");
+  if (c && c.failed + c.conflicts) add("warn", "look", "Arrivals", many(c.failed, "error") + ", " + many(c.conflicts, "conflict") + " since it woke");
+  if (row.failed) add("warn", "look", "Lost reports", many(row.failed, "report") + " never reached the Inspector");
+  if (st.draining) add("mute", "draining", "Draining", "takes no new arrivals");
+  if (st.players && (st.rows || []).length !== st.players) add("mute", "waiting", "No detail", "named " + (st.rows || []).length + " of its " + many(st.players, "player") + ", so what is shown of them is incomplete");
+  return list;
+}
 function statusPill(row, t) {
   if (stale(row, t)) return '<span class="pill warn">stale (' + esc(row.was || row.status) + ')</span>';
   if (!row.state) return '<span class="pill mute">unavailable</span>';
-  return '<span class="pill ' + (BUSY[row.status] ? "ok" : "mute") + '">' + esc(row.status) + "</span>";
+  return '<span class="pill ' + (active(row, t) ? "ok" : "mute") + '">' + esc(row.status) + "</span>";
 }
 
 function describe(e) {

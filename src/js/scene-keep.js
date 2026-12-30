@@ -12329,6 +12329,8 @@
     voiceZone: "byzantine-keep",
     // The halls' builders stay warm while the yard runs, and the yard's while the halls do.
     keeps: ["keephalls"],
+    // Its load leaves the most dead objects of any: have a phone's Safari collect them on the way (build-tasks.js).
+    collectsLoad: true,
     micKey: true,
     controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "3"], "Choose a weapon (1 to 3)"), BL.controlsHelp.row(["4"], "Teleport dice · again to switch"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },

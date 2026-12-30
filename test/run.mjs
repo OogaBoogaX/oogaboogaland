@@ -65287,6 +65287,32 @@ const buildSliceChecks = async () => {
   })();
   record("build slices: without a scheduler the next slice comes by message, never a timer, and lets a waiting event in between",
     slices.value === "built" && slices.timers === 0 && slices.seen.filter(x => x !== "event").join() === "0,1,2,3,4,5" && slices.seen.indexOf("event") < 6, JSON.stringify(slices));
+  // Regression: Valhodl's load peaked near 1.4 GB in a phone's Safari with some 900 MB of it dead objects. The runner asks
+  // the engine to collect by making buffers it never writes to; a pretend engine here says what has been collected.
+  const tidied = async ({ phone = true, webkit = true, collect = true, refuse = false, collects = () => {}, slices = 12, settle = false } = {}) => {
+    let now = 0, made = 0; const refs = [], log = [];
+    class Buffer { constructor(size) { made++; if (refuse) throw new RangeError("Out of memory"); this.byteLength = size; } }
+    class Ref { constructor() { this.gone = false; refs.push(this); } deref() { return this.gone ? undefined : {}; } }
+    const page = { performance: { now: () => now }, MessageChannel, ArrayBuffer: Buffer, WeakRef: Ref, matchMedia: () => ({ matches: phone }),
+      window: { BL: { models: { withScope: (_scope, work) => work() } } }, setTimeout: fn => { now += 4; setImmediate(fn); } };
+    if (webkit) page.GestureEvent = class {};
+    page.globalThis = page;
+    runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), page);
+    const tasks = page.window.BL.buildTasks;
+    if (settle) { await tasks.settle(); return { made, now }; }
+    const value = await tasks.run((function* () { for (let i = 0; i < slices; i++) { now += 40; log.push(made); collects(i, refs); yield; } return "built"; })(), "test", null, collect);
+    return { value, made, log };
+  };
+  const drop = (list) => { for (const r of list) r.gone = true; };
+  // A quick collection takes the second eight markers; the full one after it takes the first eight, and asking stops.
+  const full = await tidied({ collects: (i, refs) => { if (i === 4) drop(refs.slice(8, 16)); if (i === 7) drop(refs.slice(0, 8)); } });
+  const again = await tidied({ slices: 90, collects: (i, refs) => { if (i === 4) drop(refs.slice(0, 8)); } });
+  const never = await tidied({ settle: true }), off = [await tidied({ phone: false }), await tidied({ webkit: false }), await tidied({ collect: false }), await tidied({ phone: false, settle: true })];
+  const refused = await tidied({ refuse: true });
+  record("build slices: a phone's Safari is asked to collect until a full collection, then rests, and nothing else is asked",
+    full.value === "built" && full.log[7] > full.log[2] && full.made === full.log[8] && again.log[60] === again.log[6] && again.made > again.log[60]
+    && never.made > 0 && never.now >= 80 && never.now < 120 && off.every(r => r.made === 0) && refused.value === "built" && refused.made === 1,
+    JSON.stringify({ full: full.log, again: [again.log[6], again.log[60], again.made], never, off: off.map(r => r.made), refused: refused.made }));
 };
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.

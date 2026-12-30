@@ -289,7 +289,7 @@
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
-    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal);
+    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal, scenes[scope]?.collectsLoad);
     const { port1, port2 } = new MessageChannel();
     const advance = () => models.withScope(scope, () => steps.next());
     try {
@@ -661,7 +661,7 @@
       t.failed = error; t.ready = true; t.building = false; return true;
     }
     if (next === scenes.hub && parked.size) steps = restoreHub(steps);
-    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
+    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => next.collectsLoad && BL.buildTasks.settle()).then(() => {
       t.ready = true;
       t.entering = t.building = false;
     }, error => {
@@ -1324,7 +1324,7 @@
     if (first === scenes.hub && first.landscapeSteps) {
       try {
         mark("landscape-start");
-        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal);
+        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal, first.collectsLoad);
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
@@ -1362,7 +1362,7 @@
     if (first.buildSteps) {
       try {
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
-        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
         if (terrainFill && first === scenes.hub) {
           // The Worker has been building since before the landscape, so what is left of its build is shorter than
           // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
@@ -1375,7 +1375,7 @@
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
           BL.terrainCache.discard?.();
           if (!BL.terrain.hasIsland(terrainOptions)) {
-            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
+            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal, first.collectsLoad);
           }
         }
       } catch (error) {
@@ -1387,6 +1387,10 @@
         place = null;
         window.BL.hud.toast("That place could not be opened · here is the island");
       }
+      if (destroyed) { models.release(first.id, []); return; }
+    }
+    if (first.collectsLoad) {
+      await window.BL.buildTasks.settle();
       if (destroyed) { models.release(first.id, []); return; }
     }
     let uploadCPU = 0;
@@ -1402,7 +1406,7 @@
         if (step.done && !first.prepareEntryGeometrySteps) finish();
         else {
           active = null;
-          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal, first.collectsLoad);
           const beforeUpload = BL.buildTasks.cpu;
           const uploads = (function* () {
             yield;
@@ -1410,7 +1414,7 @@
             yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, slice, first.renderOpts?.crowdBatches);
             if (first.prepareEntryGeometrySteps) yield* first.prepareEntryGeometrySteps(slice);
           })();
-          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
           uploadCPU = BL.buildTasks.cpu - beforeUpload;
           finish();
         }
@@ -1434,7 +1438,7 @@
           if (first.id === "lab") yield;
           yield* renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
         })();
-        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal, first.collectsLoad);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }
