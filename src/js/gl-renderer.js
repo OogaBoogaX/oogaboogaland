@@ -6142,7 +6142,8 @@ void main() {
         const plain = compile(plainVS, chapel(unpainted(fragment)), plainUniforms);
         // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
         // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
-        const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
+        // It draws only roomOpaque records, whose fragments are never cut, so it needs no fragment work.
+        const own=rig ? [] : [compile(plainVS,"#version 300 es\nvoid main() {}",plainUniforms)];
         const solid = rig ? null : compile(plainVS, solidFragment(fragment), plainUniforms);
         if (solid) own.push(solid);
         sets.set(key,{...parent,mesh,plain,solid,plainDepth:own[0],own:[mesh,plain,...own]});
