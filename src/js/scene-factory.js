@@ -906,7 +906,7 @@
     M.ex = (p.x + q.x + r.x + u.x) / 4 - (M.ux * W + M.vx * H) / 2; M.ey = (p.y + q.y + r.y + u.y) / 4 - (M.uy * W + M.vy * H) / 2;
     M.ok = true;
     flow.paint();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = fx.overlayRatio;
     ctx.setTransform(M.ux * dpr, M.uy * dpr, M.vx * dpr, M.vy * dpr, M.ex * dpr, M.ey * dpr);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(flow.canvas, 0, 0);

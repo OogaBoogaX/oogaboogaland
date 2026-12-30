@@ -1234,14 +1234,15 @@ body[data-active-scene="raid"] #act {
 
 /* Ptero Flap's flight fills its whole screen, so in play its callouts stay off the glass: above it on a wide view
    (the glass spans 19% to 81% of the height), below it on a tall one, where scene-carnival.js's `retroView` fits the
-   4:3 glass to 92% of the width and lifts it 7%, so its foot sits at 43% of the height plus 34.5% of the width. */
+   4:3 glass to 92% of the width, or between the score's panels and the hint, and lifts it 7% where it can. */
 #carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
   top: 10%;
 }
 
 @media (max-aspect-ratio: 1/1) {
   #carnival[data-kind="flap"][data-phase="play"] .carnival-pop {
-    top: calc(43% + 34.5vw + 30px);
+    --half: min(34.5vw, 31%, 50% - 147px);
+    top: calc(max(43%, 160px + var(--half)) + var(--half) + 14px);
   }
 }
 
@@ -1471,12 +1472,16 @@ body[data-active-scene="raid"] #act {
   }
 
   #carnival[data-kind="pinball"] .carnival-combo {
-    top: calc(172px + var(--safe-top));
+    top: calc(136px + var(--safe-top));
     right: calc(10px + var(--safe-right));
   }
 
   .carnival-streak {
-    top: calc(174px + var(--safe-top));
+    top: calc(138px + var(--safe-top));
+  }
+
+  #carnival .race-hud {
+    top: calc(64px + var(--safe-top));
   }
 
   .carnival-pop {
@@ -1486,6 +1491,72 @@ body[data-active-scene="raid"] #act {
 
   .carnival-pop[data-big="true"] {
     font-size: 40px;
+  }
+}
+
+/* A phone on its side has no room under the machine, where the flippers, the claw's floor and a retro game's player
+   are: the button, its hint and the meter stand at the right, under the thumb, clear of a cabinet's glass. */
+@media (orientation: landscape) and (max-height: 480px) {
+  #carnival {
+    --dock: min(220px, 50vw - 42vh - 24px - var(--safe-right));
+  }
+
+  .carnival-act {
+    left: auto;
+    right: calc(12px + var(--safe-right));
+    bottom: calc(16px + var(--safe-bottom));
+    transform: none;
+    min-width: 0;
+    width: var(--dock);
+    padding: 0;
+    font-size: min(24px, var(--dock) * 0.16);
+  }
+
+  .carnival-act:active:not(:disabled) {
+    transform: translateY(4px);
+  }
+
+  #carnival:not([data-hockey-shared="true"]) .carnival-coach {
+    left: auto;
+    right: calc(12px + var(--safe-right));
+    bottom: calc(98px + var(--safe-bottom));
+    box-sizing: border-box;
+    width: var(--dock);
+    padding: 3px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 14px;
+    text-align: center;
+    text-wrap: balance;
+    white-space: normal;
+  }
+
+  .carnival-meter {
+    left: auto;
+    right: calc(12px + var(--safe-right));
+    bottom: calc(150px + var(--safe-bottom));
+    transform: none;
+    width: min(300px, 50vw - 30vh - 16px - var(--safe-right));
+  }
+
+  #carnival .race-hud-left {
+    left: calc(4px + var(--safe-left));
+  }
+
+  #carnival .carnival-scoreline {
+    gap: 6px;
+  }
+}
+
+/* The narrowest of them stacks the score over its best, so the panel ends beside the glass. */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 620px) {
+  #carnival .carnival-scores {
+    min-width: 0;
+  }
+
+  #carnival .carnival-scoreline {
+    flex-direction: column;
+    gap: 0;
   }
 }
 

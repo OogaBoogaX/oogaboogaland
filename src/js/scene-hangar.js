@@ -2111,7 +2111,7 @@
   const drawExtra = (ctx2d, project) => {
     remotes.drawNames(ctx2d, project);
     scene.sis.overlay(ctx2d, project);
-    scene.fire.overlay(ctx2d);
+    scene.fire.overlay(ctx2d, fx.overlayRatio);
     // Over everything: the hall's last frame, dissolving off the hangar's first; and the hangar's own, taken once drawn
     // as the Ooga walks out.
     BL.factoryWindow.still(ctx2d, walk.still);

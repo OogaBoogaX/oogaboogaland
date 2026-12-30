@@ -528,10 +528,10 @@
 
     // The presser's view: the blast's flash, then dim and dark at the edges while they are out, their eyelids drooping,
     // shut as the view comes back to them and opening as they come to, with a blink. Drawn last on the overlay, in its
-    // CSS pixels.
-    const overlay = (g) => {
+    // CSS pixels, `dpr` of its own to each.
+    const overlay = (g, dpr) => {
       if (!presser || t < AT.boom) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2), W = g.canvas.width / dpr, H = g.canvas.height / dpr, u = t - AT.boom, r = t - AT.result;
+      const W = g.canvas.width / dpr, H = g.canvas.height / dpr, u = t - AT.boom, r = t - AT.result;
       const out = t < AT.result ? ease((u - 0.3) / 0.9) : 1 - ease(r / 1.2);
       if (out > 0) {
         g.globalAlpha = out;

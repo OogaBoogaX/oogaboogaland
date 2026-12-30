@@ -524,6 +524,8 @@
       spawnParticle, burst, puff, clearParticles, say, sayAt, next, more, said, hush, speech: bubbleOf, zzzAt, damageNumber, showTicker, drawOverlay, warmVisibility, warmBlockers: visibility.warm, update: stepParticles, trimPool, reset, dispose, stats,
       // The overlay's projection without the scene's visibility gate, into one reused point (remote-players.js nameplates).
       projectRaw,
+      // The overlay's pixels to a CSS pixel, for a scene that sets a transform of its own on it and must put it back.
+      get overlayRatio() { return overlayRatio; },
       get inMotion() {
         return particles.length > 0 || damageCount > 0;
       }

@@ -1264,14 +1264,17 @@
   // ---- the retro screen -----------------------------------------------------------------------------------------
   // The view square onto a retro cabinet's glass, from as far out as lets the screen fill `RETRO_FILL_H` of the view's
   // height and at most `RETRO_FILL_W` of its width, so a phone held upright sees it nearly edge to edge; there the
-  // view drops a little (`RETRO_LIFT` of its height) so the screen rides above the action button. Allocation-free.
-  const RETRO_FILL_H = 0.62, RETRO_FILL_W = 0.92, RETRO_LIFT = 0.07, GLASS_Z = 0.006;
+  // view drops a little (`RETRO_LIFT` of its height) so the screen rides above the action button, but on a short one
+  // no further than leaves the glass under the score's panels (`RETRO_TOP` pixels), and from far enough back that it
+  // ends over the hint and the button (`RETRO_FOOT`). Allocation-free.
+  const RETRO_FILL_H = 0.62, RETRO_FILL_W = 0.92, RETRO_LIFT = 0.07, RETRO_TOP = 160, RETRO_FOOT = 134, GLASS_Z = 0.006;
   // The corners are set once a visit and kept in a plain array rather than a typed one: its numbers stay boxed, so
   // handing them to `renderer.project` every frame boxes none afresh.
   const GLASS = { cx: 0, cy: 0, cz: 0, nx: 0, ny: 0, nz: 0, ux: 0, uy: 0, uz: 0 }, CORNERS = Array.from({ length: 12 }, () => null);
   const retroView = () => {
     const aspect = renderer.size.width / renderer.size.height, t = 2 * Math.tan(camera.fov / 2);
-    const d = Math.max(S.h / (RETRO_FILL_H * t), S.w / (RETRO_FILL_W * t * aspect)), lift = aspect < 1 ? RETRO_LIFT * d * t : 0;
+    const fill = aspect < 1 ? Math.min(RETRO_FILL_H, Math.max(0.3, 1 - (RETRO_TOP + RETRO_FOOT) / renderer.size.height)) : RETRO_FILL_H;
+    const d = Math.max(S.h / (fill * t), S.w / (RETRO_FILL_W * t * aspect)), lift = aspect < 1 ? Math.min(RETRO_LIFT, 0.5 - RETRO_TOP / renderer.size.height - S.h / (2 * d * t)) * d * t : 0;
     LOOK.x = GLASS.cx - GLASS.ux * lift; LOOK.y = GLASS.cy - GLASS.uy * lift; LOOK.z = GLASS.cz - GLASS.uz * lift;
     EYE.x = LOOK.x + GLASS.nx * d; EYE.y = LOOK.y + GLASS.ny * d; EYE.z = LOOK.z + GLASS.nz * d;
   };
@@ -1289,7 +1292,7 @@
       // The outer cabinet presentation owns the glass. Its game fills the viewport without a second cabinet.
       const width = renderer.size.width, height = renderer.size.height, scale = Math.min(width / W, height / H);
       const w = W * scale, h = H * scale, x = (width - w) / 2, y = (height - h) / 2;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = fx.overlayRatio;
       SHOWN.x = x; SHOWN.w = w;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#080604"; ctx.fillRect(0, 0, width, height);
@@ -1305,7 +1308,7 @@
     const ex = (a.x + b.x + c.x + d.x) / 4 - (ux * W + vx * H) / 2, ey = (a.y + b.y + c.y + d.y) / 4 - (uy * W + vy * H) / 2;
     SHOWN.x = Math.min(a.x, c.x); SHOWN.w = Math.max(b.x, d.x) - SHOWN.x;
     // The glow canvas drawn so its screen lands on the screen, and its clear border fades out round it.
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), gx = crt.pad * W / crt.gw, gy = crt.pad * H / crt.gh, gw = W + 2 * gx, gh = H + 2 * gy;
+    const dpr = fx.overlayRatio, gx = crt.pad * W / crt.gw, gy = crt.pad * H / crt.gh, gw = W + 2 * gx, gh = H + 2 * gy;
     if (!paused) crt.glowCtx.drawImage(scr.canvas, crt.pad, crt.pad, crt.gw, crt.gh);
     ctx.setTransform(ux * dpr, uy * dpr, vx * dpr, vy * dpr, ex * dpr, ey * dpr);
     ctx.globalCompositeOperation = "lighter";
