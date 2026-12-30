@@ -177,8 +177,12 @@ export class SocketSeats {
           const old = row.anchor && JSON.parse(row.anchor);
           if (old?.length >= 7) kept = old.slice(4, 7);
         }
+        // Keep the save time for comparing reconnect notes. A window flight
+        // started earlier, at the last body sample on the HQ socket.
+        const anchor = [a[0], a[1], a[2], a[3], ...kept, now];
+        if (q.op === "socketHqExit" && a[1] < -1 && Number.isSafeInteger(q.poseAt)) anchor.push(Math.min(now, q.poseAt));
         const saved = sql.exec("update socket_home set anchor=? where id=? and home=? and token=? and revision=? and (source is null or source=?) returning id",
-          JSON.stringify([a[0], a[1], a[2], a[3], ...kept, now]), q.id, q.home, q.key, q.revision, source).toArray();
+          JSON.stringify(anchor), q.id, q.home, q.key, q.revision, source).toArray();
         return saved.length ? { ok: true } : no("stale");
       }
       if (q.op === "socketVerify" || q.op === "socketMove") {

@@ -48,6 +48,12 @@ test("rule: only cast tank capacity and elapsed recharge can restart a spent pac
   assert.equal(flight().j, 1);
   t.mock.timers.tick(250);
   assert.deepEqual(flight(), { j: 5, f: 25 });
+  // A pilot who starts rising in the first report after resting still
+  // gets the whole recharge, even if the report follows a quiet spell.
+  authority.place(p, { x: 0, y: 0, z: 0, yaw: 0 }, { fuel: 0, recovering: true });
+  t.mock.timers.tick(500);
+  p.y = .5;
+  assert.deepEqual(flight(), { j: 5, f: 25 });
 });
 
 test("regression: standing still on mainland props and bridge ends never drops the player through them", t => {
@@ -211,6 +217,62 @@ test("contract: the actual network client requests a named stop and angles, disc
   assert.equal(net.state.outsideCorrection.z, -15, "a blocked move still corrects during a reversal");
   net.setBody(null);
   assert.equal(net.state.outsideCorrection, null);
+});
+
+test("regression: a jet gliding out under the HQ lip keeps climbing past a clipped sample", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  // Space alone after leaving the east window. The page slides out before
+  // it rises, and one rounded sample catches the edge of a terrain cell.
+  const start = { x: 41.981, y: -9.144, z: .711, yaw: 0 };
+  authority.place(p, start, {});
+  authority.restore(p);
+  for (const [x, y, z] of [
+    [42.087, -8.986, .713], [42.514, -8.372, .72], [42.834, -7.85, .725],
+    [43.154, -7.35, .731], [43.367, -6.736, .734], [43.58, -6.122, .738],
+    [43.794, -5.438, .741], [44.114, -4.758, .747], [44.327, -4.144, .751]
+  ]) {
+    t.mock.timers.tick(100);
+    Object.assign(p, { x, y, z });
+    authority.pose(p, { j: 5 });
+    assert.ok(sweep(p.x, p.y, p.z, p.x, p.y, p.z, .3, 1.55));
+  }
+  assert.deepEqual([p.x, p.y, p.z], [44.327, -4.144, .751]);
+  assert.equal(sent.length, 0);
+});
+
+test("regression: free flight keeps momentum through short burns and batched poses while duels still correct", t => {
+  const { room, p, sent } = fixture(t);
+  const authority = movementAuthority(room, { ground, sweep, ray: rockClear });
+  // Actual 10 Hz samples from the hub. Hold, release and reapply Space.
+  const start = { x: .32, y: 8.22, z: 16, yaw: 0 };
+  function fly(fight, delay) {
+    p.sharedFight = fight;
+    authority.place(p, start, {});
+    authority.restore(p);
+    authority.pose(p, { j: 7 });
+    const heights = [8.904, 9.53, 10.059, 10.606, 11.254, 11.88, 12.409, 12.956, 13.604, 14.23, 14.759];
+    let last = 0;
+    for (let i = 0; i < heights.length; i++) {
+      const at = (i + 1) * 100;
+      const received = at < 300 ? at : Math.max(at, 300 + delay);
+      t.mock.timers.tick(received - last);
+      last = received;
+      p.x = start.x + (i + 1) * .64;
+      p.y = heights[i];
+      authority.pose(p, { j: i % 4 < 2 ? 3 : 7 });
+    }
+  }
+  let fuel;
+  for (const delay of [0, 300, 600]) {
+    fly(null, delay);
+    fuel ??= p.outsideAnchor.fuel;
+    assert.ok(Math.abs(p.outsideAnchor.fuel - fuel) < 1e-9);
+    assert.equal(p.y, 14.759);
+    assert.equal(sent.length, 0);
+  }
+  fly({ id: 1 }, 300);
+  assert.ok(sent.some(m => m.t === "outside-correction" && !m.turnOnly));
 });
 
 test("regression: flight around the rim sweeps both sides of a corner and pays for the detour (#1989)", t => {

@@ -27,6 +27,13 @@
     ctx.putImageData(image, 0, 0);
     return map;
   };
+  const clipMoonPhase = (ctx, radius, k) => {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2);
+    ctx.ellipse(0, 0, Math.max(0.001, Math.abs(k) * radius), radius, 0, Math.PI / 2, k >= 0 ? Math.PI * 1.5 : -Math.PI / 2, k < 0);
+    ctx.closePath();
+    ctx.clip();
+  };
   const CUBE_VIEWS = new Float32Array([1, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, -1, 0]);
   const ENVIRONMENT_SIZE = 64, ENVIRONMENT_GRID = 4;
   const DEFAULT_MATRIX_APERTURE = new Float32Array([2.5, 3, 0.5, 0]);
@@ -2630,11 +2637,11 @@
               // Canvas has no wave surface to hide the lower limb. Fade the
               // disc through the gradient as it crosses the same horizon.
               const rise = Math.min(1, 0.5 + moonHeight / (2 * MOON_RADIUS));
-              const moonAlpha = rise * rise * (3 - 2 * rise) * (0.3 + 0.7 * moonNight) * (1 - 0.24 * moonHaze);
+              const moonVisibility = rise * rise * (3 - 2 * rise) * (1 - 0.24 * moonHaze);
+              const moonAlpha = moonVisibility * (0.3 + 0.7 * moonNight);
               const phaseAngle = Math.atan2(-sy, sx);
               ctx.rotate(phaseAngle);
-              // One north-up texture, the same orientation for earthshine
-              // and sunlight. Only the phase clip turns with the sun.
+              // Only the phase clip turns with the sun. Keep the map north-up.
               BL.moonSurface.north(moonNorth, moon, opts.starMatrix);
               const northX = view[0] * moonNorth.x + view[4] * moonNorth.y + view[8] * moonNorth.z;
               const northY = view[1] * moonNorth.x + view[5] * moonNorth.y + view[9] * moonNorth.z;
@@ -2642,16 +2649,25 @@
               ctx.beginPath();
               ctx.arc(0, 0, radius, 0, Math.PI * 2);
               ctx.clip();
+              if (moonNight < 1 && k < 1) {
+                // Turn the clip to its complement to shade only the unlit side.
+                ctx.save();
+                ctx.rotate(Math.PI);
+                clipMoonPhase(ctx, radius, -k);
+                ctx.rotate(northAngle - Math.PI);
+                ctx.globalCompositeOperation = "multiply";
+                ctx.globalAlpha = 0.2 * moonVisibility * (1 - moonNight);
+                ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);
+                ctx.restore();
+              }
               ctx.globalCompositeOperation = "screen";
-              ctx.globalAlpha = moonNight * moonAlpha * (1 + facing) * 0.08;
-              ctx.rotate(northAngle);
-              ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);
-              ctx.rotate(-northAngle);
-              ctx.beginPath();
-              ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2);
-              ctx.ellipse(0, 0, Math.max(0.001, Math.abs(k) * radius), radius, 0, Math.PI / 2, k >= 0 ? Math.PI * 1.5 : -Math.PI / 2, k < 0);
-              ctx.closePath();
-              ctx.clip();
+              if (moonNight > 0) {
+                ctx.globalAlpha = moonNight * moonAlpha * (1 + facing) * 0.08;
+                ctx.rotate(northAngle);
+                ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);
+                ctx.rotate(-northAngle);
+              }
+              clipMoonPhase(ctx, radius, k);
               ctx.rotate(northAngle);
               ctx.globalAlpha = moonAlpha;
               ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);

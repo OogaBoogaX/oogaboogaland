@@ -11,6 +11,10 @@ requires #1487's collision surface and attack hooks. The numbered Room starts fr
 or from the player's signed note of their last spot (below), and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
+When several ordinary Ooga poses arrive together, the Room can spread a short interval
+of elapsed time over the queued steps. Travel and fuel use the same clock. A pilot
+taking off after a rest still gets the ground recharge. Each step keeps its own
+limits. Duels use the original receipt times and movement checks.
 The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
 edge of a tread. A grounded step of at most 60 cm can try a second route
 over a riser, with separate clearance for lift, traverse and settling. One pose at a walk or run
@@ -24,6 +28,9 @@ The mainland (`outside`) and its bridges and open air (`between`) share one move
 Every pose in either zone spends the same allowances. A flight back over the rim continues
 from the last accepted step. When the pilot slides around a cliff corner between samples,
 the Room can sweep both legs of the slide and charge their full horizontal length.
+When a jet slides out from under the rim and rises, the Room can check those moves
+in that order. If the pilot skims a cell, the public body can stay up to one radius
+lower for that sample, with both legs clear, while the pilot continues flying.
 The Room checks gravity on bridge and open-air poses and on its existing alarm for idle players.
 Both zones finish turns at rest. Only `outside` gets position corrections, landmark travel and combat authority.
 
@@ -59,7 +66,9 @@ The standard pack permits eight seconds of sustained thrust or sixteen seconds o
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
 allows a double jump or upward coast. The Room measures that reserve above the accepted
 height at the end of each powered interval. Releasing and immediately requesting thrust cannot compound
-that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
+that reserve. In free flight the Room accounts for the upward momentum a short burn
+restores as well as the height it gains. A gorilla needs solid geometry within the
+1.2 m wall approach to keep climbing.
 After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
 height under gravity, sweeping down to the first floor. Powered time extends the allowance.
 When the pilot hovers to fly a pet, idle power spends fuel to hold height without
@@ -83,9 +92,13 @@ recharge lock and landmark cooldown under the
 current account, seat token and travel revision. A lost reply keeps the original connection in place.
 The directory returns that position only when committing a move to the numbered home, including a retry
 after a lost welcome. A page that gets no welcome within 12 seconds closes that socket and retries
-with its usual backoff, preserving the arrival or resume key. An upstairs HQ exit keeps the last
-public pose, including a stop on the upper ramp or a flight past the window. A private pose
-selects only the nearer public doorway, whose landing and heading replace it. Fuel
+with its usual backoff, preserving the arrival or resume key. An HQ exit keeps the last
+public pose, including a stop on the upper ramp or a flight past the window. For a
+flight out of either HQ level the seat carries the last pose time alongside the save
+time. Only the first mainland pose can use the time spent switching sockets, up to
+the double jump allowance. The Room checks the whole path from the public opening
+and charges the pack for the climb. A private pose selects only the nearer public
+doorway, whose landing and heading replace it. Fuel
 and travel limits stay with the seat. Expiry removes the anchor.
 
 A page keeps its Ooga's spot across a reload (`src/js/visit-spot.js`), but the server cannot take a page's word

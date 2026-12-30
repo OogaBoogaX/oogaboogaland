@@ -2891,7 +2891,8 @@ void main() {
   vec3 rayX = dFdx(d), rayY = dFdy(d);
   vec3 moon = vec3(0.0), moonBright = vec3(0.0);
   if (moonDisc > 0.0 && aboveWater > 0.0) {
-    float moonOpacity = moonDisc * aboveWater * mix(0.3, 1.0, uStars) * (1.0 - 0.24 * moonHaze);
+    float moonVisibility = moonDisc * aboveWater * (1.0 - 0.24 * moonHaze);
+    float moonOpacity = moonVisibility * mix(0.3, 1.0, uStars);
     vec3 moonOffset = (d - uMoonDir * moonDot) / moonRadius;
     float moonDepth = sqrt(max(0.0, 1.0 - dot(moonOffset, moonOffset)));
     vec3 moonNormal = moonOffset - uMoonDir * moonDepth;
@@ -2909,10 +2910,12 @@ void main() {
     // out to the rim. Only the light travelling through low haze warms.
     float scatter = 2.0 * incidence / max(0.025, incidence - dot(terrain, uMoonDir));
     vec3 moonDay = moonTint * albedo * sqrt(mix(incidence, min(1.35, scatter), 0.68));
-    // The atmosphere is in front of both hemispheres. Earthshine adds a
-    // little cool light at night and vanishes into the daytime sky.
     vec3 earthshine = vec3(0.12, 0.15, 0.19) * albedo * earthPhase * uStars;
     moon = mix(earthshine, moonDay * (1.0 - col), moonLit) * moonOpacity;
+    // Shade the unlit side against the daylight sky. Fade the last sliver
+    // near full moon so the softened edge doesn't pick up a dark outline.
+    float shade = 0.2 * moonVisibility * (1.0 - uStars) * smoothstep(0.0, 0.03, earthPhase);
+    moon -= col * (1.0 - albedo * (0.7 + 0.2 * moonDepth)) * shade * (1.0 - moonLit);
     moonBright = moonDay * moonLit * moonOpacity * 0.06;
   }
   vec3 stars = vec3(0.0);

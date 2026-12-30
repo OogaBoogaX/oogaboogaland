@@ -378,10 +378,14 @@
     const key = outline ? ink + ch + ":outline" : ink + ch;
     if (quoteGlyphs.has(key)) return quoteGlyphs.get(key);
     const rows = BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g = geometry(), cell = 1 / 6, D = QUOTE_DEPTH;
-    const front = QUOTE_INKS[ink], side = front.map(c => Math.round(c * .42));
+    // The pile always faces the eye. Offset the back so the shaded sides still show against sunlit paths.
+    const banana = ink === "banana" ? AMMO_BANANA : null;
+    const front = banana ? hexToRgb(banana.ink.Y) : QUOTE_INKS[ink];
+    const side = banana ? hexToRgb(banana.ink.D) : front.map(c => Math.round(c * .42));
     const lit = (x, y) => x >= 0 && x < 5 && y >= 0 && y < rows.length && !!(rows[y] & (16 >> x));
     const quad = (pts, color, emissive) => {
-      const ids = pts.map(([x, y, z]) => pushVert(g, x, y, z));
+      const ids = pts.map(([x, y, z]) => pushVert(g, banana ? x - z * .28 : x, y, z));
+      if (banana) emissive = color === front ? banana.emissive.Y : banana.emissive.D;
       face(g, ids, color, { emissive });
       face(g, ids.slice().reverse(), color, { emissive });
     };
@@ -1399,7 +1403,7 @@
   );
   const IRON = "#3b3d42", RIVET = "#8a8f98", CRATE_PLANKS = ["#b07a42", "#a06c38", "#bc864c"];
   // The nine-pixel banana from the AK ammo meter's weapon-banana-glyph.
-  const AMMO_BANANA = { ink: { D: "#211b14", Y: "#ffd84a", G: "#789a3b" }, rows: [
+  const AMMO_BANANA = { ink: { D: "#211b14", Y: "#ffd84a", G: "#789a3b" }, emissive: { D: 0.25, Y: 0.65, G: 0.5 }, rows: [
     "DGD......", "DGD......", "DYYD.....", "DYYD.....", "DYYYD....",
     ".DYYYD...", ".DYYYYD..", "..DDYYYD.", "....DDDD."
   ] };

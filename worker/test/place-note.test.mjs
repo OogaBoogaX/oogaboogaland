@@ -268,6 +268,40 @@ test("rule: coming off an islet grants its public arrival and nothing more", asy
   assert.deepEqual([p.x, p.z], [start.x, start.z]);
 });
 
+test("regression: flying through an HQ window continues from the last HQ pose across the socket change", async t => {
+  const w = world(t, { ground, arrival, sweep, ray: rockClear });
+  w.env.DESTINATION_HQ = "1";
+  // Poses captured on the hub with W and Space held. The page keeps flying
+  // while HQ releases the seat and sends its latest pose on welcome.
+  for (const [zone, x, y, z, first, second] of [
+    ["hq", 42.087, -9.666, .713, [45.287, -6.248, .767], [45.927, -5.564, .778]],
+    ["hq-basement", 33.293, -20.552, 0, [36.6, -17.248, 0], [37.24, -16.564, 0]]
+  ]) {
+    const { room, p, ws } = await w.join(1);
+    assert.ok(await room.authority.depart(p));
+    assert.ok(await room.socketHome.move(p, "island-hq"));
+    Object.assign(p, { zone, x, y, z, yaw: 1.57, va: Date.now() });
+    t.mock.timers.tick(300);
+    assert.ok(await room.socketHome.exitHq(p));
+    t.mock.timers.tick(100);
+    assert.ok(await room.socketHome.move(p, room.islandName));
+    p.zone = "outside";
+    room.authority.restore(p);
+    assert.deepEqual([p.x, p.y, p.z], [x, y, z]);
+    for (const point of [first, second]) {
+      t.mock.timers.tick(100);
+      const [x, y, z] = point;
+      room.handleMessage(ws, JSON.stringify({ t: "pose", x, y, z, yaw: 1.57, j: 7 }));
+      assert.deepEqual([p.x, p.y, p.z], point, zone);
+    }
+    assert.ok(p.outsideAnchor.fuel < 1);
+    assert.ok(!ws.sent.some(m => m.t === "outside-correction" && !m.turnOnly));
+    room.handleMessage(ws, JSON.stringify({ t: "pose", x: p.x + 4, y: p.y, z: p.z, yaw: 1.57, j: 7 }));
+    assert.deepEqual([p.x, p.y, p.z], second, "the handoff allowance is spent once");
+    assert.equal(ws.sent.at(-1).t, "outside-correction");
+  }
+});
+
 test("regression: the first cached pose on return from a separate Sphere socket crosses the porch (#1989)", async t => {
   const w = world(t, { ground, arrival, sweep, ray: rockClear });
   w.env.DESTINATION_SPHERE = "1";

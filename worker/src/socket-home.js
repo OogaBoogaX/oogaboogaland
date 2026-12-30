@@ -111,7 +111,9 @@ export function socketHome(room) {
       const landing = room.constructor.propSurface.arrival("hq-exit", p);
       if (!landing) return false;
       const { x, y, z, yaw } = landing;
-      return (await seatCommand(room.env, { ...p.seat, op: "socketHqExit", anchor: [x, y, z, yaw] })).ok;
+      // The pilot keeps flying while the two sockets change over. Use HQ's
+      // receipt time for the last pose, before the departure RPCs began.
+      return (await seatCommand(room.env, { ...p.seat, op: "socketHqExit", anchor: [x, y, z, yaw], poseAt: p.va || p.seenAt })).ok;
     },
     async move(who, destination) {
       const s = who.seat;
@@ -120,11 +122,12 @@ export function socketHome(room) {
       if (!r.ok) return false;
       who.seat = { ...s, source: destination, revision: r.revision, until: r.expiresAt };
       if (room.authority && r.anchor && destination === room.islandName) {
-        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0, saved] = r.anchor;
+        const [x, y, z, yaw, fuel = 1, recovering = 0, nextTravel = 0, saved, windowAt] = r.anchor;
         // Retain the landing through a lost welcome. Once home, a later
         // accepted position on the page supersedes that departure.
         if (s.source === destination && who.placeAt > saved) return true;
         const a = room.authority.returned(who, { x, y, z, yaw }, { fuel, recovering: !!recovering, nextTravel });
+        if (s.source === "island-hq" && y < -1) a.windowAt = windowAt ?? saved;
         // The first cached pose precedes the zone message. Use the seat's
         // departure time for the same crossing check as an unsplit Sphere.
         if (s.source === "timechain-sphere") { room.authority.ashore(who, "sphere"); a.at = saved; }

@@ -6541,22 +6541,22 @@
     }
   };
   const updateClouds = () => setClouds(cloudNow());
-  // The same banana as the ammo meter, two voxels deep beside the gold digits.
+  // The same banana as the ammo meter, two voxels deep beside the matching digits.
   const pileBanana = models.cached(() => {
-    const { rows, ink } = hubModels.AMMO_BANANA, vox = models.makeVox();
+    const { rows, ink, emissive } = hubModels.AMMO_BANANA, vox = models.makeVox();
     vox.fill(0, rows[0].length - 1, 0, rows.length - 1, -2, -1, (x, y) => {
       const ch = rows[rows.length - 1 - y][x];
       return ch === "." ? null : "DYG".indexOf(ch);
     });
     return models.noShadow(models.voxelGeometry(vox, { unit: 1 / 7, palette: [ink.D, ink.Y, ink.G],
-      origin: { x: 0, y: -0.22, z: 0 }, emissive: { 0: 0.25, 1: 0.65, 2: 0.5 } }));
+      origin: { x: 0, y: -0.22, z: 0 }, emissive: [emissive.D, emissive.Y, emissive.G] }));
   });
   let pileTopY = 0;
   // The pile is at the origin. Only yaw follows the eye, even in a steep orbit or a first-person view.
   const buildPileCount = (parent) => {
     const board = createNode({ sightHidden: true }), fruit = createNode({ geometry: pileBanana() });
     const glyphs = {}, cells = Array.from({ length: 32 }, () => createNode({ visible: false }));
-    for (const ch of "0123456789.,-") glyphs[ch] = hubModels.quoteGlyph("flat", ch, true);
+    for (const ch of "0123456789.,-") glyphs[ch] = hubModels.quoteGlyph("banana", ch);
     const screen = { x: 0, y: 0, depth: 0 };
     addChild(board, fruit, ...cells);
     addChild(parent, board);

@@ -505,7 +505,10 @@ jump peak and deadline, travel cooldown, correction counter and update times in 
 private socket attachment. Corrections go to that socket alone. The attachment expires with the player
 record and its reconnect hold. When leaving a numbered island for a shared venue, the last accepted
 position, heading, fuel fraction, recharge lock and travel cooldown also accompany the
-private socket lease until its expiry or revocation.
+private socket lease until its expiry or revocation. When a player flies out of HQ,
+that lease includes the time HQ received the last pose, alongside the save time.
+The returning home uses it for the first movement check. The next saved departure
+replaces it, and it expires with the lease.
 On the mainland and on fixed support between islands, the Room also sends that position, heading, fuel, recharge lock,
 cooldown and the time to the player's own page as a signed note. The browser keeps the latest under the account's id
 (localStorage `oogaboogaland.place.<id>`, written when the page

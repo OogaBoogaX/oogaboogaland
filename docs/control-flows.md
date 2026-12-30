@@ -493,7 +493,7 @@ The carry right-click's targeted shoulder entry (`pickCarryTarget`) went with th
 
 ## Validation and play-test queue
 
-The gold 3D count above the hub pile and the Bananas panel display the same current donation value to two decimals. They share the panel's calculation and missing-price behavior. The count stays level as it turns toward the viewer and rises with the pile. Its value uses the existing shared price feed while the count or panel is in view. Clicking the pile opens the panel. Gameplay stock and donor receipt values retain their existing meanings.
+The 3D count above the hub pile and the Bananas panel display the same current donation value to two decimals. They share the panel's calculation and missing-price behavior. The count stays level as it turns toward the viewer and rises with the pile. Its value uses the existing shared price feed while the count or panel is in view. Clicking the pile opens the panel. Gameplay stock and donor receipt values retain their existing meanings.
 
 Earlier checkpoints used **wait** and left runtime verification pending. For the idle-arm twitch, the maintainer explicitly requested reproduction and regression testing. Its rig measurements and focused test results are recorded below; other play-test scenarios remain pending.
 
