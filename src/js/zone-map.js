@@ -122,7 +122,7 @@
     const sets = { "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) };
     // The prototype has no public route or World Map entry. Only an opted-in page
     // needs its local coordinate frames, including on the way back from ₿IFRÖST.
-    if (window.location && ["1", "btcu"].includes(new URLSearchParams(window.location.search).get("wip"))) {
+    if (scope.location?.search && ["1", "btcu"].includes(new URLSearchParams(scope.location.search).get("wip"))) {
       LANDS.btcu = "Bitcoin University";
       const campus = [];
       for (let col = -3; col <= 3; col++) for (let row = -2; row <= 2; row++) {
