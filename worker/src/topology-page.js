@@ -69,26 +69,10 @@ select { font: inherit; padding: 7px 14px; border-radius: 999px; border: 0; box-
 "use strict";
 ${SCRIPT}
 var SETTLE_MS = 5000, SLOW_MS = 3000, HOUR = 3600000, MOVE_MS = 1400;
-var NAMES = { island: "Central island", "island-hq": "HQ", arcade: "Ooga Arcade", "emberden-casino": "Ember Den casino", "emberden-aquarium": "Ember Den aquarium", "timechain-sphere": "Timechain Sphere", "dsb-studio": "DSB Studio" };
-var PLACES = { outside: "The Island", "byzantine-keep": "Valhodl", none: "Between scenes", "scene-transition": "Between scenes", lab: "EntropyLab", factory: "Lightning Factory", "bifrost.chamber": "₿IFRÖST chamber", "dsb-outside": "DSB Land" };
-var chosen = 0, crowds = new Map(), listed = [], drawn = Object.create(null);
-var named = function (table, key) { return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key; };
-var serverName = function (name) { return /^island:\d+$/.test(name) ? "Island server " + name.slice(7) : named(NAMES, name); };
+var chosen = 0, crowds = new Map(), listed = [];
 var placeOf = function (s) { return s.place || s.zone; };
 var isHome = function (name) { return /^island(:\d+)?$/.test(name); };
-var many = function (n, one, more) { return n + " " + (n === 1 ? one : more || one + "s"); };
-var pill = function (cls, text) { return '<span class="pill ' + cls + '">' + esc(text) + "</span>"; };
 var item = function (title, text, end) { return '<div class="item"><b>' + esc(title) + '</b><span class="meta">' + text + "</span>" + end + "</div>"; };
-
-// Writes a section only when it changed, and gives the keyboard back the button it was on.
-function put(id, html) {
-  if (drawn[id] === html) return false;
-  drawn[id] = html;
-  var el = $(id), at = document.activeElement, held = at && el.contains && el.contains(at) && at.getAttribute("data-focus");
-  el.innerHTML = html;
-  if (held) { var again = el.querySelector('[data-focus="' + held + '"]'); if (again) again.focus(); }
-  return true;
-}
 
 // Every account once, on the Room it reached last: two Rooms can both list a player as they cross.
 function gather(t) {
@@ -275,15 +259,8 @@ function renderHealth(g, t, moves) {
     if (p.s.held) list.push(item("Held seat", esc(p.s.login + " on " + serverName(p.room.name) + " · last heard " + dur(t - p.s.heard) + " ago"), pill("warn", "held")));
   });
   g.rooms.concat(g.games).forEach(function (row) {
-    var st = row.state || {}, c = st.crossing, name = row.cls === "Room" ? serverName(row.name) : row.name;
-    if (stale(row, t)) { list.push(item("No word", esc(name + " · last reported " + dur(t - row.lastSeen) + " ago while busy"), pill("warn", "stale"))); return; }
-    if (st.relay && !st.relay.ready) list.push(item("Site roster", esc(name + " shows only its own players in Online Oogas"), pill("warn", "local only")));
-    if (c && c.failed + c.conflicts) list.push(item("Arrivals", esc(name + " · " + many(c.failed, "error") + ", " + many(c.conflicts, "conflict") + " since it woke"), pill("warn", "look")));
-    if (st.draining) list.push(item("Draining", esc(name + " takes no new arrivals"), pill("mute", "draining")));
-    if (row.failed) list.push(item("Lost reports", esc(name + " · " + many(row.failed, "report") + " never reached the Inspector"), pill("warn", "look")));
-  });
-  g.partial.forEach(function (row) {
-    list.push(item("No detail", esc(serverName(row.name) + " named " + ((row.state.rows || []).length) + " of its " + many(row.state.players, "player") + ", so the map and the check above are incomplete"), pill("mute", "waiting")));
+    var name = row.cls === "Room" ? serverName(row.name) : row.name;
+    problemsOf(row, t).forEach(function (p) { list.push(item(p.title, esc(name + (/^(last|\d)/.test(p.text) ? " · " : " ") + p.text), pill(p.cls, p.word))); });
   });
   put("health", list.join("") || '<div class="empty">Nothing in the last hour.</div>');
 }

@@ -1,6 +1,7 @@
 // The Durable Object inspector's page (inspect.js serves it with a fresh nonce in place of __NONCE__). Plain HTML, one
 // style and one script, no requests but its socket to /api/inspect/ws: a snapshot of every object and the kept log,
-// then updates as objects report (inspector.js). Everything it shows arrived from the objects themselves, and its CPU
+// then updates as objects report (inspector.js). What needs a look comes first, then what is active, with the chosen
+// object's players, load, numbers and log beside the list; the quiet ones are folded away. Everything it shows arrived from the objects themselves, and its CPU
 // figures are the estimate cpu-model.js makes of their rates. Light or dark in the Hum app's palette, as /map is.
 import { CPU_MODEL } from "./cpu-model.js";
 import { SCRIPT, STYLE, THEME, THEME_BOOT } from "./inspect-shell.js";
@@ -15,30 +16,75 @@ export const PAGE = String.raw`<!doctype html>
 <script nonce="__NONCE__">
 ${THEME_BOOT}</script>
 <style nonce="__NONCE__">
-${STYLE}.card.busy { box-shadow: 0 0 0 1.5px var(--accent), 0 10px 28px -18px light-dark(rgba(20, 27, 45, 0.14), rgba(0, 0, 0, 0.5)); }
-.card.stale { box-shadow: 0 0 0 1.5px var(--warn), 0 10px 28px -18px light-dark(rgba(20, 27, 45, 0.14), rgba(0, 0, 0, 0.5)); }
-.card h3 { margin: 0; padding: 12px 16px; font: 600 15px var(--mono); display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+${STYLE}button { font: inherit; }
+.look, .list { background-color: var(--card); background-image: var(--card-img); box-shadow: var(--shadow-card); border-radius: 16px; overflow: hidden; }
+/* One height however many problems there are, so what is below never moves. */
+#look { height: 204px; overflow: auto; }
+.list + .list { margin-top: 14px; }
+.list h3 { margin: 0; padding: 9px 14px; font-size: 12px; color: var(--soft); border-bottom: 1px solid var(--line); }
+.row { width: 100%; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; display: grid; align-items: center; gap: 4px 14px; }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--accent-halo); }
+.row:focus-visible { outline-offset: -2px; }
+.row[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.row b { font-weight: 600; overflow-wrap: anywhere; }
+.row small { display: block; color: var(--soft); font-size: 12px; overflow-wrap: anywhere; }
+.row[aria-pressed="true"] small { color: var(--ink); }
+.row.obj { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 84px; }
+.row.obj .pill { margin-left: 6px; }
+.row.obj .track { margin-top: 5px; }
+.row.issue { grid-template-columns: minmax(0, 1fr) auto; }
+.row.issue .meta { grid-column: 1 / -1; grid-row: 2; color: var(--soft); font-size: 13px; }
+.row.small { grid-template-columns: minmax(0, 1fr) auto; padding: 6px 14px; }
+.row.small .meta { color: var(--soft); font-size: 12px; }
+.track { height: 6px; background: var(--accent-soft); border-radius: 3px; overflow: hidden; }
+.row[aria-pressed="true"] .track { background: var(--card); }
+.fill { height: 100%; background: var(--accent); } .fill.warn { background: var(--warn); } .fill.bad { background: var(--bad); }
+.board { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; margin-top: 30px; }
+.board h2 { margin-top: 0; } .board h2.next { margin-top: 24px; }
+#lists { grid-column: 1; grid-row: 1; }
+#quiet:not(:empty) { margin-top: 10px; }
+.more { margin-top: 16px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--field); color: var(--ink); box-shadow: var(--shadow-pill); font-weight: 600; cursor: pointer; }
+#panel { grid-column: 2; grid-row: 1; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+#head { padding: 14px 16px 4px; }
+#head h3 { margin: 0; font-size: 18px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#head p { margin: 4px 0; color: var(--soft); font-size: 12.5px; overflow-wrap: anywhere; }
+#head .issues { margin: 8px 0 4px; padding: 0; list-style: none; font-size: 13px; }
+#head .issues li { margin: 4px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 14px 12px; border-bottom: 1px solid var(--line); }
+.tabs button { padding: 5px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-size: 13px; font-weight: 600; cursor: pointer; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+#body .log { box-shadow: none; border-radius: 0; background: none; }
+#body .line { grid-template-columns: 64px 64px 1fr; }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; } .tile { padding: 8px 12px; } .tile b { font-size: 19px; } }
+details { margin-top: 26px; }
+summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
+details .tiles { margin: 12px 0; }
+.card h3 { margin: 0; padding: 12px 16px; font: 600 15px var(--mono); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .fields { padding: 10px 16px; font-family: var(--mono); font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; }
 .fields dt { color: var(--soft); } .fields dd { margin: 0; overflow-wrap: anywhere; }
-.bars { padding: 4px 16px 12px; display: grid; gap: 7px; }
+.bars { padding: 12px 16px; display: grid; gap: 7px; }
 .bar { font-size: 12px; } .bar .t { display: flex; justify-content: space-between; color: var(--soft); font-family: var(--mono); gap: 8px; }
-.bar .track { height: 6px; background: var(--accent-soft); border-radius: 3px; overflow: hidden; } .bar .fill { height: 100%; background: var(--accent); }
-.bar .fill.warn { background: var(--warn); } .bar .fill.bad { background: var(--bad); }
 .bar.cpu .t span:first-child { color: var(--accent-text); font-weight: 600; }
-.foot { padding: 8px 16px; border-top: 1px solid var(--line); color: var(--soft); font-size: 12px; }
-.room { margin: 16px 0 24px; }
-.room h3 { margin: 0; font: 600 15px var(--mono); overflow-wrap: anywhere; }
 .sample { margin: 4px 0 10px; color: var(--soft); font-size: 13px; }
-.zones { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
-.zone { background-color: var(--card); background-image: var(--card-img); box-shadow: var(--shadow-card); border-radius: 16px; overflow: hidden; }
-.zone h4 { margin: 0; padding: 9px 14px; font: 600 13px var(--mono); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+.zone h4 { margin: 0; padding: 9px 14px; font: 600 13px var(--mono); border-bottom: 1px solid var(--line); background: var(--field); display: flex; justify-content: space-between; }
+.zone h4 small { color: var(--soft); font-weight: 400; }
 .sock { padding: 7px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
-.sock:last-child { border-bottom: 0; }
 .sock.you { background: var(--you); }
 .sock.moved { animation: moved 3s ease-out; }
 @keyframes moved { from { background: var(--accent-soft); } }
 .sock .who { font-weight: 600; font-family: var(--mono); }
 .sock .meta { color: var(--soft); }
+/* One column: the wrappers step aside, so the panel can sit under the row it belongs to (place() numbers them). */
+@media (max-width: 860px) {
+  .board { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  #lists, #live, #quiet, .list { display: contents; }
+  #lists .row, #lists .list h3 { background-color: var(--card); }
+  #lists .row[aria-pressed="true"] { background-color: var(--accent-soft); }
+  .more { margin: 14px 0; align-self: flex-start; }
+  #panel { position: static; max-height: none; margin: 6px 0 14px; }
+}
 </style>
 </head>
 <body>
@@ -46,27 +92,38 @@ ${STYLE}.card.busy { box-shadow: 0 0 0 1.5px var(--accent), 0 10px 28px -18px li
   <header><div class="head"><h1>Durable Objects · Ooga Booga Land</h1><span id="feed" class="pill mute">Connecting</span></div>
     <div class="head"><a href="/topology">Topology</a>${THEME}</div></header>
   <section class="tiles" id="tiles"></section>
-  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players. Connected accounts exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes holds and extra seats reserved for incoming players.</p>
-  <section id="authorities" hidden>
-    <h2>Staging membership and seats</h2>
-    <div class="controls"><button id="read-owners" type="button">Read owner counts</button><span id="read-age" class="sample"></span></div>
-    <div class="cards" id="owners"></div>
-  </section>
-  <h2>Objects</h2>
-  <section class="cards" id="cards"></section>
-  <h2>Room players by zone</h2>
-  <section id="zones"></section>
+  <div class="board" id="board">
+    <div id="lists">
+      <h2 id="look-title">Needs a look</h2>
+      <section class="look" id="look" aria-labelledby="look-title"></section>
+      <h2 id="live-title" class="next">Active now</h2>
+      <div id="live"></div>
+      <button type="button" class="more" id="more" aria-expanded="false" aria-controls="quiet"></button>
+      <div id="quiet"></div>
+    </div>
+    <section class="look" id="panel" aria-label="Chosen object"><div id="head"></div><div class="tabs" id="tabs"></div><div id="body"></div></section>
+  </div>
   <h2>Log</h2>
   <div class="controls">
     <input type="search" id="filter" placeholder="Filter by login, zone or kind" aria-label="Filter the log">
     <label><input type="checkbox" id="drops"> Drops and failures only</label>
   </div>
   <section class="log" id="log"></section>
-  <p class="note">Each object reports what it is doing to the Inspector, so this is the app's view, not Cloudflare's. An object only appears once it has reported since this was turned on. Sleep is inferred: a wake is the object's constructor running, and one that wakes with fewer sockets than it reported closed them while it slept or was reset. Rates are averaged since the object's previous report (every second while this page is open, every four minutes otherwise). Busy objects that go quiet for 5 minutes are marked stale. The log keeps the last 500 lines for 24 hours. Estimated CPU is a model, not a measurement: each message in costed at 1/600 s and each send out at 1/1000 s of the object's one thread, from Cloudflare's published throughput for a Durable Object (the World Map at /map shows the same). Measured CPU, memory and billing: the Cloudflare dashboard's Durable Objects metrics.</p>
+  <details id="authorities" hidden>
+    <summary>Staging membership and seats</summary>
+    <div class="controls"><button id="read-owners" type="button" class="more">Read owner counts</button><span id="read-age" class="sample"></span></div>
+    <div class="cards" id="owners"></div>
+  </details>
+  <details>
+    <summary>About these numbers</summary>
+    <section class="tiles" id="counts"></section>
+    <p class="sample">Counts use each object’s latest report and exclude silent ones. Room accounts include held players. People connected exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes holds and extra seats reserved for incoming players.</p>
+  <p class="note">Each object reports what it is doing to the Inspector, so this is the app's view, not Cloudflare's. An object only appears once it has reported since this was turned on. Sleep is inferred: a wake is the object's constructor running, and one that wakes with fewer sockets than it reported closed them while it slept or was reset. Rates are averaged since the object's previous report (every second while this page is open, every four minutes otherwise). An object is active when it has reported in the last 5 minutes and has a connection or says it is at work. One that said it was busy and then went quiet for 5 minutes is silent, and is listed under Needs a look. The rest are quiet. The log keeps the last 500 lines for 24 hours. Estimated CPU is a model, not a measurement: each message in costed at 1/600 s and each send out at 1/1000 s of the object's one thread, from Cloudflare's published throughput for a Durable Object (the World Map at /map shows the same). Measured CPU, memory and billing: the Cloudflare dashboard's Durable Objects metrics.</p>
+  </details>
 </main>
 <script nonce="__NONCE__">
 "use strict";
-${SCRIPT}S.previous = new Map();
+${SCRIPT}S.previous = new Map(); S.open = ""; S.auto = true; S.tab = "players"; S.quiet = false;
 var CPU = ${JSON.stringify(CPU_MODEL)};
 
 // The estimated CPU of an object's messages in and sends out a second (cpu-model.js), against its one thread.
@@ -75,9 +132,10 @@ function cpuBar(r) {
   return bar("est. CPU", ms, CPU.budgetMs, "≈ " + num(ms, ms < 10 ? 1 : 0) + " ms/s of " + CPU.budgetMs + " · " + num(ms / CPU.budgetMs * 100, 1) + "% · estimate").replace('class="bar"', 'class="bar cpu"');
 }
 
-function bar(name, value, max, text) {
+// A steady bar is meant to be full, so it takes no warning colour.
+function bar(name, value, max, text, steady) {
   var pct = max > 0 && value >= 0 ? Math.min(100, value / max * 100) : 0;
-  var cls = pct >= 85 ? " bad" : pct >= 60 ? " warn" : "";
+  var cls = steady ? "" : pct >= 85 ? " bad" : pct >= 60 ? " warn" : "";
   return '<div class="bar"><div class="t"><span>' + esc(name) + '</span><span>' + esc(text) + '</span></div><div class="track"><div class="fill' + cls + '" data-w="' + pct.toFixed(1) + '"></div></div></div>';
 }
 function fields(list) {
@@ -151,7 +209,7 @@ function roomCard(row) {
   var used = seats ? seats.occupied : st.players;
   var bars = cpuBar(r) + bar(seats ? "admission" : "player records", used, st.maxPlayers, num(used) + " / " + num(st.maxPlayers))
     + bar("messages in", r.in || 0, L.requestsPerSecond, num(r.in, 1) + "/s of ~" + L.requestsPerSecond)
-    + bar("snapshots", r.snapshots || 0, st.tickHz, num(r.snapshots, 1) + " of " + st.tickHz + " Hz · worst " + num(pk.late) + " ms late")
+    + bar("snapshots", r.snapshots || 0, st.tickHz, num(r.snapshots, 1) + " of " + st.tickHz + " Hz · worst " + num(pk.late) + " ms late", true)
     + bar("sent", r.out || 0, L.requestsPerSecond * 4, num(r.out, 1) + " msg/s · " + num((r.outBytes || 0) / 1024, 1) + " KB/s")
     + bar("npc frames in", r.npc || 0, 20, num(r.npc, 1) + "/s · relayed " + num(r.npcOut, 1) + "/s · " + num((r.npcBytes || 0) / 1024, 1) + " KB/s of the sent")
     + bar("pulled voices", st.maxPulled || 0, st.pullCap, (st.pulled || 0) + " total · max " + (st.maxPulled || 0) + " / " + st.pullCap)
@@ -159,14 +217,14 @@ function roomCard(row) {
     + (st.attachMax !== undefined ? bar("attachment JSON", st.attachMax, L.attachmentBytes, num(st.attachMax / 1024, 1) + " / " + (L.attachmentBytes / 1024) + " KB") : "")
     + bar("sfu", sfuAvg, 5000, num(r.sfu, 2) + " calls/s · avg " + num(sfuAvg) + " ms · worst " + num(pk.sfuMax) + " ms · " + num(r.sfuFail, 2) + " failed/s")
     + bar("voice requests", r.voiceRefused || 0, Math.max(r.voiceOps || 0, 0.01), num(r.voiceOps, 2) + "/s · " + num(r.voiceRefused, 2) + " refused/s");
-  return body + '<div class="bars">' + bars + "</div>";
+  return { fields: body, bars: bars };
 }
 function gameCard(row) {
   var st = row.state || {}, r = row.rates || {}, pk = row.peaks || {};
-  return fields([["running", st.running ? "yes" : "no"], ["ticks", num(r.ticks, 1) + "/s · worst " + num(pk.late) + " ms late"],
-    ["last save", st.savedAt ? dur(now() - st.savedAt) + " ago" : "—"], ["reports lost", row.failed || 0]])
-    + '<div class="bars">' + cpuBar(r) + bar("sockets", st.sockets, st.maxSockets, (st.sockets || 0) + " / " + st.maxSockets)
-    + bar("messages in", r.in || 0, S.limits.requestsPerSecond, num(r.in, 1) + "/s") + "</div>";
+  return { fields: fields([["running", st.running ? "yes" : "no"], ["ticks", num(r.ticks, 1) + "/s · worst " + num(pk.late) + " ms late"],
+    ["last save", st.savedAt ? dur(now() - st.savedAt) + " ago" : "—"], ["reports lost", row.failed || 0]]),
+    bars: cpuBar(r) + bar("sockets", st.sockets, st.maxSockets, (st.sockets || 0) + " / " + st.maxSockets)
+    + bar("messages in", r.in || 0, S.limits.requestsPerSecond, num(r.in, 1) + "/s") };
 }
 // Ooga Chat's audience (#669): one object for both zones, its counts and caps, and the media cleanup it owes.
 function audienceCard(row) {
@@ -192,29 +250,127 @@ function audienceCard(row) {
     + bar("sfu", sfuAvg, 5000, num(r.sfu, 2) + " calls/s · avg " + num(sfuAvg) + " ms · worst " + num(pk.sfuMsMax) + " ms · " + num(fails, 2) + " failed/s (" + num(r.sfu429, 2) + " 429)")
     + bar("media cleanup", cl.jobs || 0, 64, (cl.jobs || 0) + " / 64 · oldest " + dur(cl.oldestMs || 0) + " · " + num(r.cleanupExpired, 3) + " given up/s")
     + bar("media requests", r.mediaRefused || 0, Math.max((r.media || 0) + (r.mediaRefused || 0) + (r.mediaBusy || 0), 0.01), num(r.media, 2) + "/s · " + num(r.mediaBusy, 2) + " busy/s · " + num(r.mediaRefused, 2) + " refused/s");
-  return body + '<div class="bars">' + bars + "</div>";
+  return { fields: body, bars: bars };
 }
-function edgeCard(row) {
-  var since = now() - 3600000, n = 0;
-  for (var i = 0; i < S.events.length; i++) if (S.events[i].key === row.key && S.events[i].at >= since) n++;
-  return fields([["refusals, last hour", n]]);
+// An object's lines of the last hour, of one kind or of any.
+function lately(row, kind) {
+  var since = now() - 3600000;
+  return S.events.filter(function (e) { return e.key === row.key && e.at >= since && (!kind || e.kind === kind); }).length;
+}
+function edgeCard(row) { return { fields: fields([["refusals, last hour", lately(row)]]), bars: "" }; }
+
+var CPU_LOOK = 60, SEATS_LOOK = 85, RANK = { bad: 0, warn: 1, mute: 2 };
+// The share of its one thread an object's messages should cost it, or null for one that does not count them.
+function cpuShare(row) {
+  var r = row.rates || {};
+  return r.in === undefined && r.out === undefined ? null : ((r.in || 0) * CPU.inMs + (r.out || 0) * CPU.outMs) / CPU.budgetMs * 100;
+}
+// How full an object is: people or connections, the seats they take and how many there are.
+function crowd(row) {
+  var st = row.state || {}, seats = st.seats;
+  if (row.cls === "Room") return { n: seats ? seats.connected : st.players, what: "people", used: seats ? seats.occupied : st.players, max: st.maxPlayers, of: "seats" };
+  var n = row.cls === "Audience" ? st.connections : st.sockets;
+  return { n: n, what: "connected", used: n, max: row.cls === "Audience" ? (st.limits || {}).connections : st.maxSockets, of: "places" };
+}
+// The shared checks, and the strain only this page weighs, worst first.
+function look(row, t) {
+  var list = problemsOf(row, t), c = crowd(row), cpu = cpuShare(row), r = row.rates || {}, n;
+  if (stale(row, t)) return list;
+  if (row.cls === "Worker") { n = lately(row); return n ? [{ cls: "warn", word: "refused", title: "Refused at the door", text: many(n, "refusal") + " in the last hour" }] : []; }
+  if (c.max > 0 && c.used / c.max * 100 >= SEATS_LOOK) list.push({ cls: c.used >= c.max ? "bad" : "warn", word: c.used >= c.max ? "full" : "nearly full", title: "Seats", text: c.used + " of " + c.max + " " + c.of + " taken" });
+  if (cpu >= CPU_LOOK) list.push({ cls: cpu >= 85 ? "bad" : "warn", word: "busy", title: "Load", text: "estimated CPU at " + num(cpu) + "% of its one thread" });
+  n = row.cls === "Room" ? lately(row, "voice-fail") : 0;
+  if (n) list.push({ cls: "warn", word: "voice", title: "Voice", text: many(n, "failed voice call") + " in the last hour" });
+  n = (r.sfu429 || 0) + (r.sfu5xx || 0) + (r.sfu4xx || 0) + (r.sfuTimeout || 0);
+  if (n) list.push({ cls: "warn", word: "voice", title: "Voice", text: "voice calls are failing, " + num(n, 2) + " a second" });
+  return list.sort(function (a, b) { return RANK[a.cls] - RANK[b.cls]; });
 }
 
-function renderCards(rows, t) {
-  if (!rows.length) { $("cards").innerHTML = '<div class="empty">No object has reported yet.</div>'; return; }
-  var html = "";
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    var inner = row.cls === "Worker" ? edgeCard(row) : !row.state ? '<div class="empty">State unavailable.</div>'
-      : row.cls === "Room" ? roomCard(row) : row.cls === "GameHost" ? gameCard(row) : audienceCard(row);
-    html += '<article class="card' + (stale(row, t) ? " stale" : BUSY[row.status] ? " busy" : "") + '"><h3><span>' + esc(label(row.key)) + "</span>" + statusPill(row, t) + "</h3>" + inner
-      + '<div class="foot">seen ' + dur(t - row.lastSeen) + " ago · known for " + dur(t - row.firstSeen)
-      + (row.wakes ? " · woke " + row.wakes + "×, last after " + dur(row.slept) + " asleep" : "") + (row.version ? " · version " + esc(row.version.slice(0, 8)) : "") + "</div></article>";
+function opens(row, kind, cls) {
+  return '<button type="button" class="row ' + cls + '" data-open="' + esc(row.key) + '" data-focus="' + kind + ":" + esc(row.key) + '" aria-pressed="' + (row.key === S.open) + '">';
+}
+// The object's own name, where the plain one hides it.
+function raw(row) { return titleOf(row) === row.name ? "" : "<small>" + esc(row.name) + "</small>"; }
+function objectRow(row, issues) {
+  var c = crowd(row), cpu = cpuShare(row), worst = issues[0];
+  var level = cpu >= 85 ? " bad" : cpu >= CPU_LOOK ? " warn" : "";
+  return opens(row, "row", "obj") + "<span><b>" + esc(titleOf(row)) + "</b>" + (worst ? pill(worst.cls, worst.word) : "") + raw(row) + "</span>"
+    + "<span><b>" + esc(num(c.n) + " " + (c.what === "people" && c.n === 1 ? "person" : c.what)) + "</b><small>" + esc((c.what === "people" ? num(c.used) + " of " : "of ") + num(c.max) + " " + c.of) + "</small></span>"
+    + (cpu === null ? "<span><small>no CPU estimate</small></span>" : "<span><small>CPU ≈ " + num(cpu, cpu < 10 ? 1 : 0) + '%</small><div class="track"><div class="fill' + level + '" data-w="' + Math.min(100, cpu).toFixed(1) + '"></div></div></span>')
+    + "</button>";
+}
+// Widths through the style object: the content policy allows no style attributes.
+function widths(id) {
+  var fills = $(id).querySelectorAll("[data-w]");
+  for (var i = 0; i < fills.length; i++) fills[i].style.width = fills[i].getAttribute("data-w") + "%";
+}
+
+var GROUPS = [["Servers", "Room"], ["Games", "GameHost"], ["Chat", "Audience"]];
+function renderLists(rows, t) {
+  var issues = [], live = [], quiet = [], html = "";
+  rows.forEach(function (row) {
+    var found = look(row, t);
+    if (found.length) issues.push({ row: row, found: found });
+    if (active(row, t)) live.push({ row: row, issues: found }); else if (!stale(row, t)) quiet.push(row);
+  });
+  issues.sort(function (a, b) { return RANK[a.found[0].cls] - RANK[b.found[0].cls]; });
+  if (!S.open || (S.auto && !S.objects.has(S.open))) {
+    // Something draining or still sending its detail is no reason to open it.
+    var first = issues.filter(function (x) { return x.found[0].cls !== "mute"; })[0] || live[0];
+    S.open = first ? first.row.key : ""; S.auto = true;
   }
-  $("cards").innerHTML = html;
-  // Widths through the style object: the content policy allows no style attributes.
-  var fills = $("cards").querySelectorAll("[data-w]");
-  for (var j = 0; j < fills.length; j++) fills[j].style.width = fills[j].getAttribute("data-w") + "%";
+  put("look-title", "Needs a look · " + issues.length);
+  put("look", issues.map(function (x) {
+    return opens(x.row, "look", "issue") + "<b>" + esc(titleOf(x.row)) + '</b><span class="meta">' + esc(x.found.map(function (p) { return p.title + ": " + p.text; }).join(" · ")) + "</span>" + pill(x.found[0].cls, x.found[0].word) + "</button>";
+  }).join("") || '<div class="empty">' + (rows.length ? "Nothing needs a look." : "No object has reported yet.") + "</div>");
+  GROUPS.forEach(function (g) {
+    var mine = live.filter(function (x) { return x.row.cls === g[1]; });
+    if (mine.length) html += '<div class="list"><h3>' + g[0] + " · " + mine.length + "</h3>" + mine.map(function (x) { return objectRow(x.row, x.issues); }).join("") + "</div>";
+  });
+  put("live-title", "Active now · " + live.length);
+  if (put("live", html || '<div class="list"><div class="empty">Nothing is active.</div></div>')) widths("live");
+  $("more").hidden = !quiet.length;
+  put("more", (S.quiet ? "Hide" : "Show") + " quiet objects · " + quiet.length);
+  $("more").setAttribute("aria-expanded", String(!!S.quiet));
+  put("quiet", S.quiet && quiet.length ? '<div class="list">' + quiet.map(function (row) {
+    return opens(row, "quiet", "small") + "<span><b>" + esc(titleOf(row)) + "</b>" + raw(row) + '</span><span class="meta">seen ' + dur(t - row.lastSeen) + " ago</span></button>";
+  }).join("") + "</div>" : "");
+  place();
+}
+// On a narrow page every row and heading is an item of one column (the media rule above): number them, and put the panel
+// after the chosen row, or under Needs a look for an object the lists leave out (a silent one, or a folded quiet one).
+function place() {
+  var all = $("lists").querySelectorAll("h2, #look, #live h3, #live .row, #live .empty, .more, #quiet .row"), at = 3;
+  for (var i = 0; i < all.length; i++) {
+    all[i].style.order = 2 * i;
+    if (all[i].getAttribute("data-open") === S.open) at = 2 * i + 1;
+  }
+  $("panel").style.order = at;
+}
+
+var TABS = [["players", "Players"], ["load", "Load"], ["numbers", "All numbers"], ["log", "Log"]];
+function renderPanel(t) {
+  var row = S.objects.get(S.open), current = new Map(), html = "", tab = S.tab;
+  if (!row) {
+    put("head", S.open ? "<h3>" + esc(S.open) + "</h3><p>This object is not listed. It has not reported in the last day, or not since the page opened.</p>" : "<p>Choose an object to see its players, load and numbers.</p>");
+    put("tabs", ""); put("body", "");
+    S.previous = current;
+    return;
+  }
+  var parts = row.cls === "Worker" ? edgeCard(row) : !row.state ? null : row.cls === "Room" ? roomCard(row) : row.cls === "GameHost" ? gameCard(row) : audienceCard(row);
+  var tabs = TABS.filter(function (x) { return x[0] === "players" ? row.cls === "Room" : x[0] === "load" ? row.cls !== "Worker" : true; });
+  if (!tabs.some(function (x) { return x[0] === tab; })) tab = tabs[0][0];
+  var at = row.sampled || row.lastSeen, issues = look(row, t);
+  put("head", "<h3>" + esc(titleOf(row)) + " " + statusPill(row, t) + (active(row, t) || stale(row, t) ? "" : pill("mute", "quiet")) + "</h3><p>" + esc(row.key) + "</p>"
+    + (issues.length ? '<ul class="issues">' + issues.map(function (p) { return "<li>" + pill(p.cls, p.word) + " " + esc(p.text) + "</li>"; }).join("") + "</ul>" : "")
+    + "<p>" + (row.sampled ? "Sampled " : "Received ") + clock(at) + " · " + dur(Math.max(0, t - at)) + " ago · seen " + dur(t - row.lastSeen) + " ago · known for " + dur(t - row.firstSeen)
+    + (row.wakes ? " · woke " + row.wakes + "×, last after " + dur(row.slept) + " asleep" : "") + " · build " + esc(row.version ? row.version.slice(0, 8) : "unavailable") + "</p>");
+  put("tabs", tabs.map(function (x) { return '<button type="button" data-tab="' + x[0] + '" data-focus="tab:' + x[0] + '" aria-pressed="' + (x[0] === tab) + '">' + x[1] + "</button>"; }).join(""));
+  if (tab === "log") html = '<div class="log">' + (S.events.filter(function (e) { return e.key === row.key; }).reverse().map(lineOf).join("") || '<div class="empty">No lines kept for this object.</div>') + "</div>";
+  else if (!parts) html = '<div class="empty">State unavailable.</div>';
+  else html = tab === "players" ? roomZones(row, t, current) : tab === "load" ? '<div class="bars">' + parts.bars + "</div>" : parts.fields;
+  S.previous = current;
+  if (put("body", html)) widths("body");
 }
 
 function roomZones(room, t, current) {
@@ -228,10 +384,9 @@ function roomZones(room, t, current) {
     (groups[s.zone] = groups[s.zone] || []).push(s);
   }
   var html = rows.length === st.players ? "" : '<div class="empty">Partial detail · ' + rows.length + ' of ' + num(st.players) + ' players.</div>';
-  html += '<div class="zones">';
   Object.keys(groups).sort().forEach(function (z) {
     var list = groups[z].sort(function (a, b) { return a.login === b.login ? a.id - b.id : a.login < b.login ? -1 : 1; });
-    html += '<div class="zone"><h4><span>' + esc(z) + "</span><span>" + list.length + "</span></h4>";
+    html += '<div class="zone"><h4><span>' + esc(named(PLACES, z)) + (named(PLACES, z) === z ? "" : " <small>" + esc(z) + "</small>") + "</span><span>" + list.length + "</span></h4>";
     for (var i = 0; i < list.length; i++) {
       var s = list[i], heard = t - s.heard, you = S.you && s.id === S.you.id;
       // Two reports can include the same account during travel. Only highlight moves within this Room.
@@ -241,29 +396,16 @@ function roomZones(room, t, current) {
       var moved = t - movedAt < 3000;
       html += '<div class="sock' + (you ? " you" : "") + (moved ? " moved" : "") + '"><span class="who">' + esc(s.login) + "</span>"
         + (s.host ? ' <span class="pill ok">npc host</span>' : "") + (you ? ' <span class="pill mute">you</span>' : "")
-        + (s.held ? ' <span class="pill warn">held</span>' : "")
+        + (s.held ? ' <span class="pill warn">held</span>' : "") + (s.voice === "off" ? "" : " " + pill(s.voice === "speaking" ? "ok" : "mute", s.voice + (s.muted ? " (muted)" : "")))
         + '<div class="meta">' + esc((s.body || "no Ooga") + " · " + (s.hub ? "hub" : "away from hub") + (s.visible ? "" : " · tab hidden")
-        + " · voice " + s.voice + (s.voice !== "off" && s.muted ? " (muted)" : "") + (s.pulled ? " · hears " + s.pulled : "")
+        + (s.voice === "off" ? " · voice off" : "") + (s.pulled ? " · hears " + s.pulled : "")
         + (s.home ? " · seated by " + s.home : "")
         + (s.here === undefined ? "" : " · sent " + s.here + " here" + (s.linked ? " + " + s.across + " from other homes" : ""))
         + " · on for " + dur(room.lastSeen - s.since) + " at report · heard " + dur(heard) + " ago") + "</div></div>";
     }
     html += "</div>";
   });
-  return html + "</div>";
-}
-
-function renderZones(rows, t) {
-  var html = "", current = new Map();
-  rows.forEach(function (room) {
-    if (room.cls !== "Room") return;
-    var at = room.sampled || room.lastSeen;
-    html += '<article class="room"><h3>' + esc(room.key) + " " + statusPill(room, t) + '</h3><p class="sample">' + (room.sampled ? "Sampled " : "Received ")
-      + clock(at) + " · " + dur(Math.max(0, t - at)) + " ago · build " + esc(room.version ? room.version.slice(0, 8) : "unavailable")
-      + "</p>" + roomZones(room, t, current) + "</article>";
-  });
-  S.previous = current;
-  $("zones").innerHTML = html || '<div class="empty">No Room has reported yet.</div>';
+  return html;
 }
 
 function markMass() {
@@ -275,25 +417,29 @@ function markMass() {
   }
 }
 
+function lineOf(e) {
+  var d = describe(e);
+  return '<div class="line ' + d[0] + '"><span class="when">' + clock(e.at) + '</span><span class="k">' + esc(d[1]) + '</span><span class="text">' + esc(d[2]) + "</span></div>";
+}
 function renderLog() {
-  expire();
   var q = $("filter").value.trim().toLowerCase(), drops = $("drops").checked, html = "", shown = 0;
   for (var i = S.events.length - 1; i >= 0 && shown < 500; i--) {
     var e = S.events[i], d = describe(e);
     if (drops && d[0] !== "drop" && d[0] !== "system" && d[0] !== "voice") continue;
     if (q && (e.kind + " " + d[2]).toLowerCase().indexOf(q) < 0) continue;
-    html += '<div class="line ' + d[0] + '"><span class="when">' + clock(e.at) + '</span><span class="k">' + esc(d[1]) + '</span><span class="text">' + esc(d[2]) + "</span></div>";
+    html += lineOf(e);
     shown++;
   }
-  $("log").innerHTML = html || '<div class="empty">No lines' + (q || drops ? " match." : " yet.") + "</div>";
+  put("log", html || '<div class="empty">No lines' + (q || drops ? " match." : " yet.") + "</div>");
 }
 
 function renderTiles(t) {
-  var busy = 0, rooms = 0, sockets = 0, games = 0, gameSockets = 0, voice = 0, drops = 0, hour = t - 3600000;
+  var busy = 0, live = 0, rooms = 0, sockets = 0, games = 0, gameSockets = 0, voice = 0, drops = 0, hour = t - 3600000;
   var accounts = new Set(), connected = new Set(), complete = true, holdsKnown = true;
   S.objects.forEach(function (row) {
     if (stale(row, t)) return;
     if (BUSY[row.status]) busy++;
+    if (active(row, t)) live++;
     var st = row.state || {};
     if (row.cls === "GameHost") { games++; gameSockets += st.sockets; }
     if (row.cls !== "Room") return;
@@ -309,11 +455,11 @@ function renderTiles(t) {
     });
   });
   for (var i = 0; i < S.events.length; i++) if (S.events[i].kind === "leave" && S.events[i].at >= hour) drops++;
-  $("tiles").innerHTML = [["busy objects", busy + " / " + S.objects.size], ["Room accounts", rooms && complete ? accounts.size : "—"],
-    ["connected accounts", rooms && complete && holdsKnown ? connected.size : "—"],
-    ["Room sockets", rooms && Number.isFinite(sockets) ? sockets : "—"], ["Room voice records", rooms && Number.isFinite(voice) ? voice : "—"],
-    ["game sockets", games && Number.isFinite(gameSockets) ? gameSockets : "—"], ["drops, last hour", drops], ["log lines", S.events.length]]
-    .map(function (t) { return '<div class="tile"><b>' + esc(t[1]) + "</b><span>" + esc(t[0]) + "</span></div>"; }).join("");
+  var tiles = function (list) { return list.map(function (x) { return '<div class="tile"><b>' + esc(x[1]) + "</b><span>" + esc(x[0]) + "</span></div>"; }).join(""); };
+  put("tiles", tiles([["active objects", live + " / " + S.objects.size], ["people connected", rooms && complete && holdsKnown ? connected.size : "—"],
+    ["in voice", rooms && Number.isFinite(voice) ? voice : "—"], ["game connections", games && Number.isFinite(gameSockets) ? gameSockets : "—"], ["drops, last hour", drops]]));
+  put("counts", tiles([["busy objects", busy + " / " + S.objects.size], ["Room accounts", rooms && complete ? accounts.size : "—"],
+    ["Room sockets", rooms && Number.isFinite(sockets) ? sockets : "—"], ["log lines", S.events.length]]));
 }
 
 function renderOwners(data) {
@@ -378,8 +524,21 @@ function readAge() {
   $("read-age").textContent = (age >= 60000 ? "Old sample · " : "") + "Read " + dur(age) + " ago · independent snapshots";
 }
 function render() {
-  var t = now(), rows = Array.from(S.objects.values()).sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
-  renderTiles(t); renderCards(rows, t); renderZones(rows, t); renderLog(); readAge();
+  var t = now(), rows = Array.from(S.objects.values()).sort(function (a, b) { return titleOf(a).localeCompare(titleOf(b), "en", { numeric: true }) || (a.key < b.key ? -1 : 1); });
+  expire();
+  renderTiles(t); renderLists(rows, t); renderPanel(t); renderLog(); readAge();
+}
+// The object is kept in the address, so a reload or a shared link opens it again.
+function openObject(key) {
+  S.open = key; S.auto = false;
+  history.replaceState(null, "", "#" + key);
+  render();
+  // Beside its row the panel is in view already.
+  if (matchMedia("(max-width: 860px)").matches) $("panel").scrollIntoView({ block: "nearest" });
+}
+function fromAddress() {
+  var key = (location.hash || "").slice(1);
+  if (/^[A-Za-z]+:[A-Za-z0-9:._-]{1,64}$/.test(key)) { S.open = key; S.auto = false; }
 }
 
 function apply(msg) {
@@ -397,6 +556,12 @@ function apply(msg) {
 }
 
 onLost = function () { $("authorities").hidden = true; };
+["look", "live", "quiet"].forEach(function (id) {
+  $(id).addEventListener("click", function (ev) { var b = ev.target.closest("[data-open]"); if (b) openObject(b.getAttribute("data-open")); });
+});
+$("more").addEventListener("click", function () { S.quiet = !S.quiet; render(); });
+$("tabs").addEventListener("click", function (ev) { var b = ev.target.closest("[data-tab]"); if (b) { S.tab = b.getAttribute("data-tab"); render(); $("panel").scrollTop = 0; } });
+addEventListener("hashchange", function () { fromAddress(); render(); });
 $("filter").addEventListener("input", renderLog);
 $("drops").addEventListener("change", renderLog);
 $("read-owners").addEventListener("click", function () {
@@ -404,6 +569,7 @@ $("read-owners").addEventListener("click", function () {
   socket.send("owner-counts");
 });
 setInterval(function () { if (!document.hidden) render(); }, 1000);
+fromAddress();
 render();
 connect();
 </script>
