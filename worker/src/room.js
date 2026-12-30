@@ -47,7 +47,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, islandShared, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, sightOf, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, islandShared, equipmentRoom, roomFeeds, sessionGone, cleanupPass, CLEANUP_BUDGET_MS,
   roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
@@ -1532,6 +1532,8 @@ export class Room extends DurableObject {
     if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
     const params = new URL(request.url).searchParams;
     if (prior && this.socketHome) {
+      // Whatever the seat said before the wait no longer holds: an expired one names no Room.
+      who.from = "unknown";
       if (!await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
       who.from = who.seat.source;
     }
@@ -1545,6 +1547,7 @@ export class Room extends DurableObject {
     const reloadHQ = this.env.MOVEMENT_HOST === "drain" && who.seat?.source === "island-hq" &&
       this.venues.includes("island-hq") && !params.has("room") && !params.has("zone") && !params.has("arrival");
     const name = reloadHQ ? "island-hq" : params.get("room");
+    if (reloadHQ) who.to = name;
     if (VENUES.has(name)) {
       if (!reloadHQ && (params.has("zone") || params.getAll("room").length !== 1)) return new Response("Ambiguous venue", { status: 400 });
       if (!this.venues.includes(name) || !who.seat?.source) return new Response("Venue unavailable", { status: 503 });
@@ -4993,7 +4996,7 @@ export class Room extends DurableObject {
       maxPulled = Math.max(maxPulled, hears);
       if (!detail) continue;
       if (meter && !p.held) attachMax = Math.max(attachMax, meter.payloadBytes(JSON.stringify(this.attachment(p))));
-      rows.push({ id: p.id, login: p.login, zone, held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
+      rows.push({ id: p.id, login: p.login, zone, place: sightOf(zone), held: !!p.held, body: p.body || null, hub: p.inHub, visible: p.visible, since: p.joinedAt,
         heard: this.heardAt(p), voice, muted: p.muted, pulled: hears, host: p.id === this.hostId,
         // Who they are being sent, as counts: bodies on this Room by the zone rule, and players of other homes that
         // the movement link has put on their page. Nothing is sent to a held row.

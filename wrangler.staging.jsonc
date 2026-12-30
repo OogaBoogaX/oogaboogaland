@@ -17,7 +17,7 @@
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
     // Only these paths run the Worker (worker/src/index.js); every other path is served straight from _site.
-    "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/media/lectures/*", "/media/keep/*", "/art/*"]
+    "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/topology", "/media/lectures/*", "/media/keep/*", "/art/*"]
   },
   "vars": {
     "MERCHANT_PREVIEW": "1",

@@ -2,7 +2,7 @@
 // /auth/*, the account API under /api/*, the totems' merge summaries under /api/totems/* and Repo Island's at /api/repo-totems, voice
 // signalling under /api/voice/*, Tess's answers at /api/tess, GitHub's review webhook at /api/github/webhook and the notices it makes at /api/reviews (review-notices.js), GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
 // of the games the Worker hosts itself (game-host.js), /donations/*, passed on to bananapayserver over the
-// DONATIONS binding, /inspect with its feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
+// DONATIONS binding, /inspect and /topology with their feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
 // served straight from _site.
 
@@ -163,7 +163,7 @@ export default {
     if (url.pathname.startsWith("/api/totems/")) return handleTotems(request, url, env, ctx);
     if (url.pathname === "/api/repo-totems") return handleRepoTotems(request, url, env, ctx);
     if (url.pathname.startsWith("/api/voice/")) return handleVoice(request, env, url, ctx);
-    if (url.pathname === "/inspect" || url.pathname === "/api/inspect/ws") return handleInspect(request, env, url);
+    if (url.pathname === "/inspect" || url.pathname === "/topology" || url.pathname === "/api/inspect/ws") return handleInspect(request, env, url);
     if (url.pathname === "/api/tess") return handleTess(request, env);
     if (url.pathname.startsWith("/api/highscores/")) return handleHighscores(request, env, ctx);
     if (url.pathname === "/api/arcade-plays" || url.pathname.startsWith("/api/arcade-plays/")) return handleArcadePlays(request, env);
