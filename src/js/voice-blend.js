@@ -45,6 +45,7 @@
     if (typeof zone !== "string") return zone;
     if (world(zone)) return SURFACE;
     if (Object.hasOwn(ALIASES, zone)) return ALIASES[zone];
+    if (zone.startsWith("btcu.c")) return "btcu";
     // Valhodl's areas (zone-map.js `FRAME_SETS`, each reporting from its own middle) are one place a scene: the yard's
     // `byzantine-keep.y…` the yard's, the halls' `byzantine-keep.h…` the halls'.
     if (zone.length > 15 && zone.startsWith("byzantine-keep.")) { const c = zone.charCodeAt(15); if (c === 121) return "byzantine-keep"; if (c === 104) return "byzantine-keep.halls"; }

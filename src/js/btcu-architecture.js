@@ -318,31 +318,24 @@
     sign(root, "Block 0 · 03 Jan 2009", 9, y + 2.43, z + 3.14, 0, 1.03, "gold");
   };
 
-  const grounds = ({ root, groundAt, put, block }, light) => {
+  // Bake each piece once at the origin. Instances share its meshes and pick radius.
+  const furnishings = new Map();
+  const grounds = ({ root, groundAt, put, block, pieces }) => {
     // Extend the central walk across all three doors, with a brass border at each side.
     const apron = [box(26, 0.11, 12, "#d9b88a", 0, 0.035, 0)];
     for (const s of sides) apron.push(box(0.26, 0.04, 12, gold, s * 12.33, 0.09, 0));
     put(root, merge(...apron), 0, groundAt(0, 19), 19);
-    const plinth = merge(box(4, 0.46, 4, shade, 0, 0.23, 0), box(3.68, 0.38, 3.68, stone, 0, 0.65, 0),
-      box(3.1, 1.48, 3.1, brick, 0, 1.53, 0), box(3.76, 0.31, 3.76, stone, 0, 2.38, 0),
-      box(3.24, 0.18, 3.24, copper, 0, 2.62, 0));
-    const post = merge(box(0.48, 0.56, 0.48, lead, 0, 0.28, 0), box(0.19, 3.21, 0.19, lead, 0, 1.91, 0),
-      box(0.32, 0.16, 0.32, gold, 0, 2.98, 0), moved(merge(light), 0, 3.82, 0));
-    const seat = [box(3.8, 0.17, 0.9, oak, 0, 0.65, 0)];
-    for (const y of [1.01, 1.35]) seat.push(box(3.8, 0.26, 0.14, "#a15c32", 0, y, -0.41));
-    for (const s of sides) seat.push(box(0.16, 0.7, 0.81, lead, s * 1.54, 0.35, 0),
-      box(0.17, 1.45, 0.18, lead, s * 1.54, 0.73, -0.43));
-    const bench = merge(...seat);
-    const flowers = [box(7.8, 0.42, 1.94, stone, 0, 0.21, 0), box(7.56, 0.74, 1.75, "#456835", 0, 0.66, 0)];
-    for (let i = 0; i < 14; i++) {
-      const x = i * 0.53 - 3.45, y = 1.14 + 0.14 * Math.sin(i * 2);
-      flowers.push(box(0.72, 0.56, 0.94, i % 2 ? "#709231" : "#88a647", x, y - 0.25, 0.34),
-        box(0.38, 0.38, 0.42, ["#d67bad", "#ffcd55", "#fff6b9"][i % 3], x, y, i % 2 ? 0.62 : -0.44));
-    }
-    const bed = merge(...flowers);
-    const place = (geo, x, z, w, d, h, yaw = 0) => {
+    const plinth = "quadPlinth", post = "quadLamp", bench = "quadBench", bed = "quadBed";
+    const place = (kind, x, z, w, d, h, yaw = 0) => {
+      let baked = furnishings.get(kind);
+      if (!baked) {
+        baked = BL.dressing.set().put(kind, 0, 0, 0).build();
+        furnishings.set(kind, baked);
+      }
       const y = groundAt(x, z);
-      put(root, geo, x, y, z, yaw);
+      const node = put(root, baked.solid, x, y, z, yaw);
+      if (baked.lampGlow) put(root, baked.lampGlow, x, y, z, yaw);
+      pieces.push({ node, kind, radius: baked.picks[5] });
       block(x, z, w, d, y + h);
     };
     // The quad is level. Set the flags just above the survey strips and break
@@ -389,7 +382,7 @@
     gate(env, light, vine);
     yield* BL.buildTasks.pause(env.slice);
     yield* halls(env, light, vine);
-    grounds(env, light);
+    grounds(env);
     return BL.btcuFountain.create(env);
   }
   BL.btcuArchitecture = { buildSteps };

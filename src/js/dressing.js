@@ -534,6 +534,39 @@
     return plank(x, y, z, 0, h - 1, 1) === 3 ? 3 : (y >> 2) + seed & 1 ? 1 : 0;
   });
   const KIT = {
+    quadBench: () => author((put, box) => {
+      for (const x of [-26, 23]) {
+        box(SOLID, x, x + 2, 0, 9, -7, 6, 5);
+        box(SOLID, x, x + 2, 9, 22, -8, -6, 5);
+      }
+      for (const z of [-7, -2, 3]) box(SOLID, -30, 29, 9, 11, z, z + 3, 0);
+      for (const y of [14, 20]) box(SOLID, -30, 29, y, y + 3, -6, -5, 1);
+    }),
+    quadLamp: () => author((put, box) => {
+      box(SOLID, -4, 3, 0, 8, -4, 3, 5);
+      box(SOLID, -2, 1, 9, 53, -2, 1, 5);
+      box(SOLID, -3, 2, 46, 48, -3, 2, 8);
+      box(SOLID, -6, 5, 53, 54, -6, 5, 5);
+      for (const x of [-5, 4]) for (const z of [-5, 4]) box(SOLID, x, x, 55, 67, z, z, 5);
+      box(LAMP_GLOW, -4, 3, 55, 67, -4, 3, 9);
+      for (let k = 0; k < 4; k++) box(SOLID, -8 + k * 2, 7 - k * 2, 68 + k * 2, 69 + k * 2, -8 + k * 2, 7 - k * 2, 5);
+    }),
+    quadBed: () => author((put, box) => {
+      box(SOLID, -62, 61, 0, 6, -15, 14, 16);
+      box(SOLID, -60, 59, 7, 14, -14, 13, 23);
+      for (let i = 0; i < 14; i++) {
+        const x = -58 + i * 8, h = 16 + (i * 5 % 4), z = i % 2 ? -10 : 4;
+        box(SOLID, x, x + 8, 15, h, -10, 9, i % 2 ? 24 : 29);
+        box(SOLID, x + 1, x + 6, h + 1, h + 4, z, z + 5, [19, 18, 33][i % 3]);
+      }
+    }),
+    quadPlinth: () => author((put, box) => {
+      box(SOLID, -32, 31, 0, 6, -32, 31, 25);
+      box(SOLID, -29, 28, 7, 12, -29, 28, 16);
+      box(SOLID, -25, 24, 13, 34, -25, 24, 39);
+      box(SOLID, -30, 29, 35, 39, -30, 29, 16);
+      box(SOLID, -26, 25, 40, 42, -26, 25, 34);
+    }),
     lanternPost: (v) => author((put, box) => {
       box(SOLID, -4, 3, 0, 2, -4, 3, (x, y) => y === 2 ? 4 : 2);
       box(SOLID, -2, 1, 3, 47, -2, 1, (x, y, z) => (x === -2 || x === 1) && (z === -2 || z === 1) ? 2 : y % 9 === 0 ? 3 : 0);

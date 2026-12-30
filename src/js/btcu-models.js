@@ -81,8 +81,8 @@
       }
       return onBridge(x, z, r) || heightAt(x, z) >= WATER + 0.25;
     };
-    const core = new Set();
-    const updateFountain = yield* BL.btcuArchitecture.buildSteps({ root, groundAt, put, sign, block, slice, core });
+    const core = new Set(), pieces = [];
+    const updateFountain = yield* BL.btcuArchitecture.buildSteps({ root, groundAt, put, sign, block, slice, core, pieces });
     for (const [i, site] of sites.entries()) {
       if (core.has(site)) continue;
       const [name, x, z, w, d, h] = site, y = groundAt(x, z);
@@ -156,7 +156,7 @@
     presets.library.target.y += 24;
     Object.assign(presets.college, { yaw: Math.PI / 2 - 0.16, pitch: 0.28, dist: 158 });
     presets.college.target.y += 11;
-    return { root, groundAt, walkable, solid, presets, updateFountain, tiles: land.tiles };
+    return { root, groundAt, walkable, solid, presets, pieces, updateFountain, tiles: land.tiles };
   }
   BL.btcuModels = { buildSteps };
 })();

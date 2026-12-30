@@ -849,10 +849,11 @@ export const VOICE_TRACK = "mic";
 export const zoneGroup = BLEND.group;
 
 /** Whether two zones' players are shown to each other, for what the room relays of them: the same zone, two of the
- *  main world, all in the island scene's coordinates, or two areas of one Valhodl scene (zone-map.js `FRAME_SETS`: each
+ *  main world, all in the island scene's coordinates, or two areas of the university or one Valhodl scene (zone-map.js `FRAME_SETS`: each
  *  reports from its own middle, but its players see each other across an area's edge; `BLEND.place` folds them).
  *  `sightOf` names the one place all such zones share. */
-export const sightOf = (zone) => BLEND.world(zone) || typeof zone === "string" && zone.startsWith("byzantine-keep") ? BLEND.place(zone) : zone;
+export const sightOf = (zone) => BLEND.world(zone) || typeof zone === "string" &&
+  (zone.startsWith("byzantine-keep") || zone.startsWith("btcu.c")) ? BLEND.place(zone) : zone;
 export const seenTogether = (a, b) => a === b || sightOf(a) === sightOf(b);
 
 /** Whether listener `p` (in voice group `group`) and speaker `q` share a place. With neither crossing nor in the main

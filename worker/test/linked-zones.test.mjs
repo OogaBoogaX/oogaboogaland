@@ -157,7 +157,7 @@ function world(t, vars = {}) {
 const spot = (a, x, y, z) => a && Math.hypot(a.x - x, a.y - y, a.z - z) < .01;
 
 const LANDS = ["outside", "between", "rainforest", "rainforest-under", "bifrost", "repos", "disc", "mirror", "bifrost.chamber",
-  "lab.hall", "lab.cleanroom", "factory.hall", "factory.hangar", "byzantine-keep", "byzantine-keep.y6r1", "byzantine-keep.halls",
+  "lab.hall", "lab.cleanroom", "factory.hall", "factory.hangar", "btcu", "btcu.c3r3", "byzantine-keep", "byzantine-keep.y6r1", "byzantine-keep.halls",
   "byzantine-keep.hbeneath", "dsb-outside", "dsb-transit", "dsb-maxis", "dsb-farmer.shop", "dsb-farmer.ranch"];
 
 test("regression: two homes show each other their players in every land, and nobody elsewhere (#1993)", async t => {
@@ -224,6 +224,11 @@ test("rule: a player who leaves a land is gone from it at once, and arrives only
   assert.ok(!a.others().has(2), "Not shown at the place they left");
   b.pose(2, 0, 6);
   await w.until(() => spot(a.others().get(2), 2, 0, 6), "arrived");
+  // The quad crosses a frame edge. Different homes still see both walkers a metre either side of it.
+  a.zone("btcu"); a.pose(0, 0, 149);
+  b.zone("btcu.c3r3"); b.pose(0, 0, -149);
+  await w.until(() => a.others().get(2)?.zone === "btcu.c3r3" && b.others().get(1)?.zone === "btcu", "quad");
+  assert.equal(offsetOf("btcu.c3r3").z - 149, 151);
   // The next area of one land keeps them in view, and moves zone and position together.
   for (const p of [a, b]) { p.zone("byzantine-keep"); p.pose(140, 0, p.id); }
   await w.until(() => a.others().get(2)?.zone === "byzantine-keep", "back");
@@ -326,7 +331,7 @@ test("regression: a restarted owner never seeds a player whose land it no longer
 test("rule: HQ's rock is private in the island scene, and open ground in lands with coordinates of their own", () => {
   for (const zone of ["outside", "between", "rainforest", "disc", "mirror", "lab", "factory", "hq", "sphere-3", "unknown", "constructor"])
     assert.ok(fenced(zone, 0, -7, 0), zone);
-  for (const zone of ["byzantine-keep", "byzantine-keep.hbeneath", "dsb-outside", "lab.hall", "bifrost.chamber"])
+  for (const zone of ["btcu", "btcu.c3r3", "byzantine-keep", "byzantine-keep.hbeneath", "dsb-outside", "lab.hall", "bifrost.chamber"])
     assert.equal(fenced(zone, 0, -7, 0), false, zone);
   for (const zone of ["none", "hq", "hq-basement", "sphere", "sphere-3", "arcade.hall", "ghost-arena", "emberden", "emberden-aquarium", "dsb-studio", "scene-orbit"])
     assert.equal(linkedZone(zone), false, zone);
