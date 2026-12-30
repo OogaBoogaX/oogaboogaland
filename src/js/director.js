@@ -312,6 +312,27 @@
     deepCrossingStatus.hidden = !text;
     deepCrossingText.textContent = text;
   };
+  // A room change that holds black for longer than this names where it is going: a phone can take seconds to build a
+  // large room, and a plain black screen reads as a crash. A scene the routes do not name says only that it is loading.
+  const CROSSING_QUIET_MS = 500;
+  const crossingStatus = $("crossing-status"), crossingName = $("crossing-name");
+  let blackSince = 0;
+  const showCrossing = () => {
+    const t = transition, black = t && !t.failed && !t.lost && !cabinetView.held && deepCrossingStatus.hidden
+      && (t.instant ? !t.ready || t.entering : fade === 1);
+    if (!black) {
+      blackSince = 0;
+      if (!crossingStatus.hidden) crossingStatus.hidden = true;
+      return;
+    }
+    blackSince ||= performance.now();
+    if (!crossingStatus.hidden || performance.now() - blackSince < CROSSING_QUIET_MS) return;
+    const { next, place } = landing(t), { list, name } = window.BL.routes, of = list.filter((r) => r.path && r.scene === next.id);
+    const route = of.find((r) => (r.place ?? null) === place) || of.find((r) => !r.place);
+    crossingName.textContent = route ? route.title : next === scenes.hub ? name : "";
+    crossingName.hidden = !crossingName.textContent;
+    crossingStatus.hidden = false;
+  };
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
     // Public game links take the same cabinet entrance; debug scene fixtures remain isolated.
@@ -532,7 +553,8 @@
     // a way out, with honest wording: an entry error says nothing about whether the deployment changed.
     active = null;
     window.BL.net.leaveCabinet();
-    if (t) t.entering = t.building = true;
+    if (t) t.entering = t.building = t.lost = true;
+    showCrossing();
     if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
@@ -861,6 +883,7 @@
       if (arrival.active) arrival.stop();
       stepTransition(dt);
     }
+    showCrossing();
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
       (active?.id === "hub" || active?.id === "factory" || active?.id === "poker" ||
        (active?.id === "dsb" && active.renderOpts?.blockSky === pulse)));

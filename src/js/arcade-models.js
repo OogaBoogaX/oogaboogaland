@@ -229,12 +229,15 @@
     return out;
   };
   const paving = (seeds, reach) => {
-    const stones = [], corner = reach / Math.cos(Math.PI / 8);
+    const stones = [], corner = reach / Math.cos(Math.PI / 8), far = reach * 2.3;
     for (const [x, z, real] of seeds) {
       if (!real) continue;
       let poly = Array.from({ length: 8 }, (_, k) => [x + Math.cos((k + 0.5) / 8 * Math.PI * 2) * corner, z + Math.sin((k + 0.5) / 8 * Math.PI * 2) * corner]);
-      for (const [qx, qz] of seeds) {
-        const dx = qx - x, dz = qz - z, d = Math.hypot(dx, dz);
+      for (const q of seeds) {
+        // Nearly every pair is too far apart to cut: told along one axis, before the true distance.
+        const qx = q[0], qz = q[1], dx = qx - x, dz = qz - z;
+        if (dx > far || dx < -far || dz > far || dz < -far) continue;
+        const d = Math.hypot(dx, dz);
         if (d > 1e-6 && d < reach * 2.2) poly = clipped(poly, dx / d, dz / d, ((qx + x) * dx + (qz + z) * dz) / (2 * d) - GROUT / 2);
       }
       if (poly.length < 3) continue;

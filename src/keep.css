@@ -1554,6 +1554,10 @@ body:has(#keep-shipwars-map[data-shown="arena"]) .minimap { display: none; }
 @media (max-width: 720px) {
   .keep-area { top: calc(132px + var(--safe-top, 0px)); }
 }
+/* With a finger the badges stand down the left edge from there (`.keep-side`), so the name starts beside them. */
+@media (max-width: 720px) and (pointer: coarse) {
+  .keep-area { left: calc(92px + var(--safe-left, 0px)); right: calc(12px + var(--safe-right, 0px)); white-space: normal; }
+}
 
 /* Where the music bar (keep-now.js) has no room in the header's row it stands under it, and these make way. */
 body:has(#keep-now[data-row="below"][data-shown="music"]) .keep-shipwars { top: max(76px + var(--safe-top, 0px), var(--banner-controls-bottom, 0px) + 44px); }

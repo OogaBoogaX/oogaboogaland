@@ -32473,6 +32473,26 @@ const phoneReference = async (b, id) => {
   else record(`${id} phone: controls reference fits, uses touch controls and excludes removed equipment`, reference.open&&reference.rows>1&&reference.touch&&reference.fits&&!reference.overflow&&reference.returned&&(id!=="timechain"||!/weapon|rifle|jetpack/i.test(reference.text)), JSON.stringify(reference));
   return reference;
 };
+// What a visitor on a phone sees the moment a scene opens, before touching anything.
+const phoneArrival = (id) => ({ name: `${id} phone arrival`, why: "regression: the arcade opened on the Ooga's back with the hall behind it out of sight, and Valhodl wrote the island's name across the health badge", run: async (b) => {
+  await b.sleep(700);
+  if (id === "arcade") {
+    const r = await b.evaluate(`(() => { const eye = BL.scenes.arcade.camera.position, p = __ooga.pilot.player.root.position; return { behind: Math.hypot(eye.x - p.x, eye.z - p.z) }; })()`);
+    record("arcade phone arrival: the view stands at least three metres behind the Ooga, not pressed to its back by the doors", r.behind > 3, JSON.stringify(r));
+    return;
+  }
+  const r = await b.evaluate(`(() => { const area = document.getElementById("keep-area"); BL.keepArea.show("Cold Storj - Beneath"); const a = area.getBoundingClientRect(); return { width: a.width, right: a.right, W: innerWidth, fits: area.scrollWidth <= area.clientWidth + 1, over: [...document.querySelectorAll("#stage .keep-side > *, .keep-side > *, .site-header button, #keep-now")].filter((el) => { const q = el.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map((el) => el.id || el.className) }; })()`);
+  record(`${id} phone arrival: a place's name stands clear of the badges and the header, wholly on screen`, r.width > 50 && r.fits && r.right <= r.W && !r.over.length, JSON.stringify(r));
+  const music = await b.evaluate(`["volume", "mute", "next"].map((k) => { const el = document.getElementById("keep-now-" + k), q = el.getBoundingClientRect(), x = q.x + q.width / 2; return { k, w: q.width, h: q.height, own: [q.top + 2, q.bottom - 2].every((y) => { const hit = document.elementFromPoint(x, y); return hit === el || el.contains(hit); }) }; })`);
+  record(`${id} phone arrival: each of the music bar's controls is 44 px under a thumb, all of it its own`, music.every((q) => q.w >= 44 && q.h >= 44 && q.own), JSON.stringify(music));
+} });
+// The ghost hunt's results share the title cards' class, but stand on the foot of a narrow screen at their own height.
+const ghostResultsPhone = { name: "ghost results phone", why: "regression: the general card's rules outranked the hunt's results on a phone, which stood stretched and lifted off the foot of the screen", run: async (b) => {
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 664, deviceScaleFactor: 2, mobile: true });
+  const r = await b.evaluate(`(() => { const c = document.getElementById("ghost-results"), was = c.hidden; c.hidden = false; for (const a of c.getAnimations()) a.finish(); const q = c.getBoundingClientRect(), last = c.lastElementChild.getBoundingClientRect(); c.hidden = was; return { height: q.height, foot: innerHeight - q.bottom, spare: q.bottom - last.bottom }; })()`);
+  await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+  record("ghost results phone: on a short screen the hunt's results stand on its foot, no taller than what they say", r.height > 40 && Math.abs(r.foot - 12) < 1 && r.spare < 40, JSON.stringify(r));
+} };
 const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
   const seen = {};
   if (id === "wallets") {
@@ -32489,7 +32509,19 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
+    seen.words = await b.evaluate(`(() => { const c = document.querySelector('${card}'), leave = c.querySelector('.actions [data-action="leave"]'), range = document.createRange(); if (leave) range.selectNodeContents(leave); return { keys: (c.innerText.match(/\\b[A-Z] [A-Z] (?:steer|push|lean|turn|move|walk)/g) || []), lines: leave ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 1 }; })()`);
+    record(`${id} phone: the title card names no keyboard keys and its way out reads on one line`, !seen.words.keys.length && seen.words.lines === 1, JSON.stringify(seen.words));
     seen.card = { touch: await b.evaluate(PHONE_COARSE), bad: await b.evaluate(PHONE([`${card} .game-intro-go`, `${card} .game-intro-go + button`])) };
+    // Safari's bars leave most iPhones 664 px, and the smallest phones 320 across: the card stands clear of the rail there.
+    seen.short = [];
+    for (const [width, height] of [[390, 664], [320, 640]]) {
+      await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+      await b.sleep(300);
+      seen.short.push(await b.evaluate(`(() => { const c = document.querySelector('${card}'), r = c.getBoundingClientRect(), rail = [...document.querySelectorAll(".rail > *")].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect()); return { size: innerWidth + "x" + innerHeight, buttons: rail.length, under: rail.filter((q) => q.bottom > r.top && q.right > r.left && q.left < r.right).length, bad: ${PHONE([`${card} .game-intro-go`, `${card} .game-intro-go + button`])}.filter((line) => line.includes("game-intro") || line.includes("intro ")) }; })()`));
+    }
+    await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+    await b.sleep(300);
+    record(`${id} phone: on a short screen the title card stands under the bell and the menu with both its buttons in reach`, seen.short.every((q) => q.buttons > 1 && !q.under && !q.bad.length), JSON.stringify(seen.short));
     const go = await b.evaluate(PHONE_GO);
     await b.click(go[0], go[1]);
     await b.sleep(150);
@@ -36820,6 +36852,24 @@ const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression:
   record("ordinary entry failure: a throw from enter reports once, leaves no frame throwing and offers Reload", r.calls === 1 && r.errors.length === 1 && r.threw === null && r.scene === null && r.visible && r.message.includes("could not be opened"), JSON.stringify(r));
 } };
 scene("hub", { label: "ordinary entry failure", steps: [ordinaryEntryFailure] });
+const crossingNote = { name: "crossing note", why: "regression: a phone sat on a plain black screen for five to eight seconds on the way into Valhodl, with nothing to say it was loading", run: async (b) => {
+  const r = await b.evaluate(`(async () => {
+    const hall = BL.scenes.factory, prepare = hall.prepare, note = document.getElementById("crossing-status"), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = { shown: 0, quiet: 0, text: "", centred: false };
+    const box = () => { const q = note.firstElementChild.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth && Math.abs((q.left + q.right) / 2 - innerWidth / 2) < 2; };
+    hall.prepare = (...args) => wait(1600).then(() => prepare ? prepare.apply(hall, args) : null);
+    __ooga.go("factory");
+    let black = 0;
+    for (const end = performance.now() + 30000; performance.now() < end && (__ooga.transitioning || !black); await wait(16)) {
+      if (!black && __ooga.fade === 1) black = performance.now();
+      if (note && !note.hidden && !out.shown) { out.shown = performance.now() - black; out.text = note.innerText; out.centred = box(); }
+    }
+    hall.prepare = prepare;
+    out.scene = __ooga.scene; out.after = !note || note.hidden;
+    return out;
+  })()`);
+  record("crossing note: a black wait names where the visitor is going after half a second, on screen, and goes with the arrival", r.shown > 450 && r.shown < 1500 && /Lightning Factory/.test(r.text) && /loading/i.test(r.text) && r.centred && r.scene === "factory" && r.after, JSON.stringify(r));
+} };
+scene("bifrost", { label: "crossing note", query: "pos=0", opts: { w: 390, h: 844, mobile: true }, steps: [crossingNote] });
 // The room's host sends each NPC's phase and site but no place along the route, so a page handed its Oogas back keeps its own.
 const hubHandBack = { name: "hub host hand-back", why: "regression: a work index left off the route by a hand-back from the room's host threw every frame, freezing the picture for good with voice still running", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -51590,7 +51640,7 @@ const hubPackedScenery = { name: "hub packed scenery", why: "regression: some 39
   })()`);
   record("hub packed scenery: the island's large still meshes stand packed from the first frame, but for a few made in idle time, and entering reads none back out as objects", r.packed > 600000 && r.plain < 20000 && r.rebuilt === 0, JSON.stringify(r));
 } };
-scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), hubTourTouch, hubPackedScenery, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#rail-menu"], sheet: true }), ghostResultsPhone, hubTourTouch, hubPackedScenery, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -51948,6 +51998,7 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
 scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act"] })] });
+for (const id of ["arcade", "keep"]) scene(id, { label: `${id} phone arrival`, query: "pos=0", opts: PHONE_SIZE, steps: [phoneArrival(id)] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
 scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
@@ -65271,6 +65322,23 @@ const tileGpuChecks = async () => {
   record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
     !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
+// Rule: the sculpted figures of Valhodl keep their looks to the byte. Their shading and noise run over a million times a load,
+// so they are written for speed; the sum below was taken from the plain version they replaced.
+const sculptShadeCheck = () => {
+  const page = { BL: { buildTasks: { pause: function* () {} }, compactGeometry: {} } };
+  page.window = page;
+  runInNewContext(readFileSync(join(root, "src/js/keep-sculpt.js"), "utf8"), page);
+  const K = page.BL.keepSculpt, parts = { body: { plate: K.mold(), soft: K.mold() }, head: { plate: K.mold() } };
+  K.sheet(parts.body.plate, 40, 30, (u, v) => [0.4 * K.sin(u * K.TAU), 0.3 + v * 1.4, 0.4 * K.cos(u * K.TAU)], { paint: K.forged(0.02, 0.8), closed: true, thick: 0.02, dent: 0.01, roll: 0.01 });
+  // Its edges stand outside the shading's grid.
+  K.sheet(parts.body.soft, 30, 30, (u, v) => [-0.9 + u * 1.8, -0.1 + v * 2.4, 0.2 * K.sin(u * 9)], { paint: K.cloth(120, 40, 60), thick: 0.01 });
+  K.ball(parts.head.plate, 0.1, 1.7, 0, 0.25, 24, K.FIRE);
+  for (const _ of K.shade(parts)) ;
+  const made = K.finish(parts, { body: [0, 1, 0], head: [0.1, 1.7, 0] }, {}), sum = createHash("sha1");
+  for (const g of [made.body.plate, made.body.soft, made.head.plate]) sum.update(g.vertexPigment);
+  const points = made.body.plate.vertexPigment.length / 3, got = sum.digest("hex").slice(0, 12);
+  record("sculpted figures: shading and noise give the plain version's colours to the byte", points > 2000 && got === "d58755c29c1c", JSON.stringify({ points, got }));
+};
 const buildSliceChecks = async () => {
   // Regression: Safari has no `scheduler`, and a timer after each build slice added over a second to the island's load.
   // The next slice comes by message there: soon, but as a task of its own, so whatever else is waiting still gets its turn.
@@ -71372,6 +71440,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   await raceRigChecks();
   await mirrorBodyChecks();
   await buildSliceChecks();
+  sculptShadeCheck();
   meshIndexChecks();
   await qualityFramebufferChecks();
   eyeViewChecks();

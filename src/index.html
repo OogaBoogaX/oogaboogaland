@@ -48,6 +48,7 @@
     <canvas id="scene"
       aria-label="3D view of a floating island of caves and, inside the lab cave, EntropyLab contributors eating a pile of donated bananas"></canvas>
     <canvas id="overlay" aria-hidden="true"></canvas>
+    <div id="crossing-status" role="status" hidden><div class="curtain-label"><span class="curtain-spinner" aria-hidden="true"></span><b id="crossing-name"></b><small>loading…</small></div></div>
     <div id="deep-crossing-status" hidden>
       <div class="deep-crossing-water" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="deep-crossing-caption" role="status"><span aria-hidden="true">◉</span> <span id="deep-crossing-text"></span></div>
@@ -1807,7 +1808,7 @@
         <ul class="game-rules">
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f3efe4" d="M4 0h1v1H4zM3 1h3v5H3z" /><path fill="#e5533d" d="M2 5h1v3H2zM6 5h1v3H6z" /><path fill="#7fe0ff" d="M4 2h1v1H4z" /><path fill="#ff8a73" d="M3 6h3v1H3zM4 7h1v2H4z" /></svg><b>Engine at the bottom</b><small>Pod on top, fuel in between.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#3a2a0a" d="M4 0h4v1H4zM3 1h1v2H3zM2 3h1v1H2zM1 4h1v1H1zM5 5h1v1H5zM4 6h1v1H4zM3 7h1v2H3z" /><path fill="#ffd84a" d="M4 1h3v1H4zM4 2h2v1H4zM3 3h4v1H3zM2 4h5v1H2zM4 5h1v1H4zM3 6h1v1H3z" /></svg><b>Let go in the green</b><small data-coarse="The button releases the clamps.">Space releases the clamps.</small></li>
-          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff8a73" d="M4 1h1v7H4zM3 2h3v1H3zM2 3h1v1H2zM6 3h1v1H6z" /></svg><b>Fly the yellow line</b><small>The autopilot leans the arc. A D steer.</small></li>
+          <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff8a73" d="M4 1h1v7H4zM3 2h3v1H3zM2 3h1v1H2zM6 3h1v1H6z" /></svg><b>Fly the yellow line</b><small data-coarse="Autopilot leans the arc. Left stick steers.">The autopilot leans the arc. A D steer.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ffd84a" d="M4 0h1v2H4zM3 2h3v1H3zM1 3h7v1H1zM2 4h5v1H2zM3 5h3v1H3zM2 6h1v2H2zM6 6h1v2H6zM4 6h1v1H4z" /></svg><b>Reach the Sky Top</b><small>500 up, the sky hook catches you.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#7fe0ff" d="M3 0h3v1H3zM2 1h1v1H2zM6 1h1v1H6zM1 2h1v5H1zM7 2h1v5H7zM2 7h1v1H2zM6 7h1v1H6zM3 8h3v1H3z" /></svg><b>Take a spacewalk</b><small data-coarse="The button climbs out to the space rock.">V climbs out to the space rock.</small></li>
           <li><svg class="game-rule-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f5c542" d="M2 0h5v1H2zM1 1h7v2H1zM2 3h5v1H2z" /><path fill="#f3efe4" d="M2 4h1v2H2zM6 4h1v2H6zM3 6h1v1H3zM5 6h1v1H5z" /><path fill="#e0a878" d="M4 7h1v2H4z" /></svg><b>Come home shield first</b><small data-coarse="Nose first burns. The button pulls the chute.">Nose first burns. Space pulls the chute.</small></li>

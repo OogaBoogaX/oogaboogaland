@@ -18,12 +18,15 @@
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
+  // `hash` at the eight corners round the point: a step along an axis adds that axis's number to its share of the hash.
+  const corner = (m) => { const h = Math.imul(m ^ (m >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const noise = (x, y, z) => {
     const i = floor(x), j = floor(y), k = floor(z);
     let u = x - i, v = y - j, w = z - k;
     u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
-    return lerp(lerp(lerp(hash(i, j, k), hash(i + 1, j, k), u), lerp(hash(i, j + 1, k), hash(i + 1, j + 1, k), u), v),
-      lerp(lerp(hash(i, j, k + 1), hash(i + 1, j, k + 1), u), lerp(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), u), v), w);
+    const a = Math.imul(i, 374761393), b = a + 374761393 | 0, c = Math.imul(j, 668265263), d = c + 668265263 | 0, e = Math.imul(k, 1440662683), f = e + 1440662683 | 0;
+    return lerp(lerp(lerp(corner(a ^ c ^ e), corner(b ^ c ^ e), u), lerp(corner(a ^ d ^ e), corner(b ^ d ^ e), u), v),
+      lerp(lerp(corner(a ^ c ^ f), corner(b ^ c ^ f), u), lerp(corner(a ^ d ^ f), corner(b ^ d ^ f), u), v), w);
   };
 
   // ---------- paints: (x, y, z, how far from the sheet's edge, into, and where on the sheet) ----------
@@ -171,28 +174,45 @@
   // Every point darkened by how much of him stands close over it, and warmed by whatever of him burns there: a coarse
   // grid of where his surfaces are, and short rays out from each point through it.
   const RAYS = (() => { const out = []; for (let i = 0; i < 18; i++) { const y = 1 - (i + 0.5) / 9, r = sqrt(1 - y * y), a = i * 2.39996; out.push([cos(a) * r, y, sin(a) * r]); } return out; })();
-  const shade = function* (parts, slice) {
-    const C = 0.026, X = 64, Y = 84, Z = 100, grid = new Uint8Array(X * Y * Z), at = (x, y, z) => {
-      const i = floor(x / C + X / 2), j = floor(y / C), k = floor(z / C + 30);
-      return i < 0 || j < 0 || k < 0 || i >= X || j >= Y || k >= Z ? -1 : (i * Y + j) * Z + k;
-    };
-    const all = Object.values(parts).flatMap((p) => [p.plate, p.soft].filter(Boolean));
-    for (const M of all) for (let i = 0; i < M.verts.length; i += 3) { const c = at(M.verts[i], M.verts[i + 1], M.verts[i + 2]); if (c >= 0) grid[c] = max(grid[c], M.heat[i / 3] > 0.45 ? 2 : 1); }
-    for (const M of all) {
-      const V = M.verts, N = M.norms, P = M.pigment;
-      for (let i = 0; i < V.length; i += 3) {
-        const own = M.heat[i / 3];
-        let hit = 0, sum = 0, warm = 0;
-        for (let k = 0; k < RAYS.length; k++) {
-          const R = RAYS[k], d = R[0] * N[i] + R[1] * N[i + 1] + R[2] * N[i + 2];
-          if (d < 0.18) continue;
-          sum += d;
-          for (let s = 0.055; s < 0.21; s += 0.03) { const c = at(V[i] + R[0] * s, V[i + 1] + R[1] * s, V[i + 2] + R[2] * s); if (c >= 0 && grid[c]) { hit += d * (1 - s * 2.6); if (grid[c] === 2) warm += d; break; } }
+  // How far out along a ray it looks, what a hit there counts for, and each ray's reach at each of those, laid flat: this
+  // runs some millions of times for a room of figures.
+  const FAR = (() => { const out = []; for (let s = 0.055; s < 0.21; s += 0.03) out.push(s); return Float64Array.from(out); })(), HITS = FAR.map((s) => 1 - s * 2.6);
+  const RAY = Float64Array.from(RAYS.flat()), REACH = Float64Array.from(RAYS.flatMap((R) => Array.from(FAR, (s) => [R[0] * s, R[1] * s, R[2] * s]).flat()));
+  const CELL = 0.026, GX = 64, GY = 84, GZ = 100;
+  // The points `from` to `to` (their places in the mold's lists) darkened by what stands round them in `grid`, warmed by its fires.
+  const shadePoints = (M, grid, from, to) => {
+    const V = M.verts, N = M.norms, P = M.pigment, H = M.heat, rays = RAYS.length, steps = FAR.length;
+    for (let i = from; i < to; i += 3) {
+      const own = H[i / 3], x = V[i], y = V[i + 1], z = V[i + 2], nx = N[i], ny = N[i + 1], nz = N[i + 2];
+      let hit = 0, sum = 0, warm = 0;
+      for (let k = 0; k < rays; k++) {
+        const d = RAY[k * 3] * nx + RAY[k * 3 + 1] * ny + RAY[k * 3 + 2] * nz;
+        if (d < 0.18) continue;
+        sum += d;
+        for (let s = 0, r = k * steps * 3; s < steps; s++, r += 3) {
+          const u = (x + REACH[r]) / CELL + GX / 2, v = (y + REACH[r + 1]) / CELL, w = (z + REACH[r + 2]) / CELL + 30;
+          if (!(u >= 0 && v >= 0 && w >= 0 && u < GX && v < GY && w < GZ)) continue;
+          const there = grid[((u | 0) * GY + (v | 0)) * GZ + (w | 0)];
+          if (there) { hit += d * HITS[s]; if (there === 2) warm += d; break; }
         }
-        const k = lerp(1 - 0.72 * ramp(0.04, 0.95, sum ? hit / sum : 0), 1, min(1, own * 1.6)), w = sum ? min(1, warm / sum * 1.5) * (1 - own) : 0;
-        P[i] = P[i] * k + 86 * w; P[i + 1] = P[i + 1] * k + 32 * w; P[i + 2] = P[i + 2] * k + 7 * w;
-        if ((i & 4095) === 0) yield* pause(slice);
       }
+      const k = lerp(1 - 0.72 * ramp(0.04, 0.95, sum ? hit / sum : 0), 1, min(1, own * 1.6)), w = sum ? min(1, warm / sum * 1.5) * (1 - own) : 0;
+      P[i] = P[i] * k + 86 * w; P[i + 1] = P[i + 1] * k + 32 * w; P[i + 2] = P[i + 2] * k + 7 * w;
+    }
+  };
+  // Points shaded between two chances to let the page draw.
+  const SHADE_RUN = 4096 * 3;
+  const shade = function* (parts, slice) {
+    const grid = new Uint8Array(GX * GY * GZ), all = Object.values(parts).flatMap((p) => [p.plate, p.soft].filter(Boolean));
+    for (const { verts: V, heat: H } of all) for (let i = 0; i < V.length; i += 3) {
+      const u = V[i] / CELL + GX / 2, v = V[i + 1] / CELL, w = V[i + 2] / CELL + 30;
+      if (!(u >= 0 && v >= 0 && w >= 0 && u < GX && v < GY && w < GZ)) continue;
+      const c = ((u | 0) * GY + (v | 0)) * GZ + (w | 0);
+      grid[c] = max(grid[c], H[i / 3] > 0.45 ? 2 : 1);
+    }
+    for (const M of all) for (let i = 0; i < M.verts.length; i += SHADE_RUN) {
+      shadePoints(M, grid, i, min(i + SHADE_RUN, M.verts.length));
+      yield* pause(slice);
     }
   };
   /** The molds of `parts` as geometry, each about its own joint; plate with the night's sheen, `sheen[name]` or `usual`. */
@@ -205,7 +225,8 @@
         if (!M) continue;
         for (let i = 0; i < M.verts.length; i += 3) { M.verts[i] -= J[0]; M.verts[i + 1] -= J[1]; M.verts[i + 2] -= J[2]; }
         const g = made[kind] = { verts: M.verts, faces: M.faces, lines: [], smooth: true };
-        g.vertexPigment = Uint8Array.from(M.pigment, (v) => clamp(v, 0, 255));
+        const P = M.pigment, bytes = g.vertexPigment = new Uint8Array(P.length);
+        for (let i = 0; i < P.length; i++) bytes[i] = clamp(P[i], 0, 255);
         const shine = sheen[name] ?? usual;
         if (kind === "plate" && shine) g.chrome = shine;
       }

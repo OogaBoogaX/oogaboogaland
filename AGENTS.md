@@ -71,6 +71,16 @@ A PR is yours until it merges or closes. Read [docs/pull-requests.md](docs/pull-
 - Merging deploys nothing. Staging is deployed by hand for a change worth trying there first (always one with a D1 migration), and production only when a maintainer asks for it, each time.
 - If your session must end while something is pending, say what it is and how to resume.
 
+## Deploying OBL to production
+
+Deploy only when a maintainer asks for that release. Complete [required staging](docs/pull-requests.md#after-the-merge) first. For a [routine release](docs/multiplayer-rollout.md#routine-production-releases) with unchanged multiplayer settings, **never dispatch `cloudflare-production.yml` directly**.
+
+1. Run `npm run release:production -- --dry-run`. Review the changes since the last successful production run and verify the saved multiplayer settings.
+2. Run `npm run release:production` interactively. Confirm only the full `rock` SHA the maintainer approved. The command records approval on [#1480](https://github.com/OogaBoogaX/oogaboogaland/issues/1480), pins `MULTIPLAYER_PRODUCTION_PROFILE` to that commit and starts the workflow.
+3. Watch the run to completion. After success, do the [post-deploy checks](README.md#deploying-to-cloudflare) and report anything still unverified.
+
+If `rock` advances before dispatch, stop and get fresh approval for the new revision. Never bypass preflight or clear the profile to make a retry pass. For settings changes, cutovers, drains or recovery, follow the [separately reviewed manual procedure](docs/multiplayer-rollout.md#manual-production-dispatch).
+
 ## Where the details live
 
 Start with the file's header comment. Read the relevant reference when you need more detail.
