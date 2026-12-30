@@ -18,9 +18,9 @@
   // The page's own elements. One a script makes is watched by the module that makes it.
   const PAGE = {
     arena: "#keep-shipwars-map", attack: "#attack-hud", blackjack: "#blackjack-panel", boat: "#keep-boat",
-    card: ".race-results", dsb: "#dsb-context, #dsb-ticket", duel: "#duel-stack > *",
+    card: ".race-results", dice: "#keep-dice", dsb: "#dsb-context, #dsb-ticket", duel: "#duel-stack > *",
     gear: "#weapon-hud, #magazine-hud, #jetpack-hud, #gorilla-smash-hud", mic: "#mic-note", music: "#keep-now", occasion: "#block-occasion",
-    paint: "#block-paint", panel: "#players-panel, #chat-panel, #cloud-panel, #poker-panel", reload: "#reload-notice",
+    paint: "#block-paint", panel: "#players-panel, #chat-panel, #cloud-panel, #poker-panel", radar: "#minimap", reload: "#reload-notice",
     tables: '#poker-panel [data-den-page="tables"], #blackjack-list', views: ".presets", vitals: "#keep-side"
   };
   for (const name in PAGE) watch(name, ...document.querySelectorAll(PAGE[name]));

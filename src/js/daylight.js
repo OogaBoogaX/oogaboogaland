@@ -284,5 +284,16 @@
     const rise = Math.max(0, eyeHeight - 8);
     return rise / Math.hypot(110, rise);
   };
-  BL.daylight = { PHASES, ISLAND_LATITUDE_DEG, AXIAL_TILT_DEG, phaseAt, sample, parseTime, createClock, hazeDropAt };
+  // Push the sea's haze farther out as the eye climbs. Place the waterline
+  // about two thirds through the fade from water to sky. Height / ray
+  // distance gives the sine of the horizon's depression.
+  const seaHaze = (out, eyeHeight, opts) => {
+    const height = opts.sea == null ? 0 : eyeHeight - opts.sea;
+    const lift = Math.max(0, height - 120);
+    out.height = height;
+    out.near = 160 + lift * 1.2;
+    out.far = 900 + lift * 2.5;
+    out.moonDrop = height > 0 && !(opts.seaFog && opts.fog) ? height / lerp(out.near, out.far, 0.68) : 0;
+  };
+  BL.daylight = { PHASES, ISLAND_LATITUDE_DEG, AXIAL_TILT_DEG, phaseAt, sample, parseTime, createClock, hazeDropAt, seaHaze };
 })();

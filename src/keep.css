@@ -971,7 +971,8 @@ body[data-active-scene="keephalls"] .toast {
 }
 
 @media (pointer: coarse) {
-  .keep-side { left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(150px + var(--safe-top, 0px)); transform: none; flex-flow: column wrap; align-content: flex-start; align-items: center; width: 56px; max-height: calc(100dvh - 162px - var(--safe-top, 0px) - var(--safe-bottom, 0px)); gap: 6px; }
+  /* The column ends over the move stick, whose place it knows, and what is left stands in a second one beside it. */
+  .keep-side { --side-top: 150px; --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom, 0px)); left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(var(--side-top) + var(--safe-top, 0px)); transform: none; flex-flow: column wrap; align-content: flex-start; align-items: center; width: 56px; max-height: calc(100dvh - var(--side-top) - var(--safe-top, 0px) - var(--stick-bottom) - var(--stick-size) - 4px); gap: 6px 20px; }
   .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)::after { left: auto; right: -9px; top: 50%; border-width: 7px 0 7px 8px; border-color: transparent transparent transparent #fff; transform: translateY(-50%); }
   .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after { transform: translateY(-50%) scaleX(-1); }
   .keep-side .keep-map-open { width: 56px; }
@@ -1557,6 +1558,7 @@ body:has(#keep-shipwars-map[data-shown="arena"]) .minimap { display: none; }
 /* With a finger the badges stand down the left edge from there (`.keep-side`), so the name starts beside them. */
 @media (max-width: 720px) and (pointer: coarse) {
   .keep-area { left: calc(92px + var(--safe-left, 0px)); right: calc(12px + var(--safe-right, 0px)); white-space: normal; }
+  body:has(#keep-dice[data-shown="dice"]) .keep-area { left: calc(184px + var(--safe-left, 0px)); }
 }
 
 /* Where the music bar (keep-now.js) has no room in the header's row it stands under it, and these make way. */
@@ -2277,7 +2279,7 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .keep-shipw
 }
 
 @media (pointer: coarse) {
-  .keep-side .keep-ship { flex-direction: column; }
+  .keep-side .keep-ship { flex-flow: column wrap; align-content: flex-start; width: 56px; max-height: inherit; column-gap: 40px; }
 }
 
 /* The weapons and the dice each open as one row over their own button. */
@@ -2302,4 +2304,41 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .keep-shipw
     position: fixed; inset: min(calc(150px + var(--safe-top)),100dvh - 144px - var(--safe-bottom)) auto auto calc(84px + var(--safe-left));
     width: min(296px,calc(100vw - 96px - var(--safe-left) - var(--safe-right)));
   }
+  .keep-side > .keep-arms:has([data-open=true]) { z-index: 1; }
+}
+
+/* An upright phone cut short by its browser's bars: the badges start right under the music bar, so one column of them
+   still ends over the move stick. */
+@media (pointer: coarse) and (max-height: 700px) and (orientation: portrait) {
+  .keep-side { --side-top: 114px; row-gap: 4px; }
+  .keep-side :is(.keep-level-card, .keep-map-open) { width: 64px; }
+  /* A skipper's right-hand column ends over the thumbs too, and what does not fit stands in a second one to its left. */
+  .keep-side.keep-sail-side { top: auto; bottom: calc(var(--stick-bottom) + var(--stick-size) + 4px); transform: none; flex-flow: column wrap-reverse; width: 64px; }
+  /* A place's name has no room beside them, so it stands in the empty strip under the stick, over the newest message. */
+  .keep-area.keep-area {
+    inset: auto calc(12px + var(--safe-right, 0px)) calc(max(48px, var(--stick-inset) - var(--home-chrome)) - 28px + var(--safe-bottom, 0px)) calc(12px + var(--safe-left, 0px)) !important;
+    font-size: min(24px, 6.4vw); line-height: 1.2; text-align: center;
+  }
+}
+
+/* A phone on its side has no height for a column: the badges run along the foot of the view, as they do with a mouse,
+   between the move stick and the act button. At a helm the sailing badges stand in a row under the bell and the menu. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .keep-side:not(.keep-sail-side) {
+    left: 50%; top: auto; bottom: calc(6px + var(--safe-bottom, 0px)); transform: translateX(-50%);
+    flex-flow: row nowrap; align-items: flex-end; width: max-content; max-height: none; gap: 4px;
+  }
+  .keep-side.keep-sail-side { top: calc(64px + var(--safe-top, 0px)); transform: none; flex-flow: row nowrap; width: max-content; max-height: none; gap: 4px; }
+  body:has(#minimap[data-shown="radar"]) .keep-side.keep-sail-side { right: calc(152px + var(--safe-right, 0px)); }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)::after {
+    left: 50%; right: auto; top: -7px; border-width: 0 7px 8px; border-color: transparent transparent #fff; transform: translateX(-50%);
+  }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after { transform: translateX(-50%) scaleY(-1); }
+  .keep-side .keep-ship { flex-flow: row nowrap; width: auto; column-gap: 22px; }
+  .keep-side :is(.keep-level-card, .keep-map-open) { width: 64px; }
+  :is(#keep-arms-fan, #keep-dice-fan)[data-open=true] { position: absolute; inset: auto auto calc(100% + 14px) 0; }
+  .keep-dice-cue { left: 50%; top: auto; bottom: calc(100% + 18px); transform: translateX(-50%); animation-name: keep-dice-cue; }
+  .keep-dice-cue::after { left: 50%; right: auto; top: 100%; border-width: 14px 11px 0; border-color: #ff9f3a transparent transparent; transform: translateX(-50%); }
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):has(#keep-side[data-shown="vitals"]) .message-feed { bottom: calc(84px + var(--over-cue, 0px) + var(--safe-bottom)); }
+  body:has(#keep-dice[data-cue]:not([data-helm])) { --over-cue: 70px; }
 }

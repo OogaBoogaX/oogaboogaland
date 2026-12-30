@@ -3938,11 +3938,12 @@
       for (let r = p.approachFrom - 1; r <= p.rim; r += 1) claim(T.DIR.x * r, T.DIR.z * r, T.SITE.width / 2 + 0.9);
     };
     const deepPool = highDive ? buildDeepPool(site, p, worldX, worldZ) : null;
-    return { site, place: p, cos, sin, worldX, worldZ, claimGround, show: T.show(site), gate: null, deepPool };
+    return { site, place: p, cos, sin, worldX, worldZ, claimGround, show: T.show(site),
+      countdown: Number.isFinite(newYearParam) || Date.now() < NEW_YEAR_MIDNIGHT ? T.countdown(site, NEW_YEAR_MIDNIGHT) : null, gate: null, deepPool };
   };
   // NEW YEAR 2027: asked as the island opens and every minute after, and fetched only from 31 December to the end of
   // 1 January by the visitor's own clock (or rehearsed). A failed fetch is asked again a minute later.
-  const NEW_YEAR_FROM = new Date(2026, 11, 31).getTime(), NEW_YEAR_UNTIL = new Date(2027, 0, 2).getTime();
+  const NEW_YEAR_FROM = new Date(2026, 11, 31).getTime(), NEW_YEAR_MIDNIGHT = new Date(2027, 0, 1).getTime(), NEW_YEAR_UNTIL = new Date(2027, 0, 2).getTime();
   let newYear = null;
   const readyNewYear = () => {
     const at = Date.now(), here = root;
@@ -6540,6 +6541,53 @@
     }
   };
   const updateClouds = () => setClouds(cloudNow());
+  // The same banana as the ammo meter, two voxels deep beside the gold digits.
+  const pileBanana = models.cached(() => {
+    const { rows, ink } = hubModels.AMMO_BANANA, vox = models.makeVox();
+    vox.fill(0, rows[0].length - 1, 0, rows.length - 1, -2, -1, (x, y) => {
+      const ch = rows[rows.length - 1 - y][x];
+      return ch === "." ? null : "DYG".indexOf(ch);
+    });
+    return models.noShadow(models.voxelGeometry(vox, { unit: 1 / 7, palette: [ink.D, ink.Y, ink.G],
+      origin: { x: 0, y: -0.22, z: 0 }, emissive: { 0: 0.25, 1: 0.65, 2: 0.5 } }));
+  });
+  let pileTopY = 0;
+  // The pile is at the origin. Only yaw follows the eye, even in a steep orbit or a first-person view.
+  const buildPileCount = (parent) => {
+    const board = createNode({ sightHidden: true }), fruit = createNode({ geometry: pileBanana() });
+    const glyphs = {}, cells = Array.from({ length: 32 }, () => createNode({ visible: false }));
+    for (const ch of "0123456789.,-") glyphs[ch] = hubModels.quoteGlyph("flat", ch, true);
+    const screen = { x: 0, y: 0, depth: 0 };
+    addChild(board, fruit, ...cells);
+    addChild(parent, board);
+    let shown = "";
+    return () => {
+      const eye = camera.position, core = pile.core;
+      board.visible = !cloudPlaying();
+      board.position.y = Math.max(1.9, core.position.y + core.scale.y * pileTopY + 0.55);
+      if (eye.x || eye.z) board.rotation.y = Math.atan2(eye.x, eye.z);
+      const p = board.visible && renderer.project(0, board.position.y, 0, screen);
+      hud.setPileValueVisible(!!p && p.x >= 0 && p.x <= renderer.size.width && p.y >= 0 && p.y <= renderer.size.height);
+      const value = hudMod.donationValueText();
+      if (value === shown) return;
+      shown = value;
+      const text = value === "—" || value.length > cells.length ? "-" : value;
+      let width = 1.4;
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        cell.visible = i < text.length;
+        if (!cell.visible) continue;
+        const ch = text[i], advance = ch === "." || ch === "," ? 0.5 : 1;
+        cell.geometry = glyphs[ch];
+        cell.position.x = width + advance / 2 + 1 / 12;
+        width += advance;
+      }
+      fruit.position.x = -width / 2;
+      for (let i = 0; i < text.length; i++) cells[i].position.x -= width / 2;
+      const size = Math.min(0.45, 4 / width);
+      setVec(board.scale, size, size, size);
+    };
+  };
   // The dais and its flush, one block-wide perimeter grow continuously with the pile.
   const buildAltar = () => {
     const node = createNode();
@@ -6553,7 +6601,7 @@
     }
     addChild(root, node);
     placed.push(node);
-    const result = { node, slab, rings, radius: 0, platformRadius: 0, outerRingRadius: 0, outerRingInnerRadius: 0, height: ALTAR_HEIGHT, ringCount: 1, blockCount: 0, setRadius: null };
+    const result = { node, slab, rings, updateCount: buildPileCount(node), radius: 0, platformRadius: 0, outerRingRadius: 0, outerRingInnerRadius: 0, height: ALTAR_HEIGHT, ringCount: 1, blockCount: 0, setRadius: null };
     result.setRadius = (radius) => {
       result.radius = radius;
       const halfWidth = ALTAR_BLOCK_WIDTH * 0.5;
@@ -6952,21 +7000,6 @@
         return "";
     }
   };
-  const PILE_SCREEN = { x: 0, y: 0, depth: 0 };
-  let pileHovered = false, pileTopY = 0, pileTipValue = "", pileTipText = "";
-  const showPileTooltip = () => {
-    if (!pile.core.visible) { hud.setPileValueVisible(false); hud.tooltip.hide(); return; }
-    const top = pile.core.position.y + pile.core.scale.y * pileTopY + 0.3;
-    const screen = renderer.project(0, top, 0, PILE_SCREEN);
-    if (!screen) { hud.setPileValueVisible(false); hud.tooltip.hide(); return; }
-    hud.setPileValueVisible(true);
-    const value = hudMod.donationValueText();
-    if (value !== pileTipValue) {
-      pileTipValue = value;
-      pileTipText = `🍌 ${value}`;
-    }
-    hud.tooltip.show(pileTipText, screen.x, screen.y, null, false, true);
-  };
   const POOL_BLOCK_SCREEN = { x: 0, y: 0, depth: 0 }, POOL_BLOCK_POINTER = { x: 0, y: 0 };
   const POOL_BLOCK_RAY = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
   const POOL_BLOCK_HIT = { node: null, owner: null, distance: Infinity, x: 0, y: 0, z: 0 };
@@ -7033,8 +7066,6 @@
     if (hit?.owner.kind === "repo-totem" ? !onMergeRock() : pilot?.aiming) hit = null;
     carryTotemHovered = !pilot?.aiming && hit?.owner.kind === "repo-totem";
     if (hit && (hit.owner.kind === "cave" || hit.owner.kind === "cave-sign")) BL.deferred.prefetchScene(hit.owner.slot.scene);
-    pileHovered = hit?.owner.kind === "pile";
-    if (!pileHovered) hud.setPileValueVisible(false);
     poolBlockHovered = hit?.owner.kind === "poolblock" ? hit.owner : null;
     const ghost = hit ? ghostOf(hit.owner) : null;
     if (ghost !== ghostHovered) ghostHoverText = ghost ? tooltipFor(hit) : "";
@@ -7045,8 +7076,7 @@
     } else if (ghostHovered) {
       GHOST_POINTER.x = p.x; GHOST_POINTER.y = p.y;
       showGhostTooltip();
-    } else if (pileHovered) showPileTooltip();
-    else if (hit) hud.tooltip.show(tooltipFor(hit), p.x, p.y, hit.owner.cave, hit.owner.kind === "clanker");
+    } else if (hit && hit.owner.kind !== "pile") hud.tooltip.show(tooltipFor(hit), p.x, p.y, hit.owner.cave, hit.owner.kind === "clanker");
     else hud.tooltip.hide();
   };
   const reticleTarget = (hit) => {
@@ -9542,6 +9572,9 @@
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
       timechainIsland.show(dt);
       if (newYear && !newYear.update(cloudPlaying())) newYear = null;
+      if (timechainIsland.countdown && (newYear || !Number.isFinite(newYearParam))) {
+        if (!timechainIsland.countdown(newYear)) timechainIsland.countdown = null;
+      }
       // The doorway's walks steer the Ooga before the crew moves it.
       if (!cloudPlaying()) timechainIsland.gate.update(dt);
     }
@@ -9663,6 +9696,7 @@
     if (deepCrossing) animateDeepCrossing(dt);
     else shareDrivenPose();
     if (!architectCave?.active) timechainIsland.site.view(camera.position);
+    altar.updateCount();
     const firstPerson = clankerPlay.active ? clankerPlay.firstPerson : pilot.closeMix > 0.8 || pilot.mode === "eye-level";
     if (repoIsland && !cloudPlaying() && !architectCave?.active) repoIsland.afterCamera(camera, firstPerson);
     updateCombatTotemHover();
@@ -12324,7 +12358,6 @@
     }
     if (poolBlockHovered) showPoolBlockTooltip();
     else if (ghostHovered) showGhostTooltip();
-    else if (pileHovered) showPileTooltip();
     // World-anchored sleeping marks share the guide visibility cadence; their particles still move every frame.
     const gorilla = clankerPlay.active, player = controlledGuideActor();
     const closeWanted = gorilla ? clankerPlay.firstPerson : pilot.closeWanted, closeMix = gorilla ? (closeWanted ? 1 : 0) : pilot.closeMix;
@@ -13283,11 +13316,9 @@
     Object.defineProperty(headquarters, "rockGuides", { configurable: true, get: ensureRockGuides });
     mark("rockGuides");
     pile = shared.pile = pileMod.create(shared);
-    pileHovered = false;
     poolBlockHovered = poolBlockHoverIgnore = ghostHovered = null;
     ghostHoverText = "";
     POOL_BLOCK_HIT.node = POOL_BLOCK_HIT.owner = null;
-    pileTipValue = "";
     pileTopY = BL.scene.boundsOf(pile.core.geometry).max[1];
     addTarget(pile.core, { kind: "pile", weaponType: "none" });
     bananaCover = BL.bananaCover.create({ overlay: ctx.overlay, pile, renderOpts: RENDER_OPTS, renderer, floor: ALTAR_HEIGHT, lightVisibleAt: bananaLightVisibleAt });

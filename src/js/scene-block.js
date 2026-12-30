@@ -2391,9 +2391,9 @@
     camera.fov = 58 * Math.PI / 180;
     if (fpGun) fpGun.visible = fpGunL.visible = false;
     preview.wide = window.innerWidth >= PREVIEW_MIN_W;
-    el.previewName.hidden = !preview.wide;
-    // The weapons preview waits for the board itself: not while the title card is up.
+    // The Ooga's name and the weapons preview wait for the board itself: not while the title card is up.
     const showing = preview.wide && el.intro.hidden;
+    el.previewName.hidden = !showing;
     if (el.weaponCard.hidden === showing) { el.weaponCard.hidden = !showing; show.w = 0; }
     if (show.node) show.node.visible = showing;
     // The Ooga's name is under the Ooga on show when there is one, else in the board.
@@ -3327,7 +3327,12 @@
     watchVisit = ctx.place === WIRE.WATCH_DECK_PLACE;
     if (watchVisit) showDeck();
     stateTimer = window.setInterval(() => fx.trimPool(), 6e4);
-    hintTimer = window.setTimeout(() => hud.hint(COARSE ? "Pick a side, then Play!" : "Pick a side, then Play! (Enter)"), 1200);
+    // The hint is about the board, so it waits out the title card, whose buttons it would cover.
+    const sideHint = () => {
+      if (!el.intro.hidden) hintTimer = window.setTimeout(sideHint, 600);
+      else if (phase === "board") hud.hint(COARSE ? "Pick a side, then Play!" : "Pick a side, then Play! (Enter)");
+    };
+    hintTimer = window.setTimeout(sideHint, 1200);
     Object.assign(blockScene, {
       root, camera, input,
       debug: {

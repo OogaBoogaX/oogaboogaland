@@ -1,7 +1,7 @@
 // The WebGL2 renderer: instancing, frustum culling, a shadow map, MSAA, quality tiers and a pixel budget.
 // The sky pass draws sun, moon, stars and painted clouds (`clouds` cover in the render options); cloud
 // nodes (matrix mode 4) light as soft cartoon cumulus. The sea (`sea` height in the render options; the
-// hub and the drop set it to -70) is a sky-pass plane with waves, Fresnel sky, sun glint, foam and horizon
+// hub and the drop set it) is a sky-pass plane with waves, Fresnel sky, sun and moon glints, foam and horizon
 // haze, tinted by the sky. Sun shafts are marched over the sky in the depth on high and medium.
 //
 // Up to `POINT_LIGHT_CAPACITY` (32) point lights; each tier draws its first 32/20/10. Wind bends any
@@ -2827,13 +2827,15 @@ uniform vec3 uSun;
 uniform vec3 uSunDir;
 uniform vec3 uMoonDir;
 uniform vec3 uMoonSunDir;
+uniform vec3 uMoonNorth;
+uniform highp sampler2D uMoonSurface;
 uniform mat3 uStarMatrix;
 uniform float uStars;
 uniform float uTime;
 uniform float uHazeDrop;
 uniform float uClouds;
-uniform vec4 uSea; // enabled, surface height, eye height, curtain share of the haze drop
-uniform vec2 uSeaEye;
+uniform vec4 uSea; // near and far haze distances (far 0 if off), waterline drop, curtain share of the haze drop
+uniform vec3 uSeaEye; // eye xz and height above the water
 uniform vec2 uSeaFog;
 uniform vec3 uSeaFogColor;
 // The fog veil: rgb the fog's colour, a its share of everything the sky pass draws (0 leaves the sky as it was).
@@ -2859,82 +2861,58 @@ float fbm(vec2 p) {
   }
   return v;
 }
-float moonCrater(vec2 p, vec2 centre, float radius) {
-  float r = length(p - centre) / radius;
-  return 0.12 * (smoothstep(0.7, 0.9, r) - smoothstep(0.9, 1.1, r))
-    + 0.06 * (1.0 - smoothstep(0.25, 0.8, r));
-}
-float moonBasin(vec2 p, vec4 bounds) {
-  return length((p - bounds.xy) / bounds.zw);
-}
-float moonAlbedo(vec2 p) {
-  // Approximate near-side outlines, north up and lunar east right. Positions
-  // follow the USGS mare catalog; shapes follow NASA's LRO near-side image:
-  // https://science.nasa.gov/resource/lunar-near-side/
-  // Keep these bounds in sync with Canvas MOON_BASINS.
-  float grain = fbm(p * 8.0 + vec2(21.7, 8.3));
-  float basin = moonBasin(p, vec4(-0.72, 0.25, 0.19, 0.38)); // Procellarum's western expanse
-  basin = min(basin, moonBasin(p, vec4(-0.59, 0.53, 0.19, 0.23)));
-  basin = min(basin, moonBasin(p, vec4(-0.62, -0.08, 0.20, 0.15)));
-  basin = min(basin, moonBasin(p, vec4(-0.211, 0.570, 0.30, 0.25))); // Imbrium
-  basin = min(basin, moonBasin(p, vec4(-0.32, 0.12, 0.27, 0.16))); // Insularum
-  basin = min(basin, moonBasin(p, vec4(-0.36, -0.15, 0.17, 0.12))); // Cognitum
-  basin = min(basin, moonBasin(p, vec4(0.280, 0.458, 0.18, 0.18))); // Serenitatis
-  basin = min(basin, moonBasin(p, vec4(0.507, 0.145, 0.21, 0.22))); // Tranquillitatis
-  basin = min(basin, moonBasin(p, vec4(0.824, 0.279, 0.085, 0.145))); // Isolated Crisium
-  basin = min(basin, moonBasin(p, vec4(0.798, -0.136, 0.12, 0.23))); // Fecunditatis
-  basin = min(basin, moonBasin(p, vec4(0.548, -0.262, 0.085, 0.095))); // Nectaris
-  basin = min(basin, moonBasin(p, vec4(-0.278, -0.352, 0.21, 0.20))); // Nubium
-  basin = min(basin, moonBasin(p, vec4(-0.567, -0.414, 0.095, 0.11))); // Humorum
-  basin = min(basin, moonBasin(p, vec4(0.069, 0.228, 0.075, 0.065))); // Vaporum
-  basin = min(basin, moonBasin(p, vec4(-0.38, 0.79, 0.20, 0.035))); // Frigoris' broken northern band
-  basin = min(basin, moonBasin(p, vec4(-0.05, 0.855, 0.24, 0.035)));
-  basin = min(basin, moonBasin(p, vec4(0.28, 0.815, 0.18, 0.032)));
-  float plains = 1.0 - smoothstep(0.82, 1.02, basin + (grain - 0.5) * 0.22);
-  float albedo = mix(0.92, 0.53, plains) + (grain - 0.5) * 0.10;
-  albedo += moonCrater(p, vec2(-0.14, -0.695), 0.025); // Tycho
-  albedo += moonCrater(p, vec2(-0.323, 0.167), 0.027); // Copernicus
-  albedo += moonCrater(p, vec2(-0.61, 0.14), 0.012); // Kepler
-  albedo += moonCrater(p, vec2(-0.65, 0.43), 0.012); // Aristarchus
-  return clamp(albedo, 0.4, 1.0);
-}
 ${BLOCK_SKY_GLSL}
 void main() {
   vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(far.xyz / far.w);
   float hazeY = d.y + uHazeDrop;
-  // Altitude lowers the haze bank, not the celestial horizon. Sea-facing rays
-  // must contain no direct sun, moon or stars, including their bloom source.
+  // Keep the sun and stars above level. The sea and the moon share one
+  // antialiased edge so even the faintest waves occlude the disc and glow.
   float skyMask = smoothstep(0.0, 0.005, d.y);
+  float halfPixel = max(0.5 * fwidth(d.y), 0.00001);
+  float aboveWater = smoothstep(-halfPixel, halfPixel, d.y + uSea.z);
   vec3 col = mix(uHorizon, uZenith, smoothstep(-0.02, 0.5, hazeY));
   col = mix(col, uHorizon * 0.55, smoothstep(0.0, 0.5, -hazeY));
   float sd = max(dot(d, uSunDir), 0.0);
   float sunDisc = pow(sd, 600.0) * (1.0 - uStars);
   vec3 sun = uSun * (sunDisc + pow(sd, 6.0) * 0.18 * (1.0 - uStars));
+  const float moonRadius = sqrt(0.003);
   float moonDot = dot(d, uMoonDir);
-  // Haze in front of the moon diffuses it rather than only tinting it: low in the haze bank, behind thin cloud,
-  // or washed out by daylight, its edge, its terminator and its markings all soften.
-  float moonHaze = clamp(max(1.0 - smoothstep(0.02, 0.4, uMoonDir.y + uHazeDrop), 0.5 * (1.0 - uStars)) + 0.5 * uClouds, 0.0, 1.0);
-  float moonEdge = max(fwidth(moonDot), 0.000005), moonSoft = moonHaze * 0.0011;
-  float moonDisc = smoothstep(0.9985 - moonEdge - moonSoft, 0.9985 + moonEdge + moonSoft * 0.35, moonDot);
+  float moonHeight = uMoonDir.y + uSea.z;
+  float moonSun = dot(uMoonDir, uMoonSunDir);
+  float earthPhase = 0.5 + 0.5 * moonSun;
+  float low = 1.0 - smoothstep(0.0, 0.23, moonHeight);
+  vec3 moonTint = mix(vec3(0.97, 0.97, 1.0), vec3(1.0, 0.88, 0.71), low);
+  // Haze mostly lowers contrast. Keep the rim close to a pixel even at moonrise.
+  float moonHaze = clamp(max(1.0 - smoothstep(0.02, 0.4, moonHeight), 0.5 * (1.0 - uStars)) + 0.5 * uClouds, 0.0, 1.0);
+  float moonEdge = max(0.65 * fwidth(moonDot), 0.000005) + moonHaze * 0.00005;
+  float moonDisc = smoothstep(0.9985 - moonEdge, 0.9985 + moonEdge, moonDot);
+  // Keep derivatives outside the branch at the rim of the disc.
+  vec3 rayX = dFdx(d), rayY = dFdy(d);
   vec3 moon = vec3(0.0), moonBright = vec3(0.0);
-  if (moonDisc > 0.0 && skyMask > 0.0) {
-    float moonOpacity = moonDisc * mix(0.3, 1.0, uStars);
-    vec3 moonOffset = (d - uMoonDir * moonDot) / sqrt(0.003);
+  if (moonDisc > 0.0 && aboveWater > 0.0) {
+    float moonOpacity = moonDisc * aboveWater * mix(0.3, 1.0, uStars) * (1.0 - 0.24 * moonHaze);
+    vec3 moonOffset = (d - uMoonDir * moonDot) / moonRadius;
     float moonDepth = sqrt(max(0.0, 1.0 - dot(moonOffset, moonOffset)));
     vec3 moonNormal = moonOffset - uMoonDir * moonDepth;
-    vec3 moonUp = abs(uMoonDir.y) < 0.98 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-    vec3 moonRight = normalize(cross(uMoonDir, moonUp));
-    moonUp = cross(moonRight, uMoonDir);
-    float albedo = mix(moonAlbedo(vec2(dot(moonOffset, moonRight), dot(moonOffset, moonUp))), 0.86, moonHaze * 0.6);
-    float moonLight = dot(moonNormal, uMoonSunDir);
-    float moonLit = smoothstep(-0.015 - moonHaze * 0.12, 0.015 + moonHaze * 0.12, moonLight);
-    vec3 moonDay = vec3(0.8, 0.79, 0.76) * albedo * (0.18 + 0.82 * sqrt(max(0.0, moonLight)));
-    vec3 earthshine = vec3(0.1, 0.11, 0.14) * albedo * (0.85 + 0.15 * moonDepth);
-    // Earthshine fills the shadowed side at night; by day it still shows faintly, a dimmer disc behind the lit part.
-    vec3 moonSurface = mix(mix(col, earthshine, mix(0.45, 1.0, uStars)), moonDay, moonLit);
-    // Keep the shadowed terrain visible and the lit terrain clear of bloom.
-    moon = (moonSurface - col) * moonOpacity;
+    vec3 moonRight = cross(uMoonDir, uMoonNorth);
+    mat3x2 disc = transpose(mat2x3(moonRight, -uMoonNorth)) * (0.5 / moonRadius);
+    vec3 surface = textureGrad(uMoonSurface, 0.5 + disc * d, disc * rayX, disc * rayY).rgb;
+    float albedo = mix(surface.r, 0.76, moonHaze * 0.12);
+    // Tangent relief lets sunlight catch crater rims along the terminator.
+    vec2 slope = (surface.gb * 255.0 - 128.0) / (16.0 * 56.0);
+    vec3 tilt = moonRight * slope.x + uMoonNorth * slope.y;
+    vec3 terrain = normalize(moonNormal + 1.6 * (tilt - moonNormal * dot(moonNormal, tilt)));
+    float incidence = max(0.0, dot(terrain, uMoonSunDir));
+    float moonLit = smoothstep(-0.035, 0.025, dot(moonNormal, uMoonSunDir)) * smoothstep(0.0, 0.035, incidence);
+    // A diffuse term and Lommel-Seeliger scattering keep a full moon bright
+    // out to the rim. Only the light travelling through low haze warms.
+    float scatter = 2.0 * incidence / max(0.025, incidence - dot(terrain, uMoonDir));
+    vec3 moonDay = moonTint * albedo * sqrt(mix(incidence, min(1.35, scatter), 0.68));
+    // The atmosphere is in front of both hemispheres. Earthshine adds a
+    // little cool light at night and vanishes into the daytime sky.
+    vec3 earthshine = vec3(0.12, 0.15, 0.19) * albedo * earthPhase * uStars;
+    moon = mix(earthshine, moonDay * (1.0 - col), moonLit) * moonOpacity;
     moonBright = moonDay * moonLit * moonOpacity * 0.06;
   }
   vec3 stars = vec3(0.0);
@@ -2967,11 +2945,11 @@ void main() {
     col = col * (1.0 - .55*uBlockSky.x*smoothstep(0.0,.17,curtainY)) + aurora;
     stars += aurora*.085;
   }
-  // The sea far below the island: the view ray meets a level plane, waves from two drifting noise fields bend
-  // its normal, the sky reflects by Fresnel, the sun glints, crests foam, and it hazes into the horizon.
-  if (uSea.x > 0.0 && d.y < -0.0005) {
-    float t = (uSea.y - uSea.z) / d.y;
-    vec2 p = uSeaEye + d.xz * t;
+  // The sea far below the island: the view ray meets a level plane, waves bend its normal, the sky reflects
+  // by Fresnel, the sun and moon glint, crests foam, and the sea hazes into the horizon.
+  if (uSea.y > 0.0 && d.y < -0.0005 && aboveWater < 1.0) {
+    float t = -uSeaEye.z / d.y;
+    vec2 p = uSeaEye.xy + d.xz * t;
     float e = 0.6;
     float h0 = fbm(p * 0.045 + vec2(uTime * 0.02, uTime * 0.013)), hx = fbm((p + vec2(e, 0.0)) * 0.045 + vec2(uTime * 0.02, uTime * 0.013)), hz = fbm((p + vec2(0.0, e)) * 0.045 + vec2(uTime * 0.02, uTime * 0.013));
     // Rolling swells over the ripples: three wave trains travelling their own ways, tilting the surface and
@@ -2980,7 +2958,8 @@ void main() {
     float near = 1.0 - smoothstep(250.0, 900.0, t);
     vec2 slope = (vec2(0.8, 0.6) * cos(s1) * 0.32 + vec2(-0.3, 0.954) * cos(s2) * 0.2 + vec2(0.97, -0.243) * cos(s3) * 0.11) * near;
     float crest = (sin(s1) * 0.5 + sin(s2) * 0.3 + sin(s3) * 0.2) * near;
-    vec3 n = normalize(vec3((h0 - hx) * 2.2 - slope.x, 1.0, (h0 - hz) * 2.2 - slope.y));
+    vec2 ripple = (h0 - vec2(hx, hz)) * 2.2;
+    vec3 n = normalize(vec3(ripple.x - slope.x, 1.0, ripple.y - slope.y));
     vec3 r = reflect(d, n);
     float fres = 0.08 + 0.92 * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
     vec3 skyR = mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
@@ -2994,20 +2973,40 @@ void main() {
     // The sea takes the sky's own colour, warm at dusk and dim at night, over its daytime blues.
     water *= mix(vec3(1.0), uHorizon * 1.35, 0.4);
     water += uSun * pow(max(dot(r, uSunDir), 0.0), 220.0) * 3.0 * day;
+    // Mirror the visible moon about the waterline. Ease the exaggerated
+    // swell slope so the ripples break up a narrow trail of moonlight.
+    float moonlight = (1.0 - earthPhase) * uStars * (1.0 - uClouds);
+    if (moonlight > 0.0 && moonHeight > -moonRadius && dot(uMoonDir, uMoonDir) > 0.0) {
+      if (moonHeight < moonRadius) {
+        // Fade over only the sunlit part at moonrise and moonset. The dark
+        // side ends at the terminator, or at a crescent's tips.
+        float sunUp = uMoonSunDir.y - uMoonDir.y * moonSun;
+        float rim2 = 1.0 - uMoonDir.y * uMoonDir.y;
+        float tips = max(0.0, moonSun);
+        float arc = sqrt(max(0.0, rim2 - sunUp * sunUp / max(0.00001, 1.0 - tips * tips)));
+        float top = sunUp < 0.0 ? arc : sqrt(rim2);
+        float bottom = sunUp > 0.0 ? arc : sqrt(rim2);
+        moonlight *= smoothstep(-top * moonRadius, bottom * moonRadius, moonHeight);
+      }
+      vec3 seaMoon = normalize(vec3(uMoonDir.x, max(0.0, moonHeight) + uSea.z, uMoonDir.z));
+      vec2 tilt = ripple - slope * 0.18;
+      vec3 offset = reflect(d, normalize(vec3(tilt.x, 1.0, tilt.y))) - seaMoon;
+      float glint = exp2(-135.0 * dot(offset, offset));
+      water += moonTint * moonlight * (0.4 + fres) * (0.22 * glint + 0.73 * pow(glint, 5.0));
+    }
     water += vec3(0.85, 0.95, 1.0) * smoothstep(0.66, 0.74, h0) * 0.22 * day;
     water += vec3(0.9, 0.97, 1.0) * smoothstep(0.62, 0.9, crest + (h0 - 0.5) * 0.8) * 0.28 * day;
     // Match the sky at this viewing angle, including its altitude-shifted haze.
     // A fixed uHorizon here left an orange/blue seam at dusk. Keep distant haze
     // farther out as the eye climbs, retaining visible water below a high dive.
-    float lift = max(0.0, uSea.z - uSea.y - 120.0);
-    float haze = smoothstep(160.0 + lift * 1.2, 900.0 + lift * 2.5, t);
+    float haze = smoothstep(uSea.x, uSea.y, t);
     // A scene that asks for it (seaFog) hazes the sea into its own fog's colour at its own distances, so anything
     // the fog swallows vanishes into the water behind it rather than standing out against the sky's colour there;
     // its fog is the horizon's colour, so the horizon stays seamless.
     if (uSeaFog.y > uSeaFog.x) col = mix(uSeaFogColor, water, 1.0 - smoothstep(uSeaFog.x, uSeaFog.y, t));
     // At sea level the distance haze may not finish before the ray cutoff;
     // fade water out there too so the horizon stays continuous at every height.
-    else col = mix(col, water, (1.0 - haze) * smoothstep(0.0005, 0.01, -d.y));
+    else col = mix(col, water, (1.0 - aboveWater) * (1.0 - haze) * smoothstep(0.0005, 0.01, -d.y));
   }
   // Painted cumulus on a plane over the world, drifting with time: lit toward the sun, grey underneath,
   // taking the horizon's colour at dusk and dimming to the night sky. They thin out toward the horizon.
@@ -3040,8 +3039,8 @@ void main() {
     col = mix(col, uFogVeil.rgb, uFogVeil.a);
     sun *= keep; moon *= keep; moonBright *= keep; stars *= keep; sunDisc *= keep;
   }
-  oColor = vec4(col + (sun + moon + stars) * skyMask, 1.0);
-  oBright = vec4((uSun * sunDisc * 0.6 + moonBright + stars * 0.35) * skyMask, 1.0);
+  oColor = vec4(col + (sun + stars) * skyMask + moon, 1.0);
+  oBright = vec4((uSun * sunDisc * 0.6 + stars * 0.35) * skyMask + moonBright, 1.0);
 }`;
   // Draw the low-frequency background only where a frost surface passes scene depth.
   const FROST_FS = `#version 300 es
@@ -3376,6 +3375,8 @@ void main() {
     let dsbGPU=null;
     // PROTOTYPE: a scene at sea level can switch off the hub's dropped haze horizon (`hazeDrop: 0`).
     let skyHaze=1;
+    const seaHaze = { height: 0, near: 0, far: 0, moonDrop: 0 };
+    const moonNorth = { x: 0, y: 0, z: 0 };
     // The frame's fog veil (`fogVeil`, 0 to 1, only with `fog`): the sky, the clear colour and every geometry's
     // fogPierce (but a `fogKeep` one's) give up that share to the fog. `veiledClear` holds the clear colour it mixes.
     let fogVeil = 0;
@@ -3394,7 +3395,7 @@ void main() {
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
-    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null, pictureFb: null };
+    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null, moonTexture: null, pictureFb: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
     const environment = { program: null, ready: false, fb: null, tex: null, depth: null, size: 0, next: 0, valid: 0, frame: 0, origin: new Float32Array(3) };
     // Reflectors: plain planar mirrors a scene may hold several of (the factory's peer shields), each with a capture
@@ -3619,7 +3620,7 @@ void main() {
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uEye", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
-        sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
+        sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uMoonNorth", "uMoonSurface", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uEye", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
@@ -3680,6 +3681,22 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       return tex;
+    };
+    // Only the sky uses unit 12. Build once per context and leave it bound.
+    // A portrait renderer with no sky never needs the map.
+    const buildMoonTexture = (program) => {
+      const { size, pixels } = BL.moonSurface;
+      gl.activeTexture(gl.TEXTURE12);
+      res.moonTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, res.moonTexture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.log2(size), gl.RGB8, size, size);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, size, size, gl.RGB, gl.UNSIGNED_BYTE, pixels());
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.uniform1i(program.u.uMoonSurface, 12);
+      gl.activeTexture(gl.TEXTURE0);
     };
     const buildMatrixTexture = () => {
       const width = 48, height = 7, data = new Uint8Array(width * height);
@@ -5968,6 +5985,7 @@ void main() {
       res.fbo = null;
       res.shadow = null;
       res.matrixTexture = null;
+      res.moonTexture = null;
       res.pictureFb = null;
       init();
       glStats?.reset();
@@ -7952,8 +7970,12 @@ void main() {
         gl.uniform3fv(pg.sky.u.uZenith, zenith);
         gl.uniform3fv(pg.sky.u.uSun, sun);
         gl.uniform3f(pg.sky.u.uSunDir, sx, sy, sz);
-        if (skyMoonDisc) gl.uniform3f(pg.sky.u.uMoonDir, moon.x, moon.y, moon.z);
-        else gl.uniform3f(pg.sky.u.uMoonDir, 0, 0, 0);
+        if (!res.moonTexture) buildMoonTexture(pg.sky);
+        if (skyMoonDisc) {
+          BL.moonSurface.north(moonNorth, moon, opts.starMatrix);
+          gl.uniform3f(pg.sky.u.uMoonNorth, moonNorth.x, moonNorth.y, moonNorth.z);
+          gl.uniform3f(pg.sky.u.uMoonDir, moon.x, moon.y, moon.z);
+        } else gl.uniform3f(pg.sky.u.uMoonDir, 0, 0, 0);
         gl.uniform3f(pg.sky.u.uMoonSunDir, moonSun.x, moonSun.y, moonSun.z);
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
@@ -7962,8 +7984,9 @@ void main() {
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);
-        gl.uniform4f(pg.sky.u.uSea, sea === null ? 0 : 1, sea === null ? 0 : sea, camera.position.y, aurora?.drop || 0);
-        gl.uniform2f(pg.sky.u.uSeaEye, camera.position.x, camera.position.z);
+        BL.daylight.seaHaze(seaHaze, camera.position.y, opts);
+        gl.uniform4f(pg.sky.u.uSea, seaHaze.near, sea === null ? 0 : seaHaze.far, seaHaze.moonDrop, aurora?.drop || 0);
+        gl.uniform3f(pg.sky.u.uSeaEye, camera.position.x, camera.position.z, seaHaze.height);
         gl.uniform2f(pg.sky.u.uSeaFog, opts.seaFog && fog ? fogNear : FOG_OFF, opts.seaFog && fog ? fogFar : FOG_OFF + 1);
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);
         gl.uniform4f(pg.sky.u.uFogVeil, fogColor[0], fogColor[1], fogColor[2], fogVeil);
@@ -8784,6 +8807,7 @@ void main() {
       destroyFbo();
       destroyShadow();
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
+      if (res.moonTexture) gl.deleteTexture(res.moonTexture);
       for (const p of Object.values(res.programs)) {
         for (const shader of p.shaders) gl.deleteShader(shader);
         gl.deleteProgram(p.prog);

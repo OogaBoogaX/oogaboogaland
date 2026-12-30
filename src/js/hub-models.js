@@ -368,6 +368,40 @@
     geo.matrixGlyph = true;
     return geo;
   });
+  // The Ember Den, the banana pile and the Timechain Sphere share these solid letters.
+  const QUOTE_INKS = Object.freeze({ up:[34,214,84], down:[232,46,40], flat:[236,184,92], block:[255,153,0] });
+  // Each lit pixel of the 5x7 font is a block `QUOTE_DEPTH` deep (in letter heights): its face lit in the ink, and its
+  // sides, where no lit neighbour covers them, in a darker shade of it, so the letters read as solid from any side.
+  const QUOTE_DEPTH = .26;
+  const quoteGlyphs = BL.models.scopedMap();
+  const quoteGlyph = (ink, ch, outline = false) => {
+    const key = outline ? ink + ch + ":outline" : ink + ch;
+    if (quoteGlyphs.has(key)) return quoteGlyphs.get(key);
+    const rows = BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g = geometry(), cell = 1 / 6, D = QUOTE_DEPTH;
+    const front = QUOTE_INKS[ink], side = front.map(c => Math.round(c * .42));
+    const lit = (x, y) => x >= 0 && x < 5 && y >= 0 && y < rows.length && !!(rows[y] & (16 >> x));
+    const quad = (pts, color, emissive) => {
+      const ids = pts.map(([x, y, z]) => pushVert(g, x, y, z));
+      face(g, ids, color, { emissive });
+      face(g, ids.slice().reverse(), color, { emissive });
+    };
+    for (let y = 0; y < rows.length; y++) for (let x = 0; x < 5; x++) if (lit(x, y)) {
+      const x0 = x * cell - .5, x1 = x0 + cell, y1 = 1 - y * cell, y0 = y1 - cell;
+      // A narrow lip behind the gold keeps the greeting legible against the brightest fireworks.
+      if (outline) {
+        const r = cell * .38, z = -.04;
+        quad([[x0-r, y1+r, z], [x0-r, y0-r, z], [x1+r, y0-r, z], [x1+r, y1+r, z]], [36, 19, 12], .3);
+      }
+      quad([[x0, y1, 0], [x0, y0, 0], [x1, y0, 0], [x1, y1, 0]], front, .6);
+      quad([[x0, y1, -D], [x1, y1, -D], [x1, y0, -D], [x0, y0, -D]], front, .6);
+      if (!lit(x - 1, y)) quad([[x0, y1, 0], [x0, y1, -D], [x0, y0, -D], [x0, y0, 0]], side, .3);
+      if (!lit(x + 1, y)) quad([[x1, y1, 0], [x1, y0, 0], [x1, y0, -D], [x1, y1, -D]], side, .3);
+      if (!lit(x, y - 1)) quad([[x0, y1, 0], [x1, y1, 0], [x1, y1, -D], [x0, y1, -D]], side, .45);
+      if (!lit(x, y + 1)) quad([[x0, y0, 0], [x0, y0, -D], [x1, y0, -D], [x1, y0, 0]], side, .25);
+    }
+    g.castShadow = false;
+    quoteGlyphs.set(key, g); return g;
+  };
   // Code rain on a canvas (the Ember Den's floor and walls, Cold Storj's curtain): `rect` is the surface's local xy;
   // `scroll(time, calm)` once a frame repaints (Canvas) or shifts (`gpu`, at most 72 columns) on a 1/20 s tick.
   const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
@@ -1736,5 +1770,5 @@
     byGeo.set(key, out);
     return out;
   };
-  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, codeRain, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
+  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, quoteGlyph, codeRain, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
 })();

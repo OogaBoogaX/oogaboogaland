@@ -493,7 +493,7 @@ The carry right-click's targeted shoulder entry (`pickCarryTarget`) went with th
 
 ## Validation and play-test queue
 
-The pile hover label and Bananas panel now display the same current donation value to two decimals. Previously the pile label rounded the remaining gameplay stock, while the panel converted all donated sats at the latest BTCUSD price; the screenshot's 79 versus 77.97 came from those different sources. Both labels now share the panel's calculation and missing-price behavior. Hovering the visible pile also watches the existing shared price feed, released when neither the pile label nor panel is visible. Gameplay stock and donor receipt values retain their existing meanings.
+The gold 3D count above the hub pile and the Bananas panel display the same current donation value to two decimals. They share the panel's calculation and missing-price behavior. The count stays level as it turns toward the viewer and rises with the pile. Its value uses the existing shared price feed while the count or panel is in view. Clicking the pile opens the panel. Gameplay stock and donor receipt values retain their existing meanings.
 
 Earlier checkpoints used **wait** and left runtime verification pending. For the idle-arm twitch, the maintainer explicitly requested reproduction and regression testing. Its rig measurements and focused test results are recorded below; other play-test scenarios remain pending.
 
@@ -518,7 +518,7 @@ For the maintainer's play-test, exercise each agreed flow with (parts that menti
 
 15. Grab and throw in every carry view and combat bird's-eye: launch forward at 45° regardless of camera pitch, charge, running or jumping. Combat first-person/shoulder throws follow the crosshair. Check signed in/out, both shoulders, canvas/HUD releases, mode/view changes while charging and camera movement during the arm swing.
 
-16. Hover the pile with the Bananas panel open: totals and two-decimal formatting match through price changes and new donations, signed in/out and in demo mode. Close/reopen the panel, leave/re-enter the hover, hide/resume the page and change scenes. Check zero donations and missing/stale price data; no duplicate price socket or listener remains after leaving. Check phone layout and controls in the rebuilt page.
+16. Orbit the pile and change the camera height. The count stays level and faces the viewer without hovering. Check that hovering shows no tooltip and clicking opens the Bananas panel. Compare totals and two-decimal formatting through price changes and new donations, signed in/out and in demo mode. Close and reopen the panel, turn away and back, hide and resume the page and change scenes. Check zero donations and missing or stale price data. No duplicate price socket or listener should remain after leaving. Check phone layout and controls in the rebuilt page.
 
 ## Review checkpoints
 

@@ -493,9 +493,9 @@ milestone 8, L1 and L3 draw at the same rate and L2 faster (each spire one mesh 
   over 2.4 s from its next beat and brings the new one in over 1.6 s once that fade is 85%
   through. The dock plays the level last
   played (saved at each run's start as `game.state.cloudHopper.last`).
-- **Haze on the moon.** *Built.* Where low haze, daylight or cloud stands in front of the
-  moon, its disc's edge and terminator soften and its markings flatten, rather than only
-  dimming (WebGL in the sky shader; Canvas 2D with a blur picked from a fixed set).
+- **Haze on the moon.** *Built.* Low haze, daylight and cloud reduce the moon's contrast.
+  WebGL softens the rim slightly and keeps the relief along the terminator. Canvas 2D
+  picks a light blur from a fixed set.
 
 ## 5. Unlocks, selection, scores and ghosts
 

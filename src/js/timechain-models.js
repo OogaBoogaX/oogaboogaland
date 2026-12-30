@@ -8,7 +8,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { cached, packed, box, bevelBox, lathe, merge, makeVox, voxelGeometry } = BL.models;
-  const { limb, padNormals, flatInto } = BL.hubModels;
+  const { limb, padNormals, flatInto, quoteGlyph } = BL.hubModels;
   const { createNode, addChild } = BL.scene;
   // The bridge deck meets the portal at its full outer width, so the approach does not pinch down before the doors.
   const PORTAL_WIDTH = 6;
@@ -651,6 +651,75 @@
     return { node, shell: shellNode, outer, turn, setDoors, view, screen, logoBatches, entrance, bridge: bridgeNode, doors, plug: plugNode, keypad: pad, keys: rig.keys, readout: rig.readout, say: rig.say, tick: rig.tick,
       choose: (room) => { rig.choose(room); directory.choose(room); }, lock: (room, on) => { rig.lock(room, on); directory.lock(room, on); }, pinMode: rig.pinMode, directory, directoryKey, picture, place };
   };
+  // A centred line for the countdown and the landing. Move copies, since the bull shares the originals.
+  const goldLine = (text, size, y, outline = false) => {
+    const parts = [];
+    for (let i = 0; i < text.length; i++) if (text[i] !== " ") {
+      parts.push(BL.models.moved(merge(quoteGlyph("flat", text[i], outline)), i - (text.length - 1) / 2, 0, 0));
+    }
+    return createNode({ geometry: BL.models.noShadow(merge(...parts)), position: { x: size / 12, y, z: 0 },
+      scale: { x: size, y: size, z: size }, sightHidden: true });
+  };
+  // The doorway's +z points at the pile. Hang the letters on that fixed frame until the block takes over.
+  const countdown = (site, midnight) => {
+    const size = 1.9, head = size * 0.6, spacing = 3.4 * size, y = SHELL_CY + SHELL_R + 1.4, z = 7;
+    const board = createNode({ position: { x: 0, y, z }, visible: false, sightHidden: true });
+    addChild(site.node, board);
+    // The price font advances six cells, with the first five occupied and one left for tracking.
+    const letter = (parent, geometry, x, y, scale) => {
+      const n = createNode({ geometry, position: { x: x + scale / 12, y, z: 0 }, scale: { x: scale, y: scale, z: scale } });
+      addChild(parent, n);
+      return n;
+    };
+    addChild(board, goldLine("NEW YEAR IN", head, size * 1.4));
+    const gold = ch => quoteGlyph("flat", ch);
+    const digits = Array.from("0123456789", gold), cells = [];
+    const fields = Array.from("DHMS", unit => {
+      const field = createNode();
+      addChild(board, field);
+      cells.push(letter(field, null, -0.85 * size, 0, size), letter(field, null, 0.15 * size, 0, size));
+      letter(field, gold(unit), size, (head - size) / 6, head);
+      return field;
+    });
+    const day = fields[0], hundreds = letter(day, null, -1.85 * size, 0, size);
+    const pair = (i, value) => {
+      cells[i].geometry = digits[Math.floor(value / 10) % 10];
+      cells[i + 1].geometry = digits[value % 10];
+    };
+    // Use the drop's clock during rehearsals too. Remove the board at midnight even if the show failed to load.
+    let shown = -1, lift = 0;
+    return (drop) => {
+      const left = drop ? drop.left : (midnight - Date.now()) / 1000;
+      if (left <= 0) {
+        BL.scene.removeChild(site.node, board);
+        return false;
+      }
+      // On the last beat before the descent, gather the entire clock up to the block's lower edge.
+      const next = drop ? drop.handoff : 0;
+      if (next !== lift) {
+        lift = next;
+        board.scale.x = board.scale.y = board.scale.z = 1 - lift;
+        board.position.y = lift ? BL.math.lerp(y, drop.node.position.y - site.place.y, lift) : y;
+        board.visible = lift < 1;
+      }
+      if (lift === 1) return true;
+      const seconds = Math.ceil(left);
+      if (seconds === shown) return true;
+      shown = seconds;
+      board.visible = true;
+      const days = Math.floor(seconds / 86400);
+      day.visible = days > 0;
+      hundreds.visible = days >= 100;
+      hundreds.geometry = digits[Math.floor(days / 100)];
+      const center = day.visible ? 1.5 : 2, shift = hundreds.visible ? size / 2 : 0;
+      for (let i = 0; i < fields.length; i++) fields[i].position.x = (i - center) * spacing + shift;
+      pair(0, days);
+      pair(2, Math.floor(seconds / 3600) % 24);
+      pair(4, Math.floor(seconds / 60) % 60);
+      pair(6, seconds % 60);
+      return true;
+    };
+  };
   // Most of the time the screen holds its picture; every minute or so it runs a seven-second show on the lunes'
   // `glow` and `highlight`, never the same one twice running, then settles back exactly. Some shows take the logos
   // away (the plain tiles under them light in their place) and bring them back. Every node and geometry is built
@@ -732,5 +801,5 @@
     };
     return step;
   };
-  BL.timechainModels = { SITE, BITCOIN, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, show, padRig };
+  BL.timechainModels = { SITE, BITCOIN, DIR, DIVE, PASSAGE, SPOTS, HEARTBEAT, DIRECTORY_PLATE, build, goldLine, countdown, show, padRig };
 })();

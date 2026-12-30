@@ -65,6 +65,10 @@ The Genesis Museum shows' read-aloud clips (`src/media/genesis-voice/`) are spok
 
 - LifeHash v2 (`src/js/lifehash.js`), adapted from Blockchain Commons' bc-lifehash. Copyright 2019 Blockchain Commons, LLC. BSD-2-Clause-Patent; the full notice is in the file's header.
 
+## Sky Moon
+
+The sky moon uses the 2019 LROC Wide Angle Camera color mosaic and LOLA elevation data from NASA’s [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/), visualized by Ernie Wright with scientist Noah Petro. The LROC team at Arizona State University assembled the mosaic. OBL projects the near side onto a disc and stores its brightness and terrain slopes for lighting in the game.
+
 ## Ember Den Moon
 
 The lunar surface uses the 2K LROC Wide Angle Camera color mosaic and the 4-pixel-per-degree LOLA elevation map from NASA’s Scientific Visualization Studio, visualized by Ernie Wright with scientist Noah Petro. The bundled material combines relief shading with an original field of impact craters in the shape of a Bitcoin symbol. [CGI Moon Kit and dataset credits](https://svs.gsfc.nasa.gov/4720/)

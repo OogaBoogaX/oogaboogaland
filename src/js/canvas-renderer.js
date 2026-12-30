@@ -9,36 +9,24 @@
   const bodyFill = (light) => light * (1 + 0.9 * Math.max(0, 0.86 - light));
   // The depth one face `layer` sorts before the next (view metres): far below anything a stack's layers could be told from.
   const LAYER_DEPTH = 1e-5;
-  // Approximate near-side outlines, north up and east right, matching SKY_FS.
-  // USGS feature centers: https://planetarynames.wr.usgs.gov/
-  // NASA visual reference: https://science.nasa.gov/resource/colorful-moon/
+  const MOON_RADIUS = 0.05477;
   // Canvas filters for a hazy moon, a whole pixel of blur each, made once.
   const MOON_BLURS = Array.from({ length: 13 }, (_, px) => px ? `blur(${px}px)` : "none");
-  const MOON_BASINS = [
-    -0.72, 0.25, 0.19, 0.38, // Oceanus Procellarum's joined western lobes
-    -0.59, 0.53, 0.19, 0.23,
-    -0.62, -0.08, 0.20, 0.15,
-    -0.211, 0.570, 0.30, 0.25, // Imbrium
-    -0.32, 0.12, 0.27, 0.16, // Insularum
-    -0.36, -0.15, 0.17, 0.12, // Cognitum
-    0.280, 0.458, 0.18, 0.18, // Serenitatis
-    0.507, 0.145, 0.21, 0.22, // Tranquillitatis
-    0.824, 0.279, 0.085, 0.145, // Crisium
-    0.798, -0.136, 0.12, 0.23, // Fecunditatis
-    0.548, -0.262, 0.085, 0.095, // Nectaris
-    -0.278, -0.352, 0.21, 0.20, // Nubium
-    -0.567, -0.414, 0.095, 0.11, // Humorum
-    0.069, 0.228, 0.075, 0.065, // Vaporum
-    -0.38, 0.79, 0.20, 0.035, // Frigoris' narrow northern band
-    -0.05, 0.855, 0.24, 0.035,
-    0.28, 0.815, 0.18, 0.032
-  ];
-  const MOON_CRATERS = [
-    -0.14, -0.695, 0.025, // Tycho
-    -0.323, 0.167, 0.027, // Copernicus
-    -0.61, 0.14, 0.012, // Kepler
-    -0.65, 0.43, 0.012 // Aristarchus
-  ];
+  const buildMoonMap = () => {
+    const { size, pixels } = BL.moonSurface;
+    const map = document.createElement("canvas");
+    map.width = map.height = size;
+    const ctx = map.getContext("2d"), image = ctx.createImageData(size, size);
+    const src = pixels(), dst = image.data;
+    for (let i = 0, j = 0; i < src.length; i += 3, j += 4) {
+      dst[j] = src[i];
+      dst[j + 1] = src[i] * 0.97;
+      dst[j + 2] = src[i] * 0.91;
+      dst[j + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    return map;
+  };
   const CUBE_VIEWS = new Float32Array([1, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0, -1, 0]);
   const ENVIRONMENT_SIZE = 64, ENVIRONMENT_GRID = 4;
   const DEFAULT_MATRIX_APERTURE = new Float32Array([2.5, 3, 0.5, 0]);
@@ -156,6 +144,9 @@
     let clearRef = null, clearStyle = "", mirrorStyle = "#71808a";
     const size = { width: 0, height: 0 };
     const skyInts = new Int32Array(6);
+    const seaHaze = { height: 0, near: 0, far: 0, moonDrop: 0 };
+    const moonNorth = { x: 0, y: 0, z: 0 };
+    let moonMap = null;
     const mirrorInts = new Int32Array(3);
     const environment = { renderer: null, canvas: null, faces: [], contexts: [], source: null, next: 0, valid: 0, frame: 0, camera: null };
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
@@ -2614,14 +2605,17 @@
         ctx.translate(0, -hazeShift);
         if (gradientSky && opts.blockSky?.power > 0) curtains(opts.blockSky, view, hazeShift);
         const moon = opts.moon, moonSun = opts.moonSun || opts.sunDirection;
-        if (gradientSky && opts.skyMoonDisc !== false && moon && moonSun && moon.y > 0) {
+        if (gradientSky && opts.skyMoonDisc !== false && moon && moonSun) {
+          BL.daylight.seaHaze(seaHaze, eye.y, opts);
+          const moonHeight = moon.y + seaHaze.moonDrop;
           const mx = view[0] * moon.x + view[4] * moon.y + view[8] * moon.z;
           const my = view[1] * moon.x + view[5] * moon.y + view[9] * moon.z;
           const mz = view[2] * moon.x + view[6] * moon.y + view[10] * moon.z;
-          if (mz < -0.05) {
-            const radius = lastF * 0.05477 / -mz;
+          if (moonHeight > -MOON_RADIUS && mz < -0.05) {
+            const radius = lastF * MOON_RADIUS / -mz;
             const cx = width * 0.5 + mx * lastF / -mz, cy = height * 0.5 - my * lastF / -mz;
             if (cx + radius > 0 && cx - radius < width && cy + radius > 0 && cy - radius < height) {
+              if (!moonMap) moonMap = buildMoonMap();
               const facing = Math.max(-1, Math.min(1, moon.x * moonSun.x + moon.y * moonSun.y + moon.z * moonSun.z));
               const tx = moonSun.x - moon.x * facing, ty = moonSun.y - moon.y * facing, tz = moonSun.z - moon.z * facing;
               const sx = view[0] * tx + view[4] * ty + view[8] * tz;
@@ -2629,71 +2623,38 @@
               const k = -facing;
               ctx.save();
               ctx.translate(cx, cy);
-              // Haze diffuses the moon: low in the haze bank, behind thin cloud or washed out by day, it blurs (where the
-              // browser filters a canvas) and its markings fade.
-              const low = Math.min(1, Math.max(0, (moon.y - 0.02) / 0.38));
-              const moonHaze = Math.min(1, Math.max(1 - low * low * (3 - 2 * low), 0.5 * (1 - (opts.stars || 0))) + 0.5 * (opts.clouds || 0));
-              ctx.filter = MOON_BLURS[Math.min(12, Math.round(moonHaze * radius * 0.08))];
-              // Clip the moon's lower limb at the physical horizon, independent
-              // of the lowered haze gradient and of camera pitch or roll.
-              const horizonSlope = Math.hypot(view[4], view[5]);
-              const horizonDistance = view[4] * (cx - width * 0.5) - view[5] * (cy - height * 0.5) - view[6] * lastF;
-              if (horizonSlope > 1e-8 && horizonDistance < radius * horizonSlope) {
-                const horizonAngle = Math.atan2(-view[5], view[4]);
-                ctx.rotate(horizonAngle);
-                ctx.beginPath();
-                ctx.rect(-horizonDistance / horizonSlope, -radius * 2, radius * 4, radius * 4);
-                ctx.clip();
-                ctx.rotate(-horizonAngle);
-              }
+              // Match the sky pass's contrast loss with only a slight blur.
+              const low = Math.min(1, Math.max(0, (moonHeight - 0.02) / 0.38)), moonNight = opts.stars || 0;
+              const moonHaze = Math.min(1, Math.max(1 - low * low * (3 - 2 * low), 0.5 * (1 - moonNight)) + 0.5 * (opts.clouds || 0));
+              ctx.filter = MOON_BLURS[Math.min(12, Math.round(moonHaze * radius * 0.006))];
+              // Canvas has no wave surface to hide the lower limb. Fade the
+              // disc through the gradient as it crosses the same horizon.
+              const rise = Math.min(1, 0.5 + moonHeight / (2 * MOON_RADIUS));
+              const moonAlpha = rise * rise * (3 - 2 * rise) * (0.3 + 0.7 * moonNight) * (1 - 0.24 * moonHaze);
               const phaseAngle = Math.atan2(-sy, sx);
               ctx.rotate(phaseAngle);
-              const moonNight = opts.stars || 0, moonAlpha = 0.3 + 0.7 * moonNight;
-              // Earthshine keeps the shadowed hemisphere visible at night, and faintly by day too.
-              ctx.globalAlpha = (0.45 + 0.55 * moonNight) * moonAlpha;
-              ctx.fillStyle = "#202227";
+              // One north-up texture, the same orientation for earthshine
+              // and sunlight. Only the phase clip turns with the sun.
+              BL.moonSurface.north(moonNorth, moon, opts.starMatrix);
+              const northX = view[0] * moonNorth.x + view[4] * moonNorth.y + view[8] * moonNorth.z;
+              const northY = view[1] * moonNorth.x + view[5] * moonNorth.y + view[9] * moonNorth.z;
+              const northAngle = Math.atan2(northX, northY) - phaseAngle;
               ctx.beginPath();
               ctx.arc(0, 0, radius, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.globalAlpha = moonAlpha;
-              ctx.fillStyle = "#d4d2cc";
+              ctx.clip();
+              ctx.globalCompositeOperation = "screen";
+              ctx.globalAlpha = moonNight * moonAlpha * (1 + facing) * 0.08;
+              ctx.rotate(northAngle);
+              ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);
+              ctx.rotate(-northAngle);
               ctx.beginPath();
               ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2);
               ctx.ellipse(0, 0, Math.max(0.001, Math.abs(k) * radius), radius, 0, Math.PI / 2, k >= 0 ? Math.PI * 1.5 : -Math.PI / 2, k < 0);
               ctx.closePath();
-              ctx.fill();
-              // Keep surface markings fixed to the moon's projected north,
-              // rather than turning them with the phase or the camera.
               ctx.clip();
-              const pole = Math.abs(moon.y) > 0.98;
-              const northX = -moon.x * (pole ? moon.z : moon.y);
-              const northY = (pole ? 0 : 1) - moon.y * (pole ? moon.z : moon.y);
-              const northZ = (pole ? 1 : 0) - moon.z * (pole ? moon.z : moon.y);
-              const northScreenX = view[0] * northX + view[4] * northY + view[8] * northZ;
-              const northScreenY = view[1] * northX + view[5] * northY + view[9] * northZ;
-              ctx.rotate(Math.atan2(northScreenX, northScreenY) - phaseAngle);
-              ctx.scale(radius, radius);
-              ctx.globalAlpha = moonAlpha * 0.34 * (1 - 0.6 * moonHaze);
-              ctx.fillStyle = "#666568";
-              ctx.beginPath();
-              for (let i = 0; i < MOON_BASINS.length; i += 4) {
-                const x = MOON_BASINS[i], y = -MOON_BASINS[i + 1], rx = MOON_BASINS[i + 2], ry = MOON_BASINS[i + 3];
-                ctx.moveTo(x + rx, y);
-                ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-              }
-              ctx.fill();
-              ctx.globalAlpha = moonAlpha * 0.2 * (1 - 0.6 * moonHaze);
-              ctx.fillStyle = "#dedbd4";
-              ctx.strokeStyle = "#f0ece6";
-              ctx.lineWidth = 0.006;
-              ctx.beginPath();
-              for (let i = 0; i < MOON_CRATERS.length; i += 3) {
-                const x = MOON_CRATERS[i], y = -MOON_CRATERS[i + 1], r = MOON_CRATERS[i + 2];
-                ctx.moveTo(x + r, y);
-                ctx.arc(x, y, r, 0, Math.PI * 2);
-              }
-              ctx.fill();
-              ctx.stroke();
+              ctx.rotate(northAngle);
+              ctx.globalAlpha = moonAlpha;
+              ctx.drawImage(moonMap, -radius, -radius, 2 * radius, 2 * radius);
               ctx.restore();
             }
           }
@@ -2858,6 +2819,7 @@
       dispose: () => {
         destroyEnvironment();
         canvasShades.dispose();
+        if (moonMap) { moonMap.width = moonMap.height = 0; moonMap = null; }
         if (canvasMatrix) canvasMatrix.width = canvasMatrix.height = 0;
         if (fogShape) fogShape.width = fogShape.height = 0;
         if (frostTile) frostTile.canvas.width = frostTile.canvas.height = 0;

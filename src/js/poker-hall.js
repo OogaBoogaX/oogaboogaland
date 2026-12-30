@@ -846,34 +846,7 @@
 
   // The price floats over the bull under its BTC / USD heading in glowing letters: green while it stands at or over
   // the UTC day's open, red under it, and pale gold while the open is not known yet.
-  const QUOTE_INKS = Object.freeze({ up:[34,214,84], down:[232,46,40], flat:[236,184,92], block:[255,153,0] });
-  // Each lit pixel of the 5x7 font is a block `QUOTE_DEPTH` deep (in letter heights): its face lit in the ink, and its
-  // sides, where no lit neighbour covers them, in a darker shade of it, so the letters read as solid from any side.
-  const QUOTE_DEPTH = .26;
-  const quoteGlyphs = M.scopedMap();
-  const quoteGlyph = (ink, ch) => {
-    const key = ink + ch;
-    if (quoteGlyphs.has(key)) return quoteGlyphs.get(key);
-    const rows = BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g = M.geometry(), cell = 1 / 6, D = QUOTE_DEPTH;
-    const face = QUOTE_INKS[ink], side = face.map(c => Math.round(c * .42));
-    const lit = (x, y) => x >= 0 && x < 5 && y >= 0 && y < rows.length && !!(rows[y] & (16 >> x));
-    const quad = (pts, color, emissive) => {
-      const ids = pts.map(([x, y, z]) => M.pushVert(g, x, y, z));
-      M.face(g, ids, color, { emissive });
-      M.face(g, ids.slice().reverse(), color, { emissive });
-    };
-    for (let y = 0; y < rows.length; y++) for (let x = 0; x < 5; x++) if (lit(x, y)) {
-      const x0 = x * cell - .5, x1 = x0 + cell, y1 = 1 - y * cell, y0 = y1 - cell;
-      quad([[x0, y1, 0], [x0, y0, 0], [x1, y0, 0], [x1, y1, 0]], face, .6);
-      quad([[x0, y1, -D], [x1, y1, -D], [x1, y0, -D], [x0, y0, -D]], face, .6);
-      if (!lit(x - 1, y)) quad([[x0, y1, 0], [x0, y1, -D], [x0, y0, -D], [x0, y0, 0]], side, .3);
-      if (!lit(x + 1, y)) quad([[x1, y1, 0], [x1, y0, 0], [x1, y0, -D], [x1, y1, -D]], side, .3);
-      if (!lit(x, y - 1)) quad([[x0, y1, 0], [x1, y1, 0], [x1, y1, -D], [x0, y1, -D]], side, .45);
-      if (!lit(x, y + 1)) quad([[x0, y0, 0], [x0, y0, -D], [x1, y0, -D], [x1, y0, 0]], side, .25);
-    }
-    g.castShadow = false;
-    quoteGlyphs.set(key, g); return g;
-  };
+  const { quoteGlyph } = BL.hubModels;
   // Turned with the bull and laid along it, nose to tail (its model faces +x). From the flank where the head is on the
   // left it reads BTC / USD and the dollar price; from the other flank, USD / BTC and what a dollar buys in bitcoin,
   // to eight places. Only the side toward the eye shows.

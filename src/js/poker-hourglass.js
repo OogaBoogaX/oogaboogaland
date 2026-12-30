@@ -313,9 +313,7 @@
       if (eye) {
         const dx = eye.x - X,
           dz = eye.z - Z;
-        label.rotation.y = Math.atan2(dx, dz);
-        // Leave the lower edges visible from the floor while keeping the face readable up close.
-        label.rotation.x = 0.55 * Math.atan2(label.position.y * 2 - eye.y, Math.hypot(dx, dz));
+        if (dx || dz) label.rotation.y = Math.atan2(dx, dz);
       }
       label.position.y = LABEL_Y + 0.14 * pulse + 0.012 * Math.sin(time * 1.7);
       for (const n of digits) {
