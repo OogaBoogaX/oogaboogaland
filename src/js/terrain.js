@@ -1086,8 +1086,9 @@
         const step = coarse && !(Math.abs(wx) < PASS_HALF && wz < 0) ? 0.5 : UNIT;
         top = labRoof ? BLUFF + 0.5 : clamp(Math.round(h / step) * step, 0, MAX_HEIGHT);
       }
-      // Reflect the whole cut, including the blend into the ridge. The voxels also support the walker.
-      if (along >= side.from - 1 && across < side.halfWidth + side.blend) {
+      // Cut back to the actual meadow edge. The ridge can reach farther inland than the first
+      // tread's level run, leaving a detached strip of rock across the walk to the stairs.
+      if (along > 0 && across < side.halfWidth + side.blend && (along >= side.from || !meadow[i])) {
         const rise = clamp((along - side.from) / (side.crest - side.from), 0, 1) * side.top;
         const tread = Math.floor(rise / UNIT) * UNIT;
         const mix = smooth((across - side.halfWidth) / side.blend);

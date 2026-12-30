@@ -3,7 +3,7 @@
 // The registry behind every object outline. Camera silhouettes are baked once per vertex array and never
 // written again; the queries are exact local-space visibility, proximity, occlusion and actor tests:
 // `register`, `body`, `collect`, `refresh`, `cameraClear`, `perceptionClear`, `perceived`, `concealed`, `distance`,
-// `inView`, `actorVisible`, `ownerBoundaryAt`. Providers (the pile, the platform, the mirror) join the same
+// `inView`, `actorVisible`, `actorCovered`, `ownerBoundaryAt`. Providers (the pile, the platform, the mirror) join the same
 // registry through `create({ providers })`. Faces tagged `visibility: false`
 // are render-only decoration, omitted from all registry queries. sight-guides.js draws the result.
 (() => {
@@ -402,12 +402,20 @@
       for (const child of node.children) registerNode(child, owner, character);
     };
     const reserveHead = (cave) => {
+      const group = groupOf(cave.root);
+      group.template = cave.template; group.headOpen = cave.headOpen; group.hat = cave.equipmentHatNode;
       const open = geometryOf(cave.headOpen), closed = geometryOf(cave.headClosed), entry = cave.parts && entries.get(cave.parts.head);
       if (entry) {
         entry.capacity = Math.max(entry.capacity, open ? open.edgeSlots : 0, closed ? closed.edgeSlots : 0);
         if (open) reserveBoundary(entry, open);
         if (closed) reserveBoundary(entry, closed);
       }
+    };
+    // Equipment and live revisions can replace a model after the crew has stepped, without
+    // changing the driven root. A blink just chooses between the two heads already reserved.
+    const modelChanged = (actor) => {
+      const group = ownerEntries.get(actor.root);
+      return group && (actor.template !== group.template || actor.headOpen !== group.headOpen || actor.equipmentHatNode !== group.hat);
     };
     // Registration records the largest geometry each entry can show; the buffers are allocated at that size the first
     // time the entry's boundary is built, since only owners near the camera ever build one.
@@ -1486,21 +1494,28 @@
       if (boundsCameraPropBlocked(x, y, z, hx, hy, hz, actor, owner, true)) return 2;
       return segmentClear.boxSolid && boundsCameraRockBlocked(x, y, z, hx, hy, hz, segmentClear) ? 2 : 0;
     };
-    const actorVisible = (actor, segmentClear) => {
+    // An empty view is neither a visible actor for the UI nor proof of cover for outlines.
+    // On an exterior ramp the rim is masked per pixel, so one concealed part suffices.
+    const OUT_OF_VIEW = 0, VISIBLE = 1, COVERED = 2;
+    const actorSight = (actor, segmentClear, partial) => {
       const group = actor && ownerEntries.get(actor.root);
-      if (!hasCamera || !group) return false;
-      if (!actorViewChanged(group, segmentClear, 1)) return group.actorResult;
+      if (!hasCamera || !group) return OUT_OF_VIEW;
+      if (!actorViewChanged(group, segmentClear, partial ? 3 : 1)) return group.actorResult;
+      let result = OUT_OF_VIEW;
       for (let n = 0; n < group.length; n++) {
         const entry = group[n];
         if (!entry.shown || !cameraBoxIncludes(entry)) continue;
-        if (entryCameraRockBlocked(entry, segmentClear) || boundsCameraPropBlocked(entry.x, entry.y, entry.z, entry.hx, entry.hy, entry.hz, actor)) continue;
         // A finite sample grid cannot rule out a tiny visible sliver: only complete occlusion certificates enable
         // outlines; uncertainty hides them, including a bound that just grazes the camera frustum.
-        group.actorResult = true;
-        return true;
+        const blocked = entryCameraRockBlocked(entry, segmentClear) || boundsCameraPropBlocked(entry.x, entry.y, entry.z, entry.hx, entry.hy, entry.hz, actor);
+        result = blocked ? COVERED : VISIBLE;
+        if (partial ? blocked : !blocked) break;
       }
-      return false;
+      group.actorResult = result;
+      return result;
     };
+    const actorVisible = (actor, segmentClear) => actorSight(actor, segmentClear, false) === VISIBLE;
+    const actorCovered = (actor, segmentClear, partial = false) => actorSight(actor, segmentClear, partial) === COVERED;
     const actorFullyVisible = (actor, segmentClear) => {
       const group = actor && ownerEntries.get(actor.root);
       if (!hasCamera || !group) return false;
@@ -1969,7 +1984,7 @@
       }
       return actorVisible(actor, segmentClear);
     };
-    return { collect, clear, quickActorVisible, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorFullyVisible, ownerBoundaryAt, register, body, refresh, dispose, stats, result };
+    return { collect, clear, quickActorVisible, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorCovered, actorFullyVisible, ownerBoundaryAt, register, body, modelChanged, refresh, dispose, stats, result };
   };
   BL.objectGuides = { create };
 })();

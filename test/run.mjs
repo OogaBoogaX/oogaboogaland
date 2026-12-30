@@ -1597,9 +1597,26 @@ const separateBodyRegistryProof = async () => {
       rosterHand.geometry = openHand;
       repeated &&= !q.geometryRecords().has(fist) && q.geometryRecords().has(openHand) && counts() === before && users(q);
     }
-    const last = makeBody(true); q.body(last, true); q.dispose();
+    // A live look can replace all visible meshes on the same root after the crew steps.
+    // Until registration catches up, the missing meshes must never turn on the wall overlay.
+    const last = makeBody(true); q.body(last, true);
+    last.held.visible = last.gear.visible = false;
+    last.template = {};
+    last.torso.geometry = box(0.7, 0.8, 0.5);
+    last.parts.head.geometry = last.headOpen = box(0.55, 0.5, 0.5);
+    const pending = q.modelChanged(last) && !look(q, last) && !q.actorCovered(last, clear) && !q.actorCovered(last, clear, true);
+    q.refresh();
+    const renewed = !q.modelChanged(last) && look(q, last) && !q.actorCovered(last, clear, true);
+    // The ramp view can mask the hidden torso alone. Ordinary views require the head to be hidden too.
+    wall.visible = true; wall.position.y = -3.45;
+    const partial = look(q, last) && q.actorCovered(last, clear, true) && !q.actorCovered(last, clear);
+    wall.position.y = 0.5;
+    const behind = !look(q, last) && q.actorCovered(last, clear);
+    wall.visible = false;
+    const clearAgain = look(q, last) && !q.actorCovered(last, clear) && !q.actorCovered(last, clear, true);
+    q.dispose();
     const disposed = q.entryRecords().length === 0 && q.ownerRecords().length === 0 && q.geometryRecords().size === 0 && !q.body(last, false);
-    return { booted, covered, once, heads, gone, stays, repeated, users: users(q), disposed };
+    return { booted, covered, once, heads, gone, stays, repeated, pending, renewed, partial, behind, clearAgain, users: users(q), disposed };
   })()`, context);
 };
 // ---- solid-props.mjs ----
@@ -22853,7 +22870,7 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
         return result;
       };
       const view = (body, eye = null) => { held = eye ? { body, eye } : null; step(0.5); held = null;
-        return { enabled: !!H.sightGuides.objectsEnabled, outlined: !!H.cameraCover.outlined }; };
+        return { enabled: !!H.sightGuides.objectsEnabled, outlined: !!H.cameraCover.outlined, walls: H.cameraCover.structureFaces }; };
       const ROCK_EYE = { x: 0, y: 0, z: 10 }, meadowY = B.island.surfaceAt(10, 0);
       // A segment down into the head's own centre is blocked only while that head is registered in its current state.
       const headHeld = (body) => {
@@ -22924,7 +22941,7 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
   const L = state.lifecycle || { missing: true };
   record("separate bodies: signing out keeps the driven body exactly while the drive rules allow it, a lost room and its return change nothing, and signed back in the visitor drives their own body beside the NPC, its ghost kept throughout",
     !L.missing && L.driving && L.signedOut && L.signedIn && L.roomLost && L.reconnected, JSON.stringify(L));
-  const V = state.sight || { missing: true }, seen = (v) => !!v && !v.enabled && !v.outlined, covered = (v) => !!v && v.enabled;
+  const V = state.sight || { missing: true }, seen = (v) => !!v && !v.enabled && !v.outlined && v.walls === 0, covered = (v) => !!v && v.enabled;
   record("separate bodies (#501): a driven Ooga or gorilla body in the open draws no outline or wall fill and behind island rock takes the covered view; a registry refresh and a head swap keep it, and letting go, take after take, leaves the outline registry as it was",
     !V.missing && seen(V.ooga.clear) && covered(V.ooga.covered) && seen(V.ooga.refreshed) && V.ooga.closedHead && V.ooga.registered
       && seen(V.gorilla.clear) && covered(V.gorilla.covered) && V.released && V.repeated, JSON.stringify(V));
@@ -50814,9 +50831,11 @@ scene("hub", { label: "apple eyes", query: "solo=1&character=w-s-bitcoin&weapon=
       r.seats === 22 && !r.failed.length, JSON.stringify(r));
   }
 }] });
+// The selection fixture positions the released NPC by hand. Keep it awake and let
+// the page crew hold that position while the native double-click reaches it.
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
-scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
+scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&status=chillin&islandworld=0&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
 const hubPlayersAim = { name: "players camera targeting", why: "regression: the Players crosshair aimed through the orbit avatar, hiding its target behind the head; shoulder and first person must still centre it", run: async (b) => {
   const rows = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player || B.cavemen.get("portlandhodl"), rows = [];
@@ -67726,8 +67745,8 @@ const terrainWaitChecks = async () => {
 // The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
-// Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = "c54efcad5a7c6b0e";
+// Exact Float64 mesh bytes with both side approaches cut back to the meadow.
+const TERRAIN_GOLDEN = "daa89d888793f447";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -67764,13 +67783,30 @@ const terrainParityChecks = (BL, island) => {
   finally { Object.getOwnPropertyDescriptor = describe; }
   const snapshotDigest = islandDigest(restored);
   // Every cell the builder carved, asked of the finished islands, and what the grid that answers holds: 22 MB laid out flat.
-  const carved = clone.gridData, grids = [island, restored].map(({ cutawaySource: { grid } }) => {
+  const lands = [island, restored], carved = clone.gridData, grids = lands.map(({ cutawaySource: { grid } }) => {
     let wrong = 0;
     if (grid) for (let i = 0; i < carved.length; i++) if (grid.at(i) !== carved[i]) wrong++;
     return { wrong, bytes: grid ? grid.bytes : carved.byteLength };
   });
   record("terrain: a finished island answers for every cell of its rock from a grid of at most 3 MB, built or restored",
     grids.every(({ wrong, bytes }) => !wrong && bytes <= 3 * 1024 * 1024), JSON.stringify({ cells: carved.length, grids }));
+  // The centreline stayed walkable while a metre of rock stood beside it. Walk the voxel
+  // centres across the full width of both approaches, including the diagonal edges.
+  const approaches = [BL.terrain.TIMECHAIN, BL.terrain.POOL_APPROACH].map(side => {
+    const dx = Math.sin(side.bearing), dz = -Math.cos(side.bearing), { unit, origin, sx, sz } = island.cutawaySource;
+    let cells = 0;
+    for (let i = 0; i < sx; i++) for (let j = 0; j < sz; j++) {
+      const x = origin.x + (i + 0.5) * unit, z = origin.z + (j + 0.5) * unit, along = x * dx + z * dz;
+      if (along < side.from / 2 || along >= side.from || Math.abs(x * dz - z * dx) >= side.halfWidth) continue;
+      cells++;
+      for (const land of lands) {
+        if (land.surfaceAt(x, z) !== 0 || land.solidAt(x, unit / 2, z) || !land.solidAt(x, -unit / 2, z)) return { x, z };
+      }
+    }
+    return { cells };
+  });
+  record("terrain: the meadow stays level all the way to the Sphere and Rainforest stairs, built or restored",
+    approaches.every(row => row.cells > 0), JSON.stringify(approaches));
   // Each piece the windows cut stands inside its own voxel with its triangles on its own points, and all of them together
   // are a few columns: a record apiece, with a view of its points, took 27 MB.
   const { UNIT, SX, SZ, ORIGIN } = clone.constants, columnsOf = clone.windowPieces || {};
@@ -67827,7 +67863,7 @@ const terrainParityChecks = (BL, island) => {
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, lossless, slices, total, missing, mismatches }));
   record("terrain snapshot: restoring checks the packed record instead of walking every unpacked face, and still refuses a function, an accessor or a face past its vertices anywhere in it",
     walked > 0 && walked < 50000 && refused.every((r) => r === "refused"), JSON.stringify({ walked, refused }));
-  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
+  const sweeps = lands.map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
     sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };

@@ -12360,6 +12360,9 @@
     else if (ghostHovered) showGhostTooltip();
     // World-anchored sleeping marks share the guide visibility cadence; their particles still move every frame.
     const gorilla = clankerPlay.active, player = controlledGuideActor();
+    // The director can dress the driven Ooga after update. Register the model that was
+    // just drawn before either the UI or the covered view asks what the camera sees.
+    if (player && !gorilla && objectGuides.modelChanged(player)) refreshObjectGuides();
     const closeWanted = gorilla ? clankerPlay.firstPerson : pilot.closeWanted, closeMix = gorilla ? (closeWanted ? 1 : 0) : pilot.closeMix;
     const combatBirdsEye = gorilla ? clankerPlay.combat && clankerPlay.birdsEye : !!player && pilot.aiming && pilot.birdsEye;
     if (combatBirdsEye || RENDER_OPTS.birdsEyeCutaway) {
@@ -12380,7 +12383,7 @@
       const eye = camera.position;
       const buried = !combatBirdsEye && cutawayPool === 2 && !!player && !closeWanted && closeMix < 1
         && (eye.y > RENDER_OPTS.cutawayMaxY || !mempoolIsland.solidAt(eye.x, eye.y, eye.z))
-        && (collectViewObjects(), !objectGuides.actorVisible(player, poolSeam()));
+        && (collectViewObjects(), objectGuides.actorCovered(player, poolSeam()));
       const near = camera.near * Math.sqrt(1 + Math.tan(camera.fov / 2) ** 2 * (1 + (renderer.size.width / Math.max(1, renderer.size.height)) ** 2));
       const cutTop = Math.min(eye.y + near, RENDER_OPTS.cutawayMaxY);
       const touchesPoolRock = !combatBirdsEye && cutawayPool === 2 && cutTop >= eye.y - near
@@ -12428,25 +12431,24 @@
       exteriorRamp = !closeWanted && closeMix < 1 && exteriorRampGuides(player);
       const viewEligible = !closeWanted && closeMix < 1;
       const bananaEnabled = bananaCover.state.cameraInPile;
-      let objects = uiGuideObjects || null, actorVisible;
+      let objects = uiGuideObjects || null, covered = false;
       if (!objects && viewEligible && !cutawayPool && !touchesRock && !exteriorRamp && !bananaEnabled
         && sightGuides.state.retainedCount === 0 && objectGuides.quickActorVisible(player, camera, aspect, guideSegmentClear)) {
-        actorVisible = true;
         objects = objectGuides.result;
       } else {
         if (!objects) objects = collectViewObjects();
         // On the Mempool island only the walker's own rim is drawn through its rock: the whole island is one owner
         // in the outline registry, crowns and all, and the full pass over it is not paid for there.
         // Nor is a rim drawn from an eye inside this rock, which sees the walker through its own undrawn back faces.
-        actorVisible = viewEligible && (cutawayPool ? mempoolIsland.solidAt(camera.position.x, camera.position.y, camera.position.z) || objectGuides.actorVisible(player, poolSeam())
-          : objectGuides.actorVisible(player, guideSegmentClear));
+        covered = viewEligible && (cutawayPool ? !mempoolIsland.solidAt(eye.x, eye.y, eye.z) && objectGuides.actorCovered(player, poolSeam())
+          : objectGuides.actorCovered(player, guideSegmentClear, exteriorRamp));
       }
-      const rockSection = viewEligible && !cutawayPool && touchesRock && actorVisible && !exteriorRamp;
-      const objectsEnabled = viewEligible && !cutawayPool && (exteriorRamp || rockSection || !actorVisible);
+      const rockSection = viewEligible && !cutawayPool && touchesRock && !covered;
+      const objectsEnabled = !cutawayPool && (rockSection || covered);
       if (objects.idleBake && viewEligible && !cutawayPool && !objectsEnabled && !bananaEnabled && !outlineIdle && typeof requestIdleCallback === "function") {
         outlineIdle = requestIdleCallback(warmOutline);
       }
-      occluded = cutawayPool ? viewEligible && !actorVisible : objectsEnabled;
+      occluded = covered || rockSection;
       const contourUpdates = sightGuides.state.updates;
       // The cap is the overlay's current path until cameraCover.draw consumes it. No painting between them.
       if (rockSection) cap = cameraCover.prepareRock(camera, solidAt);
