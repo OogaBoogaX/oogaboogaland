@@ -65,7 +65,7 @@
   let renderer, world, game, go, root, camera, hud, hooks, input, controls, signal;
   let helmetGlass = null, helmetTrim = null, helmetSize = 1, bubbles = null, bubbleNext = 0;
   let swimmer = null, cave = null, yawNode = null, leanNode = null, stoneNode = null, sealNode = null, rimNode = null, beamNode = null;
-  let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, guide = null, leaving = false;
+  let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, guide = null, wreck = null, leaving = false;
   // Where the swimmer is: the open sea, the way down (`shaft`: the throat and the shaft), the Hall of Broken Money (`grotto`), or the
   // rooms past it, the Plebs' Grotto, the Whale Passage and the last cave (`below`, deep-rooms.js).
   let region = "sea", lift = null, liftBeacon = null;
@@ -359,7 +359,7 @@
     p.x += vel.x * dt; p.y += vel.y * dt; p.z += vel.z * dt;
     // The current carries a swimmer along in the open sea, gently, as fast as payments arrive.
     if (region === "sea") { p.x += rooms.current.x * 0.5 * dt; p.z += rooms.current.z * 0.5 * dt; }
-    if (region === "sea") { stoneCollide(p); moundCollide(p); }
+    if (region === "sea") { stoneCollide(p); moundCollide(p); wreck.collide(p, dt); }
     constrain(p);
     if (region === "sea") seaExits(p);
     // At rest on a couch or a stool, facing the way its sitter does, until any swimming key.
@@ -439,7 +439,7 @@
   // The camera stays in the swimmer's own water, drawing in rather than passing a wall; from the throat it may look in from
   // before the stone, while its line to the swimmer goes through the hole.
   const CAM = { x: 0, y: 0, z: 0 };
-  const placeCamera = () => {
+  const placeCamera = (dt = 0) => {
     // Over the Plebs' lake, looking down, the view leans out past the shoulder to what looks back.
     const g = rooms.gazing, p = swimmer.position, cp = Math.cos(view.pitch), across = Math.sin(view.yaw), along = Math.cos(view.yaw), tx = p.x + (along * 1.05 - across * 0.35) * g, ty = p.y + 0.5 - 0.5 * g, tz = p.z + (-across * 1.05 - along * 0.35) * g;
     let dist = view.dist;
@@ -464,6 +464,8 @@
     if (region === "sea") cy = clamp(cy, floorAt(cx, cz) + 0.5, LAYOUT.surface - 0.4);
     camera.position.x = cx; camera.position.y = cy; camera.position.z = cz;
     camera.target.x = tx; camera.target.y = ty; camera.target.z = tz;
+    // Round the wreck the view holds its side of the planks, sails and masts, easing round them (deep-wreck.js).
+    if (region === "sea") wreck.place(dt);
   };
 
   // ---- Life --------------------------------------------------------------------------------------------------------
@@ -856,6 +858,9 @@
     const beamK = updateBeam(dt);
     updateStone(dt);
     updateLife(dt);
+    // the wreck is drawn while the sea is: out in it, up the shaft, and from the hall and the arch, not in the Grotto or
+    // the rooms past the arch
+    wreck.update(elapsed, region === "sea" || region === "shaft" || region === "below" && shown === 0);
     liftBeacon.visible = region === "grotto";
     if (liftBeacon.visible && !CALM_WATER.matches) liftBeacon.children[1].position.y = 1.02 + Math.sin(elapsed * 1.8) * 0.16;
     updateBubbles(dt);
@@ -865,7 +870,7 @@
     rooms.steady();
     dress(indoors);
     stepTweens(dt);
-    placeCamera();
+    placeCamera(dt);
   };
   // Nothing is drawn over the Deep, but the layer is wiped each frame, or the fade that led in would stay on it.
   let layer = null;
@@ -988,8 +993,10 @@
     Object.assign(hooks, {
       onHover: (hit, p) => { if (hit) hud.tooltip.show(tooltipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
       onHoverMove: (hit, p) => hud.tooltip.show(tooltipFor(hit), p.x, p.y),
-      onTap: (hit) => {
-        if (!hit || leaving || lift) return;
+      onTap: (hit, p) => {
+        if (leaving || lift) return;
+        if (region === "sea" && wreck.tap(p.x, p.y)) return;
+        if (!hit) return;
         if (hit.owner.kind === "deep-lift") {
           if (region === "grotto") startLift();
           return;
@@ -1017,9 +1024,10 @@
     });
     hud.onAction((action) => { if (action === "leave" || action === "deep-lift") startLift(); });
     hud.toast(diving ? "The Ooga Deep · descend toward the Rai Gate" : "The Ooga Deep · beneath the Timechain Sphere");
+    wreck = BL.deepWreck.build(root, camera, { canvas: ctx.canvas, tuckGuide: guide.tuck });
     Object.assign(deepScene, {
       root, camera, input,
-      debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, guide, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
+      debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, guide, wreck, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
     });
     placeCamera();
   };
@@ -1035,7 +1043,8 @@
     concert.dispose();
     instrument.dispose();
     rooms.dispose();
-    concert = instrument = rooms = guide = null;
+    wreck.dispose();
+    concert = instrument = rooms = guide = wreck = null;
     controls.dispose();
     for (const node of picks) input.remove(node);
     picks.length = 0;
