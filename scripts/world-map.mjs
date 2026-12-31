@@ -205,7 +205,9 @@ export const check = (tree, BL) => {
     }
   });
   const known = (zone) => zoneMap.zones.includes(zone) || zoneMap.parentOf(zone) !== null;
-  for (const zone of zoneMap.zones) if (!DROPPED.includes(zone) && !holder.has(zone)) throw new Error(`World Map: zone ${zone} is not on the map; place it in scripts/world-map.mjs or drop it there`);
+  // The Worker needs the university's frames for presence even while the window is WIP.
+  const dropped = new Set([...DROPPED, ...zoneMap.FRAME_SETS.btcu.map(f => f.zone)]);
+  for (const zone of zoneMap.zones) if (!dropped.has(zone) && !holder.has(zone)) throw new Error(`World Map: zone ${zone} is not on the map; place it in scripts/world-map.mjs or drop it there`);
   for (const [zone, n] of holder) {
     if (!known(zone) && !Object.hasOwn(ORPHANS, zone)) throw new Error(`World Map: ${n.id} holds ${zone}, which the game never reports`);
     if (zone === zoneMap.ROOT) continue;

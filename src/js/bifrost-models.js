@@ -65,7 +65,11 @@
     { id: "keep", kind: "travel", scene: "keep", via: ["keephalls"], name: "Valhodl", label: "VALHODL", tint: "#a56bff", stand: KEEP_STAND, lazy: true, art: "valhodl" },
     { id: "dsb", kind: "travel", scene: "dsb", name: "DSB Land", label: "DSB", tint: "#3f8cff", stand: DSB_STAND },
     { id: "poker", kind: "travel", scene: "poker", name: "The Ember Den", label: "EMBER DEN", instant: true, look: () => pokerLook() },
-    { id: "east", kind: "mirror" },
+    window.location?.search && ["1", "btcu"].includes(new URLSearchParams(window.location.search).get("wip"))
+      ? { id: "btcu", kind: "travel", scene: "btcu", name: "Bitcoin University", label: "₿TCU", lazy: true, tint: "#ffb854",
+        stand: { key: "btcu", bands: [[0, 0.29, "#638448", 0.6], [0.29, 0.5, "#923929", 0.6], [0.5, 0.61, "#3d4858", 0.65], [0.61, 1, "#efb56b", 0.7]],
+          dots: ["#ffdc77", "#fff1bd"], dotY: [0.33, 0.14] } }
+      : { id: "east", kind: "mirror" },
     { id: "east-side", kind: "mirror" },
     { id: "southeast", kind: "mirror" }
   ];

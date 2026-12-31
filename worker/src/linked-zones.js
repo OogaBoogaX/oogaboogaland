@@ -7,7 +7,7 @@ import { hqPrivate } from "./hq-fence.js";
 import "../../src/js/zone-map.js";
 
 export const LANDS = new Set(["outside", "between", "rainforest", "rainforest-under", "bifrost", "repos", "disc", "mirror",
-  "lab", "factory", "dsb", "byzantine-keep"]);
+  "lab", "factory", "dsb", "byzantine-keep", "btcu"]);
 const landOf = zone => zone.startsWith("dsb-") ? "dsb" : BLEND.group(zone);
 
 /** Whether a home links players in `zone`. The destinations with a Room of their own (socket-home.js) are not here.
@@ -20,10 +20,10 @@ export function linkedZone(zone, env) {
 
 /** Whether positions in `zone` are in coordinates of its own, not the island scene's. */
 export const ownFrame = zone => typeof zone === "string" && linkedZone(zone) &&
-  (zone.includes(".") || zone.startsWith("dsb-") || zone === "byzantine-keep");
+  (zone.includes(".") || zone.startsWith("dsb-") || zone === "byzantine-keep" || zone === "btcu");
 
 /** HQ's rock stands in the island scene alone: the same numbers in another land are open ground or sea. */
 export const fenced = (zone, x, y, z) => !ownFrame(zone) && hqPrivate(x, y, z);
 
-/** What to add to a position in `zone` for its scene's own coordinates (Valhodl's areas report from their middles). */
+/** What to add to a position in `zone` for its scene's own coordinates (Valhodl and university areas report from their middles). */
 export const offsetOf = globalThis.BL.zoneMap.offsetOf;

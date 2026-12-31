@@ -119,7 +119,16 @@
     halls.push(Object.freeze({ zone: "byzantine-keep.hbeneath", x: 3104, z: 0 }));
     // And past those, over the far end of their bridge and the village.
     halls.push(Object.freeze({ zone: "byzantine-keep.hbeneath2", x: 3264, z: 0 }));
-    return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
+    // All pages and the Worker must agree on campus positions. Only the door is WIP.
+    LANDS.btcu = "Bitcoin University";
+    const campus = [];
+    for (let col = -3; col <= 3; col++) for (let row = -2; row <= 2; row++) {
+      const zone = col || row ? `btcu.c${col + 3}r${row + 2}` : "btcu";
+      campus.push(Object.freeze({ zone, x: col * FRAME_SPAN, z: row * FRAME_SPAN }));
+      PARENTS[zone] = "bifrost.chamber";
+      JOINED[zone] = "btcu";
+    }
+    return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls), btcu: Object.freeze(campus) });
   })();
   const ORIGINS = new Map();
   for (const set of Object.values(FRAME_SETS)) for (const f of set) ORIGINS.set(f.zone, f);
@@ -140,7 +149,7 @@
    *  middle added back (`offsetOf`), are in one set of coordinates. */
   const sharedFrame = (a, b) => {
     const fa = ORIGINS.get(a), fb = ORIGINS.get(b);
-    return !!fa && !!fb && (keepPlace(a) || a) === (keepPlace(b) || b);
+    return !!fa && !!fb && groupOf(a) === groupOf(b);
   };
   /** The zone of the area in `set` that (x, z) reports from: `current` while it is still within its own area. */
   const frameZone = (set, x, z, current) => {
