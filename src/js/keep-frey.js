@@ -481,7 +481,7 @@
     return { geometry, draw };
   };
   // The air: `G` her weight's pull and `AIR` how hard it holds cloth square to it and along it, all in her units.
-  const G = 9.81 / U, AIR = { square: 2.7, along: 0.5 }, WIND = [0, 0, 0], TURNS = 5, FLOOR = 0.03;
+  const G = 9.81 / U, AIR = { square: 2.7, along: 0.5 }, WIND = [0, 0, 0], TURNS = 6, FLOOR = 0.03;
   // The limbs cloth lies over (`limbsOf`), each two ends and a breadth: her trunk, her seat, her legs, and last her arms.
   const LIMBS = new Float64Array(11 * 7), BODY = 7, ALL = 11;
   // Points kept in the world, `X`, taken with her from where she was, `from`, to where she is, `me`.
@@ -498,17 +498,20 @@
   const weave = ({ nu, nv, joint, lay, long, top, foot, lies, held, limbs, clear = 0, stiff = 0.06, skins }) => {
     const cols = nu + 1, n = cols * (nv + 1), X = new Float64Array(n * 3), P = new Float64Array(n * 3), L = new Float64Array(n * 3), pins = cols * (held + 1), home = new Float64Array(pins * 3), was = new Float64Array(pins * 3), goal = new Float64Array(pins * 3), laid = new Float64Array(n * 3), drop = long / nv;
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const p = lay(i / nu, j / nv), o = (j * cols + i) * 3; for (let c = 0; c < 3; c++) { laid[o + c] = p[c] - joint[c]; if (o < pins * 3) home[o + c] = laid[o + c]; } }
-    // Its threads: along and down, then across each cell, then over two cells, which keeps it from creasing sharp.
+    // Its threads: over two cells, which keeps it from creasing sharp, then across each cell, then along and down. Row by
+    // row from the top, and of a row those that share no point one after another: a processor works several out at once.
     const ends = [], rests = [], gives = [], wide = (j) => lerp(top, foot, j / nv) / nu, tie = (a, b, rest, give) => { ends.push(a, b); rests.push(rest); gives.push(give); };
-    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-      const a = j * cols + i;
-      if (j && i < nu) tie(a, a + 1, wide(j), 1);
-      if (j < nv) tie(a, a + cols, drop, 1);
-      if (j < nv && i < nu) { const d = hypot((wide(j) + wide(j + 1)) / 2, drop); tie(a, a + cols + 1, d, 0.4); tie(a + 1, a + cols, d, 0.4); }
-      if (j && i < nu - 1) tie(a, a + 2, wide(j) * 2, stiff);
-      if (j < nv - 1) tie(a, a + cols * 2, drop * 2, 0.16);
+    for (let j = 0; j <= nv; j++) {
+      const a = j * cols, d = j < nv ? hypot((wide(j) + wide(j + 1)) / 2, drop) : 0;
+      if (j < nv - 1) for (let i = 0; i <= nu; i++) tie(a + i, a + i + cols * 2, drop * 2, 0.16);
+      if (j < nv) for (let i = 0; i < nu; i++) tie(a + i, a + i + cols + 1, d, 0.4);
+      if (j < nv) for (let i = 0; i < nu; i++) tie(a + i + 1, a + i + cols, d, 0.4);
+      if (j) for (const odd of [0, 2]) for (let i = 0; i < nu - 1; i++) if ((i & 2) === odd) tie(a + i, a + i + 2, wide(j) * 2, stiff);
+      if (j) for (const odd of [0, 1]) for (let i = odd; i < nu; i += 2) tie(a + i, a + i + 1, wide(j), 1);
+      if (j < nv) for (let i = 0; i <= nu; i++) tie(a + i, a + i + cols, drop, 1);
     }
-    const E = Uint16Array.from(ends), R = Float64Array.from(rests), K = Float64Array.from(gives), ties = R.length;
+    // `E` is where each thread's ends are in `X`, and `K` what each free end gives of it. Those from the top row, which holds still, are the first `hung`.
+    const E = Uint16Array.from(ends, (e) => e * 3), R = Float64Array.from(rests), ties = R.length, hung = gives.findIndex((_, c) => ends[c * 2] >= cols), K = Float64Array.from(gives, (k, c) => c < hung ? k : k * 0.5);
     // Its held points where her body has them now, `home` into the world.
     const pin = (to, node, me, from, count) => {
       const sn = sin(me.yaw), cs = cos(me.yaw), q = node.quaternion, px = node.position.x / S, py = node.position.y / S, pz = node.position.z / S;
@@ -532,10 +535,16 @@
       }
       for (let o = 0; o < cols * 3; o++) X[o] = lerp(was[o], goal[o], t);
       for (let j = 1, o = cols * 3; j <= held; j++) { const k = 0.4 / j; for (let i = 0; i < cols * 3; i++, o++) X[o] += (lerp(was[o], goal[o], t) - X[o]) * k; }
-      for (let turn = 0; turn < TURNS; turn++) for (let c = 0; c < ties; c++) {
-        const ia = E[c * 2], a = ia * 3, b = E[c * 2 + 1] * 3, dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], d = sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - R[c]) / d * K[c] * (ia < cols ? 1 : 0.5);
-        if (ia >= cols) { X[a] += dx * k; X[a + 1] += dy * k; X[a + 2] += dz * k; }
-        X[b] -= dx * k; X[b + 1] -= dy * k; X[b + 2] -= dz * k;
+      for (let turn = 0; turn < TURNS; turn++) {
+        for (let c = 0; c < hung; c++) {
+          const a = E[c * 2], b = E[c * 2 + 1], dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], d = sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - R[c]) / d * K[c];
+          X[b] -= dx * k; X[b + 1] -= dy * k; X[b + 2] -= dz * k;
+        }
+        for (let c = hung; c < ties; c++) {
+          const a = E[c * 2], b = E[c * 2 + 1], ax = X[a], ay = X[a + 1], az = X[a + 2], bx = X[b], by = X[b + 1], bz = X[b + 2], dx = bx - ax, dy = by - ay, dz = bz - az, d = sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - R[c]) / d * K[c];
+          X[a] = ax + dx * k; X[a + 1] = ay + dy * k; X[a + 2] = az + dz * k;
+          X[b] = bx - dx * k; X[b + 1] = by - dy * k; X[b + 2] = bz - dz * k;
+        }
       }
       for (let j = 1, o = cols * 3; j <= nv; j++) {
         const most = drop * j * 1.015;
