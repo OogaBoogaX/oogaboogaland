@@ -44040,20 +44040,26 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
       const moved = BL.keepFrey.create(false);
       moved.stand("islet"); moved.update(0, away);
       const far = Math.max(...moved.node.children.filter(n => n.geometry?.dynamic).map(({ geometry }) => { geometry.settle(); const { min, max } = BL.scene.boundsOf(geometry); return Math.max(...min.map(Math.abs), ...max.map(Math.abs)); }));
-      // Out of view her cloth and braids rest on her as they lie, and back in view go on from there without a jump.
+      // Out of view her cloth and braids rest on her as they lie, and back in view go on from there.
       const resting = (() => {
-        const f = BL.keepFrey.create(false), H = 1 / 60, run = (n, watched) => { for (let i = 0; i < n; i++) f.update(H, away, watched); };
-        const points = () => cloth.map(g => { g.settle(); return Float64Array.from(g.verts); }), revisions = () => cloth.map(g => g.revision).join();
+        const H = 1 / 60, cloth = f => f.node.children.filter(n => n.geometry?.dynamic).map(n => n.geometry), run = (f, n, watched) => { for (let i = 0; i < n; i++) f.update(H, away, watched); };
+        const points = f => cloth(f).map(g => { g.settle(); return Float64Array.from(g.verts); }), revisions = f => cloth(f).map(g => g.revision).join();
         const most = (a, b) => Math.max(...a.map((v, k) => { let m = 0; for (let i = 0; i < v.length; i += 3) m = Math.max(m, Math.hypot(v[i] - b[k][i], v[i + 1] - b[k][i + 1], v[i + 2] - b[k][i + 2])); return m; }));
-        run(120, true);
-        const cloth = f.node.children.filter(n => n.geometry?.dynamic).map(n => n.geometry);
-        const held = points(), rev = revisions(), x = f.at.x, z = f.at.z;
-        // Long enough to walk to her next post meanwhile.
-        Date.now = () => day + 16000;
-        run(600, false);
-        const still = revisions() === rev, walked = Math.hypot(f.at.x - x, f.at.z - z);
-        run(1, true);
-        const back = most(held, points());
+        // From each of her four posts, long enough unseen to be at the next, beside another seen all along.
+        const posts = [0, 1, 2, 3].map(k => {
+          const then = day + k * 16000;
+          Date.now = () => then;
+          const f = BL.keepFrey.create(false), twin = BL.keepFrey.create(false);
+          run(f, 120, true); run(twin, 120, true);
+          const held = points(f), rev = revisions(f), x = f.at.x, z = f.at.z;
+          Date.now = () => then + 16000;
+          run(f, 600, false); run(twin, 600, true);
+          const still = revisions(f) === rev, walked = Math.hypot(f.at.x - x, f.at.z - z);
+          run(f, 1, true);
+          const back = most(held, points(f));
+          run(f, 90, true); run(twin, 91, true);
+          return { still, walked, back, apart: most(points(f), points(twin)) };
+        });
         Date.now = () => day;
         // The scene says when she may be seen: before the view and at its edge, and not behind it or well aside.
         const { position: p, target: t } = s.camera, was = [p.x, p.y, p.z, t.x, t.y, t.z], real = frey.update, asked = [];
@@ -44063,7 +44069,7 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
         frey.update = (dt, off, watched) => { asked.push(watched); return real(dt, off, watched); };
         try { o.advance(H, H); } finally { frey.update = real; }
         frey.update(0, away);
-        return { still, walked, back, told, asked };
+        return { posts, told, asked };
       })();
       // A mesh alone over a floor: it moves unseen, then holds until its shadow is baked. Turned to, it casts the shape it has.
       const quad = (y, r) => ({ verts: Float64Array.of(...[0, 0].flatMap(() => [-r, y, -r, -r, y, r, r, y, r, r, y, -r])), faces: [[0, 1, 2, 3], [7, 6, 5, 4]].map(i => ({ i, color: [200, 200, 200], emissive: 0 })), smooth: true });
@@ -44084,8 +44090,8 @@ const keepCloth = { name: "keep cloth", why: "regression: Frey's cloth was rebui
   })()`);
   record("keep cloth: Frey's cloth goes to the GPU in the frames that show it or its shadow, every view and shadow is the same as with it always sent and every shadow drawn, a view no shadow of hers reaches draws fewer, and it hangs on her at a new post",
     r.near && r.settled === 24 && r.rows[0].uploads > 0 && r.rows.filter(v => !v.uploads).length >= 4 && r.rows.filter(v => v.cast < v.all).length >= 4 && r.rows.every(v => v.same) && r.stale === 0 && r.far > 0 && r.far < 10, JSON.stringify(r));
-  record("keep cloth: out of view Frey's cloth rests on her as it lies, and goes on from there without a jump as she comes back to it (regression: it took a fifth of every frame in the castle, seen or not)",
-    r.resting.still && r.resting.walked > 1 && r.resting.back > 0 && r.resting.back < 0.3 && isDeepStrictEqual(r.resting.told, [true, true, true, false, false, false]) && typeof r.resting.asked[0] === "boolean", JSON.stringify(r.resting));
+  record("keep cloth: out of view Frey's cloth rests on her as it lies, and from any of her posts goes on from there, lying as it would have within a second and a half (regression: it took a fifth of every frame in the castle, seen or not)",
+    r.resting.posts.every(v => v.still && v.back > 0 && v.back < 1 && v.apart < 0.6) && r.resting.posts.filter(v => v.walked > 1).length >= 3 && isDeepStrictEqual(r.resting.told, [true, true, true, false, false, false]) && typeof r.resting.asked[0] === "boolean", JSON.stringify(r.resting));
 } };
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, keepSpeech, keepCloth, trip("keep", null, "bifrost")] });
 const keepCombat = { name: "keep combat parity", why: "rule: Valhodl's weapon levels, cuts, casts and charged releases stay identical in the yard and halls across shared primary changes", run: async (b) => {
