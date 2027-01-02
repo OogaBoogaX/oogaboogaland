@@ -25,6 +25,8 @@
     const ray = { ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0 };
     const hit = { node: null, owner: null, x: 0, y: 0, z: 0, distance: 0, type: "object" };
     const reticle = document.getElementById("weapon-reticle");
+    // Written only as it changes, as pilot.js writes it.
+    const hideReticle = (on) => { if (reticle.hidden !== on) reticle.hidden = on; };
     let savedNear = camera.near;
     const listeners = [];
     let player = null, view = "orbit", combat = false, disposed = false, jumpKey = false, jumpTap = false, run = false;
@@ -71,7 +73,7 @@
     };
     const syncCursor = () => {
       document.body.classList.toggle("aim-cursor-focused", focused && isCombat());
-      reticle.hidden = !player || !(isCombat() || grabHeld);
+      hideReticle(!player || !(isCombat() || grabHeld));
     };
     const setView = (next, zoomDistance = null) => {
       if (next === view) return;
@@ -110,8 +112,8 @@
     };
     const acceptTarget = (owner) => owner.entry !== player;
     const updateReticle = (dt) => {
-      if (!isCombat() && !grabHeld) { reticle.hidden = true; setCombatTooltip(null); return; }
-      reticle.hidden = false;
+      if (!isCombat() && !grabHeld) { hideReticle(true); setCombatTooltip(null); return; }
+      hideReticle(false);
       targetWait -= dt;
       if (targetWait > 0) return;
       targetWait = 0.05;

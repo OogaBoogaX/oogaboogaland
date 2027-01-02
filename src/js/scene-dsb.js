@@ -9,6 +9,8 @@
   let interiorView = null, interiorFocused = false;
   const OVERVIEW={yaw:-0.08,pitch:1.22,dist:207,target:{x:-2,y:10,z:-1}};
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  // For what `update` asks every frame: written only as it changes, so the page's styles are not worked out again for it.
+  const hide=(el,on)=>{on=!!on;if(el.hidden!==on)el.hidden=on;};
   const VIEW_NAMES={overview:"Overview",portara:"Portara","evening-gate":"Portara sunset",fishers:"Fishing berth",panigyri:"Harbor festival","sea-rose":"Sea rose trail","coastal-chora":"Chora","coastal-harbor":"Harbor","sea-watch":"Sea watch","coastal-beach":"Apollo's Cove","coastal-ruins":"Aegean ruins","coastal-trail":"Sacred Way","olympus-slide":"Olympus Slide","water-falls":"Waterfalls","water-pool":"Pool","vac-windmills":"Windmills","vac-lower":"Lower town","vac-central":"Central town","vac-upper":"Upper town"};
   const JETPACK_HUD_STATE={owned:false,equipped:false,fuel:1,blocked:false};
   // Same mutable sampling surface as the hub; geography and camera stay fixed.
@@ -910,9 +912,9 @@
       }else if(!room&&nearTv()){contextReview=true;tv.open(["radio","jukebox"].includes(review)?review:"main");}
     }
     bigMenu.layout();
-    inkTools.hidden=true;
-    shopTools.hidden=true;
-    studioTools.hidden=!(studioRoom()||maxisRoom())||interiors.transitioning;
+    hide(inkTools,true);
+    hide(shopTools,true);
+    hide(studioTools,!(studioRoom()||maxisRoom())||interiors.transitioning);
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
     noderunner.releasePose();snacks?.releasePose();wallets.releasePose();
@@ -983,9 +985,9 @@
       if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
     }
     if(!lift?.busy&&crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen&&!slide.active)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
-    context.hidden=!!avatar.camp.seat||slide.offered||slide.active||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!atSlide&&!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));
+    hide(context,!!avatar.camp.seat||slide.offered||slide.active||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!atSlide&&!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate())));
     const danceFloor=!slide.active&&nearTv()&&crew.player===avatar&&!gate.isOpen&&!leaving&&!avatar.camp.seat&&wallets.held()<0&&!avatar.jet?.thrust&&!avatar.hop;
-    danceButton.hidden=context.hidden||!danceFloor;
+    hide(danceButton,context.hidden||!danceFloor);
     if(dancing&&(!danceFloor||pilot.moving))setDancing(false);
     sharePresence();
     const circle=noderunner.update(dt,avatar.root.position,weather.state,renderOpts.lampFactor,dancing?avatar:null,danceMove(),!interiors.active&&!interiors.transitioning?remotes:null);
