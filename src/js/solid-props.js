@@ -94,7 +94,7 @@
     return top;
   };
   const create = () => {
-    const entries = [], registered = new Map(), transforms = new WeakMap(), stack = new Int32Array(64), triangle = new Float64Array(9), query = new Float64Array(6);
+    const entries = [], loose = [], anchors = [], registered = new Map(), transforms = new WeakMap(), stack = new Int32Array(64), triangle = new Float64Array(9), query = new Float64Array(6);
     const clipA = new Float64Array(15), clipB = new Float64Array(15);
     let shoulderPolygons = new Float64Array(0), shoulderAcross = new Float64Array(0), shoulderSeen = new Uint8Array(0), shoulderQueue = new Int32Array(0);
     const growShoulder = (need) => {
@@ -160,7 +160,11 @@
       for (let at = node; at; at = at.parent) if (at === root) return true;
       return false;
     };
-    const add = (root, shoulderOnly = false) => {
+    // With an `anchor` (the root itself, or a node above it) the caller promises that nothing between the anchor
+    // and these meshes ever moves, hides or is put under another parent: `sync` then looks at the anchor alone.
+    const add = (root, shoulderOnly = false, anchor = null) => {
+      let held = anchor && anchors.find((other) => other.node === anchor);
+      if (anchor && !held) anchors.push(held = { node: anchor, state: stateOf(anchor), entries: [], version: -1, active: false, count: 0 });
       // Whole decorative trees can tag their root before registration; merged
       // scenery instead tags only the decorative faces in its geometry.
       const visit = (node, inheritedRagePass) => {
@@ -172,6 +176,7 @@
             const entry = { node, geometry, state: stateOf(node), boxVersion: -1, world: mat4.create(), inverse: mat4.create(), inverseStale: true, box: new Float64Array(6), span: new Int32Array(4), active: false, initialized: false, orientation: 1, shoulderOnly,
               gorillaSteps: node.gorillaSteps || node.geometry.gorillaSteps, gorillaStepAll: !!node.gorillaStepAll, ragePass };
             entries.push(entry); registered.set(node, entry); gridDirty = true;
+            if (held) { held.entries.push(entry); held.version = -1; } else loose.push(entry);
             stats.triangles += geometry.triangles.length / 3;
           }
         }
@@ -186,37 +191,57 @@
         stats.triangles -= entries[i].geometry.triangles.length / 3;
         registered.delete(entries[i].node); entries.splice(i, 1); gridDirty = true;
       }
+      for (let i = loose.length - 1; i >= 0; i--) if (!registered.has(loose[i].node)) loose.splice(i, 1);
+      for (const held of anchors) {
+        held.entries = held.entries.filter((entry) => registered.has(entry.node));
+        held.version = -1;
+      }
       stats.nodes = entries.length;
     };
-    const sync = () => {
-      generation++;
-      stats.active = stats.transforms = 0;
-      for (let index = 0; index < entries.length; index++) {
-        const entry = entries[index];
-        entry.active = refreshWorld(entry.node, entry.state);
-        if (!entry.active) continue;
-        const world = entry.node.world;
-        // The version covers every ancestor. Only a successful box build
-        // consumes it, so a temporarily singular prop stays inactive.
-        if (entry.state.version !== entry.boxVersion) {
-          const determinant = world[0] * (world[5] * world[10] - world[6] * world[9]) - world[4] * (world[1] * world[10] - world[2] * world[9]) + world[8] * (world[1] * world[6] - world[2] * world[5]);
-          // Opening crates can collapse their scale to zero before removal (|determinant| < 1e-12).
-          if (Math.abs(determinant) < 1e-12) { entry.active = false; continue; }
-          entry.orientation = determinant < 0 ? -1 : 1;
-          // Animated parts move every frame; invert only when a query first needs the new pose.
-          entry.boxVersion = entry.state.version;
-          entry.world.set(world); entry.inverseStale = true; entry.initialized = true;
-          const box = entry.geometry.nodes.whole;
-          const x = (box[0] + box[3]) / 2, y = (box[1] + box[4]) / 2, z = (box[2] + box[5]) / 2;
-          const hx = (box[3] - box[0]) / 2, hy = (box[4] - box[1]) / 2, hz = (box[5] - box[2]) / 2;
-          for (let axis = 0; axis < 3; axis++) {
-            const center = world[axis] * x + world[axis + 4] * y + world[axis + 8] * z + world[axis + 12];
-            const reach = Math.abs(world[axis]) * hx + Math.abs(world[axis + 4]) * hy + Math.abs(world[axis + 8]) * hz;
-            entry.box[axis] = center - reach; entry.box[axis + 3] = center + reach;
-          }
-          if (!gridDirty && !keepsCells(entry)) gridDirty = true;
+    const place = (entry) => {
+      entry.active = refreshWorld(entry.node, entry.state);
+      if (!entry.active) return 0;
+      const world = entry.node.world;
+      // The version covers every ancestor. Only a successful box build
+      // consumes it, so a temporarily singular prop stays inactive.
+      if (entry.state.version !== entry.boxVersion) {
+        const determinant = world[0] * (world[5] * world[10] - world[6] * world[9]) - world[4] * (world[1] * world[10] - world[2] * world[9]) + world[8] * (world[1] * world[6] - world[2] * world[5]);
+        // Opening crates can collapse their scale to zero before removal (|determinant| < 1e-12).
+        if (Math.abs(determinant) < 1e-12) { entry.active = false; return 0; }
+        entry.orientation = determinant < 0 ? -1 : 1;
+        // Animated parts move every frame; invert only when a query first needs the new pose.
+        entry.boxVersion = entry.state.version;
+        entry.world.set(world); entry.inverseStale = true; entry.initialized = true;
+        const box = entry.geometry.nodes.whole;
+        const x = (box[0] + box[3]) / 2, y = (box[1] + box[4]) / 2, z = (box[2] + box[5]) / 2;
+        const hx = (box[3] - box[0]) / 2, hy = (box[4] - box[1]) / 2, hz = (box[5] - box[2]) / 2;
+        for (let axis = 0; axis < 3; axis++) {
+          const center = world[axis] * x + world[axis + 4] * y + world[axis + 8] * z + world[axis + 12];
+          const reach = Math.abs(world[axis]) * hx + Math.abs(world[axis + 4]) * hy + Math.abs(world[axis + 8]) * hz;
+          entry.box[axis] = center - reach; entry.box[axis + 3] = center + reach;
         }
-        stats.active++;
+        if (!gridDirty && !keepsCells(entry)) gridDirty = true;
+      }
+      return 1;
+    };
+    const placeAll = (list) => {
+      let active = 0;
+      for (let i = 0; i < list.length; i++) active += place(list[i]);
+      return active;
+    };
+    // `whole` looks at every mesh, anchored or not: after a plain sync it must find nothing to rebuild.
+    const sync = (whole = false) => {
+      generation++;
+      stats.transforms = 0;
+      stats.active = placeAll(loose);
+      for (let i = 0; i < anchors.length; i++) {
+        const held = anchors[i];
+        const active = refreshWorld(held.node, held.state);
+        if (whole || active !== held.active || held.version !== held.state.version) {
+          held.active = active; held.version = held.state.version;
+          held.count = placeAll(held.entries);
+        }
+        stats.active += held.count;
       }
     };
     const spanOf = (x0, z0, x1, z1) => {
@@ -652,7 +677,7 @@
       clearAt: (x, y, z, radius, height, ignore = null) => segmentClear(x, y, z, x, y, z, radius, height, ignore),
       supportAt: (x, z, y, maxStep = 0, radius = 0, ignore = null, out = null, skipGorillaSteps = false, accept = null, skipRageProps = false) => surfaceAt(x, z, y, maxStep, radius, ignore, 1, out, skipGorillaSteps, accept, skipRageProps),
       ceilingAt: (x, z, y, radius = 0, ignore = null, skipGorillaSteps = false, skipRageProps = false) => surfaceAt(x, z, y, 0, radius, ignore, -1, null, skipGorillaSteps, null, skipRageProps),
-      dispose() { entries.length = 0; registered.clear(); gridDirty = true; stats.nodes = stats.active = stats.transforms = stats.triangles = 0; }
+      dispose() { entries.length = loose.length = anchors.length = 0; registered.clear(); gridDirty = true; stats.nodes = stats.active = stats.transforms = stats.triangles = 0; }
     };
   };
   // A mesh's shared collision tree, built ahead of its first `add` (a released hub's return builds its large ones behind

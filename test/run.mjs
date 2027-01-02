@@ -1657,6 +1657,32 @@ const { solidPropsProbe } = (() => {
     box.visible = false; solids.sync();
     rows.push({ name: "hidden and removed scenery", ok: solids.clearAt(5, 0.5, 0, 0.2, 0.3) && solids.supportAt(5, 0, 10, 0, 0.3) === -Infinity });
     solids.remove(box);
+    // Meshes that never move on their own are looked at through one anchor. Whatever the anchor does, they answer as
+    // meshes looked at one by one do, and a still frame looks at none of them.
+    {
+      const camp = scene.createNode({ position: { x: 20, y: 0, z: 0 } }), tent = scene.createNode({ position: { x: 1, y: 0, z: 0 } });
+      const crate = (x) => scene.createNode({ geometry: box.geometry, position: { x, y: 0, z: 0 } }), crates = [crate(-3), crate(0), crate(3)];
+      scene.addChild(camp, tent); for (const node of crates) scene.addChild(tent, node);
+      const each = solidProps.create(), held = solidProps.create(), reads = [];
+      each.add(camp); held.add(crates[0], false, tent); held.add(camp, false, tent);
+      const same = (name) => {
+        each.sync(); held.sync();
+        const rebuilt = held.stats.transforms, active = held.stats.active;
+        let equal = active === each.stats.active && held.stats.nodes === each.stats.nodes;
+        for (let x = 10; x <= 40; x += 0.5) equal &&= held.supportAt(x, 0, 5, 0, 0.2) === each.supportAt(x, 0, 5, 0, 0.2) && held.clearAt(x, 0.2, 0, 0.2, 1) === each.clearAt(x, 0.2, 0, 0.2, 1);
+        held.sync(true);
+        reads.push({ name, ok: equal && held.stats.transforms === 0 && held.stats.active === active, rebuilt, active });
+      };
+      same("built"); same("still");
+      camp.position.x = 24; same("the anchor's parent moves"); tent.rotation.y = 0.5; same("the anchor turns");
+      camp.visible = false; same("hidden"); camp.visible = true; same("shown");
+      held.remove(crates[1]); each.remove(crates[1]); same("one removed");
+      held.remove(camp); each.remove(camp); same("all removed");
+      crates[0].position.x = 0; held.add(crates[0], false, tent); held.sync(); crates[0].position.x = 5; held.sync();
+      const unseen = held.stats.transforms; held.sync(true);
+      rows.push({ name: "anchored scenery follows its anchor exactly, costs nothing while it stands still, and a whole look finds one that moved by itself",
+        ok: reads.every((r) => r.ok) && reads[1].rebuilt === 0 && reads[1].active === 3 && reads[4].active === 0 && reads[6].active === 2 && unseen === 0 && held.stats.transforms === 1, reads, unseen });
+    }
     const gate = scene.createNode({ geometry: hubModels.gate() }); solids.add(gate); sync(gate);
     const bounds = scene.boundsOf(gate.geometry), left = (bounds.min[0] * 2 + bounds.max[0]) / 3;
     rows.push({ name: "old gate opening and columns", ok: solids.segmentClear(0, 0, -2, 0, 0, 2, 0.2, 1.2) && !solids.segmentClear(bounds.min[0] + 0.05, 0, -2, bounds.min[0] + 0.05, 0, 2, 0.2, 1.2) && solids.supportAt(left, 0, 10, 0, 0.2) > 1.5 });
@@ -54362,6 +54388,16 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
 // deliberately visible can, so check its identity and try both weapon slots too.
 scene("dsb", { label: "dsb direct route", url: hubPage(src, "scene=dsb&character=rules-without-rulers"), steps: [{ name: "dsb direct route", why: "rule: entering without the hub must still park both weapons", run: async (b) => {
   record("dsb direct route: a visitor who lands straight in DSB Land has no weapon in hand, on their body or as a button", await b.evaluate(unarmedInPage("__ooga.dsb.avatar")));
+} }, { name: "dsb still solids", why: "rule: walls, steps and rocks stop an Ooga where they stand, though the frame no longer looks at the ones that never move", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, c = B.dsb.solids, was = B.renderer.quality, rows = [];
+    for (const quality of ["low", "high", was]) {
+      B.renderer.setQuality(quality); B.advance(1.5, 1 / 60); c.sync();
+      const active = c.stats.active; c.sync();
+      const still = c.stats.transforms; c.sync(true);
+      rows.push({ quality, nodes: c.stats.nodes, active, whole: c.stats.active, still, rebuilt: c.stats.transforms });
+    }
+    return rows; })()`);
+  record("dsb still solids: at every quality, a look at every solid finds none that moved, hid or came back unseen", r.every((q) => q.nodes > 3000 && q.active > 3000 && q.whole === q.active && q.still === 0 && q.rebuilt === 0), JSON.stringify(r));
 } }] });
 scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
   record("dsb direct route: Yellow keeps the can but cannot arm, swing or fire", await b.evaluate(`(() => {
