@@ -34834,8 +34834,9 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
         if (building) {
           await building;
           building = null;
-          // Let runCrossingBuild forward the result and the director settle it before the next fixed step.
-          await new Promise(resolve => queueMicrotask(resolve));
+          // Let runCrossingBuild forward the result and the director settle it before the next fixed step, however many
+          // promises that passes through: no frame is drawn while they do.
+          for (let k = 0; k < 20; k++) await null;
         }
         if (B.scene === "poker") arrived = i;
       }
