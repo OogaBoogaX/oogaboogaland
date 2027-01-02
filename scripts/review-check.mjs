@@ -1,18 +1,15 @@
 // "Watchtower review", the status rock can require: a PR touching a protected area (sign-in, saves, payments,
-// workflows, production config) needs a clean Watchtower review of the change it merges. Every other PR passes at
-// once. Run from rock alone by .github/workflows/review-check.yml with the character App's token; PR files are read
+// workflows, production config) or the page's own code needs a clean Watchtower review of the change it merges. Every
+// other PR passes at once. Run from rock alone by .github/workflows/review-check.yml with the character App's token; PR files are read
 // as text through the API and never executed. See docs/review-check.md.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createGitHub } from "./character-github.mjs";
+import { isMaintainer } from "./character-submissions.mjs";
 import { OPERATORS } from "./character-operators.mjs";
 
 export const CONTEXT = "Watchtower review";
-// Watchtower runs on one laptop. A ready PR it has not reviewed after this long stops waiting for it.
-export const EXPIRES_HOURS = 4;
-const waiting = (pr) => `Waiting for Watchtower on #${pr.number}: `, expired = (pr) => `Expired on #${pr.number}: no Watchtower review in ${EXPIRES_HOURS} hours`;
-
-// The switch an admin turns the requirement off and on with: the App's own newest status of this name on rock's first
+// The switch an admin pauses automated reviews with: the App's own newest status of this name on rock's first
 // commit, which no one else can post as the App.
 export const SWITCH = "Watchtower review switch", SWITCH_COMMIT = "43412ba0bb5e31a4114ebc9d48ce300f2f009765";
 const OFF = "Turned off by ";
@@ -29,8 +26,9 @@ const PROTECTED = [
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
   /^worker\/motion\//,
-  /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
+  /^src\/js\/(donations|donation-popup|donation-rate|factory-kiosk[^/]*|qr|dsb-tv|net|character-profile|profile-island)\.js$/, // the last two show and hand over players' tip addresses
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
+  /^src\/ooga-chat\/(service-worker|ooga-chat-(app|auth|http|donor))\.js$/,
   /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs
 ];
 // Generated data, with no code in it.
@@ -38,7 +36,49 @@ const GENERATED = [/^worker\/src\/[^/]+\.gen\.json$/];
 const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 
+// Equipment generators wrap JSON in a single known registration call. Their payloads can exceed GitHub's patch cap,
+// so verify the entire ordinary blob on both sides, never a truncated patch or a filename alone.
+const EQUIPMENT = new Map([
+  ["src/js/equipment-hats.gen.js", ["hats", "globalThis.BL.equipmentHats.register(", ["array", "object"]]],
+  ["src/js/equipment-hat-data.gen.js", ["hats", "window.BL.characterEquipment.seed(", ["object", "object"]]],
+  ["src/js/equipment-wardrobe.gen.js", ["wardrobe", "globalThis.BL.equipmentWardrobe.register(", ["array"]]],
+  ["src/js/equipment-wardrobe-data.gen.js", ["wardrobe", "globalThis.BL.equipmentWardrobe.seed(", ["object"]]],
+]);
+const equipmentData = (source, [kind, call, types]) => {
+  const header = kind === "hats" ? "// Generated from immutable src/equipment/hats archives by scripts/equipment-hats.mjs; do not edit."
+    : "// Generated from src/equipment/wardrobe by scripts/equipment-wardrobe.mjs; do not edit.";
+  const prefix = header + "\n" + call;
+  if (!source?.startsWith(prefix) || !source.endsWith(");\n")) return false;
+  const data = source.slice(prefix.length, -3);
+  try {
+    const values = JSON.parse(`[${data}]`, (key, value) => {
+      if (key === "__proto__") throw new Error("Not a plain JSON property");
+      return value;
+    });
+    return values.length === types.length && values.every((value, i) =>
+      types[i] === "array" ? Array.isArray(value) : value && typeof value === "object" && !Array.isArray(value))
+      && JSON.stringify(values).slice(1, -1) === data;
+  } catch { return false; }
+};
+const generatedEquipment = async (gh, pr, files) => {
+  const data = new Set();
+  for (const file of files) {
+    const format = EQUIPMENT.get(file.filename);
+    if (!format || file.status !== "modified" || file.previous_filename || !pr.base?.sha) continue;
+    try {
+      const max = 8 * 1024 * 1024;
+      const before = await gh.file(pr.base.sha, file.filename, max);
+      const after = await gh.file(pr.head.sha, file.filename, max);
+      if (before && after && after.sha === file.sha && equipmentData(before.source, format) && equipmentData(after.source, format))
+        data.add(file.filename);
+    } catch { /* Missing, oversized, nonregular or unreadable files remain protected. */ }
+  }
+  return data;
+};
+
 const PAGE = "src/index.html";
+// Character submissions have their own ownership and review checks. Styles count: one can cover or replace what a screen shows.
+const PAGE_CODE = /^src\/(?!characters\/).+\.(?:[cm]?js|html?|css)$/i;
 
 // The code that runs with a Worker's secrets or a workflow's token, or builds the site and its content policy, followed
 // through its imports and the page files its scripts run. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.
@@ -78,8 +118,9 @@ export const policyOf = (html) => {
 };
 
 // The first protected file a PR changes, or null. A rename counts by both its names.
-export const protectedFile = (files) => {
+export const protectedFile = (files, equipment = new Set()) => {
   for (const file of files) {
+    if (equipment.has(file.filename) && file.status === "modified" && !file.previous_filename) continue;
     const lines = changedLines(file);
     if (file.filename === ROUTES && file.status === "modified" && lines.length && lines.every((line) => ROUTE_DATA.test(line.slice(1)))) continue;
     for (const path of [file.filename, file.previous_filename])
@@ -87,6 +128,9 @@ export const protectedFile = (files) => {
   }
   return null;
 };
+
+// The first of the page's own code files a PR changes, or null. A rename counts by both its names.
+export const pageFile = (files) => files.flatMap((file) => [file.filename, file.previous_filename]).find((path) => path && PAGE_CODE.test(path)) || null;
 
 // Whether the page's policy differs between the PR and the rock it left. One that cannot be read counts as different.
 const policyChanged = async (gh, files, sha) => {
@@ -110,18 +154,42 @@ const ownChange = async (gh, sha) => {
 
 const overrideMark = (head) => `<!-- review-check:override=${head} -->`;
 
-// The status a PR's head should carry. `statuses` are that head's, newest first. `restart` begins the wait again. `off` is
-// what to say while the requirement is off.
-export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = false, off = null) => {
+// Only a formal approval on this exact head counts. Watchtower posts comments from a maintainer's account.
+// A later change request or dismissal supersedes that person's approval. Never count the PR author's own review.
+const approved = async (gh, pr, reviews) => {
+  const seen = new Set();
+  let yes = false;
+  for (let i = reviews.length - 1; i >= 0; i--) {
+    const { user, state, commit_id } = reviews[i];
+    if (user?.type !== "User" || !user.id || !user.login || user.id === pr.user?.id || seen.has(user.id)
+      || !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(state)) continue;
+    seen.add(user.id);
+    if (state === "DISMISSED" || state === "APPROVED" && commit_id !== pr.head.sha || !await isMaintainer(gh, user.login)) continue;
+    if (state === "CHANGES_REQUESTED") return false;
+    yes = true;
+  }
+  return yes;
+};
+
+export const decide = async (gh, pr, bot, off = null) => {
   const files = await gh.list(`pulls/${pr.number}/files`, 30);
-  const path = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
-  if (!path) return { state: "success", description: "Not needed: no protected files changed" };
+  if (files.length >= 3000 || pr.changed_files != null && files.length !== pr.changed_files)
+    return { state: "failure", description: "Cannot verify every changed file. Split the PR or recheck the file list" };
+  const protectedPath = protectedFile(files, await generatedEquipment(gh, pr, files)) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
+  const path = protectedPath || pageFile(files);
+  if (!path) return { state: "success", description: "Not needed: no protected files or page code changed" };
   const head = pr.head.sha;
   const override = (await gh.list(`issues/${pr.number}/comments`)).find((row) => row.user?.login === bot && row.body?.startsWith(overrideMark(head)));
   if (override) return { state: "success", description: "Review requirement overridden by an admin; see the PR's comments" };
 
   const [watchtower] = OPERATORS;
-  const reports = (await gh.list(`pulls/${pr.number}/reviews`)).filter((review) => review.user?.id === watchtower.id && review.state === "COMMENTED"
+  const reviews = await gh.list(`pulls/${pr.number}/reviews`);
+  const pass = async (description, needsApproval = !!protectedPath) => {
+    if (needsApproval && !await approved(gh, pr, reviews))
+      return { state: "pending", description: `Waiting for maintainer approval on #${pr.number}: ${head.slice(0, 7)}` };
+    return { state: "success", description };
+  };
+  const reports = reviews.filter((review) => review.user?.id === watchtower.id && review.state === "COMMENTED"
     && review.body?.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${review.commit_id} -->`)).reverse().map((review) => {
     const verdict = (review.body.match(/^\*\*Verdict:\*\*.*$/gm) || []).map((line) => line.slice(12).replace(/`/g, "").trim()).join("; ");
     return { commit: review.commit_id, verdict, clean: verdict === "No required fixes", fixes: /^\d+ required fix(es)?$/.test(verdict) };
@@ -144,26 +212,20 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
     if (covers && report.fixes) return { state: "failure", description: `Watchtower asked for ${report.verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
     if (covers && !report.clean) return { state: "failure", description: NEEDS_MAINTAINER };
     // Fixes asked of a later change may be about what this one has too, so that one needs a new look.
-    if (covers && !asked) return { state: "success", description: `Clean review of ${report.commit.slice(0, 7)}` };
+    if (covers && !asked) return pass(`Reviewed #${pr.number} at ${report.commit.slice(0, 7)}`);
     if (covers) break;
     asked ||= !report.clean;
     cleared ||= report.clean;
   }
   if (pr.draft) return { state: "pending", description: `Draft on #${pr.number}: Watchtower reviews it once it is ready` };
-  // Too large to compare with a change that still had something asked of it, so it may be the same one: no expiry.
+  // An unresolved finding might still apply when GitHub cannot compare the changes.
   if (unknown) return { state: "pending", description: `Needs a new review on #${pr.number}: too many files to compare with the last` };
-  // Off ends the waiting only: what a review already asked of this change still holds.
-  if (off) return { state: "success", description: off };
-
-  // The wait is timed by this App's own status, which a commit's date cannot change: the last one it posted on this head
-  // for this PR. A push, or becoming ready, posts a new one even on a commit that has waited or expired before.
-  const last = restart ? null : statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot && row.description?.includes(` on #${pr.number}: `));
-  if (last?.description === expired(pr) || last?.description.startsWith(waiting(pr)) && now - Date.parse(last.created_at) >= EXPIRES_HOURS * 3600000)
-    return { state: "success", description: expired(pr) };
-  return { state: "pending", description: (waiting(pr) + path).slice(0, 140) };
+  // During a Watchtower outage a maintainer still has to approve every change.
+  if (off) return pass(off.replace(/:.*/, `: maintainer approved ${head.slice(0, 7)}`), true);
+  return { state: "pending", description: `Waiting for Watchtower on #${pr.number}: ${path}`.slice(0, 140) };
 };
 
-export const createCheck = (gh, bot, clock = Date.now) => {
+export const createCheck = (gh, bot) => {
   const post = (sha, result) => gh.api(`statuses/${sha}`, "POST", { context: CONTEXT, ...result });
   const statusesOf = (sha) => gh.list(`commits/${sha}/statuses`);
   let off;
@@ -174,12 +236,11 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     }
     return off;
   };
-  const inspect = async (pr, restart = false) => {
+  const inspect = async (pr) => {
     if (pr.state !== "open" || pr.base.ref !== "rock") return null;
     const statuses = await statusesOf(pr.head.sha), last = statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot);
-    restart ||= !!last?.description?.startsWith(OFF); // Back on, a PR it let through waits its full time.
-    const result = await decide(gh, pr, bot, statuses, clock(), restart, await switchedOff());
-    if (restart && result.state === "pending" || last?.state !== result.state || last.description !== result.description) await post(pr.head.sha, result);
+    const result = await decide(gh, pr, bot, await switchedOff());
+    if (last?.state !== result.state || last.description !== result.description) await post(pr.head.sha, result);
     // The queue may be testing this PR on a commit that passed before this review: that commit has to fail too.
     if (result.state !== "success") {
       const sha = (await gh.queue("rock"))?.find((row) => row.pullRequest.number === pr.number && row.pullRequest.headRefOid === pr.head.sha)?.headCommit?.oid;
@@ -187,14 +248,15 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     }
     return result;
   };
-  // Every open PR still waiting, or not looked at yet. GitHub runs few of a workflow's scheduled events, so each event
-  // sweeps. One PR that cannot be read does not stop the others.
+  // Re-evaluate passes from the old policy once, including expired waits and previously exempt page files.
+  // One PR that cannot be read does not stop the others.
   const sweep = async (head) => {
     const failed = [];
     for (const pr of await gh.list("pulls?state=open&base=rock")) {
       try {
         const last = (await statusesOf(pr.head.sha)).find((row) => row.context === CONTEXT && row.creator?.login === bot);
-        if (!last || last.state === "pending" || last.description?.startsWith(OFF) || pr.head.sha === head) await inspect(pr);
+        if (!last || last.state === "pending" || last.description?.startsWith(OFF) || pr.head.sha === head
+          || /^(Expired on #|Not needed: no protected files changed|Clean review of )/.test(last.description)) await inspect(pr);
       } catch (error) { failed.push(`#${pr.number}: ${error.message}`); }
     }
     if (failed.length) throw new Error(`Could not check ${failed.join("; ")}`);
@@ -209,7 +271,7 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     if (!entry || entry.headCommit?.oid !== sha || entry.pullRequest.headRefOid !== pr.head.sha) return console.log(`PR #${number} is no longer queued at ${sha}`);
     const commit = await gh.api(`commits/${sha}?per_page=1`);
     if (commit.parents.length !== 2 || commit.parents[1].sha !== pr.head.sha) return post(sha, { state: "failure", description: "The queued commit does not merge this PR's head" });
-    const result = await decide(gh, pr, bot, await statusesOf(pr.head.sha), clock(), false, await switchedOff());
+    const result = await decide(gh, pr, bot, await switchedOff());
     // Nothing looks at this commit again, so one still waiting leaves the queue now instead of timing out.
     return post(sha, { ...result, state: result.state === "success" ? "success" : "failure" });
   };
@@ -219,11 +281,11 @@ export const createCheck = (gh, bot, clock = Date.now) => {
       if (access?.permission !== "admin") throw new Error(`Only an admin may ${what}`);
     }
   };
-  // Turns the requirement off until it is turned on again, and puts every open PR right at once.
+  // Switch to maintainer review during an outage. Recheck waiting PRs in both directions.
   const turn = async (to, actors) => {
     if (!["off", "on"].includes(to)) throw new Error("The switch is off or on");
     await adminsOnly(actors, "turn the review requirement off or on");
-    const description = to === "off" ? `${OFF}${actors[0]}: Watchtower reviews are not required` : `Turned on by ${actors[0]}`;
+    const description = to === "off" ? `${OFF}${actors[0]}: maintainer approval required` : `Turned on by ${actors[0]}`;
     await gh.api(`statuses/${SWITCH_COMMIT}`, "POST", { context: SWITCH, state: "success", description });
     off = to === "off" ? description : null;
     await sweep();
@@ -260,7 +322,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else if (reason) await check.override(Number(pr), head, reason, actors);
   else if (pr) await check.inspect(await gh.api(`pulls/${pr}`));
   else {
-    if (event.pull_request) await check.inspect(await gh.api(`pulls/${event.pull_request.number}`), true);
+    if (event.pull_request) await check.inspect(await gh.api(`pulls/${event.pull_request.number}`));
     await check.sweep(run?.head_sha);
   }
 }
