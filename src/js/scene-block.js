@@ -2434,7 +2434,7 @@
     preview.wide = window.innerWidth >= PREVIEW_MIN_W;
     // The Ooga's name and the weapons preview wait for the board itself: not while the title card is up.
     const showing = preview.wide && el.intro.hidden;
-    el.previewName.hidden = !showing;
+    if (el.previewName.hidden === showing) el.previewName.hidden = !showing;
     if (el.weaponCard.hidden === showing) { el.weaponCard.hidden = !showing; show.w = 0; }
     if (show.node) show.node.visible = showing;
     // The Ooga's name is under the Ooga on show when there is one, else in the board.

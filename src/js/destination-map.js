@@ -578,7 +578,9 @@
       connect(next) { close(); hideReceipt(); hideGuidance(); provider = next; },
       disconnect(previous) { if (provider === previous) { close(); hideReceipt(); hideGuidance(); returnButton.hidden = true; provider = null; } },
       update() {
-        returnButton.hidden = dialog.open || !current()?.navigationLooking?.();
+        // (every frame, in every scene: written only as it changes, so the page's styles are not worked out again for it)
+        const away = dialog.open || !current()?.navigationLooking?.();
+        if (returnButton.hidden !== away) returnButton.hidden = away;
         if (savedGuide && !waypointName && current()?.id === "hub" && canOpen() && provider.position()) {
           if (!guideTo(savedGuide, null, true)) saveGuide("");
         }
