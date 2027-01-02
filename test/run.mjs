@@ -23680,6 +23680,18 @@ const shownMarks = async (targets) => {
 };
 // Away and back twice. The director's ?debug=1 leave contract throws inside advance on a broken leave,
 // and the second visit may hold no more GPU records, nodes, input targets or DOM than the first.
+// What half or more of thirty frames write to the page though it says so already: [what, how often].
+const writtenAgain = () => {
+  const N = 30, seen = new MutationObserver(() => {}), writes = new Map();
+  seen.observe(document, { subtree: true, attributes: true, attributeOldValue: true });
+  for (let i = 0; i < N; i++) window.__ooga.advance(1 / 60, 1 / 60);
+  for (const { target, attributeName, oldValue } of seen.takeRecords()) {
+    const key = `${target.id || target.className || target.nodeName} ${attributeName}`, w = writes.get(key) || { n: 0, same: true };
+    w.n++; w.same &&= oldValue === target.getAttribute(attributeName); writes.set(key, w);
+  }
+  seen.disconnect();
+  return [...writes].filter(([, w]) => w.same && w.n >= N / 2).map(([key, w]) => `${key} ${w.n}`);
+};
 // `settle` (see tourGo) reads both visits only once the scene has finished what it builds on a time budget; a wait
 // that runs out fails the check.
 // `away` is where each lap steps out to: the island, or the lab from the island; a scene whose own neighbour is
@@ -23696,6 +23708,8 @@ const trip = (id, settle = null, awayTo = null) => ({ name: `${id} round trip`, 
   // A payment can arrive in any scene: the director hands it to the active one exactly like this.
   const donated = await b.evaluate(`(() => { const B = window.__ooga, g = B.game.state, before = { donations: g.donations, sats: g.totalSats, bananas: g.bananas }; window.BL.scenes[B.scene].onDonation({ id: "trip-${id}", sats: 2100, handle: "tester", message: "ooga", at: Date.now() }, { exact: 1.25, rounded: 1 }); B.advance(1, 1 / 30); return { scene: B.scene, donations: g.donations - before.donations, sats: g.totalSats - before.sats, bananas: g.bananas - before.bananas }; })()`);
   record(`${id} round trip: leaving and entering twice keeps the leave contract and holds nothing the first visit did not, and a donation mid-visit is taken`, grew.length === 0 && laps.every(l => !l.settled || l.settled.ok) && beds.every(state => !state.failures.length) && donated.scene === id && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25, JSON.stringify({ grew, beds, donated, first: laps[0], second: laps[1] }));
+  const again = await b.evaluate(`(${writtenAgain.toString()})()`);
+  record(`${id} round trip: nothing on the page is written again every frame with the value it has (regression: the reticle's \`hidden\` had every scene's styles worked out anew each frame, up to two fifths of it)`, !again.length, again.join("; "));
   const marks = await b.evaluate(`(${shownMarks.toString()})(${JSON.stringify(shownTargets())})`);
   record(`${id} round trip: everything the stylesheets look for by data-shown carries its name only while it is shown`, marks.names.length > 10 && !marks.wrong.length, JSON.stringify(marks));
 } });
