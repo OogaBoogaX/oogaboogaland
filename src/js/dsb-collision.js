@@ -15,8 +15,8 @@
       else put(geometry,p,sx,sy,sz);
     };
     // Terrain is sampled directly; the remaining geography children are building shells, doors and decks.
-    for(let i=1;i<land.root.children.length;i++)solids.add(land.root.children[i]);
-    solids.add(noderunner.group);solids.add(detail.group);solids.add(town.collision);solids.add(vacancies.group);
+    for(let i=1;i<land.root.children.length;i++)solids.add(land.root.children[i],false,land.root);
+    solids.add(noderunner.group);solids.add(detail.group,false,detail.group);solids.add(town.collision,false,town.collision);solids.add(vacancies.group);
     for(const node of structures)solids.add(node);
     for(const p of nature.placements)if(!PASSABLE.has(p.kind))planted(p,p.scale,p.scale,p.scale,BL.dressing.mediterranean(p.kind));
     for(const p of detail.placements)if(p.kind!=="bollard"&&!PASSABLE.has(p.kind))planted(p,p.scale||1,p.scale||1,p.scale||1,
@@ -32,9 +32,10 @@
       const g=node.geometry;if(!g)continue;
       if(g===olive){planted({kind:"olive",x:node.position.x,y:node.position.y,z:node.position.z,yaw:node.rotation.y},node.scale.x,node.scale.y,node.scale.z,g);continue;}
       if(herbs.has(g)||g.glassOpacity||g.faces.some(face=>face.water))continue;
-      solids.add(node);
+      // The mills' sails turn, and the plants with a tier come and go with the quality.
+      solids.add(node,false,node.children.length||node.tier!==undefined?null:olympus.group);
     }
-    solids.add(instances);solids.sync();
+    solids.add(instances,false,instances);solids.sync();
     return {solids,sync:solids.sync,dispose:()=>solids.dispose()};
   };
   BL.dsbCollision={create};
