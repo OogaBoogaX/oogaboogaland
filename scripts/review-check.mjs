@@ -36,6 +36,46 @@ const GENERATED = [/^worker\/src\/[^/]+\.gen\.json$/];
 const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 
+// Equipment generators wrap JSON in a single known registration call. Their payloads can exceed GitHub's patch cap,
+// so verify the entire ordinary blob on both sides, never a truncated patch or a filename alone.
+const EQUIPMENT = new Map([
+  ["src/js/equipment-hats.gen.js", ["hats", "globalThis.BL.equipmentHats.register(", ["array", "object"]]],
+  ["src/js/equipment-hat-data.gen.js", ["hats", "window.BL.characterEquipment.seed(", ["object", "object"]]],
+  ["src/js/equipment-wardrobe.gen.js", ["wardrobe", "globalThis.BL.equipmentWardrobe.register(", ["array"]]],
+  ["src/js/equipment-wardrobe-data.gen.js", ["wardrobe", "globalThis.BL.equipmentWardrobe.seed(", ["object"]]],
+]);
+const equipmentData = (source, [kind, call, types]) => {
+  const header = kind === "hats" ? "// Generated from immutable src/equipment/hats archives by scripts/equipment-hats.mjs; do not edit."
+    : "// Generated from src/equipment/wardrobe by scripts/equipment-wardrobe.mjs; do not edit.";
+  const prefix = header + "\n" + call;
+  if (!source?.startsWith(prefix) || !source.endsWith(");\n")) return false;
+  const data = source.slice(prefix.length, -3);
+  try {
+    const values = JSON.parse(`[${data}]`, (key, value) => {
+      if (key === "__proto__") throw new Error("Not a plain JSON property");
+      return value;
+    });
+    return values.length === types.length && values.every((value, i) =>
+      types[i] === "array" ? Array.isArray(value) : value && typeof value === "object" && !Array.isArray(value))
+      && JSON.stringify(values).slice(1, -1) === data;
+  } catch { return false; }
+};
+const generatedEquipment = async (gh, pr, files) => {
+  const data = new Set();
+  for (const file of files) {
+    const format = EQUIPMENT.get(file.filename);
+    if (!format || file.status !== "modified" || file.previous_filename || !pr.base?.sha) continue;
+    try {
+      const max = 8 * 1024 * 1024;
+      const before = await gh.file(pr.base.sha, file.filename, max);
+      const after = await gh.file(pr.head.sha, file.filename, max);
+      if (before && after && after.sha === file.sha && equipmentData(before.source, format) && equipmentData(after.source, format))
+        data.add(file.filename);
+    } catch { /* Missing, oversized, nonregular or unreadable files remain protected. */ }
+  }
+  return data;
+};
+
 const PAGE = "src/index.html";
 // Character submissions have their own ownership and review checks.
 const PAGE_CODE = /^src\/(?!characters\/).+\.(?:[cm]?js|html?)$/i;
@@ -78,8 +118,9 @@ export const policyOf = (html) => {
 };
 
 // The first protected file a PR changes, or null. A rename counts by both its names.
-export const protectedFile = (files) => {
+export const protectedFile = (files, equipment = new Set()) => {
   for (const file of files) {
+    if (equipment.has(file.filename) && file.status === "modified" && !file.previous_filename) continue;
     const lines = changedLines(file);
     if (file.filename === ROUTES && file.status === "modified" && lines.length && lines.every((line) => ROUTE_DATA.test(line.slice(1)))) continue;
     for (const path of [file.filename, file.previous_filename])
@@ -134,7 +175,7 @@ export const decide = async (gh, pr, bot, off = null) => {
   const files = await gh.list(`pulls/${pr.number}/files`, 30);
   if (files.length >= 3000 || pr.changed_files != null && files.length !== pr.changed_files)
     return { state: "failure", description: "Cannot verify every changed file. Split the PR or recheck the file list" };
-  const protectedPath = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
+  const protectedPath = protectedFile(files, await generatedEquipment(gh, pr, files)) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
   const path = protectedPath || pageFile(files);
   if (!path) return { state: "success", description: "Not needed: no protected files or page code changed" };
   const head = pr.head.sha;

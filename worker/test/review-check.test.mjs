@@ -13,10 +13,10 @@ const approval = (commit_id = HEAD) => ({ user: { type: "User", login: "helper",
 
 // One PR in a fake repository. `time` is its clock, in hours.
 const world = (files = [file("worker/src/auth.js")]) => {
-  const f = { files, reviews: [], comments: [], rows: [], time: 0, permission: { boss: "admin", helper: "maintain" }, changes: {}, pages: {},
-    pr: { user: { id: 42 }, number: 7, state: "open", draft: false, base: { ref: "rock" }, head: { sha: HEAD } },
+  const f = { files, reviews: [], comments: [], rows: [], time: 0, permission: { boss: "admin", helper: "maintain" }, changes: {}, pages: {}, blobs: {},
+    pr: { user: { id: 42 }, number: 7, state: "open", draft: false, base: { ref: "rock", sha: BASE }, head: { sha: HEAD } },
     entries: [{ headCommit: { oid: QUEUED }, pullRequest: { number: 7, headRefOid: HEAD } }], parents: [BASE, HEAD] };
-  const gh = { repo: "example/land", queue: async () => f.entries,
+  const gh = { repo: "example/land", file: async (ref, path) => f.blobs[ref]?.[path] ?? null, queue: async () => f.entries,
     list: async (url) => {
       if (url === "pulls?state=open&base=rock") return [f.pr];
       if (url === "pulls/7/files") return f.files;
@@ -76,6 +76,40 @@ test("page and protected files keep waiting on the PR and the merge queue", asyn
     f.rows.push({ sha: HEAD, context: CONTEXT, state: "success", description, creator: { login: BOT } });
     await f.check.sweep();
     assert.equal(f.rows.findLast(row => row.sha === HEAD).state, "pending");
+  }
+});
+
+test("generated equipment retains Watchtower review without a second human unless its full source contains code", async () => {
+  const paths = ["equipment-hats", "equipment-wardrobe", "equipment-hat-data", "equipment-wardrobe-data"]
+    .map((name) => `src/js/${name}.gen.js`);
+  for (const path of paths) {
+    const original = text(path), source = original.replace(/"([^"]+)":"([^"]+)"/, '"$1":"$2-reviewed"');
+    assert.notEqual(source, original, path);
+    const f = world([file(path, [], { patch: undefined })]);
+    f.blobs[BASE] = { [path]: { source: original, sha: "base" } };
+    f.blobs[HEAD] = { [path]: { source, sha: "1" } };
+    assert.equal(await f.look(), "pending", path);
+    f.reviews = [review("No required fixes")];
+    assert.equal(await f.look(), "success", path);
+    const run = { head_branch: `gh-readonly-queue/rock/pr-7-${BASE}`, head_sha: QUEUED, head_repository: { full_name: "example/land" } };
+    await f.check.queued(run);
+    assert.equal(f.rows.at(-1).state, "success", path);
+    for (const unsafe of [
+      { source: source + "fetch('https://example.invalid');\n", sha: "1" },
+      { source: source.replace(/(register|seed)\(/, "$1((()=>[1])(),"), sha: "1" },
+      { source, sha: "different" },
+      null,
+    ]) {
+      f.blobs[HEAD][path] = unsafe;
+      assert.equal(await f.look(), "pending", path);
+      await f.check.queued(run);
+      assert.equal(f.rows.at(-1).state, "failure", path);
+    }
+    f.blobs[HEAD][path] = { source, sha: "1" };
+    f.files.push(file("src/js/qr.js"));
+    assert.equal(await f.look(), "pending", "unrelated protected code needs the second approval");
+    f.files = [file(path, [], { status: "renamed", previous_filename: "src/js/another.js" })];
+    assert.equal(await f.look(), "pending", "renames are not exempt");
   }
 });
 

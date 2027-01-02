@@ -19,6 +19,10 @@ The multiplayer release renderer starts `scripts/partition-config.mjs` in a sepa
 Its path is protected by name, and the import walk follows the helper's dependencies.
 
 Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`).
+For the four generated equipment JavaScript catalogs and payloads, only a modified regular file whose complete base
+and head contents match the exact generator's single registration or seed call with JSON arguments is treated as
+data rather than protected code. A missing, oversized or unreadable blob, rename, new file or executable change
+still needs a second maintainer. The page-code Watchtower review and equipment-specific checks still apply.
 
 ## Page code
 
