@@ -2,7 +2,8 @@
 // its idea as a hologram standing in the air in front of the sphere's wall behind that plinth, the room's lights
 // dimmed round it, a caption under the banner and hashes and names written beside its parts. Personal: only the
 // visitor who pressed WATCH sees it, nothing is sent. A show is a script (`SHOWS`): its length, its captions on a
-// timeline, `build(S)` making its parts once on the stage `S`, and `pose(state, t, S)` setting every part from the
+// timeline (`[t, text]`, and a third element of marks: `wait`, read in `update`, and how its recording is said, read
+// by the recorder alone: src/media/genesis-voice/README.md), `build(S)` making its parts once on the stage `S`, and `pose(state, t, S)` setting every part from the
 // script's clock alone, so a frame never depends on the one before. The engine (`play`) owns the stage: the hologram's
 // group, sized to fill the visitor's view from where they stand, its power-on and power-off, the flicker and the
 // scan sheet, the dimmed lights (given back exactly as they were), the caption strip, the labels on the overlay, and
@@ -88,18 +89,18 @@
     // Inside the stage's units: the tree's width and height with room for its labels and the show's name over it.
     size: { w: 12, h: 5.7, foot: -0.65 },
     captions: [
-      [0, "Merkle trees · Ralph Merkle, 1979–80"],
+      [0, "Merkle trees · Ralph Merkle, 1979–80", { wait: 2.3 }],
       [3, "A block holds transactions. Here are eight."],
-      [11.5, "Each one is hashed (Bitcoin uses SHA-256, twice): a short fingerprint of exactly what it says."],
+      [11.5, "Each one is hashed (Bitcoin uses SHA-256, twice): a short fingerprint of exactly what it says.", { wait: 0.3 }],
       [21.5, "Pairs of hashes are joined and hashed again, level by level…"],
-      [35, "…until one hash is left: the Merkle root. It stands for all eight."],
-      [43.5, "Now change one digit of one transaction: 0.07 becomes 0.08."],
-      [46, "Its hash changes, and every hash above it, up to the root. Tampering shows."],
-      [56.5, "Put it back, and the old root returns."],
+      [35, "…until one hash is left: the Merkle root. It stands for all eight.", { land: true }],
+      [43.5, "Now change one digit of one transaction: 0.07 becomes 0.08.", { wait: 7.5 }],
+      [46, "Its hash changes, and every hash above it, up to the root. Tampering shows.", { land: true }],
+      [56.5, "Put it back, and the old root returns.", { wait: 1.2 }],
       [58.5, "To prove Kai → Lea is in the block, you need only three hashes: its path's partners."],
-      [68, "Hash up the path and you reach the same root. Eight leaves, three hashes; a million leaves, about twenty."],
-      [74, "Each block header carries the root, so the block's proof of work seals every transaction."],
-      [79.5, "Light wallets check a payment with just such a path: the whitepaper's reference [7]."]
+      [68, "Hash up the path and you reach the same root. Eight leaves, three hashes; a million leaves, about twenty.", { wait: 2.5 }],
+      [74, "Each block header carries the root, so the block's proof of work seals every transaction.", { wait: 1.6 }],
+      [79.5, "Light wallets check a payment with just such a path: the whitepaper's reference [7].", { wait: 1.5 }]
     ],
     build(S) {
       const H = BL.lifehash.hash, short = (h) => h.slice(0, 8);
@@ -685,11 +686,15 @@
       get t() { return t; },
       update(dt, px, pz) {
         if (ended) return;
-        // A line still being said holds the clock just short of the next one (or of the last one's going).
+        // Reading aloud in a recorded voice that is heard (the game's sound not muted), a line marked `wait` (seconds)
+        // slows the show evenly over its gap, so its recording, longer than the gap, ends as the next line is due and
+        // the hologram never stands still waiting for it. A line still
+        // being said holds the clock just short of the next one (or of the last one's going).
         let pass = dt;
-        if (speaking && stopping < 0) {
-          const next = line + 1 < script.captions.length ? script.captions[line + 1][0] : script.length - 2.5;
-          if (t + dt >= next - VOICE.lead) { held += dt; if (held < VOICE.hold) pass = Math.max(0, next - VOICE.lead - t); else hush(); }
+        if (line >= 0 && stopping < 0) {
+          const next = line + 1 < script.captions.length ? script.captions[line + 1][0] : script.length - 2.5, marks = script.captions[line][2];
+          if (aloud && marks && marks.wait && clips() && !(o.sound && o.sound.muted)) pass *= (next - script.captions[line][0]) / (next - script.captions[line][0] + marks.wait);
+          if (speaking && t + pass >= next - VOICE.lead) { held += dt; if (held < VOICE.hold) pass = Math.max(0, next - VOICE.lead - t); else hush(); }
         }
         t += pass;
         if (stopping >= 0) stopping += dt;
