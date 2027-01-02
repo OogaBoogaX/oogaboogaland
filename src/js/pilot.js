@@ -379,6 +379,8 @@
     const aimCorrection = quat.create(), aimScreenRay = new Float64Array(3);
     let overheadFov = BASE_FOV, overheadStartOrtho = 0, overheadStartScale = 0;
     const reticle = document.getElementById("weapon-reticle");
+    // Asked every frame. Written only as it changes: the browser works the page's styles out again after a write, the same or not.
+    const hideReticle = (on) => { if (reticle.hidden !== on) reticle.hidden = on; };
     const targetHit = { node: null, owner: null, x: 0, y: 0, z: 0, distance: 0, type: "object" };
     const assistedTargetHit = { node: null, owner: null, x: 0, y: 0, z: 0, distance: 0, type: "object" };
     const assistedTargetScreen = { x: 0, y: 0 }, aimProjection = new Float64Array(3), aimCenter = new Float64Array(3);
@@ -750,7 +752,7 @@
         resetPointer();
         if (restore && armed()) focusAim(!!navigator.userActivation?.isActive);
       }
-      reticle.hidden = on || !armed();
+      hideReticle(on || !armed());
     };
     const captureAimEntry = (cave) => {
       const p = bodyOrigin(cave), up = camera.up || cursorUp;
@@ -791,7 +793,7 @@
       else if (!overhead && overheadActive) overheadExit = overheadMix;
       overheadActive = overhead;
       if (!combat) overheadMix = overheadExit = 0;
-      reticle.hidden = menuOpen || !combat;
+      hideReticle(menuOpen || !combat);
       if (!combat) setCombatTooltip(null);
       if (!overhead && !overheadExit) resetAssist();
       const cursorFocused = softAimFocused || document.pointerLockElement === canvas;
@@ -840,7 +842,7 @@
       }
       aimCave = cave;
       clearFeedback();
-      reticle.hidden = menuOpen || !combat;
+      hideReticle(menuOpen || !combat);
       if (!cave) { peekTarget = peekMix = 0; return; }
       centeredCarry = false;
       carryExitMode = 0;
@@ -4321,7 +4323,7 @@
         // Held propulsion lets go too: readInput, which would see its key released, does not run while inactive.
         crew.steer(0, 0, 0, 0, 0); crew.thrust(false); crew.holdRocketJump(false);
       }
-      reticle.hidden = menuOpen || !value || !armed();
+      hideReticle(menuOpen || !value || !armed());
     };
     const dispose = (keep = false) => {
       stopPet();

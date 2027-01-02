@@ -23680,6 +23680,18 @@ const shownMarks = async (targets) => {
 };
 // Away and back twice. The director's ?debug=1 leave contract throws inside advance on a broken leave,
 // and the second visit may hold no more GPU records, nodes, input targets or DOM than the first.
+// What half or more of thirty frames write to the page though it says so already: [what, how often].
+const writtenAgain = () => {
+  const N = 30, seen = new MutationObserver(() => {}), writes = new Map();
+  seen.observe(document, { subtree: true, attributes: true, attributeOldValue: true });
+  for (let i = 0; i < N; i++) window.__ooga.advance(1 / 60, 1 / 60);
+  for (const { target, attributeName, oldValue } of seen.takeRecords()) {
+    const key = `${target.id || target.className || target.nodeName} ${attributeName}`, w = writes.get(key) || { n: 0, same: true };
+    w.n++; w.same &&= oldValue === target.getAttribute(attributeName); writes.set(key, w);
+  }
+  seen.disconnect();
+  return [...writes].filter(([, w]) => w.same && w.n >= N / 2).map(([key, w]) => `${key} ${w.n}`);
+};
 // `settle` (see tourGo) reads both visits only once the scene has finished what it builds on a time budget; a wait
 // that runs out fails the check.
 // `away` is where each lap steps out to: the island, or the lab from the island; a scene whose own neighbour is
@@ -23696,6 +23708,8 @@ const trip = (id, settle = null, awayTo = null) => ({ name: `${id} round trip`, 
   // A payment can arrive in any scene: the director hands it to the active one exactly like this.
   const donated = await b.evaluate(`(() => { const B = window.__ooga, g = B.game.state, before = { donations: g.donations, sats: g.totalSats, bananas: g.bananas }; window.BL.scenes[B.scene].onDonation({ id: "trip-${id}", sats: 2100, handle: "tester", message: "ooga", at: Date.now() }, { exact: 1.25, rounded: 1 }); B.advance(1, 1 / 30); return { scene: B.scene, donations: g.donations - before.donations, sats: g.totalSats - before.sats, bananas: g.bananas - before.bananas }; })()`);
   record(`${id} round trip: leaving and entering twice keeps the leave contract and holds nothing the first visit did not, and a donation mid-visit is taken`, grew.length === 0 && laps.every(l => !l.settled || l.settled.ok) && beds.every(state => !state.failures.length) && donated.scene === id && donated.donations === 1 && donated.sats === 2100 && donated.bananas === 1.25, JSON.stringify({ grew, beds, donated, first: laps[0], second: laps[1] }));
+  const again = await b.evaluate(`(${writtenAgain.toString()})()`);
+  record(`${id} round trip: nothing on the page is written again every frame with the value it has (regression: the reticle's \`hidden\` had every scene's styles worked out anew each frame, up to two fifths of it)`, !again.length, again.join("; "));
   const marks = await b.evaluate(`(${shownMarks.toString()})(${JSON.stringify(shownTargets())})`);
   record(`${id} round trip: everything the stylesheets look for by data-shown carries its name only while it is shown`, marks.names.length > 10 && !marks.wrong.length, JSON.stringify(marks));
 } });
@@ -63949,7 +63963,7 @@ const inkChecks = BL => {
   all.dispose();const NR=BL.dsbNoderunner.create({root:allRoot,land:realLand});const near=NR.near(NR.review);NR.update(.016,NR.review,{audioEnabled:false},.5);const nrScreen=!!NR.screenFace.geometry,quiet=NR.stats.sources===0;NR.dispose();
   record("DSB preservation: all five real doors return to their own facades; existing interiors and Noderunner still build and dispose",preserved&&near&&nrScreen&&quiet&&allRoot.children.length===0);
   const sceneSource=readFileSync(new URL("../src/js/scene-dsb.js",import.meta.url),"utf8"),menuSource=readFileSync(new URL("../src/js/proof-of-ink-menu.js",import.meta.url),"utf8");
-  record("Proof of Ink privacy and shared controls: no network or customer persistence, and one shared stand action",!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|setInterval|createElement\("(?:iframe|form)"/.test(menuSource)&&sceneSource.includes("context.hidden=!!avatar.camp.seat")&&sceneSource.includes("!menuOpen()&&!interiors.transitioning")&&sceneSource.includes("else inkMenu?.leave()"));
+  record("Proof of Ink privacy and shared controls: no network or customer persistence, and one shared stand action",!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|setInterval|createElement\("(?:iframe|form)"/.test(menuSource)&&sceneSource.includes("hide(context,!!avatar.camp.seat")&&sceneSource.includes("!menuOpen()&&!interiors.transitioning")&&sceneSource.includes("else inkMenu?.leave()"));
   const D=BL.proofOfInkData;
   record("Proof of Ink catalog: verified products cover every available category and curated collection",D.products.length===18&&D.categories.filter(c=>c.id!=="tanks").every(c=>D.filter("featured","",c.id).length>0)&&D.filter("featured","","tanks").length===0&&D.collections.filter(c=>c.kind!=="service").every(c=>D.filter("featured","",c.id).length>0)&&D.products.every(p=>D.official(p.url)&&p.title&&p.price>0&&/^data:image\/jpeg;base64,/.test(p.image))&&D.collections.every(c=>D.official(c.url)));
   record("Proof of Ink catalog: local search and exact official destination allowlist",D.filter("search","bTc SeSSions").length===4&&D.filter("search","no such artwork").length===0&&["javascript:alert(1)","https://proofofink.com.evil.test/","https://user:pass@proofofink.com/","https://proofofink.com/cart","https://proofofink.com/?email=private","https://proofofink.com:443/cart"].every(u=>!D.official(u)));
@@ -64017,7 +64031,7 @@ const bigBitcoinChecks = BL => {
   for(let i=0;i<3;i++){lifecycle&&=weather.inside&&!exterior.visible&&I.audio.stats.active;I.request(R.exit);I.update(.4);lifecycle&&=!I.active&&!weather.inside&&exterior.visible&&!I.audio.stats.active&&!I.audio.stats.connected&&!R.root.visible&&returned.x===entry.entry.x&&returned.z===entry.entry.z;I.review("big-bitcoin",true);I.update(.4);lifecycle&&=I.active.room===R&&root.children.length===count&&I.rooms.size===1;}
   C.dispose();I.dispose();record("BIG BITCOIN lifecycle: repeat entry/exit returns to the same building, restores exterior and reuses/disposes room resources",lifecycle&&targets.size===0&&!root.children.includes(R.root)&&!I.audio.stats.contexts);
   const D=BL.bigBitcoinData,source=readFileSync(new URL("../src/js/big-bitcoin-menu.js",import.meta.url),"utf8"),scene=readFileSync(new URL("../src/js/scene-dsb.js",import.meta.url),"utf8");
-  record("BIG BITCOIN privacy: bounded official destinations, no live prices, customer collection, polling or persistence",D.cards.every(c=>D.official(c.url)&&c.url.startsWith(D.home)&&!c.price)&&["javascript:alert(1)","https://podconf.xyz.evil.test/","https://podconf.xyz/?email=x","https://podconf.xyz/cart/"].every(u=>!D.official(u))&&!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|setInterval|createElement\("(?:iframe|form|input)"/.test(source)&&scene.includes("context.hidden=!!avatar.camp.seat"));
+  record("BIG BITCOIN privacy: bounded official destinations, no live prices, customer collection, polling or persistence",D.cards.every(c=>D.official(c.url)&&c.url.startsWith(D.home)&&!c.price)&&["javascript:alert(1)","https://podconf.xyz.evil.test/","https://podconf.xyz/?email=x","https://podconf.xyz/cart/"].every(u=>!D.official(u))&&!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|setInterval|createElement\("(?:iframe|form|input)"/.test(source)&&scene.includes("hide(context,!!avatar.camp.seat"));
   // Contract: the actual terminal event handlers must reset all content and listeners each visit.
   const savedDoc=globalThis.document,savedShell=BL.dsbMenuShell,listeners=new Map(),elements=[];
   const element=tag=>{
