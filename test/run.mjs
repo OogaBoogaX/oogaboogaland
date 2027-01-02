@@ -43681,7 +43681,11 @@ const keepGo = (b, id, place = null) => b.evaluate(`(async () => { const B = win
   if (!B.go("${id}", ${JSON.stringify(place)}, true)) throw new Error("Keep placement refused: ${id}");
   while (B.transitioning && performance.now() - t0 < 60000) await new Promise(requestAnimationFrame);
   if (B.transitioning || B.scene !== "${id}") throw new Error("Keep placement failed: ${id}");
+  if (B.scene === "keep") window.__keepBack = true;
   B.advance(0.3, 1 / 60); return B.scene; })()`);
+// Back in the yard from the halls, as the session's first step leaves it, for the steps measured on it so: run by itself
+// (`ONLY`), one goes there and back first.
+const keepBack = async (b) => { if (!await b.evaluate("!!window.__keepBack")) { await keepGo(b, "keephalls"); await keepGo(b, "keep"); } };
 const keepWalking = { name: "keep walking", why: "rule: W A S D walk the visitor's Ooga its way on screen in Valhodl's yard and inside its keep, from two camera angles", run: async (b) => {
   const yard = await walkKeys(b, KEEP_OOGA, 0, -48, [0, 2.2], 0.5);
   await keepGo(b, "keephalls");
@@ -43890,6 +43894,7 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
 scene("deep", { label: "deep release return", query: "character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 // Frey's cloth is sixty-nine thousand faces rebuilt as they move. Off view, her shadow with her, none of it is.
 const keepPictures = { name: "keep pictures", why: "regression: every ship's painted sides and sails stayed on canvases for the page's life, 167 MB of them, most never drawn", run: async (b) => {
+  await keepBack(b);
   // The stalls' signs and cloths, the ShipWars board and the words in light are painted the same way: nothing on the graph
   // holds a large canvas of its own that no renderer asked for, and the board is painted anew for a new leaderboard.
   const held = await b.evaluate(`(() => {
@@ -43954,6 +43959,7 @@ const keepPictures = { name: "keep pictures", why: "regression: every ship's pai
     v.copies > 0 && v.trimmed === 0 && v.back > 0 && v.close === 0, JSON.stringify(v));
 } };
 const keepFog = { name: "keep fog", why: "rule: what the fog hides is left undrawn only where no one could see it: the castle keeps its outline on the sky, and a light that shines through the fog stays behind the wall before it", run: async b => {
+  await keepBack(b);
   const r = await b.evaluate(`(() => {
     const s = BL.scenes.keep, o = __ooga, S = BL.scene, P = WebGL2RenderingContext.prototype, clear = P.clear;
     const now = performance.now, date = Date.now, at = performance.now(), day = Date.now();
