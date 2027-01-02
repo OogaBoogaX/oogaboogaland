@@ -1611,9 +1611,11 @@
         if (turns) {
           // A finger's own travel: a touch screen's browser may report none.
           const finger = e.pointerType !== "mouse";
-          turnPet(finger ? petDragX : e.movementX, finger ? petDragY : e.movementY);
+          if (!BL.controls.pushLook(e, petDragX, petDragY)) turnPet(finger ? petDragX : e.movementX, finger ? petDragY : e.movementY);
         }
-        if (e.pointerType === "touch" && BL.controls.driving()) BL.controls.markLook(turns ? e.clientX : null, e.clientY);
+        if (pinching) { BL.controls.dropLook(petFingerA.id); BL.controls.dropLook(petFingerB.id); }
+        else if (!turns) BL.controls.dropLook(e.pointerId);
+        else if (e.pointerType === "touch" && BL.controls.driving() && !BL.controls.stickLook) BL.controls.markLook(e, petDragX, petDragY);
         e.preventDefault(); e.stopImmediatePropagation(); return;
       }
       if (!active || externalControl || e.pointerType !== "mouse") return;
@@ -3845,6 +3847,11 @@
     };
     const update = (dt) => {
       arriving = null;
+      // The pet's view has let go, and interact.js never heard of the fingers it had: one still down turns nothing more.
+      if ((petFingerA.id >= 0 || petFingerB.id >= 0) && !petCamera()) {
+        BL.controls.dropLook(petFingerA.id); BL.controls.dropLook(petFingerB.id);
+        petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
+      }
       if (closeWanted && player()?.camp?.seat?.beanbag) syncBagView(player());
       else bagViewer = null;
       if (ctx.carry && player()) remember(player());
@@ -4506,7 +4513,7 @@
       const add = (action, text, gesture) => rows.push(H.row(touch ? [] : BL.controls.shortcutKeys(action), text, touch ? gesture : ""));
       if (touch) {
         if (cave?.pet && petButton && !petButton.hidden) rows.push(H.row([], canRide() ? "Ride your pet, or get off" : "Drive your pet, or return", "Tap the paw"));
-        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Drag"), H.row([], "Change camera distance", "Pinch"));
+        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", BL.controls.stickLook ? "Push and hold" : "Drag"), H.row([], "Change camera distance", "Pinch"));
       } else {
         rows.push(H.movement("Walk"));
         rows.push(H.row(BL.controls.keysFor("yawLeft", "yawRight"), "Turn the view"));
