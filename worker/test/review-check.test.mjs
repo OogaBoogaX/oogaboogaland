@@ -46,7 +46,7 @@ const world = (files = [file("worker/src/auth.js")]) => {
 test("protected files are told from the rest", () => {
   const needs = (...files) => protectedFile(files);
   for (const path of [".github/workflows/tests.yml", ".github/character-bundles/daily.json", "worker/src/auth.js", "worker/src/games/keep.js", "worker/motion/next.js", "worker/crowd/copy.js", "worker/chat/migrations/0001.sql", "wrangler.production.jsonc", "worker/_headers",
-    "package.json", "worker/package-lock.json", ".npmrc", "worker/.npmrc", "npm-shrinkwrap.json", ".env.production", "tsconfig.json", "worker/node_modules/a/index.js", ".wrangler/deploy/config.json", "src/js/donations.js", "src/js/factory-kiosk-model.js", "scripts/review-check.mjs"]) assert.equal(needs(file("README.md"), file(path)), path);
+    "package.json", "worker/package-lock.json", ".npmrc", "worker/.npmrc", "npm-shrinkwrap.json", ".env.production", "tsconfig.json", "worker/node_modules/a/index.js", ".wrangler/deploy/config.json", "src/js/donations.js", "src/js/character-profile.js", "src/js/profile-island.js", "src/js/factory-kiosk-model.js", "scripts/review-check.mjs"]) assert.equal(needs(file("README.md"), file(path)), path);
   assert.equal(needs(file("src/js/hud.js"), file("worker/test/auth.test.mjs"), file("worker/src/equipment-hat-data.gen.json")), null);
   assert.equal(needs(file("docs/old.js", [], { status: "renamed", previous_filename: "worker/src/auth.js" })), "worker/src/auth.js", "moving a protected file out");
   const routes = (...lines) => needs(file("worker/src/rescue-routes.js", lines));
@@ -57,7 +57,8 @@ test("protected files are told from the rest", () => {
 test("page and protected files keep waiting on the PR and the merge queue", async () => {
   const run = { head_branch: `gh-readonly-queue/rock/pr-7-${BASE}`, head_sha: QUEUED, head_repository: { full_name: "example/land" } };
   for (const path of ["src/js/hud.js", "src/js/scene-hub.js", "src/index.html", "src/map/map.js", "src/map/index.html", "src/js/later.mjs",
-    "src/ooga-chat/ooga-chat-app.js", "src/ooga-chat/service-worker.js", "src/ooga-chat/index.html", "src/js/dsb-tv.js"]) {
+    "src/ooga-chat/ooga-chat-app.js", "src/ooga-chat/service-worker.js", "src/ooga-chat/index.html", "src/js/dsb-tv.js",
+    "src/style.css", "src/map/map.css", "src/ooga-chat/ooga-chat.css"]) {
     assert.equal(pageFile([file("README.md"), file(path)]), path);
     const f = world([file(path)]);
     assert.equal(await f.look(0), "pending");
@@ -70,7 +71,7 @@ test("page and protected files keep waiting on the PR and the merge queue", asyn
     assert.equal(f.rows.findLast(row => row.sha === HEAD).state, "pending");
   }
   assert.equal(pageFile([file("docs/hud.js", [], { status: "renamed", previous_filename: "src/js/hud.js" })]), "src/js/hud.js", "moving page code out");
-  assert.equal(pageFile(["docs/debug.md", "src/style.css", "src/characters/someone.js", "test/run.mjs", "worker/test/auth.test.mjs", "cards/home.jpg"].map(path => file(path))), null);
+  assert.equal(pageFile(["docs/debug.md", "docs/style.css", "src/characters/someone.js", "test/run.mjs", "worker/test/auth.test.mjs", "cards/home.jpg"].map(path => file(path))), null);
   for (const description of ["Not needed: no protected files changed", "Clean review of aaaaaaa"]) {
     const f = world([file("src/js/hud.js")]);
     f.rows.push({ sha: HEAD, context: CONTEXT, state: "success", description, creator: { login: BOT } });

@@ -9,17 +9,17 @@ const station = {"bolt11": "lnbc2100n1p4vzq52pp50dsaw0kxfc0urmtzl7ezwv4qemxs8ufx
 const address = "tb1q" + "a".repeat(38);
 
 // Read perfect, square, byte-mode QR symbols directly from the painted pixels, without the encoder or its
-// matrix. Only the three ECC-M layouts used below. No camera detection or error correction in this test.
-const decode = (canvas, version, left = 20, top = 42, width = 200) => {
+// matrix. Only the four ECC-M layouts used below. No camera detection or error correction in this test.
+const decode = (canvas, version, left = 20, top = 42, width = 200, ink = version === 13 ? "#0a0c0a" : "#0b0d10") => {
   const [centres, lengths] = {
     5: [[6, 30], [43, 43]],
+    7: [[6, 22, 38], [31, 31, 31, 31]],
     13: [[6, 34, 62], [...Array(8).fill(37), 38]],
     14: [[6, 26, 46, 66], [...Array(4).fill(40), ...Array(5).fill(41)]]
   }[version];
   const n = 17 + 4 * version, at = i => Math.floor((i + 4.5) * width / (n + 8));
   const pixel = (x, y) => canvas.pixels[(top + at(y)) * canvas.width + left + at(x)];
-  const dark = version === 13 ? "#0a0c0a" : "#0b0d10";
-  const bit = (x, y) => Number(pixel(x, y) === dark);
+  const bit = (x, y) => Number(pixel(x, y) === ink);
   assert.equal(bit(0, 0), 1);
   assert.equal(bit(1, 1), 0);
   let format = 0;
@@ -61,7 +61,8 @@ const element = () => ({
   append(...children) { this.children.push(...children); }, appendChild(child) { this.append(child); },
   replaceChildren() { this.children = []; }, contains(child) { return this.children.some(c => c === child || c.contains(child)); },
   closest() { return this; }, querySelector() { return {}; }, showModal() { this.open = true; },
-  removeAttribute(name) { delete this[name]; }, focus() {}, blur() {}, scrollIntoView() {}, insertBefore() {},
+  setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; },
+  get childElementCount() { return this.children.length; }, close() { this.open = false; }, focus() {}, blur() {}, scrollIntoView() {}, insertBefore() {},
   getContext() { return this; }, drawImage(source) { this.pixels = source.pixels.slice(); },
   fillRect(x, y, w, h) {
     for (let i = Math.round(y); i < Math.round(y + h); i++)
@@ -82,7 +83,7 @@ const fixture = () => {
     "/api/play": () => station
   };
   const page = createContext({
-    document: { getElementById: get, createElement: element }, location: new URL("https://example.test/"),
+    document: { getElementById: get, createElement: element, createElementNS: element, body: get("body") }, location: new URL("https://example.test/"),
     navigator: { clipboard: { writeText: async text => { copied.push(text); } } },
     fetch: async path => ({ ok: true, json: replies[new URL(path, "https://example.test").pathname] }),
     Date: { now: () => now }, performance: { now: () => now }, TextEncoder, URLSearchParams, AbortController,
@@ -90,7 +91,7 @@ const fixture = () => {
   });
   runInContext("window = globalThis", page);
   for (const name of ["qr", "jumbotron-font", "donations", "factory-kiosk-core", "factory-kiosk", "donation-popup",
-    "../ooga-chat/ooga-chat-donor", "dsb-tv"]) {
+    "../ooga-chat/ooga-chat-donor", "dsb-tv", "profile-policy", "character-profile"]) {
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), page, { filename: name });
   }
   const { BL } = page;
@@ -172,4 +173,26 @@ test("DSB TV shows the station invoice in the QR, wallet, amount and clipboard",
   assert.equal(el("wallet").href, undefined);
   assert.equal(el("invoice").hidden, true);
   assert.equal(copied.length, 1);
+});
+
+test("a player's tip dialog shows each of their addresses in the QR and the text, and copies it", async () => {
+  const { BL, get, copied } = fixture();
+  const tips = { handle: "grug", lnurl: "a.cave.painter.with.a.long.name.for.a.lightning.address@example.test", onchain: "bc1p" + "q".repeat(58), silent: "sp1q" + "q".repeat(112) };
+  const dialog = BL.characterProfile.create({ load: async () => null });
+  await dialog.openTips(tips);
+  const all = [], walk = node => { if (!node.children) return; all.push(node); node.children.forEach(walk); };
+  walk(get("body"));
+  const of = name => all.find(node => node.className?.split(" ").includes(name)), canvas = of("profile-qr-code");
+  const choices = all.filter(node => node.dataset.method);
+  assert.deepEqual(choices.map(node => node.dataset.method), ["lnurl", "onchain", "silent"]);
+  for (const [i, [key, scheme, version]] of [["lnurl", "lightning:", 5], ["onchain", "bitcoin:", 5], ["silent", "", 7]].entries()) {
+    await choices[i].listeners.click();
+    await flush();
+    assert.equal(decode(canvas, version, 0, 0, canvas.width, "#0a0c0a"), scheme + tips[key], key);
+    assert.equal(of("profile-qr-text").textContent, tips[key]);
+    await of("profile-qr-text").listeners.click();
+    await of("profile-qr-copy").listeners.click();
+    assert.deepEqual(copied.splice(0), [tips[key], tips[key]]);
+  }
+  assert.match(of("profile-title").textContent, /@grug$/);
 });

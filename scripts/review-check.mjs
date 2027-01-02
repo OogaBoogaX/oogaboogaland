@@ -26,7 +26,7 @@ const PROTECTED = [
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
   /^worker\/motion\//,
-  /^src\/js\/(donations|donation-popup|donation-rate|factory-kiosk[^/]*|qr|dsb-tv|net)\.js$/,
+  /^src\/js\/(donations|donation-popup|donation-rate|factory-kiosk[^/]*|qr|dsb-tv|net|character-profile|profile-island)\.js$/, // the last two show and hand over players' tip addresses
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
   /^src\/ooga-chat\/(service-worker|ooga-chat-(app|auth|http|donor))\.js$/,
   /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs
@@ -77,8 +77,8 @@ const generatedEquipment = async (gh, pr, files) => {
 };
 
 const PAGE = "src/index.html";
-// Character submissions have their own ownership and review checks.
-const PAGE_CODE = /^src\/(?!characters\/).+\.(?:[cm]?js|html?)$/i;
+// Character submissions have their own ownership and review checks. Styles count: one can cover or replace what a screen shows.
+const PAGE_CODE = /^src\/(?!characters\/).+\.(?:[cm]?js|html?|css)$/i;
 
 // The code that runs with a Worker's secrets or a workflow's token, or builds the site and its content policy, followed
 // through its imports and the page files its scripts run. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.

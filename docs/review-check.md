@@ -9,7 +9,7 @@ cannot change the check that judges it. The character App posts the status.
 
 ## Protected files
 
-- **By name** (`PROTECTED` in the script): the Workers' source (including `worker/motion/`) and migrations, the payment screens (including DSB TV), the island session, Ooga Chat’s entry, auth, HTTP, donor and service worker files, `.github/`, the
+- **By name** (`PROTECTED` in the script): the Workers' source (including `worker/motion/`) and migrations, the payment screens (including DSB TV and the players' tip addresses, `character-profile.js` and `profile-island.js`), the island session, Ooga Chat’s entry, auth, HTTP, donor and service worker files, `.github/`, the
   Wrangler, header and package files, and any settings file npm or Wrangler would read (`.npmrc`, `.env`, `tsconfig.json`).
 - **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, all that those
   and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.
@@ -26,8 +26,8 @@ still needs a second maintainer. The page-code Watchtower review and equipment-s
 
 ## Page code
 
-`PAGE_CODE` in the script: JavaScript and HTML under `src/`, including the island, World Map and Ooga Chat. It shares a page with
-the payment screens and the visitor's session, so it needs a review too. Styles, tests, docs and pictures don't, and
+`PAGE_CODE` in the script: JavaScript, HTML and styles under `src/`, including the island, World Map and Ooga Chat. It shares a page with
+the payment screens and the visitor's session, so it needs a review too, and a style can cover or replace what a payment screen shows. Tests, docs and pictures don't, and
 character files have a check of their own ([character-bundles.md](character-bundles.md)).
 
 Page code and the tests are not trusted with more than the page. Three things keep them away from the Workers and from
